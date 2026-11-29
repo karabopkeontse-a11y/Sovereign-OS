@@ -92,7 +92,7 @@ Do not call memory cross-device persistent until authenticated durable storage a
 ## Cumulative backlog
 
 - [ ] Preserve workspace isolation across conversations, memory, files, tasks, identities, discussions, plugins, and UI state.
-- [ ] Complete plugin lifecycle and permission enforcement using the existing registry foundation.
+- [ ] Complete plugin lifecycle and permission enforcement using the existing registry foundation, including runtime adapter enforcement, queued-retry revocation, upgrade/rollback, and approved secret-store integration.
 - [ ] Promote Agent Collaboration and absorb Group Mission without losing data or capabilities.
 - [ ] Implement persistent Agent Council and live agent-to-agent discussion.
 - [ ] Implement Mission Control, task coordination, evidence/verification, and private Leader briefings.
@@ -104,5 +104,6 @@ Do not call memory cross-device persistent until authenticated durable storage a
 ## Current milestone notes
 
 - The current integration branch contains a permissioned agent planner, workspace-confined file tools, persistent approval events, Specialist collective, and voice reliability work. These features still require target-machine smoke testing.
-- Plugin lifecycle PR adds metadata registration, workspace installation, configuration, explicit capability grants/revocation, enable/disable/uninstall, and audit events. It does not yet execute arbitrary plugin code.
+- Plugin lifecycle integration adds metadata registration, workspace installation, configuration, explicit capability grants/revocation, enable/disable/uninstall, audit events, and a fail-closed capability authorization gate. Secret-like fields are rejected in plugin configuration, manifests, and capability contracts.
+- The authorization gate is a policy primitive for runtime adapters to call. Plugin code execution, adapter dispatch, queued-retry revocation, upgrades/rollback, and approved secret-store integration remain unfinished and must not be represented as complete.
 - A passing GitHub Actions run is CI evidence, not proof of a live desktop, Android, voice-device, or external connector workflow.
