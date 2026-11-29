@@ -20,7 +20,7 @@ class DesktopShellTests(unittest.TestCase):
     def test_desktop_starts_local_api_with_shared_router(self):
         source = DESKTOP.read_text(encoding="utf-8")
         self.assertIn("def start_embedded_api()", source)
-                self.assertIn("api_app = create_app(", source)
+        self.assertIn("api_app = create_app(", source)
         self.assertIn("db_path=WORKSPACE_DB", source)
         self.assertIn("router=MODEL_ROUTER", source)
         self.assertIn("token=token", source)
