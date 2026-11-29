@@ -341,6 +341,8 @@ class PluginLifecycleStore:
                     "UPDATE workspace_plugins SET status='disabled',updated_at=? WHERE workspace_id=? AND plugin_id=?",
                     (_now(), workspace_id, plugin_id),
                 )
+                self._audit(db, workspace_id, plugin_id, "disabled", actor,
+                            {"reason": "last_capability_permission_revoked"})
         return {"capability_id": capability_id, "granted": granted}
 
     def set_enabled(self, workspace_id: str, plugin_id: str, enabled: bool,
