@@ -119,9 +119,25 @@ class PluginRuntime:
         request_id = (request_id or str(uuid4()))[:80]
 
         # First gate prevents uninstalled or unauthorized callers from probing adapters.
-        policy = self.lifecycle.authorize_capability(
-            workspace_id, plugin_id, capability_id
-        )
+        # If a queued, already-approved action is now unauthorized, terminally fail
+        # that approval too; otherwise the Approval Centre would keep showing a
+        # stale "approved" state even though the durable mission correctly failed.
+        try:
+            policy = self.lifecycle.authorize_capability(
+                workspace_id, plugin_id, capability_id
+            )
+        except Exception as exc:
+            if approval_request_id and self.approval_store is not None:
+                try:
+                    self.approval_store.finish_plugin_approval_request(
+                        workspace_id, approval_request_id, "failed",
+                        error_type=type(exc).__name__,
+                    )
+                except (ValueError, PermissionError):
+                    # Preserve the authorization failure if the approval is absent,
+                    # belongs to another workspace, or was already finalized.
+                    pass
+            raise
         adapter_key = f"{plugin_id}:{capability_id}"
         adapter = self._adapters.get((plugin_id, capability_id))
         if adapter is None:
