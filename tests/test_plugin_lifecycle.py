@@ -105,5 +105,85 @@ class PluginLifecycleTests(unittest.TestCase):
         self.assertEqual(len(plugin["capabilities"]), 2)
 
 
+try:
+    from fastapi.testclient import TestClient
+    from sovereign_core.api import create_app
+except ImportError:
+    TestClient = None
+    create_app = None
+
+
+@unittest.skipIf(TestClient is None, "Install requirements-api.txt to run API tests")
+class PluginLifecycleAPITests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.client = TestClient(create_app(
+            Path(self.temp.name) / "api.sqlite3", token="plugin-test-token"
+        ))
+        self.headers = {"Authorization": "Bearer plugin-test-token"}
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_authenticated_workspace_plugin_lifecycle_endpoints(self):
+        denied = self.client.get("/api/v1/plugins")
+        self.assertEqual(denied.status_code, 401)
+
+        registered = self.client.post(
+            "/api/v1/plugins/register",
+            headers=self.headers,
+            json={
+                "plugin_id": "demo.connector",
+                "name": "Demo Connector",
+                "version": "1.0.0",
+                "source_type": "builtin",
+                "capabilities": [
+                    {"capability_id": "demo.read", "execution_target": "local",
+                     "risk_level": "low", "contract": {}}
+                ],
+            },
+        )
+        self.assertEqual(registered.status_code, 200, registered.text)
+        self.assertFalse(registered.json()["runtime_available"])
+
+        workspaces = self.client.get("/api/v1/workspaces", headers=self.headers)
+        self.assertEqual(workspaces.status_code, 200, workspaces.text)
+        workspace_id = next(
+            item["id"] for item in workspaces.json()["workspaces"]
+            if item["name"] == "Nikolai Creative Studio"
+        )
+        install = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/plugins/demo.connector/install",
+            headers=self.headers, json={"config": {"folder": "drafts"}},
+        )
+        self.assertEqual(install.status_code, 200, install.text)
+        self.assertEqual(install.json()["installation"]["status"], "disabled")
+
+        enable_without_grant = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/plugins/demo.connector/enable",
+            headers=self.headers,
+        )
+        self.assertEqual(enable_without_grant.status_code, 409)
+
+        grant = self.client.put(
+            f"/api/v1/workspaces/{workspace_id}/plugins/demo.connector/permissions/demo.read",
+            headers=self.headers, json={"granted": True, "note": "Test grant"},
+        )
+        self.assertEqual(grant.status_code, 200, grant.text)
+        enabled = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/plugins/demo.connector/enable",
+            headers=self.headers,
+        )
+        self.assertEqual(enabled.status_code, 200, enabled.text)
+        self.assertEqual(enabled.json()["installation"]["status"], "enabled")
+
+        audit = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/plugins/demo.connector/audit",
+            headers=self.headers,
+        )
+        self.assertEqual(audit.status_code, 200, audit.text)
+        self.assertGreaterEqual(len(audit.json()["events"]), 3)
+
+
 if __name__ == "__main__":
     unittest.main()
