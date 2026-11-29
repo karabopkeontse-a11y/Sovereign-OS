@@ -20,7 +20,8 @@ class DesktopShellTests(unittest.TestCase):
     def test_desktop_starts_local_api_with_shared_router(self):
         source = DESKTOP.read_text(encoding="utf-8")
         self.assertIn("def start_embedded_api()", source)
-        self.assertIn("create_app(db_path=WORKSPACE_DB, router=MODEL_ROUTER, token=token)", source)
+        self.assertIn("db_path=WORKSPACE_DB, router=MODEL_ROUTER, token=token,", source)
+        self.assertIn("enable_mission_worker=True", source)
         self.assertIn("start_embedded_api()", source)
 
     def test_desktop_has_os_command_surface(self):
