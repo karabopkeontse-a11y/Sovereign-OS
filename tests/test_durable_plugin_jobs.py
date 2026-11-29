@@ -9,7 +9,7 @@ from sovereign_core.plugin_runtime import (
     plugin_runtime_invocation_executor,
 )
 from sovereign_core.store import TaskStore
-from sovereign_core.worker import MissionWorkerSupervisor
+from sovereign_core.worker import MissionExecutionError, MissionWorkerSupervisor
 from sovereign_core.workspaces import WorkspaceService
 
 
@@ -155,7 +155,7 @@ class DurablePluginJobTests(unittest.TestCase):
 
         adapter = CooperativeAdapter()
         self.runtime._adapters[("jobs.demo", "demo.publish")] = adapter
-        with self.assertRaises(Exception):
+        with self.assertRaises(MissionExecutionError):
             self.runtime.invoke(
                 self.workspace.id, "jobs.demo", "demo.publish", self.action,
                 approval_request_id=approval_id,
