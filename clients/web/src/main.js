@@ -397,8 +397,14 @@ async function loadAgentTasks(){
      label.textContent=summary;
      const meta=document.createElement("small");
      const when=event.created_at?new Date(event.created_at).toLocaleString():"";
-     const detail=event.detail&&event.source!=="task"&&event.source!=="tool_run"&&event.source!=="verification"&&event.source!=="execution_receipt"?" · "+event.detail:"";
-     meta.textContent=when+detail;
+     const details=[when];
+     if(event.event_type==="verification"){
+      if(event.method)details.push("Method: "+event.method);
+      if(event.evidence_reference)details.push("Evidence: "+event.evidence_reference);
+     }else if(event.detail&&event.source!=="task"&&event.source!=="tool_run"&&event.source!=="execution_receipt"){
+      details.push(event.detail);
+     }
+     meta.textContent=details.filter(Boolean).join(" · ");
      item.append(label,meta);activityList.append(item);
     });
     activitySection.append(activityHeading,activityList);card.append(activitySection);
