@@ -64,6 +64,21 @@ class ProblemEngineTests(unittest.TestCase):
         self.assertEqual(activity[-1]["from_status"], "new")
         self.assertEqual(activity[-1]["to_status"], "diagnosing")
 
+    def test_task_activity_exposes_verification_method_and_evidence(self):
+        problem = self.engine.intake(self.ncs.id, "Verify result", "Retain proof of completion")
+        step = self.engine.add_step(problem.id, 1, "Inspect published result")
+        self.engine.start_step(step.id)
+        self.engine.verify_step(
+            step.id, "Result is available", "Open the resulting resource",
+            True, "evidence://workspace/result-123",
+        )
+
+        activity = self.store.list_task_activity(self.ncs.id, problem.id)
+        verification = next(event for event in activity if event["source"] == "verification")
+        self.assertEqual(verification["method"], "Open the resulting resource")
+        self.assertEqual(verification["evidence_reference"], "evidence://workspace/result-123")
+        self.assertEqual(verification["to_status"], "passed")
+
     def test_invalid_transition_does_not_write_task_activity(self):
         problem = self.engine.intake(self.ncs.id, "Invalid transition", "Preserve timeline integrity")
         before = self.store.list_task_activity(self.ncs.id, problem.id)
