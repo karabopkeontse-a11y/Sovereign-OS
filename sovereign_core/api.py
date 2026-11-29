@@ -1697,7 +1697,12 @@ def create_app(
                 decided_by="authenticated_api_client", note=payload.note,
             )
             return {
-                "decision": record,
+                "decision": {
+                    key: record[key] for key in (
+                        "id", "workspace_id", "plugin_id", "capability_id",
+                        "status", "decided_by", "decision_note", "updated_at",
+                    )
+                },
                 "execution_started": False,
                 "note": "The approval decision is saved. Plugin execution requires a separate, one-time runtime dispatch.",
             }
