@@ -92,7 +92,8 @@ Do not call memory cross-device persistent until authenticated durable storage a
 ## Cumulative backlog
 
 - [ ] Preserve workspace isolation across conversations, memory, files, tasks, identities, discussions, plugins, and UI state.
-- [ ] Complete plugin lifecycle and permission enforcement using the existing registry foundation, including runtime adapter enforcement, queued-retry revocation, upgrade/rollback, and approved secret-store integration.
+- [ ] Complete plugin lifecycle and permission enforcement using the existing registry foundation, including queued-retry revocation, upgrade/rollback, and approved secret-store integration.
+- [x] Connect elevated-risk plugin calls to the existing persistent Approval Centre; bind approval to the exact request and consume it once at dispatch.
 - [ ] Promote Agent Collaboration and absorb Group Mission without losing data or capabilities.
 - [ ] Implement persistent Agent Council and live agent-to-agent discussion.
 - [ ] Implement Mission Control, task coordination, evidence/verification, and private Leader briefings.
@@ -105,7 +106,9 @@ Do not call memory cross-device persistent until authenticated durable storage a
 
 - The current integration branch contains a permissioned agent planner, workspace-confined file tools, persistent approval events, Specialist collective, and voice reliability work. These features still require target-machine smoke testing.
 - Plugin lifecycle integration adds metadata registration, workspace installation, configuration, explicit capability grants/revocation, enable/disable/uninstall, audit events, and a fail-closed capability authorization gate. Secret-like fields are rejected in plugin configuration, manifests, and capability contracts.
-- A first trusted runtime adapter boundary is now implemented: in-process allowlisted adapters only, workspace/capability reauthorization immediately before dispatch and after elevated-risk approval, fail-closed target matching, bounded JSON payloads/results, secret-field rejection, and redacted execution audit events. No manifest-driven imports, arbitrary plugin package execution, external runtime, queue/retry worker, or public invocation API is enabled.
-- Elevated-risk approval is only a trusted in-process callback seam in this increment; it is not yet connected to SovereignOS's persistent human approvals queue. Medium/high/critical calls fail closed when no trusted approval checker is configured.
-- Remaining plugin work: connect approval to the persistent approvals workflow, design safe queued-job execution with revocation checks, approved secret-store integration, adapter health/timeouts/cancellation, upgrade/rollback, and integration tests for every invocation path.
+- A first trusted runtime adapter boundary is implemented: in-process allowlisted adapters only, workspace/capability reauthorization before dispatch, fail-closed target matching, bounded JSON payloads/results, secret-field rejection, and redacted execution audit events. No manifest-driven imports, arbitrary plugin package execution, external runtime, queue/retry worker, or public invocation API is enabled.
+- Plugin elevated-risk approvals now use the existing Approval Centre and `/api/v1/approvals` workflow. Schema v9 adds durable, workspace-scoped plugin approval requests; the queue displays the exact payload, plugin, capability, risk and expiry. Approval/rejection is persisted and does not itself execute an action.
+- Runtime dispatch can consume an approved request once, bound to the original workspace, plugin, capability, plugin version, execution target, risk, payload hash and contract hash. Expired, rejected, replayed, modified, cross-workspace, or permission-revoked requests fail closed. Successful dispatch marks the request consumed; adapter errors mark it failed.
+- The API initializes the trusted runtime with the persistent approval store, but no public plugin invocation endpoint or automatic adapter activation is enabled. The UI only reviews and decides; execution remains a separate trusted runtime call.
+- Remaining plugin work: safe queued-job execution and revocation checks, approved secret-store integration, adapter health/timeouts/cancellation, upgrade/rollback, and integration tests for every invocation path.
 - A passing GitHub Actions run is CI evidence, not proof of a live desktop, Android, voice-device, or external connector workflow.
