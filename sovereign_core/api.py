@@ -1403,10 +1403,18 @@ def create_app(
         plugin_worker = mission_runtime.get("plugin_worker")
         if worker is None and plugin_worker is None:
             return {"enabled": False, "state": "disabled"}
+        agent_health = worker.health() if worker else {"state": "disabled"}
+        plugin_health = plugin_worker.health() if plugin_worker else {"state": "disabled"}
+        # Keep the original top-level state field for desktop clients while
+        # exposing separate health details for each worker pool.
+        legacy_state = agent_health.get("state")
+        if legacy_state in {None, "disabled"}:
+            legacy_state = plugin_health.get("state", "disabled")
         return {
             "enabled": True,
-            "agent_worker": worker.health() if worker else {"state": "disabled"},
-            "plugin_worker": plugin_worker.health() if plugin_worker else {"state": "disabled"},
+            "state": legacy_state,
+            "agent_worker": agent_health,
+            "plugin_worker": plugin_health,
         }
 
     @app.post(
