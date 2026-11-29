@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import time
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, Callable, Mapping
@@ -33,6 +34,10 @@ class PluginAdapterUnavailable(PluginExecutionDenied):
     """No trusted in-process adapter is registered for this capability."""
 
 
+class PluginExecutionTimedOut(PluginExecutionDenied):
+    """An adapter exceeded its cooperative execution time budget."""
+
+
 @dataclass(frozen=True)
 class PluginExecutionContext:
     workspace_id: str
@@ -44,6 +49,14 @@ class PluginExecutionContext:
     execution_target: str
     risk_level: str
     contract: Mapping[str, Any]
+    cancellation_check: Callable[[], None] | None = None
+    deadline_monotonic: float | None = None
+
+    def check_cancelled(self) -> None:
+        if self.cancellation_check is not None:
+            self.cancellation_check()
+        if self.deadline_monotonic is not None and time.monotonic() >= self.deadline_monotonic:
+            raise PluginExecutionTimedOut("Plugin adapter exceeded its cooperative execution time budget.")
 
 
 class PluginAdapter:
@@ -64,10 +77,13 @@ class PluginRuntime:
 
     def __init__(self, lifecycle: PluginLifecycleStore,
                  approval_checker: ApprovalChecker | None = None,
-                 approval_store=None):
+                 approval_store=None, execution_timeout_seconds: float = 120.0):
+        if not 1.0 <= float(execution_timeout_seconds) <= 3600.0:
+            raise ValueError("execution_timeout_seconds must be between 1 and 3600")
         self.lifecycle = lifecycle
         self.approval_checker = approval_checker
         self.approval_store = approval_store
+        self.execution_timeout_seconds = float(execution_timeout_seconds)
         self._adapters: dict[tuple[str, str], PluginAdapter] = {}
 
     def register_builtin(self, plugin_id: str, capability_id: str,
@@ -88,7 +104,9 @@ class PluginRuntime:
         self._adapters[key] = adapter
 
     @staticmethod
-    def _context(policy: dict, actor: str, request_id: str) -> PluginExecutionContext:
+    def _context(policy: dict, actor: str, request_id: str,
+                 cancellation_check: Callable[[], None] | None = None,
+                 deadline_monotonic: float | None = None) -> PluginExecutionContext:
         return PluginExecutionContext(
             workspace_id=policy["workspace_id"],
             plugin_id=policy["plugin_id"],
@@ -99,12 +117,15 @@ class PluginRuntime:
             execution_target=policy["execution_target"],
             risk_level=policy["risk_level"],
             contract=MappingProxyType(dict(policy["contract"])),
+            cancellation_check=cancellation_check,
+            deadline_monotonic=deadline_monotonic,
         )
 
     def invoke(self, workspace_id: str, plugin_id: str, capability_id: str,
                payload: Mapping[str, Any], *, actor: str = "user",
                request_id: str | None = None,
-               approval_request_id: str | None = None) -> dict[str, Any]:
+               approval_request_id: str | None = None,
+               cancellation_check: Callable[[], None] | None = None) -> dict[str, Any]:
         if not isinstance(payload, Mapping):
             raise ValueError("Plugin invocation payload must be an object.")
         safe_payload = dict(payload)
@@ -158,7 +179,8 @@ class PluginRuntime:
             )
             raise PluginExecutionDenied("Adapter does not support the declared execution target.")
 
-        context = self._context(policy, actor, request_id)
+        deadline_monotonic = time.monotonic() + self.execution_timeout_seconds
+        context = self._context(policy, actor, request_id, cancellation_check, deadline_monotonic)
         approval_claimed = False
         if policy["risk_level"] == "low":
             if approval_request_id:
@@ -209,7 +231,7 @@ class PluginRuntime:
                     raise PluginExecutionDenied(
                         "Capability policy changed after human approval."
                     )
-                context = self._context(refreshed, actor, request_id)
+                context = self._context(refreshed, actor, request_id, cancellation_check, deadline_monotonic)
             except Exception as exc:
                 self.approval_store.finish_plugin_approval_request(
                     workspace_id, approval_request_id, "failed",
@@ -232,7 +254,7 @@ class PluginRuntime:
             if any(refreshed[key] != policy[key] for key in
                    ("version", "plugin_version", "execution_target", "risk_level", "contract")):
                 raise PluginExecutionDenied("Capability policy changed during approval.")
-            context = self._context(refreshed, actor, request_id)
+            context = self._context(refreshed, actor, request_id, cancellation_check, deadline_monotonic)
 
         try:
             self.lifecycle.record_runtime_event(
@@ -250,8 +272,10 @@ class PluginRuntime:
                 raise PluginExecutionDenied(
                     "Capability policy changed immediately before dispatch."
                 )
-            context = self._context(final_policy, actor, request_id)
+            context = self._context(final_policy, actor, request_id, cancellation_check, deadline_monotonic)
+            context.check_cancelled()
             result = adapter.execute(context, MappingProxyType(safe_payload))
+            context.check_cancelled()
             if not isinstance(result, dict):
                 raise TypeError("Adapter result must be an object.")
             _reject_secret_fields(result, "adapter output")
@@ -322,6 +346,7 @@ def plugin_runtime_invocation_executor(runtime: PluginRuntime):
                 actor="durable_mission_worker",
                 request_id=context.mission_id,
                 approval_request_id=approval_id.strip(),
+                cancellation_check=context.check_cancelled,
             )
         except Exception as exc:
             # The approval is claimed before adapter dispatch. A retry could repeat

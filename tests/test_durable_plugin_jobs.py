@@ -1,5 +1,6 @@
 """Durable mission-queue integration for approved plugin invocations."""
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -9,7 +10,7 @@ from sovereign_core.plugin_runtime import (
     plugin_runtime_invocation_executor,
 )
 from sovereign_core.store import TaskStore
-from sovereign_core.worker import MissionWorkerSupervisor
+from sovereign_core.worker import MissionExecutionError, MissionWorkerSupervisor
 from sovereign_core.workspaces import WorkspaceService
 
 
@@ -135,6 +136,70 @@ class DurablePluginJobTests(unittest.TestCase):
             self.store.get_plugin_approval_request(self.workspace.id, approval_id)["status"],
             "failed",
         )
+
+
+    def test_adapter_can_observe_cancellation_cooperatively(self):
+        approval_id, _, _ = self.create_approved_job()
+        calls = {"count": 0}
+
+        def cancel_after_adapter_starts():
+            calls["count"] += 1
+            if calls["count"] >= 2:
+                from sovereign_core.worker import MissionExecutionError
+                raise MissionExecutionError("Cancellation requested", retryable=False)
+
+        class CooperativeAdapter(RecordingPluginAdapter):
+            def execute(inner_self, context, payload):
+                inner_self.calls.append((context, dict(payload)))
+                context.check_cancelled()
+                return {"accepted": True}
+
+        adapter = CooperativeAdapter()
+        self.runtime._adapters[("jobs.demo", "demo.publish")] = adapter
+        with self.assertRaises(MissionExecutionError):
+            self.runtime.invoke(
+                self.workspace.id, "jobs.demo", "demo.publish", self.action,
+                approval_request_id=approval_id,
+                cancellation_check=cancel_after_adapter_starts,
+            )
+        self.assertEqual(len(adapter.calls), 1)
+        self.assertEqual(
+            self.store.get_plugin_approval_request(self.workspace.id, approval_id)["status"],
+            "failed",
+        )
+
+    def test_cooperative_deadline_fails_one_time_job_without_retry(self):
+        approval_id, _, mission = self.create_approved_job()
+        self.runtime = PluginRuntime(
+            self.lifecycle, approval_store=self.store,
+            execution_timeout_seconds=1,
+        )
+
+        class SlowCooperativeAdapter(RecordingPluginAdapter):
+            def execute(inner_self, context, payload):
+                inner_self.calls.append((context, dict(payload)))
+                time.sleep(1.05)
+                context.check_cancelled()
+                return {"accepted": True}
+
+        adapter = SlowCooperativeAdapter()
+        self.runtime.register_builtin("jobs.demo", "demo.publish", adapter)
+        self.worker().run_once()
+
+        failed = self.store.get_mission_job(self.workspace.id, mission["id"])
+        self.assertEqual(failed["status"], "failed")
+        self.assertEqual(failed["attempts"], 1)
+        self.assertEqual(len(adapter.calls), 1)
+        self.assertEqual(
+            self.store.get_plugin_approval_request(self.workspace.id, approval_id)["status"],
+            "failed",
+        )
+
+    def test_runtime_rejects_unbounded_execution_timeout_configuration(self):
+        with self.assertRaises(ValueError):
+            PluginRuntime(self.lifecycle, execution_timeout_seconds=0.1)
+        with self.assertRaises(ValueError):
+            PluginRuntime(self.lifecycle, execution_timeout_seconds=3601)
 
     def test_approval_from_another_workspace_cannot_be_consumed(self):
         approval_id, _, mission = self.create_approved_job()
