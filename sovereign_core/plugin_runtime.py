@@ -158,7 +158,7 @@ class PluginRuntime:
                     workspace_id=workspace_id,
                     plugin_id=plugin_id,
                     capability_id=capability_id,
-                    plugin_version=policy["version"],
+                    plugin_version=policy["plugin_version"],
                     execution_target=policy["execution_target"],
                     risk_level=policy["risk_level"],
                     payload=safe_payload,
@@ -178,7 +178,7 @@ class PluginRuntime:
                 )
             self.approval_store.claim_plugin_approval_request(
                 workspace_id, approval_request_id, plugin_id, capability_id,
-                policy["version"], policy["execution_target"], policy["risk_level"],
+                policy["plugin_version"], policy["execution_target"], policy["risk_level"],
                 payload_hash, contract_hash,
             )
             approval_claimed = True
@@ -189,7 +189,7 @@ class PluginRuntime:
                     workspace_id, plugin_id, capability_id
                 )
                 if any(refreshed[key] != policy[key] for key in
-                       ("version", "execution_target", "risk_level", "contract")):
+                       ("version", "plugin_version", "execution_target", "risk_level", "contract")):
                     raise PluginExecutionDenied(
                         "Capability policy changed after human approval."
                     )
@@ -214,7 +214,7 @@ class PluginRuntime:
                 workspace_id, plugin_id, capability_id
             )
             if any(refreshed[key] != policy[key] for key in
-                   ("version", "execution_target", "risk_level", "contract")):
+                   ("version", "plugin_version", "execution_target", "risk_level", "contract")):
                 raise PluginExecutionDenied("Capability policy changed during approval.")
             context = self._context(refreshed, actor, request_id)
 
@@ -230,7 +230,7 @@ class PluginRuntime:
                 workspace_id, plugin_id, capability_id
             )
             if any(final_policy[key] != policy[key] for key in
-                   ("version", "execution_target", "risk_level", "contract")):
+                   ("version", "plugin_version", "execution_target", "risk_level", "contract")):
                 raise PluginExecutionDenied(
                     "Capability policy changed immediately before dispatch."
                 )
