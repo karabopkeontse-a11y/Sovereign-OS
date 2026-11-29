@@ -30,7 +30,11 @@ class MissionRuntimeStoreTests(unittest.TestCase):
                     "SELECT name FROM sqlite_master WHERE type='table'"
                 )
             }
-        self.assertEqual(version, 8)
+        self.assertGreaterEqual(version, 9)
+        with closing(sqlite3.connect(self.db_path)) as db:
+            self.assertIsNotNone(db.execute(
+                "SELECT 1 FROM schema_migrations WHERE version=8"
+            ).fetchone())
         self.assertTrue({
             "plugins", "workspace_metadata", "workspace_plugins",
             "agent_discussions", "agent_collaboration_runs",
