@@ -87,6 +87,28 @@ class PluginLifecycleStore:
                 CREATE INDEX IF NOT EXISTS idx_plugin_permission_scope
                     ON plugin_permission_events(workspace_id, plugin_id, created_at);
             """)
+            # TaskStore creates the default workspaces after its first registry
+            # migration. Backfill metadata idempotently so those workspaces can
+            # install plugins without rewriting existing metadata.
+            existing = db.execute(
+                """SELECT w.id, w.name FROM workspaces w
+                   LEFT JOIN workspace_metadata m ON m.workspace_id=w.id
+                   WHERE m.workspace_id IS NULL"""
+            ).fetchall()
+            stamp = _now()
+            for workspace_id, name in existing:
+                if name in ("General", "SovereignOS"):
+                    kind = "core"
+                elif name in ("Nikolai Creative Studio", "Yard Truths"):
+                    kind = "placeholder"
+                else:
+                    kind = "legacy"
+                db.execute(
+                    """INSERT OR IGNORE INTO workspace_metadata
+                       (workspace_id,kind,status,created_at,updated_at)
+                       VALUES (?,?,'active',?,?)""",
+                    (workspace_id, kind, stamp, stamp),
+                )
 
     def _audit(self, db, workspace_id, plugin_id, event_type, actor, details):
         db.execute(
