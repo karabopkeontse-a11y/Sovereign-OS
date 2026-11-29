@@ -2696,7 +2696,7 @@ class TaskStore:
             ).fetchall()
             for row in rows:
                 item = dict(row)
-                item.update(event_type="tool_run", detail=item.pop("output_summary"), source="tool_run")
+                item.update(event_type="tool_run", detail=item["tool_name"], output_summary=item.pop("output_summary"), source="tool_run")
                 item["from_status"] = None
                 item["to_status"] = item.pop("outcome")
                 item["input_summary"] = item.pop("input_summary")
