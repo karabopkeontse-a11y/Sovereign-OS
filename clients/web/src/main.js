@@ -318,10 +318,42 @@ async function decideApproval(item,approved,button){
  }catch(error){notice("Approval decision failed: "+error.message,"error");setBusy(button,false);}
 }
 let agentTasksLoading=false;
+async function refreshMissionWorkerHealth(){
+ const indicator=el("mission-worker-health");if(!indicator)return;
+ try{
+  const health=await api("/api/v1/mission-worker/health");
+  if(!health.enabled){
+   indicator.className="status-tag status-idle";
+   indicator.textContent="WORKER DISABLED";
+   indicator.title="The local API is available, but its durable mission worker is not enabled in this runtime.";
+   return;
+  }
+  const state=String(health.state||"unknown").toLowerCase();
+  const healthy=["running","healthy"].includes(state);
+  indicator.className="status-tag "+(healthy?"status-safe":"status-warn");
+  indicator.textContent="WORKER "+state.replaceAll("_"," ").toUpperCase();
+  indicator.title=[
+   "Cycles: "+(health.cycles??0),
+   "Claimed: "+(health.claimed??0),
+   "Completed: "+(health.completed??0),
+   "Retryable: "+(health.retryable??0),
+   "Failed: "+(health.failed??0),
+   "Lease losses: "+(health.lease_losses??0),
+   "Heartbeat failures: "+(health.heartbeat_failures??0),
+   health.last_cycle_at?"Last cycle: "+health.last_cycle_at:"",
+   health.last_error?"Last error: "+health.last_error:""
+  ].filter(Boolean).join("\n");
+ }catch(error){
+  indicator.className="status-tag status-warn";
+  indicator.textContent="WORKER STATUS UNAVAILABLE";
+  indicator.title="Could not read mission worker health: "+error.message;
+ }
+}
 async function loadAgentTasks(){
  const list=el("agent-task-list");if(!list||!active||agentTasksLoading)return;
  agentTasksLoading=true;
  try{
+  refreshMissionWorkerHealth();
   const workspacePath="/api/v1/workspaces/"+encodeURIComponent(active);
   const [data,missionData]=await Promise.all([
    api(workspacePath+"/agent/tasks"),
