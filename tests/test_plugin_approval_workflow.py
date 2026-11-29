@@ -169,12 +169,15 @@ class PersistentPluginApprovalTests(unittest.TestCase):
 
     def test_expired_request_cannot_be_approved(self):
         request_id = self.create_pending()
-        with sqlite3.connect(self.db_path) as db:
+        db = sqlite3.connect(self.db_path)
+        try:
             db.execute(
                 "UPDATE plugin_approval_requests SET expires_at=? WHERE id=?",
                 ("2000-01-01T00:00:00+00:00", request_id),
             )
             db.commit()
+        finally:
+            db.close()
         with self.assertRaisesRegex(ValueError, "expired"):
             self.approve(request_id)
         self.assertEqual(
