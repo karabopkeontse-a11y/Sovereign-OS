@@ -74,5 +74,124 @@ class WorkspaceServiceTests(unittest.TestCase):
             self.service.search("not-a-workspace", "anything")
 
 
+    def _create_agent_discussion(self, workspace):
+        store = self.service.tasks
+        agent = store.create_agent_identity(
+            workspace.id, "researcher", "Research Agent",
+            mission="Research and verify information"
+        )
+        discussion = store.create_agent_discussion(
+            workspace.id, "Assignment test discussion",
+            leader_agent_id=agent["id"]
+        )
+        return agent, discussion
+
+    def test_agent_assignments_persist_and_track_progress(self):
+        workspace = self.service.create_workspace("Assignment Alpha")
+        agent, discussion = self._create_agent_discussion(workspace)
+        store = self.service.tasks
+
+        assignment = store.create_agent_assignment(
+            workspace.id, discussion["id"], agent["id"],
+            "Research the requested topic"
+        )
+        self.assertEqual(assignment["status"], "assigned")
+
+        store.update_agent_assignment(
+            workspace.id, assignment["id"], "in_progress"
+        )
+        completed = store.update_agent_assignment(
+            workspace.id, assignment["id"], "completed",
+            result="Research completed and findings reviewed"
+        )
+        self.assertEqual(completed["status"], "completed")
+
+        reopened = WorkspaceService(
+            Path(self.temp.name) / "sovereign.sqlite3"
+        )
+        saved = reopened.tasks.list_agent_assignments(
+            workspace.id, discussion["id"]
+        )
+        self.assertEqual(len(saved), 1)
+        self.assertEqual(saved[0]["id"], assignment["id"])
+        self.assertEqual(saved[0]["result"],
+                         "Research completed and findings reviewed")
+
+    def test_agent_assignments_reject_cross_workspace_access(self):
+        alpha = self.service.create_workspace("Assignment Alpha")
+        beta = self.service.create_workspace("Assignment Beta")
+        alpha_agent, alpha_discussion = self._create_agent_discussion(alpha)
+        beta_agent, _ = self._create_agent_discussion(beta)
+        store = self.service.tasks
+
+        assignment = store.create_agent_assignment(
+            alpha.id, alpha_discussion["id"], alpha_agent["id"],
+            "Private Alpha task"
+        )
+
+        with self.assertRaises(ValueError):
+            store.create_agent_assignment(
+                alpha.id, alpha_discussion["id"], beta_agent["id"],
+                "Cross-workspace task"
+            )
+        with self.assertRaises(ValueError):
+            store.update_agent_assignment(
+                beta.id, assignment["id"], "in_progress"
+            )
+        with self.assertRaises(ValueError):
+            store.list_agent_assignments(
+                beta.id, alpha_discussion["id"]
+            )
+
+    def test_discussion_cannot_complete_with_unfinished_assignments(self):
+        workspace = self.service.create_workspace("Completion Gate")
+        agent, discussion = self._create_agent_discussion(workspace)
+        store = self.service.tasks
+
+        assignment = store.create_agent_assignment(
+            workspace.id, discussion["id"], agent["id"], "Complete the research"
+        )
+
+        with self.assertRaisesRegex(ValueError, "assignments are unfinished"):
+            store.set_agent_discussion_status(
+                workspace.id, discussion["id"], "completed"
+            )
+
+        current = store.get_agent_discussion(workspace.id, discussion["id"])
+        self.assertEqual(current["status"], "open")
+
+        store.update_agent_assignment(
+            workspace.id, assignment["id"], "in_progress"
+        )
+        store.update_agent_assignment(
+            workspace.id, assignment["id"], "completed", "Research verified"
+        )
+
+        completed = store.set_agent_discussion_status(
+            workspace.id, discussion["id"], "completed"
+        )
+        self.assertEqual(completed["status"], "completed")
+
+    def test_completed_agent_assignment_cannot_be_reopened(self):
+        workspace = self.service.create_workspace("Assignment Alpha")
+        agent, discussion = self._create_agent_discussion(workspace)
+        store = self.service.tasks
+        assignment = store.create_agent_assignment(
+            workspace.id, discussion["id"], agent["id"], "Finish task"
+        )
+        store.update_agent_assignment(
+            workspace.id, assignment["id"], "in_progress"
+        )
+        store.update_agent_assignment(
+            workspace.id, assignment["id"], "completed",
+            result="Finished"
+        )
+
+        with self.assertRaises(ValueError):
+            store.update_agent_assignment(
+                workspace.id, assignment["id"], "in_progress"
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
