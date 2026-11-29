@@ -30,7 +30,7 @@ def _reject_secret_fields(value, path="config"):
     if isinstance(value, dict):
         for key, child in value.items():
             normalized = str(key).casefold().replace("-", "_")
-            if normalized in _SECRET_KEYS or any(part in normalized for part in ("password", "secret", "api_key", "access_token")):
+            if normalized in _SECRET_KEYS or any(part in normalized for part in ("password", "secret", "token", "api_key", "apikey", "private_key", "access_key")):
                 raise ValueError(f"{path} must store secret references outside the plugin configuration.")
             _reject_secret_fields(child, f"{path}.{key}")
     elif isinstance(value, list):
