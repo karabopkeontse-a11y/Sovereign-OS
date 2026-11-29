@@ -1,0 +1,179 @@
+"""Fail-closed dispatch boundary for trusted, built-in plugin adapters.
+
+This module never imports or executes code from plugin packages. Operators register
+trusted adapter objects in-process. Every invocation is authorized against the
+workspace lifecycle store immediately before dispatch; elevated-risk calls require
+a trusted approval callback and are re-authorized after approval.
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from types import MappingProxyType
+from typing import Any, Callable, Mapping
+from uuid import uuid4
+
+from .plugin_lifecycle import PluginLifecycleStore, _reject_secret_fields
+
+
+class PluginExecutionDenied(PermissionError):
+    """The invocation failed a runtime policy check."""
+
+
+class PluginApprovalRequired(PluginExecutionDenied):
+    """A trusted approval decision is required before dispatch."""
+
+
+class PluginAdapterUnavailable(PluginExecutionDenied):
+    """No trusted in-process adapter is registered for this capability."""
+
+
+@dataclass(frozen=True)
+class PluginExecutionContext:
+    workspace_id: str
+    plugin_id: str
+    capability_id: str
+    actor: str
+    request_id: str
+    version: str
+    execution_target: str
+    risk_level: str
+    contract: Mapping[str, Any]
+
+
+class PluginAdapter:
+    """Base contract for trusted adapters shipped with SovereignOS."""
+
+    execution_targets = frozenset({"local"})
+
+    def execute(self, context: PluginExecutionContext,
+                payload: Mapping[str, Any]) -> dict[str, Any]:
+        raise NotImplementedError
+
+
+ApprovalChecker = Callable[[PluginExecutionContext, Mapping[str, Any]], bool]
+
+
+class PluginRuntime:
+    """In-process allowlist and policy-enforced adapter dispatcher."""
+
+    def __init__(self, lifecycle: PluginLifecycleStore,
+                 approval_checker: ApprovalChecker | None = None):
+        self.lifecycle = lifecycle
+        self.approval_checker = approval_checker
+        self._adapters: dict[tuple[str, str], PluginAdapter] = {}
+
+    def register_builtin(self, plugin_id: str, capability_id: str,
+                         adapter: PluginAdapter) -> None:
+        """Register trusted application code; manifests cannot register handlers."""
+        if not plugin_id or not capability_id:
+            raise ValueError("Plugin and capability identifiers are required.")
+        if not callable(getattr(adapter, "execute", None)):
+            raise TypeError("A trusted adapter must implement execute().")
+        targets = getattr(adapter, "execution_targets", None)
+        if not isinstance(targets, (set, frozenset, tuple, list)) or not targets:
+            raise ValueError("Adapter must declare supported execution targets.")
+        if not set(targets).issubset({"local", "cloud"}):
+            raise ValueError("Adapter declares an unsupported execution target.")
+        key = (plugin_id, capability_id)
+        if key in self._adapters:
+            raise ValueError("An adapter is already registered for this capability.")
+        self._adapters[key] = adapter
+
+    @staticmethod
+    def _context(policy: dict, actor: str, request_id: str) -> PluginExecutionContext:
+        return PluginExecutionContext(
+            workspace_id=policy["workspace_id"],
+            plugin_id=policy["plugin_id"],
+            capability_id=policy["capability_id"],
+            actor=(actor or "user")[:120],
+            request_id=request_id,
+            version=policy["version"],
+            execution_target=policy["execution_target"],
+            risk_level=policy["risk_level"],
+            contract=MappingProxyType(dict(policy["contract"])),
+        )
+
+    def invoke(self, workspace_id: str, plugin_id: str, capability_id: str,
+               payload: Mapping[str, Any], *, actor: str = "user",
+               request_id: str | None = None) -> dict[str, Any]:
+        if not isinstance(payload, Mapping):
+            raise ValueError("Plugin invocation payload must be an object.")
+        safe_payload = dict(payload)
+        _reject_secret_fields(safe_payload, "invocation payload")
+        encoded = json.dumps(safe_payload, sort_keys=True, allow_nan=False)
+        if len(encoded.encode("utf-8")) > 65536:
+            raise ValueError("Plugin invocation payload exceeds 64 KB.")
+        request_id = (request_id or str(uuid4()))[:80]
+
+        # First gate prevents uninstalled or unauthorized callers from probing adapters.
+        policy = self.lifecycle.authorize_capability(
+            workspace_id, plugin_id, capability_id
+        )
+        adapter_key = f"{plugin_id}:{capability_id}"
+        adapter = self._adapters.get((plugin_id, capability_id))
+        if adapter is None:
+            self.lifecycle.record_runtime_event(
+                workspace_id, plugin_id, "execution_blocked", actor,
+                {"capability_id": capability_id, "request_id": request_id,
+                 "risk_level": policy["risk_level"], "adapter_key": adapter_key},
+            )
+            raise PluginAdapterUnavailable("No trusted adapter is registered.")
+
+        target = policy["execution_target"]
+        supported = set(adapter.execution_targets)
+        if target != "either" and target not in supported:
+            self.lifecycle.record_runtime_event(
+                workspace_id, plugin_id, "execution_blocked", actor,
+                {"capability_id": capability_id, "request_id": request_id,
+                 "risk_level": policy["risk_level"], "adapter_key": adapter_key},
+            )
+            raise PluginExecutionDenied("Adapter does not support the declared execution target.")
+
+        context = self._context(policy, actor, request_id)
+        if policy["risk_level"] != "low":
+            if self.approval_checker is None or not self.approval_checker(context, safe_payload):
+                self.lifecycle.record_runtime_event(
+                    workspace_id, plugin_id, "execution_blocked", actor,
+                    {"capability_id": capability_id, "request_id": request_id,
+                     "risk_level": policy["risk_level"], "adapter_key": adapter_key},
+                )
+                raise PluginApprovalRequired("A trusted approval decision is required.")
+
+            # Approval may take time. Recheck grants and registry state after it returns.
+            refreshed = self.lifecycle.authorize_capability(
+                workspace_id, plugin_id, capability_id
+            )
+            if any(refreshed[key] != policy[key] for key in
+                   ("version", "execution_target", "risk_level", "contract")):
+                raise PluginExecutionDenied("Capability policy changed during approval.")
+            context = self._context(refreshed, actor, request_id)
+
+        self.lifecycle.record_runtime_event(
+            workspace_id, plugin_id, "execution_started", actor,
+            {"capability_id": capability_id, "request_id": request_id,
+             "risk_level": context.risk_level, "adapter_key": adapter_key},
+        )
+        try:
+            result = adapter.execute(context, MappingProxyType(safe_payload))
+            if not isinstance(result, dict):
+                raise TypeError("Adapter result must be an object.")
+            _reject_secret_fields(result, "adapter output")
+            result_json = json.dumps(result, sort_keys=True, allow_nan=False)
+            if len(result_json.encode("utf-8")) > 65536:
+                raise ValueError("Adapter output exceeds 64 KB.")
+        except Exception as exc:
+            self.lifecycle.record_runtime_event(
+                workspace_id, plugin_id, "execution_failed", actor,
+                {"capability_id": capability_id, "request_id": request_id,
+                 "risk_level": context.risk_level, "adapter_key": adapter_key,
+                 "error_type": type(exc).__name__},
+            )
+            raise
+
+        self.lifecycle.record_runtime_event(
+            workspace_id, plugin_id, "execution_completed", actor,
+            {"capability_id": capability_id, "request_id": request_id,
+             "risk_level": context.risk_level, "adapter_key": adapter_key},
+        )
+        return result
