@@ -61,7 +61,7 @@ class PluginLifecycleStore:
             db.close()
 
     def _initialize(self):
-        with self._db() as db
+        with self._db() as db:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS plugin_audit_events (
                     event_id TEXT PRIMARY KEY,
