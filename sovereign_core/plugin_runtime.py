@@ -2,8 +2,8 @@
 
 This module never imports or executes code from plugin packages. Operators register
 trusted adapter objects in-process. Every invocation is authorized against the
-workspace lifecycle store immediately before dispatch; elevated-risk calls require
-a trusted approval callback and are re-authorized after approval.
+workspace lifecycle store immediately before dispatch. Elevated-risk calls use the
+persistent workspace-scoped Approval Centre and consume one approval exactly once.
 """
 from __future__ import annotations
 
@@ -224,6 +224,17 @@ class PluginRuntime:
                 {"capability_id": capability_id, "request_id": request_id,
                  "risk_level": context.risk_level, "adapter_key": adapter_key},
             )
+            # Final server-side authorization gate is deliberately adjacent to
+            # adapter dispatch. This also protects low-risk calls from stale grants.
+            final_policy = self.lifecycle.authorize_capability(
+                workspace_id, plugin_id, capability_id
+            )
+            if any(final_policy[key] != policy[key] for key in
+                   ("version", "execution_target", "risk_level", "contract")):
+                raise PluginExecutionDenied(
+                    "Capability policy changed immediately before dispatch."
+                )
+            context = self._context(final_policy, actor, request_id)
             result = adapter.execute(context, MappingProxyType(safe_payload))
             if not isinstance(result, dict):
                 raise TypeError("Adapter result must be an object.")
