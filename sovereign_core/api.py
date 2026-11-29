@@ -518,7 +518,10 @@ def create_app(
     state = SovereignAPI(db_path or os.getenv("SOVEREIGN_DB_PATH",
                           "sovereign_workspace/sovereign_tasks.sqlite3"), router)
     expected_token = token if token is not None else os.getenv("SOVEREIGN_API_TOKEN", "")
-    mission_runtime = {"worker": None, "thread": None, "stop_event": None}
+    mission_runtime = {
+        "worker": None, "thread": None, "stop_event": None,
+        "plugin_worker": None, "plugin_thread": None,
+    }
 
     @asynccontextmanager
     async def lifespan(app):
@@ -526,6 +529,7 @@ def create_app(
         app.state.mission_worker = None
         if enable_mission_worker:
             from .agent_execution import registered_agent_step_executor
+            from .plugin_runtime import plugin_runtime_invocation_executor
             from .worker import MissionWorkerSupervisor
 
             stop_event = threading.Event()
@@ -540,16 +544,35 @@ def create_app(
                 stop_event=stop_event,
                 payload_kind="registered_agent_step",
             )
+            plugin_executor = plugin_runtime_invocation_executor(state.plugin_runtime)
+            plugin_supervisor = MissionWorkerSupervisor(
+                state.workspaces.tasks,
+                plugin_executor,
+                worker_id="api-plugin-runtime-" + uuid4().hex[:12],
+                poll_interval_seconds=mission_worker_poll_seconds,
+                stop_event=stop_event,
+                payload_kind="plugin_runtime_invocation",
+                retry_base_seconds=0,
+                retry_max_seconds=0,
+            )
             thread = threading.Thread(
                 target=supervisor.run_forever,
                 name="SovereignOS-Mission-Worker",
                 daemon=True,
             )
+            plugin_thread = threading.Thread(
+                target=plugin_supervisor.run_forever,
+                name="SovereignOS-Plugin-Worker",
+                daemon=True,
+            )
             mission_runtime.update(
-                worker=supervisor, thread=thread, stop_event=stop_event
+                worker=supervisor, thread=thread, stop_event=stop_event,
+                plugin_worker=plugin_supervisor, plugin_thread=plugin_thread,
             )
             app.state.mission_worker = supervisor
+            app.state.plugin_mission_worker = plugin_supervisor
             thread.start()
+            plugin_thread.start()
         try:
             yield
         finally:
@@ -559,8 +582,15 @@ def create_app(
                 stop_event.set()
             if thread is not None:
                 thread.join(timeout=15)
-            mission_runtime.update(worker=None, thread=None, stop_event=None)
+            plugin_thread = mission_runtime.get("plugin_thread")
+            if plugin_thread is not None:
+                plugin_thread.join(timeout=15)
+            mission_runtime.update(
+                worker=None, thread=None, stop_event=None,
+                plugin_worker=None, plugin_thread=None,
+            )
             app.state.mission_worker = None
+            app.state.plugin_mission_worker = None
 
     app = FastAPI(title="SovereignOS API", version="1.0.0", lifespan=lifespan)
     origins = [x.strip() for x in os.getenv("SOVEREIGN_API_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080,http://127.0.0.1:8080").split(",") if x.strip()]
@@ -1370,9 +1400,14 @@ def create_app(
     @app.get("/api/v1/mission-worker/health", dependencies=[Depends(authorize)])
     def mission_worker_health():
         worker = mission_runtime.get("worker")
-        if worker is None:
+        plugin_worker = mission_runtime.get("plugin_worker")
+        if worker is None and plugin_worker is None:
             return {"enabled": False, "state": "disabled"}
-        return {"enabled": True, **worker.health()}
+        return {
+            "enabled": True,
+            "agent_worker": worker.health() if worker else {"state": "disabled"},
+            "plugin_worker": plugin_worker.health() if plugin_worker else {"state": "disabled"},
+        }
 
     @app.post(
         "/api/v1/workspaces/{workspace_id}/agent/tasks/{problem_id}/steps/{step_id}/enqueue",
@@ -1697,7 +1732,35 @@ def create_app(
                 workspace_id, approval_id, decision,
                 decided_by="authenticated_api_client", note=payload.note,
             )
+            mission = None
+            if decision == "approved":
+                approved_request = state.workspaces.tasks.get_plugin_approval_request(
+                    workspace_id, approval_id
+                )
+                if approved_request is None:
+                    raise HTTPException(404, "Plugin approval request not found in this workspace.")
+                try:
+                    action_payload = json.loads(approved_request["payload_json"])
+                    if not isinstance(action_payload, dict):
+                        raise ValueError("Approved plugin payload must be an object.")
+                    mission = state.workspaces.tasks.create_mission_job(
+                        workspace_id,
+                        (approved_request["plugin_id"] + ": " + approved_request["capability_id"])[:240],
+                        {
+                            "kind": "plugin_runtime_invocation",
+                            "plugin_id": approved_request["plugin_id"],
+                            "capability_id": approved_request["capability_id"],
+                            "approval_id": approval_id,
+                            "payload": action_payload,
+                        },
+                        idempotency_key="plugin-approval:" + approval_id,
+                        max_attempts=1,
+                    )
+                except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+                    raise HTTPException(409, "Approved plugin action could not be queued safely.") from exc
             return {
+                "mission": mission,
+                "worker_enabled": bool(enable_mission_worker),
                 "decision": {
                     key: record[key] for key in (
                         "id", "workspace_id", "plugin_id", "capability_id",
