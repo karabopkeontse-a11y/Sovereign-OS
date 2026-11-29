@@ -1,4 +1,5 @@
 """Regression tests for workspace-scoped plugin lifecycle and permissions."""
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -128,6 +129,64 @@ class PluginLifecycleTests(unittest.TestCase):
                     }
                 ],
             )
+
+    def test_capability_authorization_is_workspace_scoped_and_revocation_blocks_it(self):
+        self.store.install(self.workspace_a.id, "notes.connector")
+        with self.assertRaises(PermissionError):
+            self.store.authorize_capability(
+                self.workspace_a.id, "notes.connector", "notes.read"
+            )
+        with self.assertRaisesRegex(ValueError, "not installed"):
+            self.store.authorize_capability(
+                self.workspace_b.id, "notes.connector", "notes.read"
+            )
+
+        self.store.set_permission(
+            self.workspace_a.id, "notes.connector", "notes.read", True
+        )
+        self.store.set_enabled(self.workspace_a.id, "notes.connector", True)
+        policy = self.store.authorize_capability(
+            self.workspace_a.id, "notes.connector", "notes.read"
+        )
+        self.assertEqual(policy["workspace_id"], self.workspace_a.id)
+        self.assertEqual(policy["execution_target"], "local")
+        self.assertEqual(policy["risk_level"], "low")
+
+        self.store.set_permission(
+            self.workspace_a.id, "notes.connector", "notes.read", False
+        )
+        with self.assertRaises(PermissionError):
+            self.store.authorize_capability(
+                self.workspace_a.id, "notes.connector", "notes.read"
+            )
+
+    def test_disabled_registry_capability_cannot_be_granted_or_authorized(self):
+        self.store.install(self.workspace_a.id, "notes.connector")
+        with sqlite3.connect(self.db_path) as db:
+            db.execute(
+                "UPDATE plugin_capabilities SET enabled=0 "
+                "WHERE plugin_id=? AND capability_id=?",
+                ("notes.connector", "notes.read"),
+            )
+        with self.assertRaisesRegex(ValueError, "Capability is disabled"):
+            self.store.set_permission(
+                self.workspace_a.id, "notes.connector", "notes.read", True
+            )
+        with self.assertRaises(PermissionError):
+            self.store.authorize_capability(
+                self.workspace_a.id, "notes.connector", "notes.read"
+            )
+
+    def test_unknown_permission_entry_cannot_enable_plugin(self):
+        self.store.install(self.workspace_a.id, "notes.connector")
+        with sqlite3.connect(self.db_path) as db:
+            db.execute(
+                "UPDATE workspace_plugins SET permissions_json=? "
+                "WHERE workspace_id=? AND plugin_id=?",
+                ('{"not.declared":true}', self.workspace_a.id, "notes.connector"),
+            )
+        with self.assertRaisesRegex(ValueError, "enabled declared capability"):
+            self.store.set_enabled(self.workspace_a.id, "notes.connector", True)
 
 
 try:
