@@ -115,6 +115,7 @@ class TaskStore:
             self._migrate_agent_assignments(db)
             self._migrate_agent_collaboration_recovery(db)
             self._migrate_mission_runtime(db)
+            self._migrate_task_timeline(db)
 
     def _migrate_plugin_registry(self, db) -> None:
         """Add the versioned plugin registry without rewriting existing records."""
@@ -2301,15 +2302,21 @@ class TaskStore:
         return [Workspace(**dict(row)) for row in rows]
 
     def create_problem(self, workspace_id: str, title: str, description: str, priority: str = "normal") -> Problem:
-        if not self.get_workspace(workspace_id):
-            raise ValueError("Workspace does not exist")
         now = _now()
         item = Problem(str(uuid4()), workspace_id, title.strip(), description.strip(),
                        "new", priority, now, now)
         if not item.title or not item.description:
             raise ValueError("Problem title and description are required")
         with self._connection() as db:
+            if not db.execute("SELECT 1 FROM workspaces WHERE id=?", (workspace_id,)).fetchone():
+                raise ValueError("Workspace does not exist")
             db.execute("INSERT INTO problems VALUES (?, ?, ?, ?, ?, ?, ?, ?)", tuple(item.__dict__.values()))
+            db.execute(
+                """INSERT INTO task_events
+                   (id, workspace_id, problem_id, event_type, from_status, to_status, detail, created_at)
+                   VALUES (?, ?, ?, 'task_created', NULL, 'new', '', ?)""",
+                (str(uuid4()), workspace_id, item.id, now),
+            )
         return item
 
     def get_problem(self, problem_id: str) -> Problem | None:
@@ -2334,14 +2341,23 @@ class TaskStore:
             "failed": {"diagnosing", "cancelled"},
             "completed": set(), "cancelled": set(),
         }
-        current = self.get_problem(problem_id)
-        if not current:
-            raise ValueError("Problem does not exist")
-        if status not in allowed.get(current.status, set()):
-            raise ValueError(f"Invalid problem transition: {current.status} -> {status}")
+        now = _now()
         with self._connection() as db:
-            db.execute("UPDATE problems SET status=?, updated_at=? WHERE id=?", (status, _now(), problem_id))
-        return self.get_problem(problem_id)
+            current = db.execute("SELECT * FROM problems WHERE id=?", (problem_id,)).fetchone()
+            if not current:
+                raise ValueError("Problem does not exist")
+            previous_status = current["status"]
+            if status not in allowed.get(previous_status, set()):
+                raise ValueError(f"Invalid problem transition: {previous_status} -> {status}")
+            db.execute("UPDATE problems SET status=?, updated_at=? WHERE id=?", (status, now, problem_id))
+            db.execute(
+                """INSERT INTO task_events
+                   (id, workspace_id, problem_id, event_type, from_status, to_status, detail, created_at)
+                   VALUES (?, ?, ?, 'status_changed', ?, ?, '', ?)""",
+                (str(uuid4()), current["workspace_id"], problem_id, previous_status, status, now),
+            )
+            updated = db.execute("SELECT * FROM problems WHERE id=?", (problem_id,)).fetchone()
+        return Problem(**dict(updated))
 
     def add_plan_step(self, problem_id: str, step_number: int, action: str,
                       permission_level: str = PermissionLevel.READ_ONLY.value) -> PlanStep:
@@ -2605,3 +2621,112 @@ class TaskStore:
         if current.status == "running":
             self.set_problem_status(problem_id, "verifying")
         return self.set_problem_status(problem_id, "completed")
+
+
+    def _migrate_task_timeline(self, db) -> None:
+        """Add durable task lifecycle events without duplicating existing activity records."""
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS task_events (
+                id TEXT PRIMARY KEY,
+                workspace_id TEXT NOT NULL,
+                problem_id TEXT NOT NULL,
+                event_type TEXT NOT NULL,
+                from_status TEXT,
+                to_status TEXT,
+                detail TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                FOREIGN KEY(workspace_id) REFERENCES workspaces(id),
+                FOREIGN KEY(problem_id) REFERENCES problems(id)
+            )
+        """)
+        db.execute("""
+            CREATE INDEX IF NOT EXISTS idx_task_events_timeline
+            ON task_events(workspace_id, problem_id, created_at, id)
+        """)
+        version = db.execute(
+            "SELECT COALESCE(MAX(version), 0) FROM schema_migrations"
+        ).fetchone()[0]
+        if version < 9:
+            db.execute(
+                """INSERT INTO schema_migrations(version, name, applied_at)
+                   VALUES (9, 'durable_task_activity_timeline', ?)""",
+                (_now(),),
+            )
+
+    def list_task_activity(self, workspace_id: str, problem_id: str) -> list[dict]:
+        """Return a workspace-isolated chronological view of existing durable task activity."""
+        with self._connection() as db:
+            problem = db.execute(
+                "SELECT id FROM problems WHERE id=? AND workspace_id=?",
+                (problem_id, workspace_id),
+            ).fetchone()
+            if not problem:
+                raise ValueError("Task does not exist in this workspace")
+
+            events = []
+            rows = db.execute(
+                """SELECT id, event_type, from_status, to_status, detail, created_at
+                   FROM task_events WHERE workspace_id=? AND problem_id=?""",
+                (workspace_id, problem_id),
+            ).fetchall()
+            for row in rows:
+                item = dict(row)
+                item["source"] = "task"
+                events.append(item)
+
+            rows = db.execute(
+                """SELECT id, decision, note, created_at
+                   FROM approval_events WHERE workspace_id=? AND problem_id=?""",
+                (workspace_id, problem_id),
+            ).fetchall()
+            for row in rows:
+                item = dict(row)
+                item.update(event_type="approval_" + item.pop("decision"), detail=item.pop("note"), source="approval")
+                item["from_status"] = None
+                item["to_status"] = None
+                events.append(item)
+
+            rows = db.execute(
+                """SELECT tr.id, tr.tool_name, tr.input_summary, tr.output_summary,
+                          tr.outcome, COALESCE(tr.ended_at, tr.started_at) AS created_at
+                   FROM tool_runs tr
+                   JOIN plan_steps ps ON ps.id=tr.step_id
+                   WHERE ps.problem_id=?""",
+                (problem_id,),
+            ).fetchall()
+            for row in rows:
+                item = dict(row)
+                item.update(event_type="tool_run", detail=item.pop("output_summary"), source="tool_run")
+                item["from_status"] = None
+                item["to_status"] = item.pop("outcome")
+                item["input_summary"] = item.pop("input_summary")
+                events.append(item)
+
+            rows = db.execute(
+                """SELECT v.id, v.criterion, v.method, v.passed, v.evidence_reference, v.created_at
+                   FROM verifications v
+                   JOIN plan_steps ps ON ps.id=v.step_id
+                   WHERE ps.problem_id=?""",
+                (problem_id,),
+            ).fetchall()
+            for row in rows:
+                item = dict(row)
+                item.update(event_type="verification", detail=item.pop("criterion"), source="verification")
+                item["from_status"] = None
+                item["to_status"] = "passed" if item.pop("passed") else "failed"
+                events.append(item)
+
+            rows = db.execute(
+                """SELECT id, tool_name, status, evidence_reference, error, updated_at AS created_at
+                   FROM agent_execution_receipts
+                   WHERE workspace_id=? AND problem_id=?""",
+                (workspace_id, problem_id),
+            ).fetchall()
+            for row in rows:
+                item = dict(row)
+                item.update(event_type="agent_execution", detail=item.pop("tool_name"), source="execution_receipt")
+                item["from_status"] = None
+                item["to_status"] = item.pop("status")
+                events.append(item)
+
+        return sorted(events, key=lambda item: (item.get("created_at") or "", item.get("id") or ""))
