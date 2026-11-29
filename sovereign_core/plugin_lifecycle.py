@@ -377,7 +377,7 @@ class PluginLifecycleStore:
                 raise PermissionError("Plugin is not enabled in this workspace.")
 
             plugin = db.execute(
-                "SELECT status FROM plugins WHERE plugin_id=?", (plugin_id,)
+                "SELECT status,version FROM plugins WHERE plugin_id=?", (plugin_id,)
             ).fetchone()
             if not plugin or plugin["status"] == "uninstalled":
                 raise PermissionError("Plugin is not available in the registry.")
@@ -409,6 +409,7 @@ class PluginLifecycleStore:
                 "plugin_id": plugin_id,
                 "capability_id": capability_id,
                 "version": capability["version"],
+                "plugin_version": plugin["version"],
                 "execution_target": capability["execution_target"],
                 "risk_level": capability["risk_level"],
                 "contract": contract,
