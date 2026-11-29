@@ -28,7 +28,7 @@ class CollaborationRecoveryStoreTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def test_schema_v6_is_applied_without_removing_existing_tables(self):
+    def test_latest_schema_is_applied_without_removing_existing_tables(self):
         # sqlite3.Connection.__exit__ commits/rolls back but does not close;
         # explicitly close it so Windows can remove the TemporaryDirectory.
         with closing(sqlite3.connect(self.store.db_path)) as db:
@@ -45,7 +45,7 @@ class CollaborationRecoveryStoreTests(unittest.TestCase):
                     "PRAGMA table_info(agent_collaboration_runs)"
                 )
             }
-        self.assertEqual(version, 6)
+        self.assertEqual(version, 8)
         self.assertIn("request_key", run_columns)
         self.assertTrue({
             "plugins", "workspace_metadata", "workspace_plugins",
