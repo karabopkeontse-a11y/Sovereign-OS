@@ -162,6 +162,32 @@ class PersistentPluginApprovalTests(unittest.TestCase):
                 approval_request_id=request_id,
             )
         self.assertEqual(self.adapter.calls, [])
+        still_approved = self.tasks.list_plugin_approval_requests(
+            self.workspace.id, status="approved"
+        )
+        self.assertEqual(still_approved[0]["id"], request_id)
+
+    def test_revocation_at_final_dispatch_gate_blocks_adapter(self):
+        request_id = self.create_pending()
+        self.approve(request_id)
+        original_record = self.lifecycle.record_runtime_event
+
+        def revoke_after_start(workspace_id, plugin_id, event_type, actor="runtime", details=None):
+            result = original_record(workspace_id, plugin_id, event_type, actor, details)
+            if event_type == "execution_started":
+                self.lifecycle.set_permission(
+                    self.workspace.id, "approval.demo", "demo.publish", False
+                )
+            return result
+
+        self.lifecycle.record_runtime_event = revoke_after_start
+        with self.assertRaises(PermissionError):
+            self.runtime.invoke(
+                self.workspace.id, "approval.demo", "demo.publish",
+                {"title": "Approved launch", "destination": "local-preview"},
+                approval_request_id=request_id,
+            )
+        self.assertEqual(self.adapter.calls, [])
         failed = self.tasks.list_plugin_approval_requests(
             self.workspace.id, status="failed"
         )
