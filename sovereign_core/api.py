@@ -18,6 +18,7 @@ from .workspaces import WorkspaceService
 from .specialists import specialist_for, specialist_prompt
 from .agent_tools import TOOLS as AGENT_TOOLS, execute_workspace_tool, validate_tool_input, verify_workspace_tool, workspace_root
 from .plugin_lifecycle import PluginLifecycleStore
+from .plugin_runtime import PluginRuntime
 
 # Load local provider credentials from the project root without overriding
 # environment variables explicitly supplied by the launching process.
@@ -158,6 +159,7 @@ class SovereignAPI:
         self.workspaces = WorkspaceService(self.db_path)
         self.workspaces.ensure_default_workspaces()
         self.plugins = PluginLifecycleStore(self.db_path)
+        self.plugin_runtime = PluginRuntime(self.plugins, approval_store=self.workspaces.tasks)
         self.router = router
         with sqlite3.connect(self.db_path) as db:
             db.executescript("""
@@ -1611,7 +1613,8 @@ def create_app(
             sql = ("SELECT s.id AS step_id, s.step_number, s.action, s.permission_level, "
                    "s.status AS step_status, p.id AS problem_id, p.title AS task_title, "
                    "p.description AS task_description, p.status AS task_status, "
-                   "p.workspace_id, w.name AS workspace_name, sp.tool_name, sp.input_json "
+                   "p.workspace_id, w.name AS workspace_name, sp.tool_name, sp.input_json, "
+                   "p.created_at AS created_at "
                    "FROM plan_steps s JOIN problems p ON p.id=s.problem_id "
                    "JOIN workspaces w ON w.id=p.workspace_id "
                    "LEFT JOIN agent_step_specs sp ON sp.step_id=s.id "
@@ -1629,6 +1632,7 @@ def create_app(
             items = []
             for row in rows:
                 item = dict(row)
+                item["approval_type"] = "agent_step"
                 raw_arguments = item.pop("input_json", None)
                 details = {}
                 if raw_arguments:
@@ -1643,10 +1647,65 @@ def create_app(
                         details = {"path": arguments.get("path", "")}
                 item["requested_details"] = details
                 items.append(item)
+
+            for request in state.workspaces.tasks.list_plugin_approval_requests(
+                workspace_id, status="pending"
+            ):
+                try:
+                    details = json.loads(request["payload_json"])
+                except (TypeError, ValueError):
+                    details = {}
+                items.append({
+                    "approval_type": "plugin_runtime",
+                    "approval_id": request["id"],
+                    "workspace_id": request["workspace_id"],
+                    "workspace_name": request["workspace_name"],
+                    "plugin_id": request["plugin_id"],
+                    "plugin_name": request["plugin_name"],
+                    "capability_id": request["capability_id"],
+                    "task_title": request["plugin_name"],
+                    "task_description": request["request_summary"],
+                    "action": request["capability_id"],
+                    "permission_level": request["risk_level"],
+                    "risk_level": request["risk_level"],
+                    "step_number": "Plugin",
+                    "created_at": request["created_at"],
+                    "expires_at": request["expires_at"],
+                    "requested_details": details,
+                })
+            items.sort(key=lambda item: item.get("created_at", ""))
             return {"approvals": items,
                     "note": "Approval decisions are persisted. Approval does not itself execute an action."}
         finally:
             db.close()
+
+    @app.post(
+        "/api/v1/workspaces/{workspace_id}/plugins/approvals/{approval_id}/decision",
+        dependencies=[Depends(authorize)],
+    )
+    def decide_plugin_approval(
+        workspace_id: str, approval_id: str, payload: AgentDecisionInput
+    ):
+        try:
+            state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        decision = "approved" if payload.approved else "rejected"
+        try:
+            record = state.workspaces.tasks.decide_plugin_approval_request(
+                workspace_id, approval_id, decision,
+                decided_by="authenticated_api_client", note=payload.note,
+            )
+            return {
+                "decision": record,
+                "execution_started": False,
+                "note": "The approval decision is saved. Plugin execution requires a separate, one-time runtime dispatch.",
+            }
+        except ValueError as exc:
+            message = str(exc)
+            status = 404 if "not found" in message.lower() else 409
+            raise HTTPException(status, message) from exc
+
     @app.get("/api/v1/plugins", dependencies=[Depends(authorize)])
     def list_plugin_registry():
         return {"plugins": state.plugins.list_registry(),
