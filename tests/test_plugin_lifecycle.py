@@ -162,6 +162,10 @@ class PluginLifecycleTests(unittest.TestCase):
 
     def test_disabled_registry_capability_cannot_be_granted_or_authorized(self):
         self.store.install(self.workspace_a.id, "notes.connector")
+        self.store.set_permission(
+            self.workspace_a.id, "notes.connector", "notes.read", True
+        )
+        self.store.set_enabled(self.workspace_a.id, "notes.connector", True)
         with sqlite3.connect(self.db_path) as db:
             db.execute(
                 "UPDATE plugin_capabilities SET enabled=0 "
