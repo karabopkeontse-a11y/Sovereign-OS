@@ -166,12 +166,16 @@ class PluginLifecycleTests(unittest.TestCase):
             self.workspace_a.id, "notes.connector", "notes.read", True
         )
         self.store.set_enabled(self.workspace_a.id, "notes.connector", True)
-        with sqlite3.connect(self.db_path) as db:
+        db = sqlite3.connect(self.db_path)
+        try:
             db.execute(
                 "UPDATE plugin_capabilities SET enabled=0 "
                 "WHERE plugin_id=? AND capability_id=?",
                 ("notes.connector", "notes.read"),
             )
+            db.commit()
+        finally:
+            db.close()
         with self.assertRaisesRegex(ValueError, "Capability is disabled"):
             self.store.set_permission(
                 self.workspace_a.id, "notes.connector", "notes.read", True
@@ -183,12 +187,16 @@ class PluginLifecycleTests(unittest.TestCase):
 
     def test_unknown_permission_entry_cannot_enable_plugin(self):
         self.store.install(self.workspace_a.id, "notes.connector")
-        with sqlite3.connect(self.db_path) as db:
+        db = sqlite3.connect(self.db_path)
+        try:
             db.execute(
                 "UPDATE workspace_plugins SET permissions_json=? "
                 "WHERE workspace_id=? AND plugin_id=?",
                 ('{"not.declared":true}', self.workspace_a.id, "notes.connector"),
             )
+            db.commit()
+        finally:
+            db.close()
         with self.assertRaisesRegex(ValueError, "enabled declared capability"):
             self.store.set_enabled(self.workspace_a.id, "notes.connector", True)
 
