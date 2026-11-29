@@ -347,6 +347,30 @@ async function loadAgentTasks(){
     item.append(action,meta);steps.append(item);
    });
    card.append(heading,status,description,steps);
+   const activity=entry.activity||[];
+   if(activity.length){
+    const activitySection=document.createElement("section");activitySection.className="agent-activity";
+    const activityHeading=document.createElement("h4");activityHeading.textContent="Task activity";
+    const activityList=document.createElement("ol");activityList.className="agent-activity-list";
+    activity.slice(-8).forEach(event=>{
+     const item=document.createElement("li");
+     const label=document.createElement("strong");
+     let summary=event.event_type.replaceAll("_"," ");
+     if(event.event_type==="task_created")summary="Task created";
+     else if(event.event_type==="status_changed")summary="Status: "+(event.from_status||"unknown")+" → "+(event.to_status||"unknown");
+     else if(event.source==="approval")summary="Approval decision: "+event.event_type.replace("approval_","");
+     else if(event.event_type==="tool_run")summary="Tool run: "+(event.detail||"tool")+" · "+(event.to_status||"");
+     else if(event.event_type==="verification")summary="Verification: "+(event.detail||"criterion")+" · "+(event.to_status||"");
+     else if(event.event_type==="agent_execution")summary="Agent execution: "+(event.detail||"tool")+" · "+(event.to_status||"");
+     label.textContent=summary;
+     const meta=document.createElement("small");
+     const when=event.created_at?new Date(event.created_at).toLocaleString():"";
+     const detail=event.detail&&event.source!=="task"&&event.source!=="tool_run"&&event.source!=="verification"&&event.source!=="execution_receipt"?" · "+event.detail:"";
+     meta.textContent=when+detail;
+     item.append(label,meta);activityList.append(item);
+    });
+    activitySection.append(activityHeading,activityList);card.append(activitySection);
+   }
    const nextStep=entry.steps.find((step,index)=>{
     if(entry.steps.slice(0,index).some(previous=>previous.status!=="verified"))return false;
     const spec=specs.find(value=>value.step_id===step.id);
