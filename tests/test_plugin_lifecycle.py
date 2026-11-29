@@ -104,6 +104,31 @@ class PluginLifecycleTests(unittest.TestCase):
         self.assertEqual(plugin["status"], "registered")
         self.assertEqual(len(plugin["capabilities"]), 2)
 
+    def test_registration_rejects_secrets_in_manifest_and_capability_contract(self):
+        with self.assertRaisesRegex(ValueError, "secret references"):
+            self.store.register(
+                plugin_id="manifest.secret",
+                name="Unsafe Manifest",
+                version="1.0.0",
+                source_type="local",
+                capabilities=[],
+                manifest={"settings": {"client_secret": "must-not-persist"}},
+            )
+
+        with self.assertRaisesRegex(ValueError, "secret references"):
+            self.store.register(
+                plugin_id="contract.secret",
+                name="Unsafe Contract",
+                version="1.0.0",
+                source_type="local",
+                capabilities=[
+                    {
+                        "capability_id": "records.read",
+                        "contract": {"headers": {"access_token": "must-not-persist"}},
+                    }
+                ],
+            )
+
 
 try:
     from fastapi.testclient import TestClient
