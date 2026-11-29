@@ -15,6 +15,7 @@ from dotenv import load_dotenv
 from .workspaces import WorkspaceService
 from .specialists import specialist_for, specialist_prompt
 from .agent_tools import TOOLS as AGENT_TOOLS, execute_workspace_tool, validate_tool_input, verify_workspace_tool, workspace_root
+from .plugin_lifecycle import PluginLifecycleStore
 
 # Load local provider credentials from the project root without overriding
 # environment variables explicitly supplied by the launching process.
@@ -53,6 +54,29 @@ class GroupChatInput(BaseModel):
     conversation_id: str | None = None
     specialist_ids: list[str] = Field(min_length=2, max_length=4)
 
+class PluginRegisterInput(BaseModel):
+    plugin_id: str = Field(min_length=2, max_length=80)
+    name: str = Field(min_length=1, max_length=120)
+    version: str = Field(min_length=1, max_length=64)
+    source_type: str = Field(min_length=1, max_length=20)
+    source_uri: str | None = Field(default=None, max_length=2048)
+    capabilities: list[dict] = Field(default_factory=list, max_length=32)
+    manifest: dict = Field(default_factory=dict)
+
+
+class PluginInstallInput(BaseModel):
+    config: dict = Field(default_factory=dict)
+
+
+class PluginConfigInput(BaseModel):
+    config: dict
+
+
+class PluginPermissionInput(BaseModel):
+    granted: bool
+    note: str = Field(default="", max_length=500)
+
+
 class AgentPlanInput(BaseModel):
     goal: str = Field(min_length=10, max_length=4000)
     allow_cloud_processing: bool = False
@@ -77,6 +101,7 @@ class SovereignAPI:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.workspaces = WorkspaceService(self.db_path)
         self.workspaces.ensure_default_workspaces()
+        self.plugins = PluginLifecycleStore(self.db_path)
         self.router = router
         with sqlite3.connect(self.db_path) as db:
             db.executescript("""
@@ -388,7 +413,7 @@ def create_app(db_path=None, router=None, token=None):
     origins = [x.strip() for x in os.getenv("SOVEREIGN_API_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080,http://127.0.0.1:8080").split(",") if x.strip()]
     if origins:
         app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=False,
-                           allow_methods=["GET", "POST"], allow_headers=["Authorization", "Content-Type", "X-Sovereign-Language", "X-Sovereign-Cloud-Consent"])
+                           allow_methods=["GET", "POST", "PUT"], allow_headers=["Authorization", "Content-Type", "X-Sovereign-Language", "X-Sovereign-Cloud-Consent"])
     def authorize(authorization: str | None = Header(default=None)):
         if not expected_token:
             raise HTTPException(503, "API locked: configure SOVEREIGN_API_TOKEN")
@@ -1200,6 +1225,97 @@ def create_app(db_path=None, router=None, token=None):
                     "note": "Approval decisions are persisted. Approval does not itself execute an action."}
         finally:
             db.close()
+    @app.get("/api/v1/plugins", dependencies=[Depends(authorize)])
+    def list_plugin_registry():
+        return {"plugins": state.plugins.list_registry(),
+                "note": "Registry entries are metadata only; no plugin code is executed."}
+
+    @app.post("/api/v1/plugins/register", dependencies=[Depends(authorize)])
+    def register_plugin(payload: PluginRegisterInput):
+        try:
+            plugin = state.plugins.register(
+                plugin_id=payload.plugin_id, name=payload.name, version=payload.version,
+                source_type=payload.source_type, source_uri=payload.source_uri,
+                capabilities=payload.capabilities, manifest=payload.manifest,
+            )
+            return {"plugin": plugin, "runtime_available": False}
+        except ValueError as exc:
+            raise HTTPException(409, str(exc))
+
+    @app.get("/api/v1/workspaces/{workspace_id}/plugins", dependencies=[Depends(authorize)])
+    def list_workspace_plugins(workspace_id: str):
+        try:
+            state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        return {"plugins": state.plugins.list_workspace_plugins(workspace_id)}
+
+    @app.post("/api/v1/workspaces/{workspace_id}/plugins/{plugin_id}/install", dependencies=[Depends(authorize)])
+    def install_workspace_plugin(workspace_id: str, plugin_id: str, payload: PluginInstallInput):
+        try:
+            state.workspaces.get_workspace(workspace_id)
+            return {"installation": state.plugins.install(workspace_id, plugin_id, config=payload.config)}
+        except ValueError as exc:
+            status = 404 if "Workspace" in str(exc) or "registered" in str(exc) else 409
+            raise HTTPException(status, str(exc))
+
+    @app.put("/api/v1/workspaces/{workspace_id}/plugins/{plugin_id}/config", dependencies=[Depends(authorize)])
+    def update_workspace_plugin_config(workspace_id: str, plugin_id: str, payload: PluginConfigInput):
+        try:
+            state.workspaces.get_workspace(workspace_id)
+            return state.plugins.update_config(workspace_id, plugin_id, payload.config)
+        except ValueError as exc:
+            status = 404 if "Workspace" in str(exc) else 409
+            raise HTTPException(status, str(exc))
+
+    @app.put("/api/v1/workspaces/{workspace_id}/plugins/{plugin_id}/permissions/{capability_id}", dependencies=[Depends(authorize)])
+    def set_workspace_plugin_permission(workspace_id: str, plugin_id: str,
+                                        capability_id: str, payload: PluginPermissionInput):
+        try:
+            state.workspaces.get_workspace(workspace_id)
+            return state.plugins.set_permission(
+                workspace_id, plugin_id, capability_id, payload.granted, payload.note)
+        except ValueError as exc:
+            status = 404 if "Workspace" in str(exc) else 409
+            raise HTTPException(status, str(exc))
+
+    @app.post("/api/v1/workspaces/{workspace_id}/plugins/{plugin_id}/enable", dependencies=[Depends(authorize)])
+    def enable_workspace_plugin(workspace_id: str, plugin_id: str):
+        try:
+            state.workspaces.get_workspace(workspace_id)
+            return {"installation": state.plugins.set_enabled(workspace_id, plugin_id, True)}
+        except ValueError as exc:
+            status = 404 if "Workspace" in str(exc) else 409
+            raise HTTPException(status, str(exc))
+
+    @app.post("/api/v1/workspaces/{workspace_id}/plugins/{plugin_id}/disable", dependencies=[Depends(authorize)])
+    def disable_workspace_plugin(workspace_id: str, plugin_id: str):
+        try:
+            state.workspaces.get_workspace(workspace_id)
+            return {"installation": state.plugins.set_enabled(workspace_id, plugin_id, False)}
+        except ValueError as exc:
+            status = 404 if "Workspace" in str(exc) else 409
+            raise HTTPException(status, str(exc))
+
+    @app.post("/api/v1/workspaces/{workspace_id}/plugins/{plugin_id}/uninstall", dependencies=[Depends(authorize)])
+    def uninstall_workspace_plugin(workspace_id: str, plugin_id: str):
+        try:
+            state.workspaces.get_workspace(workspace_id)
+            return state.plugins.uninstall(workspace_id, plugin_id)
+        except ValueError as exc:
+            status = 404 if "Workspace" in str(exc) else 409
+            raise HTTPException(status, str(exc))
+
+    @app.get("/api/v1/workspaces/{workspace_id}/plugins/{plugin_id}/audit", dependencies=[Depends(authorize)])
+    def workspace_plugin_audit(workspace_id: str, plugin_id: str):
+        try:
+            state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        if not state.plugins.get_workspace_plugin(workspace_id, plugin_id):
+            raise HTTPException(404, "Plugin is not installed in this workspace.")
+        return {"events": state.plugins.audit(workspace_id, plugin_id)}
+
     @app.post("/api/v1/iot/commands", dependencies=[Depends(authorize)])
     def iot_command(payload: CommandInput):
         raise HTTPException(403, "Physical commands disabled until a trusted gateway, device identity and human approval are configured.")
