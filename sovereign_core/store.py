@@ -2864,8 +2864,10 @@ class TaskStore:
             cursor = db.execute(
                 """UPDATE plugin_approval_requests
                    SET status=?, error_type=?, completed_at=?, updated_at=?
-                   WHERE id=? AND workspace_id=? AND status='executing'""",
-                (status, (error_type or "")[:120], stamp, stamp, request_id, workspace_id),
+                   WHERE id=? AND workspace_id=?
+                     AND (status='executing' OR (status='approved' AND ?='failed'))""",
+                (status, (error_type or "")[:120], stamp, stamp,
+                 request_id, workspace_id, status),
             )
             if cursor.rowcount != 1:
                 raise ValueError("Plugin approval request is not executing.")
