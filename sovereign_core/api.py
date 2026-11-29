@@ -1662,6 +1662,7 @@ def create_app(
                     "workspace_name": request["workspace_name"],
                     "plugin_id": request["plugin_id"],
                     "plugin_name": request["plugin_name"],
+                    "plugin_version": request["plugin_version"],
                     "capability_id": request["capability_id"],
                     "task_title": request["plugin_name"],
                     "task_description": request["request_summary"],
