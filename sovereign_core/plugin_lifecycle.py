@@ -316,11 +316,13 @@ class PluginLifecycleStore:
             if not installation:
                 raise ValueError("Plugin is not installed in this workspace.")
             capability = db.execute(
-                "SELECT 1 FROM plugin_capabilities WHERE plugin_id=? AND capability_id=?",
+                "SELECT enabled FROM plugin_capabilities WHERE plugin_id=? AND capability_id=?",
                 (plugin_id, capability_id),
             ).fetchone()
             if not capability:
                 raise ValueError("Capability is not declared by this plugin.")
+            if granted and not capability["enabled"]:
+                raise ValueError("Capability is disabled in the plugin registry.")
             try:
                 permissions = json.loads(installation["permissions_json"] or "{}")
             except (TypeError, ValueError):
@@ -338,7 +340,13 @@ class PluginLifecycleStore:
             self._audit(db, workspace_id, plugin_id,
                         "permission_granted" if granted else "permission_revoked",
                         actor, {"capability_id": capability_id})
-            if not any(value is True for value in permissions.values()):
+            enabled_capabilities = {
+                item["capability_id"] for item in db.execute(
+                    "SELECT capability_id FROM plugin_capabilities WHERE plugin_id=? AND enabled=1",
+                    (plugin_id,),
+                ).fetchall()
+            }
+            if not any(permissions.get(item) is True for item in enabled_capabilities):
                 db.execute(
                     "UPDATE workspace_plugins SET status='disabled',updated_at=? WHERE workspace_id=? AND plugin_id=?",
                     (_now(), workspace_id, plugin_id),
@@ -346,6 +354,65 @@ class PluginLifecycleStore:
                 self._audit(db, workspace_id, plugin_id, "disabled", actor,
                             {"reason": "last_capability_permission_revoked"})
         return {"capability_id": capability_id, "granted": granted}
+
+    def authorize_capability(self, workspace_id: str, plugin_id: str,
+                             capability_id: str) -> dict:
+        """Fail-closed policy check for a future plugin runtime adapter."""
+        with self._db() as db:
+            workspace = db.execute(
+                "SELECT status FROM workspace_metadata WHERE workspace_id=?",
+                (workspace_id,),
+            ).fetchone()
+            if not workspace or workspace["status"] != "active":
+                raise PermissionError("Workspace is not active.")
+
+            installation = db.execute(
+                "SELECT status,permissions_json FROM workspace_plugins "
+                "WHERE workspace_id=? AND plugin_id=?",
+                (workspace_id, plugin_id),
+            ).fetchone()
+            if not installation:
+                raise ValueError("Plugin is not installed in this workspace.")
+            if installation["status"] != "enabled":
+                raise PermissionError("Plugin is not enabled in this workspace.")
+
+            plugin = db.execute(
+                "SELECT status FROM plugins WHERE plugin_id=?", (plugin_id,)
+            ).fetchone()
+            if not plugin or plugin["status"] == "uninstalled":
+                raise PermissionError("Plugin is not available in the registry.")
+
+            capability = db.execute(
+                """SELECT capability_id,version,contract_json,execution_target,risk_level,enabled
+                   FROM plugin_capabilities WHERE plugin_id=? AND capability_id=?""",
+                (plugin_id, capability_id),
+            ).fetchone()
+            if not capability or not capability["enabled"]:
+                raise PermissionError("Capability is not enabled in the plugin registry.")
+
+            try:
+                permissions = json.loads(installation["permissions_json"] or "{}")
+            except (TypeError, ValueError):
+                permissions = {}
+            if not isinstance(permissions, dict) or permissions.get(capability_id) is not True:
+                raise PermissionError("Workspace capability permission has not been granted.")
+
+            try:
+                contract = json.loads(capability["contract_json"] or "{}")
+            except (TypeError, ValueError):
+                raise PermissionError("Capability contract is invalid.")
+            if not isinstance(contract, dict):
+                raise PermissionError("Capability contract is invalid.")
+
+            return {
+                "workspace_id": workspace_id,
+                "plugin_id": plugin_id,
+                "capability_id": capability_id,
+                "version": capability["version"],
+                "execution_target": capability["execution_target"],
+                "risk_level": capability["risk_level"],
+                "contract": contract,
+            }
 
     def set_enabled(self, workspace_id: str, plugin_id: str, enabled: bool,
                     actor: str = "user") -> dict:
@@ -366,8 +433,14 @@ class PluginLifecycleStore:
                     permissions = json.loads(row["permissions_json"] or "{}")
                 except (TypeError, ValueError):
                     permissions = {}
-                if not any(value is True for value in permissions.values()):
-                    raise ValueError("Grant at least one declared capability before enabling this plugin.")
+                enabled_capabilities = {
+                    item["capability_id"] for item in db.execute(
+                        "SELECT capability_id FROM plugin_capabilities WHERE plugin_id=? AND enabled=1",
+                        (plugin_id,),
+                    ).fetchall()
+                }
+                if not any(permissions.get(item) is True for item in enabled_capabilities):
+                    raise ValueError("Grant at least one enabled declared capability before enabling this plugin.")
             status = "enabled" if enabled else "disabled"
             db.execute(
                 "UPDATE workspace_plugins SET status=?,updated_at=? WHERE workspace_id=? AND plugin_id=?",
