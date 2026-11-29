@@ -266,3 +266,63 @@ class PluginRuntime:
              "risk_level": context.risk_level, "adapter_key": adapter_key},
         )
         return result
+
+def plugin_runtime_invocation_executor(runtime: PluginRuntime):
+    """Build a durable mission executor for one approved plugin invocation.
+
+    The queue payload contains only the exact approved action and its approval ID.
+    Any dispatch failure is terminal: the approval is one-time and the worker must
+    never blindly retry a potentially side-effecting plugin action.
+    """
+    from .worker import MissionExecutionError
+
+    if not isinstance(runtime, PluginRuntime):
+        raise TypeError("A configured PluginRuntime instance is required.")
+
+    def execute(job: dict, context) -> dict:
+        payload = job.get("payload")
+        if not isinstance(payload, dict) or payload.get("kind") != "plugin_runtime_invocation":
+            raise MissionExecutionError(
+                "Unsupported plugin mission payload kind.", retryable=False
+            )
+        plugin_id = payload.get("plugin_id")
+        capability_id = payload.get("capability_id")
+        approval_id = payload.get("approval_id")
+        action_payload = payload.get("payload")
+        if not all(isinstance(value, str) and value.strip() for value in (
+            plugin_id, capability_id, approval_id
+        )) or not isinstance(action_payload, dict):
+            raise MissionExecutionError(
+                "Plugin mission is missing its approved action identity.", retryable=False
+            )
+
+        context.check_cancelled()
+        try:
+            result = runtime.invoke(
+                context.workspace_id,
+                plugin_id.strip(),
+                capability_id.strip(),
+                action_payload,
+                actor="durable_mission_worker",
+                request_id=context.mission_id,
+                approval_request_id=approval_id.strip(),
+            )
+        except Exception as exc:
+            # The approval is claimed before adapter dispatch. A retry could repeat
+            # an external side effect if the worker lost its lease mid-call.
+            raise MissionExecutionError(
+                "Plugin invocation stopped safely (" + type(exc).__name__ + ").",
+                retryable=False,
+            ) from exc
+
+        context.check_cancelled()
+        return {
+            "kind": "plugin_runtime_invocation",
+            "plugin_id": plugin_id,
+            "capability_id": capability_id,
+            "approval_id": approval_id,
+            "result": result,
+        }
+
+    return execute
+
