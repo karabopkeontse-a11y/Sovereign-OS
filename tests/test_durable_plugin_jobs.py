@@ -1,5 +1,6 @@
 """Durable mission-queue integration for approved plugin invocations."""
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -161,6 +162,33 @@ class DurablePluginJobTests(unittest.TestCase):
                 approval_request_id=approval_id,
                 cancellation_check=cancel_after_adapter_starts,
             )
+        self.assertEqual(len(adapter.calls), 1)
+        self.assertEqual(
+            self.store.get_plugin_approval_request(self.workspace.id, approval_id)["status"],
+            "failed",
+        )
+
+    def test_cooperative_deadline_fails_one_time_job_without_retry(self):
+        approval_id, _, mission = self.create_approved_job()
+        self.runtime = PluginRuntime(
+            self.lifecycle, approval_store=self.store,
+            execution_timeout_seconds=1,
+        )
+
+        class SlowCooperativeAdapter(RecordingPluginAdapter):
+            def execute(inner_self, context, payload):
+                inner_self.calls.append((context, dict(payload)))
+                time.sleep(1.05)
+                context.check_cancelled()
+                return {"accepted": True}
+
+        adapter = SlowCooperativeAdapter()
+        self.runtime.register_builtin("jobs.demo", "demo.publish", adapter)
+        self.worker().run_once()
+
+        failed = self.store.get_mission_job(self.workspace.id, mission["id"])
+        self.assertEqual(failed["status"], "failed")
+        self.assertEqual(failed["attempts"], 1)
         self.assertEqual(len(adapter.calls), 1)
         self.assertEqual(
             self.store.get_plugin_approval_request(self.workspace.id, approval_id)["status"],
