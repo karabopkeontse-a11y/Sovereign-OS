@@ -149,7 +149,7 @@ class PersistentPluginApprovalTests(unittest.TestCase):
             )
         self.assertEqual(self.adapter.calls, [])
 
-    def test_revocation_after_approval_blocks_dispatch_and_consumes_request(self):
+    def test_revocation_after_approval_blocks_dispatch_and_fails_request(self):
         request_id = self.create_pending()
         self.approve(request_id)
         self.lifecycle.set_permission(
@@ -162,10 +162,11 @@ class PersistentPluginApprovalTests(unittest.TestCase):
                 approval_request_id=request_id,
             )
         self.assertEqual(self.adapter.calls, [])
-        still_approved = self.tasks.list_plugin_approval_requests(
-            self.workspace.id, status="approved"
+        failed = self.tasks.list_plugin_approval_requests(
+            self.workspace.id, status="failed"
         )
-        self.assertEqual(still_approved[0]["id"], request_id)
+        self.assertEqual(failed[0]["id"], request_id)
+        self.assertEqual(failed[0]["error_type"], "PermissionError")
 
     def test_revocation_at_final_dispatch_gate_blocks_adapter(self):
         request_id = self.create_pending()
@@ -317,6 +318,10 @@ class PluginApprovalCentreAPITests(unittest.TestCase):
         )
         self.assertEqual(decision.status_code, 200, decision.text)
         self.assertFalse(decision.json()["execution_started"])
+        queued_mission = decision.json()["mission"]
+        self.assertEqual(queued_mission["status"], "queued")
+        self.assertEqual(queued_mission["payload"]["kind"], "plugin_runtime_invocation")
+        self.assertEqual(queued_mission["payload"]["approval_id"], request_id)
         self.assertEqual(self.adapter.calls, [])
         remaining = self.client.get(
             "/api/v1/approvals?workspace_id="+self.workspace.id,

@@ -2748,6 +2748,17 @@ class TaskStore:
             rows = db.execute(sql, params).fetchall()
         return [dict(row) for row in rows]
 
+    def get_plugin_approval_request(
+        self, workspace_id: str, request_id: str,
+    ) -> dict | None:
+        """Fetch one approval request without crossing workspace boundaries."""
+        with self._connection() as db:
+            row = db.execute(
+                "SELECT * FROM plugin_approval_requests WHERE id=? AND workspace_id=?",
+                (request_id, workspace_id),
+            ).fetchone()
+        return dict(row) if row else None
+
     def decide_plugin_approval_request(
         self, workspace_id: str, request_id: str, decision: str,
         decided_by: str, note: str = "",
@@ -2853,8 +2864,10 @@ class TaskStore:
             cursor = db.execute(
                 """UPDATE plugin_approval_requests
                    SET status=?, error_type=?, completed_at=?, updated_at=?
-                   WHERE id=? AND workspace_id=? AND status='executing'""",
-                (status, (error_type or "")[:120], stamp, stamp, request_id, workspace_id),
+                   WHERE id=? AND workspace_id=?
+                     AND (status='executing' OR (status='approved' AND ?='failed'))""",
+                (status, (error_type or "")[:120], stamp, stamp,
+                 request_id, workspace_id, status),
             )
             if cursor.rowcount != 1:
                 raise ValueError("Plugin approval request is not executing.")
