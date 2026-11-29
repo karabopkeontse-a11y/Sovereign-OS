@@ -317,6 +317,10 @@ class PluginApprovalCentreAPITests(unittest.TestCase):
         )
         self.assertEqual(decision.status_code, 200, decision.text)
         self.assertFalse(decision.json()["execution_started"])
+        queued_mission = decision.json()["mission"]
+        self.assertEqual(queued_mission["status"], "queued")
+        self.assertEqual(queued_mission["payload"]["kind"], "plugin_runtime_invocation")
+        self.assertEqual(queued_mission["payload"]["approval_id"], request_id)
         self.assertEqual(self.adapter.calls, [])
         remaining = self.client.get(
             "/api/v1/approvals?workspace_id="+self.workspace.id,
