@@ -29,6 +29,13 @@ jobs:
         run: npm test
       - name: Build production frontend
         run: npm run build
+      - name: Publish testable web UI
+        uses: actions/upload-artifact@v4
+        with:
+          name: sovereignos-web-preview
+          path: clients/web/dist/
+          if-no-files-found: error
+          retention-days: 14
 
   api-tests:
     name: API and workspace regression tests
@@ -54,7 +61,6 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
       - name: Set up Python
-        uses: actions/setup-python@v5
         with:
           python-version: "3.11"
       - name: Compile desktop application
