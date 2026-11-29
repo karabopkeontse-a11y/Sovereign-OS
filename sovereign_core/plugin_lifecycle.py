@@ -479,3 +479,27 @@ class PluginLifecycleStore:
             item["details"] = json.loads(item.pop("details_json"))
             result.append(item)
         return result
+
+
+    def record_runtime_event(self, workspace_id: str, plugin_id: str,
+                             event_type: str, actor: str = "runtime",
+                             details: dict | None = None) -> None:
+        """Append a redacted runtime audit event; never persist payloads or outputs."""
+        allowed_events = {
+            "execution_started", "execution_completed", "execution_failed",
+            "execution_blocked",
+        }
+        allowed_detail_keys = {
+            "capability_id", "request_id", "risk_level", "adapter_key", "error_type",
+        }
+        if event_type not in allowed_events:
+            raise ValueError("Unsupported runtime audit event.")
+        safe_details = details or {}
+        if not isinstance(safe_details, dict) or not set(safe_details).issubset(allowed_detail_keys):
+            raise ValueError("Runtime audit details contain unsupported fields.")
+        if any(not isinstance(value, (str, int, float, bool, type(None)))
+               for value in safe_details.values()):
+            raise ValueError("Runtime audit details must be scalar metadata.")
+        with self._db() as db:
+            self._audit(db, workspace_id, plugin_id, event_type,
+                        (actor or "runtime")[:120], safe_details)
