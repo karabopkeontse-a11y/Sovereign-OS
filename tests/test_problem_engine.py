@@ -50,5 +50,39 @@ class ProblemEngineTests(unittest.TestCase):
             self.store.set_problem_status(problem.id, "completed")
 
 
+    def test_task_activity_records_creation_and_status_transitions(self):
+        problem = self.engine.intake(self.ncs.id, "Timeline", "Track task lifecycle")
+        created = self.store.list_task_activity(self.ncs.id, problem.id)
+        self.assertEqual(len(created), 1)
+        self.assertEqual(created[0]["event_type"], "task_created")
+        self.assertEqual(created[0]["to_status"], "new")
+
+        self.store.set_problem_status(problem.id, "diagnosing")
+        activity = self.store.list_task_activity(self.ncs.id, problem.id)
+        self.assertEqual([event["event_type"] for event in activity],
+                         ["task_created", "status_changed"])
+        self.assertEqual(activity[-1]["from_status"], "new")
+        self.assertEqual(activity[-1]["to_status"], "diagnosing")
+
+    def test_invalid_transition_does_not_write_task_activity(self):
+        problem = self.engine.intake(self.ncs.id, "Invalid transition", "Preserve timeline integrity")
+        before = self.store.list_task_activity(self.ncs.id, problem.id)
+        with self.assertRaises(ValueError):
+            self.store.set_problem_status(problem.id, "completed")
+        after = self.store.list_task_activity(self.ncs.id, problem.id)
+        self.assertEqual(after, before)
+
+    def test_task_activity_is_workspace_scoped_and_persistent(self):
+        problem = self.engine.intake(self.ncs.id, "Isolation", "Keep activity private")
+        self.store.set_problem_status(problem.id, "diagnosing")
+        with self.assertRaises(ValueError):
+            self.store.list_task_activity(self.smartflow.id, problem.id)
+
+        reopened = TaskStore(Path(self.temp.name) / "tasks.sqlite3")
+        activity = reopened.list_task_activity(self.ncs.id, problem.id)
+        self.assertEqual(len(activity), 2)
+        self.assertEqual(activity[-1]["to_status"], "diagnosing")
+
+
 if __name__ == "__main__":
     unittest.main()
