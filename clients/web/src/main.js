@@ -292,7 +292,7 @@ async function approvals(){
   const card=document.createElement("article");card.className="approval-item";
   const heading=document.createElement("h3");heading.textContent=pluginRequest?"Plugin approval · "+a.plugin_name:a.task_title;
   const scope=document.createElement("small");scope.textContent=pluginRequest
-   ?a.workspace_name+" · Plugin capability · "+a.risk_level.replaceAll("_"," ").toUpperCase()
+   ?a.workspace_name+" · Plugin v"+a.plugin_version+" · "+a.risk_level.replaceAll("_"," ").toUpperCase()
    :a.workspace_name+" · Step "+a.step_number+" · "+a.permission_level.replaceAll("_"," ").toUpperCase();
   const action=document.createElement("p");action.textContent=pluginRequest?"Capability: "+a.capability_id:a.action;
   const description=document.createElement("p");description.textContent=a.task_description;
