@@ -31,7 +31,7 @@ def _reject_secret_fields(value, path="config"):
         for key, child in value.items():
             normalized = str(key).casefold().replace("-", "_")
             if normalized in _SECRET_KEYS or any(part in normalized for part in ("password", "secret", "token", "api_key", "apikey", "private_key", "access_key")):
-                raise ValueError(f"{path} must store secret references outside the plugin configuration.")
+                raise ValueError(f"{path} must store secret references outside plugin metadata.")
             _reject_secret_fields(child, f"{path}.{key}")
     elif isinstance(value, list):
         for index, child in enumerate(value):
@@ -147,6 +147,7 @@ class PluginLifecycleStore:
             contract = item.get("contract", {})
             if target not in _TARGETS or risk not in _RISKS or not isinstance(contract, dict):
                 raise ValueError("Capability target, risk or contract is invalid.")
+            _reject_secret_fields(contract, f"capabilities.{capability_id}.contract")
             normalized.append({
                 "capability_id": capability_id,
                 "version": str(item.get("version", "1"))[:32],
@@ -154,9 +155,10 @@ class PluginLifecycleStore:
                 "execution_target": target,
                 "risk_level": risk,
             })
-        manifest_data = dict(manifest or {})
-        if not isinstance(manifest_data, dict):
+        if manifest is not None and not isinstance(manifest, dict):
             raise ValueError("Manifest metadata must be an object.")
+        manifest_data = dict(manifest or {})
+        _reject_secret_fields(manifest_data, "manifest")
         manifest_data.update({"plugin_id": plugin_id, "name": name, "version": version})
         stamp = _now()
         with self._db() as db:
