@@ -1,0 +1,171 @@
+"""Durable mission-queue integration for approved plugin invocations."""
+import tempfile
+import unittest
+from pathlib import Path
+
+from sovereign_core.plugin_lifecycle import PluginLifecycleStore
+from sovereign_core.plugin_runtime import (
+    PluginAdapter, PluginApprovalRequired, PluginRuntime,
+    plugin_runtime_invocation_executor,
+)
+from sovereign_core.store import TaskStore
+from sovereign_core.worker import MissionWorkerSupervisor
+from sovereign_core.workspaces import WorkspaceService
+
+
+class RecordingPluginAdapter(PluginAdapter):
+    execution_targets = frozenset({"local"})
+
+    def __init__(self):
+        self.calls = []
+
+    def execute(self, context, payload):
+        self.calls.append((context, dict(payload)))
+        return {"accepted": True, "workspace_id": context.workspace_id}
+
+
+class DurablePluginJobTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.temp.name) / "plugin-jobs.sqlite3"
+        self.workspaces = WorkspaceService(self.db_path)
+        self.workspaces.ensure_default_workspaces()
+        self.store = TaskStore(self.db_path)
+        self.lifecycle = PluginLifecycleStore(self.db_path)
+        self.workspace = next(
+            item for item in self.workspaces.list_workspaces()
+            if item.name == "Nikolai Creative Studio"
+        )
+        self.other_workspace = next(
+            item for item in self.workspaces.list_workspaces()
+            if item.name == "SmartFlow BW"
+        )
+        self.lifecycle.register(
+            plugin_id="jobs.demo", name="Jobs Demo", version="2.0.0",
+            source_type="builtin",
+            capabilities=[{
+                "capability_id": "demo.publish",
+                "execution_target": "local",
+                "risk_level": "high",
+                "contract": {"input": "object"},
+            }],
+        )
+        self.lifecycle.install(self.workspace.id, "jobs.demo")
+        self.lifecycle.set_permission(
+            self.workspace.id, "jobs.demo", "demo.publish", True
+        )
+        self.lifecycle.set_enabled(self.workspace.id, "jobs.demo", True)
+        self.runtime = PluginRuntime(self.lifecycle, approval_store=self.store)
+        self.adapter = RecordingPluginAdapter()
+        self.runtime.register_builtin("jobs.demo", "demo.publish", self.adapter)
+        self.action = {"title": "Approved release", "destination": "private-preview"}
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def create_approved_job(self, workspace_id=None):
+        workspace_id = workspace_id or self.workspace.id
+        with self.assertRaises(PluginApprovalRequired) as caught:
+            self.runtime.invoke(
+                workspace_id, "jobs.demo", "demo.publish", self.action
+            )
+        approval_id = caught.exception.approval_id
+        self.store.decide_plugin_approval_request(
+            workspace_id, approval_id, "approved",
+            decided_by="test_owner", note="Exact payload reviewed.",
+        )
+        request = self.store.get_plugin_approval_request(workspace_id, approval_id)
+        mission = self.store.create_mission_job(
+            workspace_id,
+            "jobs.demo: demo.publish",
+            {
+                "kind": "plugin_runtime_invocation",
+                "plugin_id": "jobs.demo",
+                "capability_id": "demo.publish",
+                "approval_id": approval_id,
+                "payload": self.action,
+            },
+            idempotency_key="plugin-approval:" + approval_id,
+            max_attempts=1,
+        )
+        return approval_id, request, mission
+
+    def worker(self):
+        return MissionWorkerSupervisor(
+            self.store,
+            plugin_runtime_invocation_executor(self.runtime),
+            worker_id="plugin-job-test-worker",
+            payload_kind="plugin_runtime_invocation",
+            retry_base_seconds=0,
+            retry_max_seconds=0,
+        )
+
+    def test_approved_plugin_action_executes_once_through_durable_queue(self):
+        approval_id, request, mission = self.create_approved_job()
+        self.assertEqual(request["status"], "approved")
+        self.assertEqual(mission["status"], "queued")
+        self.assertEqual(self.adapter.calls, [])
+
+        result = self.worker().run_once()
+        self.assertEqual(result["claimed"], 1)
+        completed = self.store.get_mission_job(self.workspace.id, mission["id"])
+        self.assertEqual(completed["status"], "completed")
+        self.assertEqual(completed["result"]["approval_id"], approval_id)
+        self.assertEqual(len(self.adapter.calls), 1)
+        self.assertEqual(self.adapter.calls[0][0].workspace_id, self.workspace.id)
+        self.assertEqual(
+            self.store.get_plugin_approval_request(self.workspace.id, approval_id)["status"],
+            "consumed",
+        )
+
+        self.worker().run_once()
+        self.assertEqual(len(self.adapter.calls), 1)
+
+    def test_permission_revocation_before_worker_dispatch_fails_closed(self):
+        approval_id, _, mission = self.create_approved_job()
+        self.lifecycle.set_permission(
+            self.workspace.id, "jobs.demo", "demo.publish", False
+        )
+
+        self.worker().run_once()
+        failed = self.store.get_mission_job(self.workspace.id, mission["id"])
+        self.assertEqual(failed["status"], "failed")
+        self.assertEqual(self.adapter.calls, [])
+        self.assertEqual(
+            self.store.get_plugin_approval_request(self.workspace.id, approval_id)["status"],
+            "failed",
+        )
+
+    def test_approval_from_another_workspace_cannot_be_consumed(self):
+        approval_id, _, mission = self.create_approved_job()
+        self.store.set_mission_job_status(
+            self.workspace.id, mission["id"], "cancelled",
+            detail="Test setup: prevent original queue item from running.",
+        )
+        forged = self.store.create_mission_job(
+            self.other_workspace.id,
+            "Forged plugin action",
+            {
+                "kind": "plugin_runtime_invocation",
+                "plugin_id": "jobs.demo",
+                "capability_id": "demo.publish",
+                "approval_id": approval_id,
+                "payload": self.action,
+            },
+            idempotency_key="cross-workspace:" + approval_id,
+            max_attempts=1,
+        )
+        self.worker().run_once()
+        self.assertEqual(
+            self.store.get_mission_job(self.other_workspace.id, forged["id"])["status"],
+            "failed",
+        )
+        self.assertEqual(self.adapter.calls, [])
+        self.assertEqual(
+            self.store.get_plugin_approval_request(self.workspace.id, approval_id)["status"],
+            "approved",
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
