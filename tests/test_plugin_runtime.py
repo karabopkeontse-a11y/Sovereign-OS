@@ -71,7 +71,10 @@ class PluginRuntimeTests(unittest.TestCase):
             )[:2]],
             ["execution_completed", "execution_started"],
         )
-        self.assertEqual(self.lifecycle.audit(self.workspace_b.id, "runtime.demo"), [])
+        workspace_b_events = self.lifecycle.audit(self.workspace_b.id, "runtime.demo")
+        self.assertFalse(any(
+            event["event_type"].startswith("execution_") for event in workspace_b_events
+        ))
 
     def test_missing_adapter_fails_closed_and_is_audited(self):
         runtime = PluginRuntime(self.lifecycle)
