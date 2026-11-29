@@ -45,7 +45,11 @@ class CollaborationRecoveryStoreTests(unittest.TestCase):
                     "PRAGMA table_info(agent_collaboration_runs)"
                 )
             }
-        self.assertEqual(version, 6)
+        self.assertGreaterEqual(version, 9)
+        with closing(sqlite3.connect(self.store.db_path)) as db:
+            self.assertIsNotNone(db.execute(
+                "SELECT 1 FROM schema_migrations WHERE version=6"
+            ).fetchone())
         self.assertIn("request_key", run_columns)
         self.assertTrue({
             "plugins", "workspace_metadata", "workspace_plugins",
