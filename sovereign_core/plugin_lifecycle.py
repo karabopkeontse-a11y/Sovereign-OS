@@ -137,7 +137,7 @@ class PluginLifecycleStore:
             raise ValueError("Manifest metadata must be an object.")
         manifest_data.update({"plugin_id": plugin_id, "name": name, "version": version})
         stamp = _now()
-        with self._connect() as db:
+        with self._db() as db:
             if db.execute("SELECT 1 FROM plugins WHERE plugin_id=?", (plugin_id,)).fetchone():
                 raise ValueError("Plugin is already registered; use a versioned update workflow.")
             db.execute(
@@ -161,7 +161,7 @@ class PluginLifecycleStore:
         return self.get_registry_plugin(plugin_id)
 
     def get_registry_plugin(self, plugin_id: str) -> dict | None:
-        with self._connect() as db:
+        with self._db() as db:
             row = db.execute(
                 "SELECT plugin_id,name,version,source_type,source_uri,status,created_at,updated_at "
                 "FROM plugins WHERE plugin_id=?", (plugin_id,)
@@ -178,7 +178,7 @@ class PluginLifecycleStore:
             return result
 
     def list_registry(self) -> list[dict]:
-        with self._connect() as db:
+        with self._db() as db:
             ids = [row["plugin_id"] for row in db.execute(
                 "SELECT plugin_id FROM plugins WHERE status!='uninstalled' ORDER BY name"
             ).fetchall()]
@@ -193,7 +193,7 @@ class PluginLifecycleStore:
         if len(encoded.encode("utf-8")) > 16384:
             raise ValueError("Plugin configuration exceeds 16 KB.")
         stamp = _now()
-        with self._connect() as db:
+        with self._db() as db:
             workspace = db.execute(
                 "SELECT status FROM workspace_metadata WHERE workspace_id=?", (workspace_id,)
             ).fetchone()
@@ -220,7 +220,7 @@ class PluginLifecycleStore:
         return self.get_workspace_plugin(workspace_id, plugin_id)
 
     def get_workspace_plugin(self, workspace_id: str, plugin_id: str) -> dict | None:
-        with self._connect() as db:
+        with self._db() as db:
             row = db.execute(
                 """SELECT wp.workspace_id,wp.plugin_id,wp.installed_version,wp.status,
                           wp.installed_at,wp.updated_at,p.name,p.version,p.source_type
@@ -250,7 +250,7 @@ class PluginLifecycleStore:
             return result
 
     def list_workspace_plugins(self, workspace_id: str) -> list[dict]:
-        with self._connect() as db:
+        with self._db() as db:
             ids = [row["plugin_id"] for row in db.execute(
                 "SELECT plugin_id FROM workspace_plugins WHERE workspace_id=? ORDER BY installed_at",
                 (workspace_id,),
@@ -265,7 +265,7 @@ class PluginLifecycleStore:
         encoded = json.dumps(config, sort_keys=True)
         if len(encoded.encode("utf-8")) > 16384:
             raise ValueError("Plugin configuration exceeds 16 KB.")
-        with self._connect() as db:
+        with self._db() as db:
             row = db.execute(
                 "SELECT status FROM workspace_plugins WHERE workspace_id=? AND plugin_id=?",
                 (workspace_id, plugin_id),
@@ -284,7 +284,7 @@ class PluginLifecycleStore:
                        granted: bool, note: str = "", actor: str = "user") -> dict:
         if not isinstance(granted, bool):
             raise ValueError("Permission grant must be a boolean.")
-        with self._connect() as db:
+        with self._db() as db:
             installation = db.execute(
                 "SELECT permissions_json FROM workspace_plugins WHERE workspace_id=? AND plugin_id=?",
                 (workspace_id, plugin_id),
@@ -323,7 +323,7 @@ class PluginLifecycleStore:
 
     def set_enabled(self, workspace_id: str, plugin_id: str, enabled: bool,
                     actor: str = "user") -> dict:
-        with self._connect() as db:
+        with self._db() as db:
             row = db.execute(
                 "SELECT permissions_json FROM workspace_plugins WHERE workspace_id=? AND plugin_id=?",
                 (workspace_id, plugin_id),
@@ -351,7 +351,7 @@ class PluginLifecycleStore:
         return self.get_workspace_plugin(workspace_id, plugin_id)
 
     def uninstall(self, workspace_id: str, plugin_id: str, actor: str = "user") -> dict:
-        with self._connect() as db:
+        with self._db() as db:
             row = db.execute(
                 "SELECT 1 FROM workspace_plugins WHERE workspace_id=? AND plugin_id=?",
                 (workspace_id, plugin_id),
@@ -367,7 +367,7 @@ class PluginLifecycleStore:
 
     def audit(self, workspace_id: str, plugin_id: str, limit: int = 100) -> list[dict]:
         limit = max(1, min(int(limit), 200))
-        with self._connect() as db:
+        with self._db() as db:
             rows = db.execute(
                 """SELECT event_type,actor,details_json,created_at
                    FROM plugin_audit_events WHERE workspace_id=? AND plugin_id=?
