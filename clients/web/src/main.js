@@ -284,18 +284,24 @@ async function approvals(){
  const d=await api("/api/v1/approvals"+(active?"?workspace_id="+encodeURIComponent(active):""));
  const count=d.approvals.length;el("approval-count").textContent=count;
  el("approval-heading").textContent=count?count+" action"+(count===1?"":"s")+" need your review":"Your approval centre is clear.";
- el("approval-subtitle").textContent=count?"Review each proposed step. Approval records the decision but does not run the action.":"No pending actions in this workspace.";
+ el("approval-subtitle").textContent=count?"Review each proposed step or plugin capability. Approval records the decision but does not execute the action.":"No pending actions in this workspace.";
  const list=el("approval-list");list.replaceChildren();
- if(!count){const empty=document.createElement("div");empty.className="approval-empty";const symbol=document.createElement("div");symbol.className="empty-symbol";symbol.textContent="◇";const heading=document.createElement("strong");heading.textContent="All quiet for now";const copy=document.createElement("p");copy.textContent="Sensitive plan steps will appear here with their workspace, purpose, risk and requested permissions.";empty.append(symbol,heading,copy);list.append(empty);return;}
+ if(!count){const empty=document.createElement("div");empty.className="approval-empty";const symbol=document.createElement("div");symbol.className="empty-symbol";symbol.textContent="◇";const heading=document.createElement("strong");heading.textContent="All quiet for now";const copy=document.createElement("p");copy.textContent="Sensitive plan steps and plugin capability requests will appear here with their workspace, purpose, risk and exact requested details.";empty.append(symbol,heading,copy);list.append(empty);return;}
  d.approvals.forEach(a=>{
+  const pluginRequest=a.approval_type==="plugin_runtime";
   const card=document.createElement("article");card.className="approval-item";
-  const heading=document.createElement("h3");heading.textContent=a.task_title;
-  const scope=document.createElement("small");scope.textContent=a.workspace_name+" · Step "+a.step_number+" · "+a.permission_level.replaceAll("_"," ").toUpperCase();
-  const action=document.createElement("p");action.textContent=a.action;
+  const heading=document.createElement("h3");heading.textContent=pluginRequest?"Plugin approval · "+a.plugin_name:a.task_title;
+  const scope=document.createElement("small");scope.textContent=pluginRequest
+   ?a.workspace_name+" · Plugin v"+a.plugin_version+" · "+a.risk_level.replaceAll("_"," ").toUpperCase()
+   :a.workspace_name+" · Step "+a.step_number+" · "+a.permission_level.replaceAll("_"," ").toUpperCase();
+  const action=document.createElement("p");action.textContent=pluginRequest?"Capability: "+a.capability_id:a.action;
   const description=document.createElement("p");description.textContent=a.task_description;
   const details=a.requested_details||{};
   let preview=null;
-  if(a.tool_name==="workspace.create_note"){
+  if(pluginRequest){
+   preview=document.createElement("pre");preview.className="approval-tool-preview";
+   preview.textContent="Exact payload bound to this approval:\n"+JSON.stringify(details,null,2)+"\n\nExpires: "+a.expires_at;
+  }else if(a.tool_name==="workspace.create_note"){
    preview=document.createElement("pre");preview.className="approval-tool-preview";
    preview.textContent="New local file: "+(details.filename||"unnamed.md")+"\n\n"+(details.content||"");
   }else if(a.tool_name==="workspace.read_file"){
@@ -304,7 +310,7 @@ async function approvals(){
   }
   const actions=document.createElement("div");actions.className="approval-actions";
   const reject=document.createElement("button");reject.type="button";reject.className="danger";reject.textContent="Reject";
-  const approve=document.createElement("button");approve.type="button";approve.className="primary";approve.textContent="Approve step";
+  const approve=document.createElement("button");approve.type="button";approve.className="primary";approve.textContent=pluginRequest?"Approve request":"Approve step";
   reject.onclick=()=>decideApproval(a,false,reject);approve.onclick=()=>decideApproval(a,true,approve);
   actions.append(reject,approve);card.append(heading,scope,action,description);if(preview)card.append(preview);card.append(actions);list.append(card);
  });
@@ -312,8 +318,13 @@ async function approvals(){
 async function decideApproval(item,approved,button){
  setBusy(button,true,approved?"Approving…":"Rejecting…");
  try{
-  await api("/api/v1/workspaces/"+encodeURIComponent(item.workspace_id)+"/agent/tasks/"+encodeURIComponent(item.problem_id)+"/steps/"+encodeURIComponent(item.step_id)+"/decision",{method:"POST",body:JSON.stringify({approved,note:"Decision made in SovereignOS Approval Centre."})});
-  notice(approved?"Step approved. No action has been executed.":"Step rejected and blocked.");
+  if(item.approval_type==="plugin_runtime"){
+   await api("/api/v1/workspaces/"+encodeURIComponent(item.workspace_id)+"/plugins/approvals/"+encodeURIComponent(item.approval_id)+"/decision",{method:"POST",body:JSON.stringify({approved,note:"Decision made in SovereignOS Approval Centre."})});
+   notice(approved?"Plugin request approved. No plugin action has executed.":"Plugin request rejected. No plugin action has executed.");
+  }else{
+   await api("/api/v1/workspaces/"+encodeURIComponent(item.workspace_id)+"/agent/tasks/"+encodeURIComponent(item.problem_id)+"/steps/"+encodeURIComponent(item.step_id)+"/decision",{method:"POST",body:JSON.stringify({approved,note:"Decision made in SovereignOS Approval Centre."})});
+   notice(approved?"Step approved. No action has been executed.":"Step rejected and blocked.");
+  }
   await approvals();await loadAgentTasks();
  }catch(error){notice("Approval decision failed: "+error.message,"error");setBusy(button,false);}
 }

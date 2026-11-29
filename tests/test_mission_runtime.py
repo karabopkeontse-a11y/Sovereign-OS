@@ -30,7 +30,7 @@ class MissionRuntimeStoreTests(unittest.TestCase):
                     "SELECT name FROM sqlite_master WHERE type='table'"
                 )
             }
-        self.assertEqual(version, 8)
+        self.assertEqual(version, 9)
         self.assertTrue({
             "plugins", "workspace_metadata", "workspace_plugins",
             "agent_discussions", "agent_collaboration_runs",
@@ -38,6 +38,7 @@ class MissionRuntimeStoreTests(unittest.TestCase):
             "mission_job_events", "mission_schedules",
             "mission_schedule_events",
             "mission_recurring_schedules", "mission_recurring_occurrences",
+            "plugin_approval_requests",
             "mission_recurring_schedule_events",
         }.issubset(tables))
 
@@ -339,7 +340,7 @@ class MissionRuntimeStoreTests(unittest.TestCase):
         with closing(sqlite3.connect(self.db_path)) as db:
             version = db.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0]
             tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        self.assertEqual(version, 8)
+        self.assertEqual(version, 9)
         self.assertTrue({
             "plugins", "workspace_metadata", "workspace_plugins",
             "agent_collaboration_runs", "mission_jobs", "mission_schedules",

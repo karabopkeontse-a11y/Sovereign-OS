@@ -2,11 +2,12 @@
 
 This module never imports or executes code from plugin packages. Operators register
 trusted adapter objects in-process. Every invocation is authorized against the
-workspace lifecycle store immediately before dispatch; elevated-risk calls require
-a trusted approval callback and are re-authorized after approval.
+workspace lifecycle store immediately before dispatch. Elevated-risk calls use the
+persistent workspace-scoped Approval Centre and consume one approval exactly once.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -21,7 +22,11 @@ class PluginExecutionDenied(PermissionError):
 
 
 class PluginApprovalRequired(PluginExecutionDenied):
-    """A trusted approval decision is required before dispatch."""
+    """A durable human approval is pending before dispatch."""
+
+    def __init__(self, message: str, approval_id: str | None = None):
+        super().__init__(message)
+        self.approval_id = approval_id
 
 
 class PluginAdapterUnavailable(PluginExecutionDenied):
@@ -58,9 +63,11 @@ class PluginRuntime:
     """In-process allowlist and policy-enforced adapter dispatcher."""
 
     def __init__(self, lifecycle: PluginLifecycleStore,
-                 approval_checker: ApprovalChecker | None = None):
+                 approval_checker: ApprovalChecker | None = None,
+                 approval_store=None):
         self.lifecycle = lifecycle
         self.approval_checker = approval_checker
+        self.approval_store = approval_store
         self._adapters: dict[tuple[str, str], PluginAdapter] = {}
 
     def register_builtin(self, plugin_id: str, capability_id: str,
@@ -96,7 +103,8 @@ class PluginRuntime:
 
     def invoke(self, workspace_id: str, plugin_id: str, capability_id: str,
                payload: Mapping[str, Any], *, actor: str = "user",
-               request_id: str | None = None) -> dict[str, Any]:
+               request_id: str | None = None,
+               approval_request_id: str | None = None) -> dict[str, Any]:
         if not isinstance(payload, Mapping):
             raise ValueError("Plugin invocation payload must be an object.")
         safe_payload = dict(payload)
@@ -104,6 +112,10 @@ class PluginRuntime:
         encoded = json.dumps(safe_payload, sort_keys=True, allow_nan=False)
         if len(encoded.encode("utf-8")) > 65536:
             raise ValueError("Plugin invocation payload exceeds 64 KB.")
+        payload_hash = hashlib.sha256(
+            json.dumps(safe_payload, sort_keys=True, separators=(",", ":"),
+                       ensure_ascii=False, allow_nan=False).encode("utf-8")
+        ).hexdigest()
         request_id = (request_id or str(uuid4()))[:80]
 
         # First gate prevents uninstalled or unauthorized callers from probing adapters.
@@ -131,7 +143,64 @@ class PluginRuntime:
             raise PluginExecutionDenied("Adapter does not support the declared execution target.")
 
         context = self._context(policy, actor, request_id)
-        if policy["risk_level"] != "low":
+        approval_claimed = False
+        if policy["risk_level"] == "low":
+            if approval_request_id:
+                raise ValueError("A low-risk capability cannot consume an elevated-risk approval.")
+        elif self.approval_store is not None:
+            contract_json = json.dumps(
+                policy["contract"], sort_keys=True, separators=(",", ":"),
+                ensure_ascii=False, allow_nan=False,
+            )
+            contract_hash = hashlib.sha256(contract_json.encode("utf-8")).hexdigest()
+            if not approval_request_id:
+                request = self.approval_store.create_plugin_approval_request(
+                    workspace_id=workspace_id,
+                    plugin_id=plugin_id,
+                    capability_id=capability_id,
+                    plugin_version=policy["plugin_version"],
+                    execution_target=policy["execution_target"],
+                    risk_level=policy["risk_level"],
+                    payload=safe_payload,
+                    contract=policy["contract"],
+                    request_summary=(
+                        f"{plugin_id} requests permission to execute {capability_id}."
+                    ),
+                )
+                self.lifecycle.record_runtime_event(
+                    workspace_id, plugin_id, "execution_blocked", actor,
+                    {"capability_id": capability_id, "request_id": request_id,
+                     "risk_level": policy["risk_level"], "adapter_key": adapter_key},
+                )
+                raise PluginApprovalRequired(
+                    "Human approval is pending in the SovereignOS Approval Centre.",
+                    approval_id=request["id"],
+                )
+            self.approval_store.claim_plugin_approval_request(
+                workspace_id, approval_request_id, plugin_id, capability_id,
+                policy["plugin_version"], policy["execution_target"], policy["risk_level"],
+                payload_hash, contract_hash,
+            )
+            approval_claimed = True
+            try:
+                # Approval may have waited in the queue. Recheck the complete policy
+                # immediately before dispatch; revocation or contract changes fail closed.
+                refreshed = self.lifecycle.authorize_capability(
+                    workspace_id, plugin_id, capability_id
+                )
+                if any(refreshed[key] != policy[key] for key in
+                       ("version", "plugin_version", "execution_target", "risk_level", "contract")):
+                    raise PluginExecutionDenied(
+                        "Capability policy changed after human approval."
+                    )
+                context = self._context(refreshed, actor, request_id)
+            except Exception as exc:
+                self.approval_store.finish_plugin_approval_request(
+                    workspace_id, approval_request_id, "failed",
+                    error_type=type(exc).__name__,
+                )
+                raise
+        else:
             if self.approval_checker is None or not self.approval_checker(context, safe_payload):
                 self.lifecycle.record_runtime_event(
                     workspace_id, plugin_id, "execution_blocked", actor,
@@ -140,21 +209,32 @@ class PluginRuntime:
                 )
                 raise PluginApprovalRequired("A trusted approval decision is required.")
 
-            # Approval may take time. Recheck grants and registry state after it returns.
+            # Legacy in-process approval seam retained for existing internal callers.
             refreshed = self.lifecycle.authorize_capability(
                 workspace_id, plugin_id, capability_id
             )
             if any(refreshed[key] != policy[key] for key in
-                   ("version", "execution_target", "risk_level", "contract")):
+                   ("version", "plugin_version", "execution_target", "risk_level", "contract")):
                 raise PluginExecutionDenied("Capability policy changed during approval.")
             context = self._context(refreshed, actor, request_id)
 
-        self.lifecycle.record_runtime_event(
-            workspace_id, plugin_id, "execution_started", actor,
-            {"capability_id": capability_id, "request_id": request_id,
-             "risk_level": context.risk_level, "adapter_key": adapter_key},
-        )
         try:
+            self.lifecycle.record_runtime_event(
+                workspace_id, plugin_id, "execution_started", actor,
+                {"capability_id": capability_id, "request_id": request_id,
+                 "risk_level": context.risk_level, "adapter_key": adapter_key},
+            )
+            # Final server-side authorization gate is deliberately adjacent to
+            # adapter dispatch. This also protects low-risk calls from stale grants.
+            final_policy = self.lifecycle.authorize_capability(
+                workspace_id, plugin_id, capability_id
+            )
+            if any(final_policy[key] != policy[key] for key in
+                   ("version", "plugin_version", "execution_target", "risk_level", "contract")):
+                raise PluginExecutionDenied(
+                    "Capability policy changed immediately before dispatch."
+                )
+            context = self._context(final_policy, actor, request_id)
             result = adapter.execute(context, MappingProxyType(safe_payload))
             if not isinstance(result, dict):
                 raise TypeError("Adapter result must be an object.")
@@ -163,6 +243,11 @@ class PluginRuntime:
             if len(result_json.encode("utf-8")) > 65536:
                 raise ValueError("Adapter output exceeds 64 KB.")
         except Exception as exc:
+            if approval_claimed:
+                self.approval_store.finish_plugin_approval_request(
+                    workspace_id, approval_request_id, "failed",
+                    error_type=type(exc).__name__,
+                )
             self.lifecycle.record_runtime_event(
                 workspace_id, plugin_id, "execution_failed", actor,
                 {"capability_id": capability_id, "request_id": request_id,
@@ -171,6 +256,10 @@ class PluginRuntime:
             )
             raise
 
+        if approval_claimed:
+            self.approval_store.finish_plugin_approval_request(
+                workspace_id, approval_request_id, "consumed"
+            )
         self.lifecycle.record_runtime_event(
             workspace_id, plugin_id, "execution_completed", actor,
             {"capability_id": capability_id, "request_id": request_id,

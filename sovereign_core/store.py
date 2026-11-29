@@ -115,6 +115,7 @@ class TaskStore:
             self._migrate_agent_assignments(db)
             self._migrate_agent_collaboration_recovery(db)
             self._migrate_mission_runtime(db)
+            self._migrate_plugin_approvals(db)
 
     def _migrate_plugin_registry(self, db) -> None:
         """Add the versioned plugin registry without rewriting existing records."""
@@ -2605,3 +2606,260 @@ class TaskStore:
         if current.status == "running":
             self.set_problem_status(problem_id, "verifying")
         return self.set_problem_status(problem_id, "completed")
+
+
+    def _migrate_plugin_approvals(self, db) -> None:
+        """Extend the existing Approval Centre with durable plugin requests (schema v9)."""
+        db.executescript("""
+            CREATE TABLE IF NOT EXISTS plugin_approval_requests (
+                id TEXT PRIMARY KEY,
+                workspace_id TEXT NOT NULL,
+                plugin_id TEXT NOT NULL,
+                capability_id TEXT NOT NULL,
+                plugin_version TEXT NOT NULL,
+                execution_target TEXT NOT NULL,
+                risk_level TEXT NOT NULL
+                    CHECK(risk_level IN ('medium','high','critical')),
+                payload_json TEXT NOT NULL,
+                payload_sha256 TEXT NOT NULL,
+                contract_json TEXT NOT NULL,
+                contract_sha256 TEXT NOT NULL,
+                request_summary TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'pending'
+                    CHECK(status IN ('pending','approved','rejected','executing',
+                                     'consumed','failed','expired','cancelled')),
+                requested_by TEXT NOT NULL DEFAULT 'plugin_runtime',
+                decided_by TEXT NOT NULL DEFAULT '',
+                decision_note TEXT NOT NULL DEFAULT '',
+                error_type TEXT NOT NULL DEFAULT '',
+                expires_at TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                execution_started_at TEXT,
+                completed_at TEXT,
+                FOREIGN KEY(workspace_id) REFERENCES workspaces(id),
+                FOREIGN KEY(plugin_id) REFERENCES plugins(plugin_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_plugin_approvals_workspace_status
+                ON plugin_approval_requests(workspace_id, status, created_at);
+            CREATE INDEX IF NOT EXISTS idx_plugin_approvals_capability
+                ON plugin_approval_requests(workspace_id, plugin_id, capability_id, created_at);
+        """)
+        version = db.execute(
+            "SELECT COALESCE(MAX(version), 0) FROM schema_migrations"
+        ).fetchone()[0]
+        if version < 9:
+            db.execute("""
+                INSERT INTO schema_migrations(version, name, applied_at)
+                VALUES (9, 'persistent_workspace_scoped_plugin_approvals', ?)
+            """, (_now(),))
+
+    def create_plugin_approval_request(
+        self, workspace_id: str, plugin_id: str, capability_id: str,
+        plugin_version: str, execution_target: str, risk_level: str,
+        payload: dict, contract: dict, request_summary: str,
+        *, expires_in_seconds: int = 1800,
+    ) -> dict:
+        import hashlib
+        import json
+        from datetime import timedelta
+
+        if risk_level not in {"medium", "high", "critical"}:
+            raise ValueError("Only elevated-risk plugin actions require approval.")
+        if not isinstance(payload, dict) or not isinstance(contract, dict):
+            raise ValueError("Plugin approval payload and contract must be objects.")
+        if not 60 <= int(expires_in_seconds) <= 86400:
+            raise ValueError("Plugin approval expiry must be between 60 seconds and 24 hours.")
+        payload_json = json.dumps(
+            payload, sort_keys=True, separators=(",", ":"),
+            ensure_ascii=False, allow_nan=False,
+        )
+        contract_json = json.dumps(
+            contract, sort_keys=True, separators=(",", ":"),
+            ensure_ascii=False, allow_nan=False,
+        )
+        stamp = _now()
+        expires_at = (
+            datetime.now(timezone.utc) + timedelta(seconds=int(expires_in_seconds))
+        ).isoformat()
+        item = {
+            "id": str(uuid4()),
+            "workspace_id": workspace_id,
+            "plugin_id": plugin_id,
+            "capability_id": capability_id,
+            "plugin_version": plugin_version,
+            "execution_target": execution_target,
+            "risk_level": risk_level,
+            "payload_json": payload_json,
+            "payload_sha256": hashlib.sha256(payload_json.encode("utf-8")).hexdigest(),
+            "contract_json": contract_json,
+            "contract_sha256": hashlib.sha256(contract_json.encode("utf-8")).hexdigest(),
+            "request_summary": (request_summary or "").strip()[:500],
+            "status": "pending",
+            "requested_by": "plugin_runtime",
+            "decided_by": "",
+            "decision_note": "",
+            "error_type": "",
+            "expires_at": expires_at,
+            "created_at": stamp,
+            "updated_at": stamp,
+            "execution_started_at": None,
+            "completed_at": None,
+        }
+        with self._connection() as db:
+            if not db.execute(
+                "SELECT 1 FROM workspaces WHERE id=?", (workspace_id,)
+            ).fetchone():
+                raise ValueError("Workspace does not exist.")
+            if not db.execute(
+                "SELECT 1 FROM plugins WHERE plugin_id=?", (plugin_id,)
+            ).fetchone():
+                raise ValueError("Plugin is not registered.")
+            columns = ", ".join(item.keys())
+            placeholders = ", ".join("?" for _ in item)
+            db.execute(
+                f"INSERT INTO plugin_approval_requests ({columns}) VALUES ({placeholders})",
+                tuple(item.values()),
+            )
+        return item
+
+    def list_plugin_approval_requests(
+        self, workspace_id: str | None = None, *, status: str = "pending"
+    ) -> list[dict]:
+        stamp = _now()
+        with self._connection() as db:
+            db.execute(
+                """UPDATE plugin_approval_requests
+                   SET status='expired', updated_at=?
+                   WHERE status='pending' AND expires_at<=?""",
+                (stamp, stamp),
+            )
+            sql = (
+                "SELECT r.*, w.name AS workspace_name, p.name AS plugin_name "
+                "FROM plugin_approval_requests r "
+                "JOIN workspaces w ON w.id=r.workspace_id "
+                "JOIN plugins p ON p.plugin_id=r.plugin_id WHERE r.status=?"
+            )
+            params: list[str] = [status]
+            if workspace_id:
+                sql += " AND r.workspace_id=?"
+                params.append(workspace_id)
+            sql += " ORDER BY r.created_at, r.id"
+            rows = db.execute(sql, params).fetchall()
+        return [dict(row) for row in rows]
+
+    def decide_plugin_approval_request(
+        self, workspace_id: str, request_id: str, decision: str,
+        decided_by: str, note: str = "",
+    ) -> dict:
+        if decision not in {"approved", "rejected"}:
+            raise ValueError("Plugin approval decision must be approved or rejected.")
+        stamp = _now()
+        error = None
+        result = None
+        with self._connection() as db:
+            row = db.execute(
+                "SELECT * FROM plugin_approval_requests WHERE id=? AND workspace_id=?",
+                (request_id, workspace_id),
+            ).fetchone()
+            if not row:
+                raise ValueError("Plugin approval request not found in this workspace.")
+            if row["status"] != "pending":
+                error = "Plugin approval request is no longer pending."
+            elif row["expires_at"] <= stamp:
+                db.execute(
+                    "UPDATE plugin_approval_requests SET status='expired', updated_at=? "
+                    "WHERE id=? AND workspace_id=? AND status='pending'",
+                    (stamp, request_id, workspace_id),
+                )
+                error = "Plugin approval request has expired."
+            else:
+                cursor = db.execute(
+                    """UPDATE plugin_approval_requests
+                       SET status=?, decided_by=?, decision_note=?, updated_at=?
+                       WHERE id=? AND workspace_id=? AND status='pending' AND expires_at>?""",
+                    (decision, (decided_by or "authenticated_owner")[:120],
+                     (note or "").strip()[:1000], stamp,
+                     request_id, workspace_id, stamp),
+                )
+                if cursor.rowcount != 1:
+                    error = "Plugin approval request changed before the decision was saved."
+                else:
+                    result = dict(db.execute(
+                        "SELECT * FROM plugin_approval_requests WHERE id=?",
+                        (request_id,),
+                    ).fetchone())
+        if error:
+            raise ValueError(error)
+        return result
+
+    def claim_plugin_approval_request(
+        self, workspace_id: str, request_id: str, plugin_id: str,
+        capability_id: str, plugin_version: str, execution_target: str,
+        risk_level: str, payload_sha256: str, contract_sha256: str,
+    ) -> dict:
+        stamp = _now()
+        error = None
+        result = None
+        with self._connection() as db:
+            row = db.execute(
+                "SELECT * FROM plugin_approval_requests WHERE id=? AND workspace_id=?",
+                (request_id, workspace_id),
+            ).fetchone()
+            if not row:
+                error = "Approved plugin request was not found in this workspace."
+            elif row["status"] != "approved":
+                error = "Plugin approval is not in an executable approved state."
+            elif row["expires_at"] <= stamp:
+                db.execute(
+                    """UPDATE plugin_approval_requests SET status='expired', updated_at=?
+                       WHERE id=? AND workspace_id=? AND status='approved'""",
+                    (stamp, request_id, workspace_id),
+                )
+                error = "Plugin approval has expired."
+            elif any(row[key] != value for key, value in (
+                ("plugin_id", plugin_id), ("capability_id", capability_id),
+                ("plugin_version", plugin_version), ("execution_target", execution_target),
+                ("risk_level", risk_level), ("payload_sha256", payload_sha256),
+                ("contract_sha256", contract_sha256),
+            )):
+                error = "The approved plugin action no longer matches its original request."
+            else:
+                cursor = db.execute(
+                    """UPDATE plugin_approval_requests
+                       SET status='executing', execution_started_at=?, updated_at=?
+                       WHERE id=? AND workspace_id=? AND status='approved' AND expires_at>?""",
+                    (stamp, stamp, request_id, workspace_id, stamp),
+                )
+                if cursor.rowcount != 1:
+                    error = "Plugin approval was already claimed or is no longer valid."
+                else:
+                    result = dict(db.execute(
+                        "SELECT * FROM plugin_approval_requests WHERE id=?",
+                        (request_id,),
+                    ).fetchone())
+        if error:
+            raise PermissionError(error)
+        return result
+
+    def finish_plugin_approval_request(
+        self, workspace_id: str, request_id: str, status: str,
+        *, error_type: str = "",
+    ) -> dict:
+        if status not in {"consumed", "failed"}:
+            raise ValueError("Plugin approval completion must be consumed or failed.")
+        stamp = _now()
+        with self._connection() as db:
+            cursor = db.execute(
+                """UPDATE plugin_approval_requests
+                   SET status=?, error_type=?, completed_at=?, updated_at=?
+                   WHERE id=? AND workspace_id=? AND status='executing'""",
+                (status, (error_type or "")[:120], stamp, stamp, request_id, workspace_id),
+            )
+            if cursor.rowcount != 1:
+                raise ValueError("Plugin approval request is not executing.")
+            row = db.execute(
+                "SELECT * FROM plugin_approval_requests WHERE id=?",
+                (request_id,),
+            ).fetchone()
+        return dict(row)

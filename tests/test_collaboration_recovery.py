@@ -45,13 +45,13 @@ class CollaborationRecoveryStoreTests(unittest.TestCase):
                     "PRAGMA table_info(agent_collaboration_runs)"
                 )
             }
-        self.assertEqual(version, 8)
+        self.assertEqual(version, 9)
         self.assertIn("request_key", run_columns)
         self.assertTrue({
             "plugins", "workspace_metadata", "workspace_plugins",
             "agent_discussions", "agent_assignments",
             "agent_collaboration_runs", "agent_collaboration_checkpoints",
-            "mission_jobs", "mission_job_events",
+            "mission_jobs", "mission_job_events", "plugin_approval_requests",
         }.issubset(tables))
 
     def test_discussion_and_run_are_created_atomically_for_one_key(self):
