@@ -301,6 +301,7 @@ class PluginApprovalCentreAPITests(unittest.TestCase):
         self.assertEqual(len(items), 1)
         self.assertEqual(items[0]["approval_type"], "plugin_runtime")
         self.assertEqual(items[0]["approval_id"], request_id)
+        self.assertEqual(items[0]["plugin_version"], "1.0.0")
         self.assertEqual(items[0]["requested_details"]["document"], "draft-v1")
 
         cross_scope = self.client.post(
