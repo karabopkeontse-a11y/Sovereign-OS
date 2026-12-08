@@ -315,7 +315,7 @@ async function decideApproval(item,approved,button){
   await api("/api/v1/workspaces/"+encodeURIComponent(item.workspace_id)+"/agent/tasks/"+encodeURIComponent(item.problem_id)+"/steps/"+encodeURIComponent(item.step_id)+"/decision",{method:"POST",body:JSON.stringify({approved,note:"Decision made in SovereignOS Approval Centre."})});
   notice(approved?"Step approved. No action has been executed.":"Step rejected and blocked.");
   await approvals();await loadAgentTasks();
- }catch(error){notice("Approval decision failed: "+error.message,"error");setBusy(button,false);}
+ }catch(error){await Promise.allSettled([approvals(),loadAgentTasks()]);notice("Approval decision failed: "+error.message,"error");setBusy(button,false);}
 }
 let agentTasksLoading=false;
 async function refreshMissionWorkerHealth(){

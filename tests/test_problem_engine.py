@@ -49,6 +49,45 @@ class ProblemEngineTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.store.set_problem_status(problem.id, "completed")
 
+    def test_terminal_task_transition_cancels_pending_approvals(self):
+        problem = self.engine.intake(self.ncs.id, "Close task", "Cancel stale approvals")
+        self.store.set_problem_status(problem.id, "diagnosing")
+        self.store.set_problem_status(problem.id, "planned")
+        step = self.engine.add_step(
+            problem.id, 1, "Perform approved external action",
+            PermissionLevel.EXTERNAL_EFFECT.value,
+        )
+        self.store.set_problem_status(problem.id, "awaiting_approval")
+
+        self.store.set_problem_status(problem.id, "blocked")
+
+        self.assertEqual(self.store.get_step(step.id).status, "cancelled")
+        events = self.store.list_approval_events(self.ncs.id, problem.id)
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["decision"], "cancelled")
+        self.assertIn("blocked", events[0]["note"])
+
+    def test_startup_reconciles_legacy_approvals_on_terminal_tasks(self):
+        problem = self.engine.intake(self.ncs.id, "Legacy task", "Repair old pending approval")
+        self.store.set_problem_status(problem.id, "diagnosing")
+        self.store.set_problem_status(problem.id, "planned")
+        step = self.engine.add_step(
+            problem.id, 1, "Perform approved external action",
+            PermissionLevel.EXTERNAL_EFFECT.value,
+        )
+        self.store.set_problem_status(problem.id, "awaiting_approval")
+
+        # Simulate a database left inconsistent by an older application version.
+        with self.store._connection() as db:
+            db.execute("UPDATE problems SET status='blocked' WHERE id=?", (problem.id,))
+
+        reopened = TaskStore(self.store.db_path)
+
+        self.assertEqual(reopened.get_step(step.id).status, "cancelled")
+        events = reopened.list_approval_events(self.ncs.id, problem.id)
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["decision"], "cancelled")
+        self.assertIn("already blocked", events[0]["note"])
 
     def test_task_activity_records_creation_and_status_transitions(self):
         problem = self.engine.intake(self.ncs.id, "Timeline", "Track task lifecycle")

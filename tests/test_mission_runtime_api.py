@@ -97,6 +97,20 @@ class MissionRuntimeAPITests(unittest.TestCase):
             )
             self.assertEqual(foreign.status_code, 404)
 
+    def test_active_approval_queue_excludes_terminal_tasks(self):
+        problem, step = self.create_step(permission="external_effect")
+        # Simulate a legacy database where a task closed without clearing its approval.
+        with self.store._connection() as db:
+            db.execute("UPDATE problems SET status='blocked' WHERE id=?", (problem.id,))
+
+        with TestClient(self.app) as client:
+            response = client.get("/api/v1/approvals", headers=self.headers)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(any(
+            item["problem_id"] == problem.id for item in response.json()["approvals"]
+        ))
+
     def test_unapproved_effect_cannot_be_enqueued(self):
         problem, step = self.create_step(permission="external_effect")
         with TestClient(self.app) as client:
