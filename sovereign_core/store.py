@@ -116,6 +116,43 @@ class TaskStore:
             self._migrate_agent_collaboration_recovery(db)
             self._migrate_mission_runtime(db)
             self._migrate_task_timeline(db)
+            self._reconcile_terminal_task_approvals(db)
+
+    @staticmethod
+    def _cancel_pending_approvals(db, workspace_id: str, problem_id: str, note: str) -> None:
+        pending = db.execute(
+            "SELECT id FROM plan_steps WHERE problem_id=? AND status='awaiting_approval'",
+            (problem_id,),
+        ).fetchall()
+        stamp = _now()
+        for row in pending:
+            updated = db.execute(
+                "UPDATE plan_steps SET status='cancelled' "
+                "WHERE id=? AND status='awaiting_approval'",
+                (row["id"],),
+            )
+            if updated.rowcount != 1:
+                continue
+            db.execute(
+                """INSERT INTO approval_events
+                   (id, workspace_id, problem_id, step_id, decision, note, created_at)
+                   VALUES (?, ?, ?, ?, 'cancelled', ?, ?)""",
+                (str(uuid4()), workspace_id, problem_id, row["id"], note, stamp),
+            )
+
+    def _reconcile_terminal_task_approvals(self, db) -> None:
+        terminal = db.execute(
+            """SELECT DISTINCT p.id, p.workspace_id, p.status
+               FROM problems p JOIN plan_steps s ON s.problem_id=p.id
+               WHERE p.status IN ('blocked','failed','completed','cancelled')
+                 AND s.status='awaiting_approval'"""
+        ).fetchall()
+        for problem in terminal:
+            self._cancel_pending_approvals(
+                db, problem["workspace_id"], problem["id"],
+                "Automatically cancelled because the task was already "
+                + problem["status"] + ".",
+            )
 
     def _migrate_plugin_registry(self, db) -> None:
         """Add the versioned plugin registry without rewriting existing records."""
@@ -2350,6 +2387,12 @@ class TaskStore:
             if status not in allowed.get(previous_status, set()):
                 raise ValueError(f"Invalid problem transition: {previous_status} -> {status}")
             db.execute("UPDATE problems SET status=?, updated_at=? WHERE id=?", (status, now, problem_id))
+            if status in {"blocked", "failed", "completed", "cancelled"}:
+                self._cancel_pending_approvals(
+                    db, current["workspace_id"], problem_id,
+                    "Automatically cancelled because the task entered terminal status: "
+                    + status + ".",
+                )
             db.execute(
                 """INSERT INTO task_events
                    (id, workspace_id, problem_id, event_type, from_status, to_status, detail, created_at)
