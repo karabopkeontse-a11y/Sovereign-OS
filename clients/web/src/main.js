@@ -718,7 +718,8 @@ async function speak(text,session=callSession,preferLocal=true,allowOutsideCall=
                 },
                 body:JSON.stringify({
                     text:spoken,
-                    rate:Math.min(1.2,Math.max(.75,Number(prefs.voiceRate)||1.14))
+                    rate:Math.min(1.2,Math.max(.75,Number(prefs.voiceRate)||1.14)),
+                    language:prefs.voiceLanguage||"en-GB"
                 }),
                 signal:AbortSignal.any([controller.signal,AbortSignal.timeout(30000)])
             }
