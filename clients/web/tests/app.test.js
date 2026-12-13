@@ -70,3 +70,11 @@ test("workspace plugins queue low-risk actions and expose mission results",async
  assert.match(js,/Workspace plugin missions/);
  assert.match(js,/job\.result\?\.result/);
 });
+
+test("closed approval decisions explain that no action ran and refresh the list",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(js,/approval was closed|task is (?:closed|already closed)/);
+ assert.match(js,/This approval is no longer active because its task has closed/);
+ assert.match(js,/No action was executed/);
+ assert.match(js,/Promise\.allSettled\(\[approvals\(\),loadAgentTasks\(\)\]\)/);
+});

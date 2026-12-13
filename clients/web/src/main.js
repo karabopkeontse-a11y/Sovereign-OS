@@ -523,7 +523,10 @@ async function decideApproval(item,approved,button){
   await approvals();await loadAgentTasks();
  }catch(error){
   await Promise.allSettled([approvals(),loadAgentTasks()]);
-  notice("Approval decision failed: "+error.message,"error");setBusy(button,false);
+  const closedApproval=/approval was closed|task is (?:closed|already closed)|no longer awaiting approval|no longer pending/i.test(String(error.message||error));
+  if(closedApproval){notice("This approval is no longer active because its task has closed. No action was executed. The approval list has been refreshed.","error");}
+  else{notice("Approval decision failed: "+error.message,"error");}
+  setBusy(button,false);
  }
 }
 let agentTasksLoading=false;
