@@ -344,17 +344,14 @@ def plugin_runtime_invocation_executor(runtime: PluginRuntime):
 
         context.check_cancelled()
         try:
-            policy = runtime.lifecycle.authorize_capability(
-                context.workspace_id, plugin_id.strip(), capability_id.strip()
-            )
-            if approval_id is None and policy["risk_level"] != "low":
-                raise PluginExecutionDenied(
-                    "Elevated-risk plugin missions require a one-time Approval Centre decision."
+            if approval_id is None:
+                policy = runtime.lifecycle.authorize_capability(
+                    context.workspace_id, plugin_id.strip(), capability_id.strip()
                 )
-            if approval_id is not None and policy["risk_level"] == "low":
-                raise PluginExecutionDenied(
-                    "A low-risk plugin mission cannot consume an elevated-risk approval."
-                )
+                if policy["risk_level"] != "low":
+                    raise PluginExecutionDenied(
+                        "Elevated-risk plugin missions require a one-time Approval Centre decision."
+                    )
             result = runtime.invoke(
                 context.workspace_id,
                 plugin_id.strip(),
