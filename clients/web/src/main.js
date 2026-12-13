@@ -307,11 +307,41 @@ function renderPluginCapabilities(container,plugin,installed){
     ()=>api("/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins/"+encodeURIComponent(plugin.plugin_id)+"/permissions/"+encodeURIComponent(cap.capability_id),{method:"PUT",body:JSON.stringify({granted:!granted,note:"Changed by workspace owner in SovereignOS Plugins."})}),
     cap.capability_id+(granted?" permission revoked.":" permission granted.")
    ),{className:granted?"plugin-permission granted":"plugin-permission",disabled:!granted&&cap.enabled===false}));
+   const runnable=installed.status==="enabled"&&granted&&cap.enabled!==false&&cap.runtime_available&&cap.risk_level==="low";
+   if(runnable){
+    let pathInput=null;
+    if(cap.capability_id==="workspace.read_file"){
+     pathInput=pluginElement("input","plugin-path-input");
+     pathInput.type="text";pathInput.placeholder="Workspace-relative file path";pathInput.setAttribute("aria-label","Workspace-relative file path");
+     row.append(pathInput);
+    }
+    row.append(pluginAction("Run",button=>queuePluginCapability(plugin,cap,pathInput,button),{className:"primary plugin-run-action"}));
+   }
   }else row.append(pluginElement("span","status-tag status-idle",cap.enabled===false?"UNAVAILABLE":"DECLARED"));
   list.append(row);
  });
  if(!(plugin.capabilities||[]).length)list.append(pluginElement("p","muted","No capabilities declared."));
  container.append(list);
+}
+async function queuePluginCapability(plugin,cap,pathInput,button){
+ const payload={};
+ if(cap.capability_id==="workspace.read_file"){
+  const path=pathInput?.value.trim();
+  if(!path){notice("Enter a workspace-relative file path first.","warning");pathInput?.focus();return;}
+  payload.path=path;
+ }
+ setBusy(button,true,"Queueing…");
+ try{
+  const key=crypto.randomUUID?crypto.randomUUID():String(Date.now())+"-"+Math.random().toString(36).slice(2);
+  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins/"+encodeURIComponent(plugin.plugin_id)+"/invoke",{
+   method:"POST",headers:{"Idempotency-Key":key},
+   body:JSON.stringify({capability_id:cap.capability_id,payload})
+  });
+  const mission=result.mission;
+  notice("Plugin mission "+mission.id.slice(0,8)+" saved. "+(result.worker_enabled?"The plugin worker is enabled.":"It will wait safely until the desktop mission worker is enabled."),result.worker_enabled?"info":"warning");
+  await loadPlugins();
+ }catch(error){notice("Plugin action could not be queued: "+error.message,"error");}
+ finally{setBusy(button,false);}
 }
 function renderPluginRegistry(registry,installed){
  const list=el("plugin-registry-list");list.replaceChildren();
@@ -333,7 +363,7 @@ function renderPluginRegistry(registry,installed){
   list.append(card);
  });
 }
-function renderInstalledPlugins(installed){
+function renderInstalledPlugins(installed,missions=[]){
  const list=el("plugin-installed-list");list.replaceChildren();
  if(!installed.length){list.append(pluginElement("p","muted","No plugins are installed in this workspace. Installations and permissions are never shared between workspaces."));return;}
  installed.forEach(plugin=>{
@@ -389,7 +419,7 @@ async function loadPlugins(){
   const registered=registry.find(plugin=>plugin.plugin_id===item.plugin_id)?.capabilities?.find(value=>value.capability_id===cap.capability_id);
   return {...cap,enabled:registered?.enabled!==false};
  })}));
- renderPluginRegistry(registry,enriched);renderInstalledPlugins(enriched);
+ renderPluginRegistry(registry,enriched);renderInstalledPlugins(enriched,missions);
 }
 el("refresh-plugins")?.addEventListener("click",()=>loadPlugins().catch(error=>notice(error.message,"error")));
 async function registerPluginMetadata(event){
