@@ -580,7 +580,7 @@ async function sendMessage(msg,{voice=false,voiceSession=callSession,images=[],o
   const requestMs=Math.round(performance.now()-requestStarted),modelMs=Number(done.model_latency_ms)||Math.round(performance.now()-startedAt);
   el("model-badge").textContent=done.provider+" · "+done.model+" · "+(done.runtime==="local"?"LOCAL":"CLOUD");
   el("model-badge").title="First streamed text: "+Math.round(startedAt-requestStarted)+" ms · Model completion: "+modelMs+" ms · Total: "+requestMs+" ms";
-  if(done.fallback_used)notice("Model availability notice: Sovereign used your configured fallback order and selected "+done.provider+" · "+done.model+".","warning");
+  if(done.fallback_used)notice("Sovereign switched its active brain to "+done.provider+" · "+done.model+" because the selected model was unavailable. Your request continued without a paid-provider upgrade.","warning");
   if(voice){if(speech){const finalSplit=takeSpeechPhrases(speechBuffer,true);finalSplit.phrases.map(speechText).filter(Boolean).forEach(phrase=>speech.enqueue(phrase));speech.finish();}else if(callActive&&voiceSession===callSession)speak(fullReply,voiceSession);else voiceBusy=false;}else setCoreState("idle");
   return fullReply;
  }catch(error){
