@@ -1888,6 +1888,22 @@ def create_app(
     def enable_workspace_plugin(workspace_id: str, plugin_id: str):
         try:
             state.workspaces.get_workspace(workspace_id)
+            installation = state.plugins.get_workspace_plugin(workspace_id, plugin_id)
+            if not installation:
+                raise HTTPException(404, "Plugin is not installed in this workspace.")
+            registry = state.plugins.get_registry_plugin(plugin_id) or {}
+            adapter_ready = any(
+                capability.get("enabled", True)
+                and installation.get("permissions", {}).get(capability["capability_id"]) is True
+                and state.plugin_runtime.has_adapter(plugin_id, capability["capability_id"])
+                for capability in registry.get("capabilities", [])
+            )
+            if not adapter_ready:
+                raise HTTPException(
+                    409,
+                    "No trusted adapter is registered for a granted capability. "
+                    "The plugin remains disabled; permissions may be staged safely.",
+                )
             return {"installation": state.plugins.set_enabled(workspace_id, plugin_id, True)}
         except ValueError as exc:
             status = 404 if "Workspace" in str(exc) else 409
