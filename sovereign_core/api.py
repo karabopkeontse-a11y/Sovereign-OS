@@ -1814,8 +1814,17 @@ def create_app(
 
     @app.get("/api/v1/plugins", dependencies=[Depends(authorize)])
     def list_plugin_registry():
-        return {"plugins": state.plugins.list_registry(),
-                "note": "Registry entries are metadata only; no plugin code is executed."}
+        plugins = state.plugins.list_registry()
+        for plugin in plugins:
+            for capability in plugin.get("capabilities", []):
+                capability["runtime_available"] = state.plugin_runtime.has_adapter(
+                    plugin["plugin_id"], capability["capability_id"]
+                )
+            plugin["runtime_available"] = any(
+                capability["runtime_available"] for capability in plugin.get("capabilities", [])
+            )
+        return {"plugins": plugins,
+                "note": "Registry entries are metadata only; only trusted registered adapters can execute."}
 
     @app.post("/api/v1/plugins/register", dependencies=[Depends(authorize)])
     def register_plugin(payload: PluginRegisterInput):
@@ -1835,7 +1844,16 @@ def create_app(
             state.workspaces.get_workspace(workspace_id)
         except ValueError:
             raise HTTPException(404, "Workspace not found")
-        return {"plugins": state.plugins.list_workspace_plugins(workspace_id)}
+        plugins = state.plugins.list_workspace_plugins(workspace_id)
+        for plugin in plugins:
+            for capability in plugin.get("capabilities", []):
+                capability["runtime_available"] = state.plugin_runtime.has_adapter(
+                    plugin["plugin_id"], capability["capability_id"]
+                )
+            plugin["runtime_available"] = any(
+                capability["runtime_available"] for capability in plugin.get("capabilities", [])
+            )
+        return {"plugins": plugins}
 
     @app.post("/api/v1/workspaces/{workspace_id}/plugins/{plugin_id}/install", dependencies=[Depends(authorize)])
     def install_workspace_plugin(workspace_id: str, plugin_id: str, payload: PluginInstallInput):
@@ -1870,6 +1888,22 @@ def create_app(
     def enable_workspace_plugin(workspace_id: str, plugin_id: str):
         try:
             state.workspaces.get_workspace(workspace_id)
+            installation = state.plugins.get_workspace_plugin(workspace_id, plugin_id)
+            if not installation:
+                raise HTTPException(404, "Plugin is not installed in this workspace.")
+            registry = state.plugins.get_registry_plugin(plugin_id) or {}
+            adapter_ready = any(
+                capability.get("enabled", True)
+                and installation.get("permissions", {}).get(capability["capability_id"]) is True
+                and state.plugin_runtime.has_adapter(plugin_id, capability["capability_id"])
+                for capability in registry.get("capabilities", [])
+            )
+            if not adapter_ready:
+                raise HTTPException(
+                    409,
+                    "No trusted adapter is registered for a granted capability. "
+                    "The plugin remains disabled; permissions may be staged safely.",
+                )
             return {"installation": state.plugins.set_enabled(workspace_id, plugin_id, True)}
         except ValueError as exc:
             status = 404 if "Workspace" in str(exc) else 409
@@ -1899,8 +1933,9 @@ def create_app(
             state.workspaces.get_workspace(workspace_id)
         except ValueError:
             raise HTTPException(404, "Workspace not found")
-        if not state.plugins.get_workspace_plugin(workspace_id, plugin_id):
-            raise HTTPException(404, "Plugin is not installed in this workspace.")
+        if not state.plugins.get_registry_plugin(plugin_id):
+            raise HTTPException(404, "Plugin is not registered.")
+        # Audit records remain visible to this workspace after uninstall.
         return {"events": state.plugins.audit(workspace_id, plugin_id)}
 
     @app.post("/api/v1/iot/commands", dependencies=[Depends(authorize)])
