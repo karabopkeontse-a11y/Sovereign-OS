@@ -390,6 +390,34 @@ async function loadPlugins(){
  renderPluginRegistry(registry,enriched);renderInstalledPlugins(enriched);
 }
 el("refresh-plugins")?.addEventListener("click",()=>loadPlugins().catch(error=>notice(error.message,"error")));
+async function registerPluginMetadata(event){
+ event.preventDefault();
+ if(!active){notice("Choose a workspace before registering plugin metadata.","warning");return;}
+ const form=el("plugin-register-form"),button=form.querySelector('button[type="submit"]');
+ let capabilities;
+ try{capabilities=JSON.parse(el("plugin-capabilities").value||"[]");}
+ catch(error){notice("Capabilities must be valid JSON: "+error.message,"error");return;}
+ if(!Array.isArray(capabilities)){notice("Capabilities must be a JSON array.","warning");return;}
+ const payload={
+  plugin_id:el("plugin-id").value.trim(),
+  name:el("plugin-name").value.trim(),
+  version:el("plugin-version").value.trim(),
+  source_type:el("plugin-source-type").value,
+  source_uri:el("plugin-source-uri").value.trim()||null,
+  capabilities,manifest:{}
+ };
+ setBusy(button,true,"Registering…");
+ try{
+  await api("/api/v1/plugins/register",{method:"POST",body:JSON.stringify(payload)});
+  notice("Plugin metadata registered. No code was downloaded or executed.");
+  form.reset();el("plugin-version").value="1.0.0";
+  el("plugin-capabilities").value='[{"capability_id":"example.read","execution_target":"local","risk_level":"low","contract":{}}]';
+  await loadPlugins();
+ }catch(error){notice("Plugin registration failed: "+error.message,"error");}
+ finally{setBusy(button,false);}
+}
+el("plugin-register-form")?.addEventListener("submit",registerPluginMetadata);
+
 async function approvals(){
  const d=await api("/api/v1/approvals"+(active?"?workspace_id="+encodeURIComponent(active):""));
  const count=d.approvals.length;el("approval-count").textContent=count;
