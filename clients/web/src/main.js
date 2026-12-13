@@ -121,14 +121,14 @@ async function loadWorkspaceBriefing(){
   }));
   renderBriefingCards("briefing-approvals",report.pending_approvals||[],"No pending approvals.",item=>({
    title:item.title||"Approval required",
-   body=(item.type||"approval").replaceAll("_"," ")+" · "+(item.risk_level||"risk unspecified")+" · Expires "+(item.expires_at||"not supplied")
+   body:(item.type||"approval").replaceAll("_"," ")+" · "+(item.risk_level||"risk unspecified")+" · Expires "+(item.expires_at||"not supplied")
   }));
   renderBriefingCards("briefing-missions",report.recent_missions||[],"No saved missions in this workspace.",item=>({
    title:item.title||"Untitled mission",
-   body=(item.status||"unknown").replaceAll("_"," ").toUpperCase()+" · "+(item.has_error?"Saved error recorded":"No saved error")+" · "+(item.updated_at||"time unavailable")
+   body:(item.status||"unknown").replaceAll("_"," ").toUpperCase()+" · "+(item.has_error?"Saved error recorded":"No saved error")+" · "+(item.updated_at||"time unavailable")
   }));
   renderBriefingCards("briefing-activity",report.recent_activity||[],"No recent task or mission events.",item=>({
-   title=(item.event_type||"activity").replaceAll("_"," "),
+   title:(item.event_type||"activity").replaceAll("_"," "),
    body=(item.source||"record")+" · "+(item.status||"status not applicable")+" · "+(item.created_at||"time unavailable")
   }));
  }catch(error){notice("Morning Intelligence could not be refreshed: "+error.message,"error");}
