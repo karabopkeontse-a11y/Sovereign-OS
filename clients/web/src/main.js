@@ -298,7 +298,7 @@ function renderPluginCapabilities(container,plugin,installed){
   const row=pluginElement("div","plugin-capability-row");
   const copy=pluginElement("div","plugin-capability-copy");
   const name=pluginElement("strong","",cap.capability_id);
-  const detail=pluginElement("small","",cap.risk_level.toUpperCase()+" · "+cap.execution_target.toUpperCase()+(cap.enabled===false?" · DISABLED IN REGISTRY":""));
+  const detail=pluginElement("small","",cap.risk_level.toUpperCase()+" · "+cap.execution_target.toUpperCase()+(cap.enabled===false?" · DISABLED IN REGISTRY":"")+(cap.runtime_available?" · TRUSTED ADAPTER READY":" · NO TRUSTED ADAPTER"));
   copy.append(name,detail);row.append(copy);
   if(installed){
    const granted=installed.permissions?.[cap.capability_id]===true;
