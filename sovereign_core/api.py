@@ -64,7 +64,7 @@ def edge_tts_voice_for_language(language: str) -> str:
     locale = (language or "en-GB").strip().replace("_", "-").casefold()
     voices = {
         "en-gb": "en-GB-SoniaNeural",
-        "en-us": edge_tts_voice_for_language(payload.language),
+        "en-us": "en-US-AriaNeural",
         "en-za": "en-ZA-LeahNeural",
         # Edge TTS has no Setswana voice; use a regional English voice rather
         # than misrepresenting the output as spoken Setswana.
@@ -619,7 +619,7 @@ def create_app(
             rate_percent = round((payload.rate - 1.0) * 100)
             communicate = edge_tts.Communicate(
                 text,
-                "en-US-AriaNeural",
+                edge_tts_voice_for_language(payload.language),
                 rate=f"{rate_percent:+d}%"
             )
             audio_parts = []
