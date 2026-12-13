@@ -117,6 +117,39 @@ class TaskStore:
             self._migrate_mission_runtime(db)
             self._migrate_task_timeline(db)
             self._migrate_plugin_approvals(db)
+            self._reconcile_terminal_task_approvals(db)
+
+    def _reconcile_terminal_task_approvals(self, db) -> None:
+        """Close legacy approval requests left pending on terminal tasks."""
+        terminal = db.execute(
+            """SELECT DISTINCT p.id, p.workspace_id, p.status
+               FROM problems p JOIN plan_steps s ON s.problem_id=p.id
+               WHERE p.status IN ('blocked','failed','completed','cancelled')
+                 AND s.status='awaiting_approval'"""
+        ).fetchall()
+        for problem in terminal:
+            pending = db.execute(
+                "SELECT id FROM plan_steps WHERE problem_id=? AND status='awaiting_approval'",
+                (problem["id"],),
+            ).fetchall()
+            stamp = _now()
+            for step in pending:
+                updated = db.execute(
+                    "UPDATE plan_steps SET status='cancelled' "
+                    "WHERE id=? AND status='awaiting_approval'",
+                    (step["id"],),
+                )
+                if updated.rowcount != 1:
+                    continue
+                db.execute(
+                    """INSERT INTO approval_events
+                       (id, workspace_id, problem_id, step_id, decision, note, created_at)
+                       VALUES (?, ?, ?, ?, 'cancelled', ?, ?)""",
+                    (str(uuid4()), problem["workspace_id"], problem["id"],
+                     step["id"],
+                     "Automatically cancelled because the task was already "
+                     + problem["status"] + ".", stamp),
+                )
 
     def _migrate_plugin_registry(self, db) -> None:
         """Add the versioned plugin registry without rewriting existing records."""
