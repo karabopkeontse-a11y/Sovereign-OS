@@ -1933,8 +1933,9 @@ def create_app(
             state.workspaces.get_workspace(workspace_id)
         except ValueError:
             raise HTTPException(404, "Workspace not found")
-        if not state.plugins.get_workspace_plugin(workspace_id, plugin_id):
-            raise HTTPException(404, "Plugin is not installed in this workspace.")
+        if not state.plugins.get_registry_plugin(plugin_id):
+            raise HTTPException(404, "Plugin is not registered.")
+        # Audit records remain visible to this workspace after uninstall.
         return {"events": state.plugins.audit(workspace_id, plugin_id)}
 
     @app.post("/api/v1/iot/commands", dependencies=[Depends(authorize)])
