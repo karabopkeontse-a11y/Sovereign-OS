@@ -94,6 +94,8 @@ Do not call memory cross-device persistent until authenticated durable storage a
 - [ ] Preserve workspace isolation across conversations, memory, files, tasks, identities, discussions, plugins, and UI state.
 - [ ] Complete plugin lifecycle and permission enforcement using the existing registry foundation, including queued-retry revocation, upgrade/rollback, and approved secret-store integration.
 - [x] Connect elevated-risk plugin calls to the existing persistent Approval Centre; bind approval to the exact request and consume it once at dispatch.
+- [x] Add workspace-scoped plugin catalogue and lifecycle controls to the command centre; expose install, least-privilege grants/revocation, enable/disable, uninstall, audit and trusted-adapter readiness without executing registry metadata.
+- [x] Fail closed on plugin activation when no trusted adapter is registered for a granted capability; surface readiness per capability in the UI.
 - [x] Route approved plugin actions into the workspace-scoped durable mission queue; dispatch only through the trusted runtime adapter allowlist, recheck permissions at execution, and disable blind retries for one-time approvals.
 - [x] Pass durable-worker cancellation into trusted adapters and enforce bounded cooperative execution budgets; adapters must call `context.check_cancelled()` during long-running work. One-time approved actions remain terminal on cancellation/failure and are never blindly retried.
 - [ ] Promote Agent Collaboration and absorb Group Mission without losing data or capabilities.
