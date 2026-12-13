@@ -17,7 +17,7 @@ from dotenv import load_dotenv
 from .workspaces import WorkspaceService
 from .specialists import specialist_for, specialist_prompt
 from .agent_tools import TOOLS as AGENT_TOOLS, execute_workspace_tool, validate_tool_input, verify_workspace_tool, workspace_root
-from .plugin_lifecycle import PluginLifecycleStore
+from .plugin_lifecycle import PluginLifecycleStore, _reject_secret_fields
 from .plugin_runtime import PluginRuntime
 from .builtin_plugins import register_builtin_workspace_plugin
 
@@ -127,6 +127,11 @@ class PluginConfigInput(BaseModel):
 class PluginPermissionInput(BaseModel):
     granted: bool
     note: str = Field(default="", max_length=500)
+
+
+class PluginInvokeInput(BaseModel):
+    capability_id: str = Field(min_length=1, max_length=120)
+    payload: dict = Field(default_factory=dict)
 
 
 class AgentPlanInput(BaseModel):
@@ -1886,6 +1891,75 @@ def create_app(
             status = 404 if "Workspace" in str(exc) else 409
             raise HTTPException(status, str(exc))
 
+    @app.post(
+        "/api/v1/workspaces/{workspace_id}/plugins/{plugin_id}/invoke",
+        status_code=202, dependencies=[Depends(authorize)],
+    )
+    def enqueue_low_risk_plugin_invocation(
+        workspace_id: str, plugin_id: str, payload: PluginInvokeInput,
+        idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    ):
+        try:
+            state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        try:
+            policy = state.plugins.authorize_capability(
+                workspace_id, plugin_id, payload.capability_id
+            )
+        except ValueError as exc:
+            raise HTTPException(404 if "not installed" in str(exc).lower() else 409, str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from exc
+        if policy["risk_level"] != "low":
+            raise HTTPException(
+                403,
+                "Only low-risk plugin capabilities can be queued directly. "
+                "Elevated-risk capabilities must use the Approval Centre.",
+            )
+        if not state.plugin_runtime.has_adapter(plugin_id, payload.capability_id):
+            raise HTTPException(409, "No trusted adapter is registered for this capability.")
+        try:
+            _reject_secret_fields(payload.payload, "invocation payload")
+            encoded = json.dumps(payload.payload, sort_keys=True, allow_nan=False)
+            if len(encoded.encode("utf-8")) > 65536:
+                raise ValueError("Plugin invocation payload exceeds 64 KB.")
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+        request_key = (idempotency_key or str(uuid4())).strip()
+        if not request_key or len(request_key) > 128:
+            raise HTTPException(422, "Idempotency-Key must contain 1 to 128 characters.")
+        durable_key = "plugin-low-risk:" + workspace_id + ":" + plugin_id + ":" + request_key
+        tasks = state.workspaces.tasks
+        existing = tasks.get_mission_job_by_idempotency_key(workspace_id, durable_key)
+        if existing is not None:
+            return {
+                "mission": existing,
+                "worker_enabled": bool(enable_mission_worker),
+                "note": "Returning the existing idempotent plugin mission; no duplicate was created.",
+            }
+        try:
+            mission = tasks.create_mission_job(
+                workspace_id,
+                (plugin_id + ": " + payload.capability_id)[:240],
+                {
+                    "kind": "plugin_runtime_invocation",
+                    "plugin_id": plugin_id,
+                    "capability_id": payload.capability_id,
+                    "approval_id": None,
+                    "payload": payload.payload,
+                },
+                idempotency_key=durable_key,
+                max_attempts=1,
+            )
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return {
+            "mission": mission,
+            "worker_enabled": bool(enable_mission_worker),
+            "note": "Low-risk plugin mission saved in the workspace queue. Execution requires the trusted plugin worker.",
+        }
     @app.post("/api/v1/workspaces/{workspace_id}/plugins/{plugin_id}/enable", dependencies=[Depends(authorize)])
     def enable_workspace_plugin(workspace_id: str, plugin_id: str):
         try:
