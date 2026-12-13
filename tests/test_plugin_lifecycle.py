@@ -255,6 +255,17 @@ class PluginLifecycleAPITests(unittest.TestCase):
         self.assertEqual(install.status_code, 200, install.text)
         self.assertEqual(install.json()["installation"]["status"], "disabled")
 
+        catalog = self.client.get("/api/v1/plugins", headers=self.headers)
+        self.assertEqual(catalog.status_code, 200, catalog.text)
+        self.assertFalse(next(
+            item for item in catalog.json()["plugins"]
+            if item["plugin_id"] == "demo.connector"
+        )["runtime_available"])
+        workspace_catalog = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/plugins", headers=self.headers
+        )
+        self.assertFalse(workspace_catalog.json()["plugins"][0]["runtime_available"])
+
         enable_without_grant = self.client.post(
             f"/api/v1/workspaces/{workspace_id}/plugins/demo.connector/enable",
             headers=self.headers,
@@ -270,15 +281,31 @@ class PluginLifecycleAPITests(unittest.TestCase):
             f"/api/v1/workspaces/{workspace_id}/plugins/demo.connector/enable",
             headers=self.headers,
         )
-        self.assertEqual(enabled.status_code, 200, enabled.text)
-        self.assertEqual(enabled.json()["installation"]["status"], "enabled")
+        self.assertEqual(enabled.status_code, 409, enabled.text)
+        self.assertIn("No trusted adapter", enabled.json()["detail"])
+        still_disabled = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/plugins", headers=self.headers
+        )
+        self.assertEqual(still_disabled.json()["plugins"][0]["status"], "disabled")
 
         audit = self.client.get(
             f"/api/v1/workspaces/{workspace_id}/plugins/demo.connector/audit",
             headers=self.headers,
         )
         self.assertEqual(audit.status_code, 200, audit.text)
-        self.assertGreaterEqual(len(audit.json()["events"]), 3)
+        self.assertGreaterEqual(len(audit.json()["events"]), 2)
+
+        uninstall = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/plugins/demo.connector/uninstall",
+            headers=self.headers,
+        )
+        self.assertEqual(uninstall.status_code, 200, uninstall.text)
+        audit_after_uninstall = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/plugins/demo.connector/audit",
+            headers=self.headers,
+        )
+        self.assertEqual(audit_after_uninstall.status_code, 200, audit_after_uninstall.text)
+        self.assertGreaterEqual(len(audit_after_uninstall.json()["events"]), 3)
 
 
 if __name__ == "__main__":
