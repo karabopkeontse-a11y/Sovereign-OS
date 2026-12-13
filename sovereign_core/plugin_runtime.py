@@ -103,6 +103,10 @@ class PluginRuntime:
             raise ValueError("An adapter is already registered for this capability.")
         self._adapters[key] = adapter
 
+    def has_adapter(self, plugin_id: str, capability_id: str) -> bool:
+        """Report whether trusted application code is registered for this capability."""
+        return (plugin_id, capability_id) in self._adapters
+
     @staticmethod
     def _context(policy: dict, actor: str, request_id: str,
                  cancellation_check: Callable[[], None] | None = None,
