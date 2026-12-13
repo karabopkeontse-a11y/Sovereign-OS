@@ -2022,6 +2022,64 @@ def create_app(
     @app.post("/api/v1/iot/commands", dependencies=[Depends(authorize)])
     def iot_command(payload: CommandInput):
         raise HTTPException(403, "Physical commands disabled until a trusted gateway, device identity and human approval are configured.")
+    @app.get(
+        "/api/v1/workspaces/{workspace_id}/briefing",
+        dependencies=[Depends(authorize)],
+    )
+    def workspace_morning_briefing(workspace_id: str, limit: int = 8):
+        """Return a privacy-bounded briefing from persisted workspace activity."""
+        from .briefing import build_workspace_briefing
+
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        if workspace is None:
+            raise HTTPException(404, "Workspace not found")
+
+        tasks = state.workspaces.tasks
+        missions = tasks.list_mission_jobs(workspace.id, limit=100)
+        problems = tasks.list_problems(workspace.id)[:100]
+        approvals = []
+        activity = []
+
+        for problem in problems[:100]:
+            steps = tasks.list_steps(problem.id)
+            for step in steps:
+                if step.status == "awaiting_approval" and problem.status not in {
+                    "blocked", "failed", "completed", "cancelled"
+                }:
+                    approvals.append({
+                        "id": step.id,
+                        "approval_type": "agent_step",
+                        "task_title": problem.title,
+                        "risk_level": step.permission_level,
+                        "created_at": step.created_at,
+                    })
+            try:
+                activity.extend(tasks.list_task_activity(workspace.id, problem.id)[-20:])
+            except ValueError:
+                # A concurrently removed task must not break the whole briefing.
+                continue
+
+        approvals.extend(
+            tasks.list_plugin_approval_requests(workspace.id, status="pending")
+        )
+        for mission in missions[:20]:
+            try:
+                activity.extend(
+                    tasks.list_mission_job_events(workspace.id, mission["id"])[-10:]
+                )
+            except ValueError:
+                continue
+
+        try:
+            return build_workspace_briefing(
+                workspace, missions, problems, approvals, activity, limit=limit
+            )
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(422, "Could not build workspace briefing: " + str(exc)) from exc
+
     return app
 
 app = create_app()

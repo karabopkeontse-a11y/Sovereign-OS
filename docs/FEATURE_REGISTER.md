@@ -63,6 +63,14 @@ SCHED-007 is verified from the user's focused local acceptance results: schedule
 
 MISSION-011 is verified from the user's focused local acceptance result: worker supervisor 8/8 passed (2026-11-23), with worker/store syntax compilation also successful. The heartbeat test checks the persisted heartbeat during execution; terminal transitions correctly clear active heartbeat and lease fields. This is not a full-repository test claim.
 
+## Morning Intelligence
+
+| Stable ID | Capability | User outcome | Permissions | Connectivity | Dependencies | Verification / tests | Status |
+|---|---|---|---|---|---|---|---|
+| MORN-001 | Evidence-backed workspace morning briefing | Review saved mission outcomes, active/blocked tasks, pending approvals and recent verification activity in one concise workspace-scoped report | Authenticated workspace access; read-only aggregation; existing approval decisions remain separate | Offline-capable from local SQLite records | Mission runtime, TaskStore task timeline, Approval Centre, `sovereign_core.briefing` | Unit tests for counts, ordering, output bounds and sensitive-data exclusion; API tests for authentication, workspace isolation and persisted mission retrieval; Windows desktop presentation and local acceptance still required | TESTING |
+
+MORN-001 intentionally reports persisted records only. It does not infer opportunity validity, revenue, or external action completion, and it excludes raw prompts, file contents, tool payloads, credentials and execution outputs. It is not counted toward the 200-capability target until the full acceptance path passes.
+
 ## Backlog policy
 
 - Add a stable ID before implementation; never recycle IDs.
