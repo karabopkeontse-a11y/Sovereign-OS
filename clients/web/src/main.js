@@ -337,9 +337,19 @@ async function queuePluginCapability(plugin,cap,pathInput,button){
    method:"POST",headers:{"Idempotency-Key":key},
    body:JSON.stringify({capability_id:cap.capability_id,payload})
   });
-  const mission=result.mission;
-  notice("Plugin mission "+mission.id.slice(0,8)+" saved. "+(result.worker_enabled?"The plugin worker is enabled.":"It will wait safely until the desktop mission worker is enabled."),result.worker_enabled?"info":"warning");
+  let mission=result.mission;
+  if(result.worker_enabled){
+   for(let attempt=0;attempt<15;attempt++){
+    await new Promise(resolve=>window.setTimeout(resolve,800));
+    const detail=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/missions/"+encodeURIComponent(mission.id));
+    mission=detail.mission;
+    if(["completed","failed","cancelled"].includes(mission.status))break;
+   }
+  }
   await loadPlugins();
+  if(mission.status==="completed")notice("Plugin mission "+mission.id.slice(0,8)+" completed. Its result is available in the workspace plugin history.");
+  else if(mission.status==="failed")notice("Plugin mission "+mission.id.slice(0,8)+" failed safely: "+(mission.last_error||"See mission details."),"error");
+  else notice("Plugin mission "+mission.id.slice(0,8)+" is "+mission.status+". "+(result.worker_enabled?"The worker is still processing it.":"It will wait safely until the desktop mission worker is enabled."),result.worker_enabled?"info":"warning");
  }catch(error){notice("Plugin action could not be queued: "+error.message,"error");}
  finally{setBusy(button,false);}
 }
@@ -373,6 +383,19 @@ function renderInstalledPlugins(installed,missions=[]){
   card.append(pluginElement("span","status-tag "+(plugin.status==="enabled"?"status-safe":"status-warn"),plugin.status.toUpperCase()));
   card.append(pluginElement("small","plugin-meta",plugin.runtime_available?"A trusted in-process adapter is registered for at least one declared capability.":"No trusted adapter is registered. Permissions can be staged, but this plugin cannot execute yet."));
   renderPluginCapabilities(card,plugin,plugin);
+  const recentMissions=missions.filter(job=>job.payload?.kind==="plugin_runtime_invocation"&&job.payload?.plugin_id===plugin.plugin_id).slice(-5).reverse();
+  if(recentMissions.length){
+   const history=pluginElement("div","plugin-mission-history");
+   history.append(pluginElement("strong","","Recent plugin missions"));
+   recentMissions.forEach(job=>{
+    history.append(pluginElement("small","",job.status.toUpperCase()+" · "+job.title+" · "+job.id.slice(0,8)));
+    if(job.status==="completed"&&job.result?.result){
+     history.append(pluginElement("pre","plugin-mission-result",JSON.stringify(job.result.result,null,2)));
+    }
+    if(job.last_error)history.append(pluginElement("small","",job.last_error));
+   });
+   card.append(history);
+  }
   const actions=pluginElement("div","plugin-action-row");
   const hasGrant=(plugin.capabilities||[]).some(cap=>cap.enabled!==false&&plugin.permissions?.[cap.capability_id]===true);
   const canEnable=!!plugin.runtime_available&&hasGrant;
@@ -413,8 +436,11 @@ async function loadPlugins(){
  label.textContent="Managing plugins in "+(workspaces.find(item=>item.id===active)?.name||"the active workspace")+".";
  registryList.textContent="Loading registered plugins…";installedList.textContent="Loading workspace installations…";
  const path="/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins";
- const [catalog,workspace]=await Promise.all([api("/api/v1/plugins"),api(path)]);
- const registry=catalog.plugins||[],installed=workspace.plugins||[];
+ const [catalog,workspace,missionData]=await Promise.all([
+  api("/api/v1/plugins"),api(path),
+  api("/api/v1/workspaces/"+encodeURIComponent(active)+"/missions")
+ ]);
+ const registry=catalog.plugins||[],installed=workspace.plugins||[],missions=missionData.missions||[];
  const enriched=installed.map(item=>({...item,capabilities:(item.capabilities||[]).map(cap=>{
   const registered=registry.find(plugin=>plugin.plugin_id===item.plugin_id)?.capabilities?.find(value=>value.capability_id===cap.capability_id);
   return {...cap,enabled:registered?.enabled!==false};
@@ -626,7 +652,12 @@ async function loadAgentTasks(){
     const item=document.createElement("li");
     const label=document.createElement("strong");label.textContent=(job.payload?.plugin_id||"Plugin")+" · "+(job.payload?.capability_id||"Capability");
     const meta=document.createElement("small");meta.textContent=job.status.replaceAll("_"," ").toUpperCase()+" · "+(job.title||"Plugin mission")+" · "+job.id.slice(0,8);
-    item.append(label,meta);items.append(item);
+    item.append(label,meta);
+    if(job.status==="completed"&&job.result?.result){
+     const output=document.createElement("pre");output.className="plugin-mission-result";output.textContent=JSON.stringify(job.result.result,null,2);item.append(output);
+    }
+    if(job.last_error){const error=document.createElement("small");error.textContent=job.last_error;item.append(error);}
+    items.append(item);
    });
    panel.append(heading,detail,items);list.append(panel);
   }
