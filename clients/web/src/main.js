@@ -292,7 +292,7 @@ async function pluginMutation(button,action,success){
  catch(error){notice("Plugin change failed: "+error.message,"error");}
  finally{setBusy(button,false);}
 }
-function renderPluginCapabilities(container,plugin,installed){
+function renderPluginCapabilities(container,plugin,installed,allowRun=true){
  const list=pluginElement("div","plugin-capability-list");
  (plugin.capabilities||[]).forEach(cap=>{
   const row=pluginElement("div","plugin-capability-row");
@@ -308,7 +308,7 @@ function renderPluginCapabilities(container,plugin,installed){
     cap.capability_id+(granted?" permission revoked.":" permission granted.")
    ),{className:granted?"plugin-permission granted":"plugin-permission",disabled:!granted&&cap.enabled===false}));
    const runnable=installed.status==="enabled"&&granted&&cap.enabled!==false&&cap.runtime_available&&cap.risk_level==="low";
-   if(runnable){
+   if(runnable&&allowRun){
     let pathInput=null;
     if(cap.capability_id==="workspace.read_file"){
      pathInput=pluginElement("input","plugin-path-input");
@@ -353,7 +353,7 @@ function renderPluginRegistry(registry,installed){
   card.append(pluginElement("small","plugin-meta",plugin.plugin_id+" · v"+plugin.version+" · "+plugin.source_type));
   card.append(pluginElement("span","status-tag "+(current?(current.status==="enabled"?"status-safe":"status-warn"):"status-idle"),current?"INSTALLED · "+current.status.toUpperCase():plugin.status.toUpperCase()));
   card.append(pluginElement("span","status-tag "+(plugin.runtime_available?"status-safe":"status-idle"),plugin.runtime_available?"TRUSTED ADAPTER READY":"METADATA ONLY · NO ADAPTER"));
-  renderPluginCapabilities(card,plugin,current);
+  renderPluginCapabilities(card,plugin,current,false);
   if(!current)card.append(pluginAction("Install in active workspace",button=>pluginMutation(
    button,
    ()=>api("/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins/"+encodeURIComponent(plugin.plugin_id)+"/install",{method:"POST",body:JSON.stringify({})}),
