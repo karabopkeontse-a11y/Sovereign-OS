@@ -1015,3 +1015,15 @@ body:has(#view-chat:not(.hidden)) header {
 .plugin-audit-row small{color:#91a9c2}
 .plugin-audit-row pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;padding:8px;border-radius:8px;background:#071221;color:#c9ddef;font-size:10px}
 @media(max-width:820px){.plugin-columns{grid-template-columns:1fr}.plugin-toolbar{align-items:flex-start;flex-direction:column}}
+
+.plugin-register-panel{margin:16px 0}
+.plugin-register-panel>summary{cursor:pointer;color:#e3f2ff;font-weight:700;padding:2px}
+.plugin-register-panel>summary small{display:block;color:#91a9c2;font-weight:400;margin-top:4px}
+#plugin-register-form{display:grid;gap:12px;margin-top:14px}
+.plugin-register-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#plugin-register-form label{display:grid;gap:6px;color:#c7d9ec;font-size:12px}
+#plugin-register-form input,#plugin-register-form select,#plugin-register-form textarea{width:100%;min-width:0;border:1px solid #35516f;border-radius:9px;padding:10px;color:#e6f2ff;background:#071221;font:inherit}
+#plugin-register-form textarea{font:11px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace}
+.plugin-register-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.plugin-register-actions small{color:#91a9c2;max-width:560px}
+@media(max-width:620px){.plugin-register-grid{grid-template-columns:1fr}}
