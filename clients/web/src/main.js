@@ -345,11 +345,12 @@ function renderInstalledPlugins(installed){
   renderPluginCapabilities(card,plugin,plugin);
   const actions=pluginElement("div","plugin-action-row");
   const hasGrant=(plugin.capabilities||[]).some(cap=>cap.enabled!==false&&plugin.permissions?.[cap.capability_id]===true);
+  const canEnable=!!plugin.runtime_available&&hasGrant;
   actions.append(pluginAction(plugin.status==="enabled"?"Disable":"Enable",button=>pluginMutation(
    button,
    ()=>api("/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins/"+encodeURIComponent(plugin.plugin_id)+"/"+(plugin.status==="enabled"?"disable":"enable"),{method:"POST"}),
    plugin.name+" "+(plugin.status==="enabled"?"disabled.":"enabled.")
-  ),{disabled:plugin.status!=="enabled"&&!hasGrant}));
+  ),{disabled:plugin.status!=="enabled"&&!canEnable}));
   actions.append(pluginAction("Audit",button=>showPluginAudit(plugin.plugin_id,button)));
   actions.append(pluginAction("Uninstall",async button=>{
    if(!await inAppConfirm({title:"Uninstall workspace plugin",message:"Remove "+plugin.name+" from this workspace? Its workspace installation and grants will be removed. Registry metadata and audit history are retained.",confirmLabel:"Uninstall"}))return;
