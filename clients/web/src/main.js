@@ -370,6 +370,13 @@ async function loadAgentTasks(){
    const heading=document.createElement("h3");heading.textContent=entry.task.title;
    const status=document.createElement("span");status.className="status-tag "+(entry.task.status==="completed"?"status-safe":entry.task.status==="awaiting_approval"?"status-warn":"status-idle");status.textContent=entry.task.status.replaceAll("_"," ").toUpperCase();
    const description=document.createElement("p");description.textContent=entry.task.description;
+   const verifiedCount=entry.steps.filter(step=>step.status==="verified").length;
+   const approvalCount=entry.steps.filter(step=>step.status==="awaiting_approval").length;
+   const failedCount=entry.steps.filter(step=>["failed","blocked"].includes(step.status)).length;
+   const progress=document.createElement("p");progress.className="muted agent-task-progress";
+   progress.textContent=verifiedCount+" of "+entry.steps.length+" steps verified"+
+    (approvalCount?" · "+approvalCount+" awaiting your approval":"")+
+    (failedCount?" · "+failedCount+" blocked or failed":"");
    const specs=entry.tool_specs||[];
    const taskMissions=missions.filter(job=>job.payload?.problem_id===entry.task.id);
    const steps=document.createElement("ol");steps.className="agent-step-list";
@@ -381,7 +388,7 @@ async function loadAgentTasks(){
     meta.textContent=step.permission_level.replaceAll("_"," ")+" · "+step.status.replaceAll("_"," ")+(spec?" · "+spec.tool_name:"")+(mission?" · mission "+mission.status.replaceAll("_"," "):"");
     item.append(action,meta);steps.append(item);
    });
-   card.append(heading,status,description,steps);
+   card.append(heading,status,description,progress,steps);
    const activity=entry.activity||[];
    if(activity.length){
     const activitySection=document.createElement("section");activitySection.className="agent-activity";
