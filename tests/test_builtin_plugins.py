@@ -5,11 +5,10 @@ from pathlib import Path
 
 from sovereign_core.builtin_plugins import (
     PLUGIN_ID,
-    WorkspaceFilesAdapter,
     register_builtin_workspace_plugin,
 )
 from sovereign_core.plugin_lifecycle import PluginLifecycleStore
-from sovereign_core.plugin_runtime import PluginExecutionDenied, PluginRuntime
+from sovereign_core.plugin_runtime import PluginRuntime
 from sovereign_core.store import TaskStore
 from sovereign_core.workspaces import WorkspaceService
 
@@ -87,11 +86,12 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
 
         other_root = workspace_root(self.db_path, self.other_workspace.id)
         (other_root / "other.md").write_text("Other workspace", encoding="utf-8")
-        self.assertNotIn("brief.md", [
-            item for item in workspace_root(
+        other_files = [
+            item.name for item in workspace_root(
                 self.db_path, self.other_workspace.id
             ).rglob("*.md")
-        ])
+        ]
+        self.assertNotIn("brief.md", other_files)
 
     def test_adapter_rejects_path_traversal_and_oversized_plugin_reads(self):
         self.enable_capability("workspace.read_file")
