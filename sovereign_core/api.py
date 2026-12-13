@@ -1931,9 +1931,20 @@ def create_app(
         if not request_key or len(request_key) > 128:
             raise HTTPException(422, "Idempotency-Key must contain 1 to 128 characters.")
         durable_key = "plugin-low-risk:" + workspace_id + ":" + plugin_id + ":" + request_key
+        mission_payload = {
+            "kind": "plugin_runtime_invocation",
+            "plugin_id": plugin_id,
+            "capability_id": payload.capability_id,
+            "approval_id": None,
+            "payload": payload.payload,
+        }
         tasks = state.workspaces.tasks
         existing = tasks.get_mission_job_by_idempotency_key(workspace_id, durable_key)
         if existing is not None:
+            if existing.get("payload") != mission_payload:
+                raise HTTPException(
+                    409, "Idempotency-Key is already bound to a different plugin action."
+                )
             return {
                 "mission": existing,
                 "worker_enabled": bool(enable_mission_worker),
@@ -1943,13 +1954,7 @@ def create_app(
             mission = tasks.create_mission_job(
                 workspace_id,
                 (plugin_id + ": " + payload.capability_id)[:240],
-                {
-                    "kind": "plugin_runtime_invocation",
-                    "plugin_id": plugin_id,
-                    "capability_id": payload.capability_id,
-                    "approval_id": None,
-                    "payload": payload.payload,
-                },
+                mission_payload,
                 idempotency_key=durable_key,
                 max_attempts=1,
             )
