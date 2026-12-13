@@ -295,6 +295,18 @@ class PluginLifecycleAPITests(unittest.TestCase):
         self.assertEqual(audit.status_code, 200, audit.text)
         self.assertGreaterEqual(len(audit.json()["events"]), 2)
 
+        uninstall = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/plugins/demo.connector/uninstall",
+            headers=self.headers,
+        )
+        self.assertEqual(uninstall.status_code, 200, uninstall.text)
+        audit_after_uninstall = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/plugins/demo.connector/audit",
+            headers=self.headers,
+        )
+        self.assertEqual(audit_after_uninstall.status_code, 200, audit_after_uninstall.text)
+        self.assertGreaterEqual(len(audit_after_uninstall.json()["events"]), 3)
+
 
 if __name__ == "__main__":
     unittest.main()
