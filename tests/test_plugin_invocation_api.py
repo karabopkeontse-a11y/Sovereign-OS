@@ -64,6 +64,12 @@ class WorkspacePluginInvocationAPITests(unittest.TestCase):
             self.assertEqual(replay.status_code, 202, replay.text)
             self.assertEqual(replay.json()["mission"]["id"], mission["id"])
 
+            conflicting_replay = client.post(
+                path, headers=headers,
+                json={"capability_id": "workspace.echo", "payload": {"note": "different action"}},
+            )
+            self.assertEqual(conflicting_replay.status_code, 409)
+
             other = next(
                 item for item in state.workspaces.list_workspaces()
                 if item.name == "SmartFlow BW"
