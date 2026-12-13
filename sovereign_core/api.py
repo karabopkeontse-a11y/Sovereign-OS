@@ -17,6 +17,8 @@ from dotenv import load_dotenv
 from .workspaces import WorkspaceService
 from .specialists import specialist_for, specialist_prompt
 from .agent_tools import TOOLS as AGENT_TOOLS, execute_workspace_tool, validate_tool_input, verify_workspace_tool, workspace_root
+from .plugin_lifecycle import PluginLifecycleStore
+from .plugin_runtime import PluginRuntime
 
 # Load local provider credentials from the project root without overriding
 # environment variables explicitly supplied by the launching process.
@@ -103,6 +105,29 @@ class OrchestrationInput(BaseModel):
         default=None, min_length=2, max_length=4
     )
 
+class PluginRegisterInput(BaseModel):
+    plugin_id: str = Field(min_length=2, max_length=80)
+    name: str = Field(min_length=1, max_length=120)
+    version: str = Field(min_length=1, max_length=64)
+    source_type: str = Field(min_length=1, max_length=20)
+    source_uri: str | None = Field(default=None, max_length=2048)
+    capabilities: list[dict] = Field(default_factory=list, max_length=32)
+    manifest: dict = Field(default_factory=dict)
+
+
+class PluginInstallInput(BaseModel):
+    config: dict = Field(default_factory=dict)
+
+
+class PluginConfigInput(BaseModel):
+    config: dict
+
+
+class PluginPermissionInput(BaseModel):
+    granted: bool
+    note: str = Field(default="", max_length=500)
+
+
 class AgentPlanInput(BaseModel):
     goal: str = Field(min_length=10, max_length=4000)
     allow_cloud_processing: bool = False
@@ -148,6 +173,8 @@ class SovereignAPI:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.workspaces = WorkspaceService(self.db_path)
         self.workspaces.ensure_default_workspaces()
+        self.plugins = PluginLifecycleStore(self.db_path)
+        self.plugin_runtime = PluginRuntime(self.plugins, approval_store=self.workspaces.tasks)
         self.router = router
         with sqlite3.connect(self.db_path) as db:
             db.executescript("""
@@ -506,7 +533,10 @@ def create_app(
     state = SovereignAPI(db_path or os.getenv("SOVEREIGN_DB_PATH",
                           "sovereign_workspace/sovereign_tasks.sqlite3"), router)
     expected_token = token if token is not None else os.getenv("SOVEREIGN_API_TOKEN", "")
-    mission_runtime = {"worker": None, "thread": None, "stop_event": None}
+    mission_runtime = {
+        "worker": None, "thread": None, "stop_event": None,
+        "plugin_worker": None, "plugin_thread": None,
+    }
 
     @asynccontextmanager
     async def lifespan(app):
@@ -514,6 +544,7 @@ def create_app(
         app.state.mission_worker = None
         if enable_mission_worker:
             from .agent_execution import registered_agent_step_executor
+            from .plugin_runtime import plugin_runtime_invocation_executor
             from .worker import MissionWorkerSupervisor
 
             stop_event = threading.Event()
@@ -528,16 +559,35 @@ def create_app(
                 stop_event=stop_event,
                 payload_kind="registered_agent_step",
             )
+            plugin_executor = plugin_runtime_invocation_executor(state.plugin_runtime)
+            plugin_supervisor = MissionWorkerSupervisor(
+                state.workspaces.tasks,
+                plugin_executor,
+                worker_id="api-plugin-runtime-" + uuid4().hex[:12],
+                poll_interval_seconds=mission_worker_poll_seconds,
+                stop_event=stop_event,
+                payload_kind="plugin_runtime_invocation",
+                retry_base_seconds=0,
+                retry_max_seconds=0,
+            )
             thread = threading.Thread(
                 target=supervisor.run_forever,
                 name="SovereignOS-Mission-Worker",
                 daemon=True,
             )
+            plugin_thread = threading.Thread(
+                target=plugin_supervisor.run_forever,
+                name="SovereignOS-Plugin-Worker",
+                daemon=True,
+            )
             mission_runtime.update(
-                worker=supervisor, thread=thread, stop_event=stop_event
+                worker=supervisor, thread=thread, stop_event=stop_event,
+                plugin_worker=plugin_supervisor, plugin_thread=plugin_thread,
             )
             app.state.mission_worker = supervisor
+            app.state.plugin_mission_worker = plugin_supervisor
             thread.start()
+            plugin_thread.start()
         try:
             yield
         finally:
@@ -547,8 +597,15 @@ def create_app(
                 stop_event.set()
             if thread is not None:
                 thread.join(timeout=15)
-            mission_runtime.update(worker=None, thread=None, stop_event=None)
+            plugin_thread = mission_runtime.get("plugin_thread")
+            if plugin_thread is not None:
+                plugin_thread.join(timeout=15)
+            mission_runtime.update(
+                worker=None, thread=None, stop_event=None,
+                plugin_worker=None, plugin_thread=None,
+            )
             app.state.mission_worker = None
+            app.state.plugin_mission_worker = None
 
     app = FastAPI(title="SovereignOS API", version="1.0.0", lifespan=lifespan)
     origins = [x.strip() for x in os.getenv("SOVEREIGN_API_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080,http://127.0.0.1:8080").split(",") if x.strip()]
@@ -1360,9 +1417,22 @@ def create_app(
     @app.get("/api/v1/mission-worker/health", dependencies=[Depends(authorize)])
     def mission_worker_health():
         worker = mission_runtime.get("worker")
-        if worker is None:
+        plugin_worker = mission_runtime.get("plugin_worker")
+        if worker is None and plugin_worker is None:
             return {"enabled": False, "state": "disabled"}
-        return {"enabled": True, **worker.health()}
+        agent_health = worker.health() if worker else {"state": "disabled"}
+        plugin_health = plugin_worker.health() if plugin_worker else {"state": "disabled"}
+        # Keep the original top-level state field for desktop clients while
+        # exposing separate health details for each worker pool.
+        legacy_state = agent_health.get("state")
+        if legacy_state in {None, "disabled"}:
+            legacy_state = plugin_health.get("state", "disabled")
+        return {
+            "enabled": True,
+            "state": legacy_state,
+            "agent_worker": agent_health,
+            "plugin_worker": plugin_health,
+        }
 
     @app.post(
         "/api/v1/workspaces/{workspace_id}/agent/tasks/{problem_id}/steps/{step_id}/enqueue",
@@ -1614,7 +1684,8 @@ def create_app(
             sql = ("SELECT s.id AS step_id, s.step_number, s.action, s.permission_level, "
                    "s.status AS step_status, p.id AS problem_id, p.title AS task_title, "
                    "p.description AS task_description, p.status AS task_status, "
-                   "p.workspace_id, w.name AS workspace_name, sp.tool_name, sp.input_json "
+                   "p.workspace_id, w.name AS workspace_name, sp.tool_name, sp.input_json, "
+                   "p.created_at AS created_at "
                    "FROM plan_steps s JOIN problems p ON p.id=s.problem_id "
                    "JOIN workspaces w ON w.id=p.workspace_id "
                    "LEFT JOIN agent_step_specs sp ON sp.step_id=s.id "
@@ -1633,6 +1704,7 @@ def create_app(
             items = []
             for row in rows:
                 item = dict(row)
+                item["approval_type"] = "agent_step"
                 raw_arguments = item.pop("input_json", None)
                 details = {}
                 if raw_arguments:
@@ -1647,10 +1719,190 @@ def create_app(
                         details = {"path": arguments.get("path", "")}
                 item["requested_details"] = details
                 items.append(item)
+
+            for request in state.workspaces.tasks.list_plugin_approval_requests(
+                workspace_id, status="pending"
+            ):
+                try:
+                    details = json.loads(request["payload_json"])
+                except (TypeError, ValueError):
+                    details = {}
+                items.append({
+                    "approval_type": "plugin_runtime",
+                    "approval_id": request["id"],
+                    "workspace_id": request["workspace_id"],
+                    "workspace_name": request["workspace_name"],
+                    "plugin_id": request["plugin_id"],
+                    "plugin_name": request["plugin_name"],
+                    "plugin_version": request["plugin_version"],
+                    "capability_id": request["capability_id"],
+                    "task_title": request["plugin_name"],
+                    "task_description": request["request_summary"],
+                    "action": request["capability_id"],
+                    "permission_level": request["risk_level"],
+                    "risk_level": request["risk_level"],
+                    "step_number": "Plugin",
+                    "created_at": request["created_at"],
+                    "expires_at": request["expires_at"],
+                    "requested_details": details,
+                })
+            items.sort(key=lambda item: item.get("created_at", ""))
             return {"approvals": items,
                     "note": "Approval decisions are persisted. Approval does not itself execute an action."}
         finally:
             db.close()
+
+    @app.post(
+        "/api/v1/workspaces/{workspace_id}/plugins/approvals/{approval_id}/decision",
+        dependencies=[Depends(authorize)],
+    )
+    def decide_plugin_approval(
+        workspace_id: str, approval_id: str, payload: AgentDecisionInput
+    ):
+        try:
+            state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        decision = "approved" if payload.approved else "rejected"
+        try:
+            record = state.workspaces.tasks.decide_plugin_approval_request(
+                workspace_id, approval_id, decision,
+                decided_by="authenticated_api_client", note=payload.note,
+            )
+            mission = None
+            if decision == "approved":
+                approved_request = state.workspaces.tasks.get_plugin_approval_request(
+                    workspace_id, approval_id
+                )
+                if approved_request is None:
+                    raise HTTPException(404, "Plugin approval request not found in this workspace.")
+                try:
+                    action_payload = json.loads(approved_request["payload_json"])
+                    if not isinstance(action_payload, dict):
+                        raise ValueError("Approved plugin payload must be an object.")
+                    mission = state.workspaces.tasks.create_mission_job(
+                        workspace_id,
+                        (approved_request["plugin_id"] + ": " + approved_request["capability_id"])[:240],
+                        {
+                            "kind": "plugin_runtime_invocation",
+                            "plugin_id": approved_request["plugin_id"],
+                            "capability_id": approved_request["capability_id"],
+                            "approval_id": approval_id,
+                            "payload": action_payload,
+                        },
+                        idempotency_key="plugin-approval:" + approval_id,
+                        max_attempts=1,
+                    )
+                except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+                    raise HTTPException(409, "Approved plugin action could not be queued safely.") from exc
+            return {
+                "mission": mission,
+                "worker_enabled": bool(enable_mission_worker),
+                "decision": {
+                    key: record[key] for key in (
+                        "id", "workspace_id", "plugin_id", "capability_id",
+                        "status", "decided_by", "decision_note", "updated_at",
+                    )
+                },
+                "execution_started": False,
+                "note": "The approval decision is saved. Plugin execution requires a separate, one-time runtime dispatch.",
+            }
+        except ValueError as exc:
+            message = str(exc)
+            status = 404 if "not found" in message.lower() else 409
+            raise HTTPException(status, message) from exc
+
+    @app.get("/api/v1/plugins", dependencies=[Depends(authorize)])
+    def list_plugin_registry():
+        return {"plugins": state.plugins.list_registry(),
+                "note": "Registry entries are metadata only; no plugin code is executed."}
+
+    @app.post("/api/v1/plugins/register", dependencies=[Depends(authorize)])
+    def register_plugin(payload: PluginRegisterInput):
+        try:
+            plugin = state.plugins.register(
+                plugin_id=payload.plugin_id, name=payload.name, version=payload.version,
+                source_type=payload.source_type, source_uri=payload.source_uri,
+                capabilities=payload.capabilities, manifest=payload.manifest,
+            )
+            return {"plugin": plugin, "runtime_available": False}
+        except ValueError as exc:
+            raise HTTPException(409, str(exc))
+
+    @app.get("/api/v1/workspaces/{workspace_id}/plugins", dependencies=[Depends(authorize)])
+    def list_workspace_plugins(workspace_id: str):
+        try:
+            state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        return {"plugins": state.plugins.list_workspace_plugins(workspace_id)}
+
+    @app.post("/api/v1/workspaces/{workspace_id}/plugins/{plugin_id}/install", dependencies=[Depends(authorize)])
+    def install_workspace_plugin(workspace_id: str, plugin_id: str, payload: PluginInstallInput):
+        try:
+            state.workspaces.get_workspace(workspace_id)
+            return {"installation": state.plugins.install(workspace_id, plugin_id, config=payload.config)}
+        except ValueError as exc:
+            status = 404 if "Workspace" in str(exc) or "registered" in str(exc) else 409
+            raise HTTPException(status, str(exc))
+
+    @app.put("/api/v1/workspaces/{workspace_id}/plugins/{plugin_id}/config", dependencies=[Depends(authorize)])
+    def update_workspace_plugin_config(workspace_id: str, plugin_id: str, payload: PluginConfigInput):
+        try:
+            state.workspaces.get_workspace(workspace_id)
+            return state.plugins.update_config(workspace_id, plugin_id, payload.config)
+        except ValueError as exc:
+            status = 404 if "Workspace" in str(exc) else 409
+            raise HTTPException(status, str(exc))
+
+    @app.put("/api/v1/workspaces/{workspace_id}/plugins/{plugin_id}/permissions/{capability_id}", dependencies=[Depends(authorize)])
+    def set_workspace_plugin_permission(workspace_id: str, plugin_id: str,
+                                        capability_id: str, payload: PluginPermissionInput):
+        try:
+            state.workspaces.get_workspace(workspace_id)
+            return state.plugins.set_permission(
+                workspace_id, plugin_id, capability_id, payload.granted, payload.note)
+        except ValueError as exc:
+            status = 404 if "Workspace" in str(exc) else 409
+            raise HTTPException(status, str(exc))
+
+    @app.post("/api/v1/workspaces/{workspace_id}/plugins/{plugin_id}/enable", dependencies=[Depends(authorize)])
+    def enable_workspace_plugin(workspace_id: str, plugin_id: str):
+        try:
+            state.workspaces.get_workspace(workspace_id)
+            return {"installation": state.plugins.set_enabled(workspace_id, plugin_id, True)}
+        except ValueError as exc:
+            status = 404 if "Workspace" in str(exc) else 409
+            raise HTTPException(status, str(exc))
+
+    @app.post("/api/v1/workspaces/{workspace_id}/plugins/{plugin_id}/disable", dependencies=[Depends(authorize)])
+    def disable_workspace_plugin(workspace_id: str, plugin_id: str):
+        try:
+            state.workspaces.get_workspace(workspace_id)
+            return {"installation": state.plugins.set_enabled(workspace_id, plugin_id, False)}
+        except ValueError as exc:
+            status = 404 if "Workspace" in str(exc) else 409
+            raise HTTPException(status, str(exc))
+
+    @app.post("/api/v1/workspaces/{workspace_id}/plugins/{plugin_id}/uninstall", dependencies=[Depends(authorize)])
+    def uninstall_workspace_plugin(workspace_id: str, plugin_id: str):
+        try:
+            state.workspaces.get_workspace(workspace_id)
+            return state.plugins.uninstall(workspace_id, plugin_id)
+        except ValueError as exc:
+            status = 404 if "Workspace" in str(exc) else 409
+            raise HTTPException(status, str(exc))
+
+    @app.get("/api/v1/workspaces/{workspace_id}/plugins/{plugin_id}/audit", dependencies=[Depends(authorize)])
+    def workspace_plugin_audit(workspace_id: str, plugin_id: str):
+        try:
+            state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        if not state.plugins.get_workspace_plugin(workspace_id, plugin_id):
+            raise HTTPException(404, "Plugin is not installed in this workspace.")
+        return {"events": state.plugins.audit(workspace_id, plugin_id)}
+
     @app.post("/api/v1/iot/commands", dependencies=[Depends(authorize)])
     def iot_command(payload: CommandInput):
         raise HTTPException(403, "Physical commands disabled until a trusted gateway, device identity and human approval are configured.")
