@@ -1814,8 +1814,14 @@ def create_app(
 
     @app.get("/api/v1/plugins", dependencies=[Depends(authorize)])
     def list_plugin_registry():
-        return {"plugins": state.plugins.list_registry(),
-                "note": "Registry entries are metadata only; no plugin code is executed."}
+        plugins = state.plugins.list_registry()
+        for plugin in plugins:
+            plugin["runtime_available"] = any(
+                state.plugin_runtime.has_adapter(plugin["plugin_id"], cap["capability_id"])
+                for cap in plugin.get("capabilities", [])
+            )
+        return {"plugins": plugins,
+                "note": "Registry entries are metadata only; only trusted registered adapters can execute."}
 
     @app.post("/api/v1/plugins/register", dependencies=[Depends(authorize)])
     def register_plugin(payload: PluginRegisterInput):
@@ -1835,7 +1841,13 @@ def create_app(
             state.workspaces.get_workspace(workspace_id)
         except ValueError:
             raise HTTPException(404, "Workspace not found")
-        return {"plugins": state.plugins.list_workspace_plugins(workspace_id)}
+        plugins = state.plugins.list_workspace_plugins(workspace_id)
+        for plugin in plugins:
+            plugin["runtime_available"] = any(
+                state.plugin_runtime.has_adapter(plugin["plugin_id"], cap["capability_id"])
+                for cap in plugin.get("capabilities", [])
+            )
+        return {"plugins": plugins}
 
     @app.post("/api/v1/workspaces/{workspace_id}/plugins/{plugin_id}/install", dependencies=[Depends(authorize)])
     def install_workspace_plugin(workspace_id: str, plugin_id: str, payload: PluginInstallInput):
