@@ -255,6 +255,17 @@ class PluginLifecycleAPITests(unittest.TestCase):
         self.assertEqual(install.status_code, 200, install.text)
         self.assertEqual(install.json()["installation"]["status"], "disabled")
 
+        catalog = self.client.get("/api/v1/plugins", headers=self.headers)
+        self.assertEqual(catalog.status_code, 200, catalog.text)
+        self.assertFalse(next(
+            item for item in catalog.json()["plugins"]
+            if item["plugin_id"] == "demo.connector"
+        )["runtime_available"])
+        workspace_catalog = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/plugins", headers=self.headers
+        )
+        self.assertFalse(workspace_catalog.json()["plugins"][0]["runtime_available"])
+
         enable_without_grant = self.client.post(
             f"/api/v1/workspaces/{workspace_id}/plugins/demo.connector/enable",
             headers=self.headers,
