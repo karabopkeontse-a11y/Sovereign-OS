@@ -281,15 +281,19 @@ class PluginLifecycleAPITests(unittest.TestCase):
             f"/api/v1/workspaces/{workspace_id}/plugins/demo.connector/enable",
             headers=self.headers,
         )
-        self.assertEqual(enabled.status_code, 200, enabled.text)
-        self.assertEqual(enabled.json()["installation"]["status"], "enabled")
+        self.assertEqual(enabled.status_code, 409, enabled.text)
+        self.assertIn("No trusted adapter", enabled.json()["detail"])
+        still_disabled = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/plugins", headers=self.headers
+        )
+        self.assertEqual(still_disabled.json()["plugins"][0]["status"], "disabled")
 
         audit = self.client.get(
             f"/api/v1/workspaces/{workspace_id}/plugins/demo.connector/audit",
             headers=self.headers,
         )
         self.assertEqual(audit.status_code, 200, audit.text)
-        self.assertGreaterEqual(len(audit.json()["events"]), 3)
+        self.assertGreaterEqual(len(audit.json()["events"]), 2)
 
 
 if __name__ == "__main__":
