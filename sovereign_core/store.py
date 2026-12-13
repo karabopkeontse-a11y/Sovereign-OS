@@ -2356,6 +2356,28 @@ class TaskStore:
                    VALUES (?, ?, ?, 'status_changed', ?, ?, '', ?)""",
                 (str(uuid4()), current["workspace_id"], problem_id, previous_status, status, now),
             )
+            # A terminal task must never leave actionable approval requests behind.
+            # Close them in this transaction so the task state, step state and audit
+            # trail cannot disagree if a worker fails midway through execution.
+            if status in {"blocked", "failed", "completed", "cancelled"}:
+                pending = db.execute(
+                    "SELECT id FROM plan_steps WHERE problem_id=? AND status='awaiting_approval'",
+                    (problem_id,),
+                ).fetchall()
+                for pending_step in pending:
+                    db.execute(
+                        "UPDATE plan_steps SET status='cancelled' WHERE id=? AND status='awaiting_approval'",
+                        (pending_step["id"],),
+                    )
+                    db.execute(
+                        """INSERT INTO approval_events
+                           (id, workspace_id, problem_id, step_id, decision, note, created_at)
+                           VALUES (?, ?, ?, ?, 'cancelled', ?, ?)""",
+                        (str(uuid4()), current["workspace_id"], problem_id,
+                         pending_step["id"],
+                         "Automatically cancelled because the task moved to " + status + ".",
+                         now),
+                    )
             updated = db.execute("SELECT * FROM problems WHERE id=?", (problem_id,)).fetchone()
         return Problem(**dict(updated))
 
