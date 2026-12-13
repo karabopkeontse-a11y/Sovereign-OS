@@ -74,6 +74,31 @@ class WorkspaceServiceTests(unittest.TestCase):
             self.service.search("not-a-workspace", "anything")
 
 
+    def test_terminal_task_transition_closes_and_audits_pending_approvals(self):
+        workspace = self.service.create_workspace("Approval lifecycle")
+        store = self.service.tasks
+        problem = store.create_problem(
+            workspace.id, "Lifecycle regression", "Exercise terminal approval cleanup"
+        )
+        store.set_problem_status(problem.id, "diagnosing")
+        store.set_problem_status(problem.id, "planned")
+        step = store.add_plan_step(
+            problem.id, 1, "Create an externally visible change", "external_effect"
+        )
+        self.assertEqual(step.status, "awaiting_approval")
+
+        store.set_problem_status(problem.id, "awaiting_approval")
+        store.set_problem_status(problem.id, "planned")
+        store.set_problem_status(problem.id, "running")
+        store.set_problem_status(problem.id, "failed")
+
+        self.assertEqual(store.get_step(step.id).status, "cancelled")
+        events = store.list_approval_events(workspace.id, problem.id)
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["decision"], "cancelled")
+        self.assertIn("failed", events[0]["note"])
+
+
     def _create_agent_discussion(self, workspace):
         store = self.service.tasks
         agent = store.create_agent_identity(
