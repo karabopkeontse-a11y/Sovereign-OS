@@ -393,7 +393,6 @@ async function loadPlugins(){
 el("refresh-plugins")?.addEventListener("click",()=>loadPlugins().catch(error=>notice(error.message,"error")));
 async function registerPluginMetadata(event){
  event.preventDefault();
- if(!active){notice("Choose a workspace before registering plugin metadata.","warning");return;}
  const form=el("plugin-register-form"),button=form.querySelector('button[type="submit"]');
  let capabilities;
  try{capabilities=JSON.parse(el("plugin-capabilities").value||"[]");}
@@ -410,7 +409,7 @@ async function registerPluginMetadata(event){
  setBusy(button,true,"Registering…");
  try{
   await api("/api/v1/plugins/register",{method:"POST",body:JSON.stringify(payload)});
-  notice("Plugin metadata registered. No code was downloaded or executed.");
+  notice("Global plugin metadata registered. No code was downloaded or executed; install it separately in each workspace.");
   form.reset();el("plugin-version").value="1.0.0";
   el("plugin-capabilities").value='[{"capability_id":"example.read","execution_target":"local","risk_level":"low","contract":{}}]';
   await loadPlugins();
