@@ -466,7 +466,7 @@ async function decideApproval(item,approved,button){
   }
   await approvals();await loadAgentTasks();
  }catch(error){
-  await approvals();await loadAgentTasks();
+  await Promise.allSettled([approvals(),loadAgentTasks()]);
   notice("Approval decision failed: "+error.message,"error");setBusy(button,false);
  }
 }
