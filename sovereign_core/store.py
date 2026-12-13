@@ -2754,10 +2754,13 @@ class TaskStore:
 
         return sorted(events, key=lambda item: (item.get("created_at") or "", item.get("id") or ""))
 
+
     def _migrate_plugin_approvals(self, db) -> None:
         """Extend the existing Approval Centre with durable plugin requests (schema v10)."""
         db.executescript("""
             CREATE TABLE IF NOT EXISTS plugin_approval_requests (
+                id TEXT PRIMARY KEY,
+                workspace_id TEXT NOT NULL,
                 plugin_id TEXT NOT NULL,
                 capability_id TEXT NOT NULL,
                 plugin_version TEXT NOT NULL,
@@ -2777,19 +2780,27 @@ class TaskStore:
                 decision_note TEXT NOT NULL DEFAULT '',
                 error_type TEXT NOT NULL DEFAULT '',
                 expires_at TEXT NOT NULL,
+                created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL,
                 execution_started_at TEXT,
                 completed_at TEXT,
+                FOREIGN KEY(workspace_id) REFERENCES workspaces(id),
                 FOREIGN KEY(plugin_id) REFERENCES plugins(plugin_id)
             );
             CREATE INDEX IF NOT EXISTS idx_plugin_approvals_workspace_status
                 ON plugin_approval_requests(workspace_id, status, created_at);
             CREATE INDEX IF NOT EXISTS idx_plugin_approvals_capability
                 ON plugin_approval_requests(workspace_id, plugin_id, capability_id, created_at);
+        """)
+        version = db.execute(
+            "SELECT COALESCE(MAX(version), 0) FROM schema_migrations"
+        ).fetchone()[0]
+        if version < 10:
             db.execute("""
                 INSERT INTO schema_migrations(version, name, applied_at)
                 VALUES (10, 'persistent_workspace_scoped_plugin_approvals', ?)
             """, (_now(),))
+
     def create_plugin_approval_request(
         self, workspace_id: str, plugin_id: str, capability_id: str,
         plugin_version: str, execution_target: str, risk_level: str,
@@ -2799,6 +2810,7 @@ class TaskStore:
         import hashlib
         import json
         from datetime import timedelta
+
         if risk_level not in {"medium", "high", "critical"}:
             raise ValueError("Only elevated-risk plugin actions require approval.")
         if not isinstance(payload, dict) or not isinstance(contract, dict):
@@ -2841,6 +2853,7 @@ class TaskStore:
             "execution_started_at": None,
             "completed_at": None,
         }
+        with self._connection() as db:
             if not db.execute(
                 "SELECT 1 FROM workspaces WHERE id=?", (workspace_id,)
             ).fetchone():
@@ -2851,22 +2864,29 @@ class TaskStore:
                 raise ValueError("Plugin is not registered.")
             columns = ", ".join(item.keys())
             placeholders = ", ".join("?" for _ in item)
+            db.execute(
                 f"INSERT INTO plugin_approval_requests ({columns}) VALUES ({placeholders})",
                 tuple(item.values()),
+            )
         return item
+
     def list_plugin_approval_requests(
         self, workspace_id: str | None = None, *, status: str = "pending"
     ) -> list[dict]:
         stamp = _now()
+        with self._connection() as db:
+            db.execute(
                 """UPDATE plugin_approval_requests
                    SET status='expired', updated_at=?
                    WHERE status='pending' AND expires_at<=?""",
                 (stamp, stamp),
+            )
             sql = (
                 "SELECT r.*, w.name AS workspace_name, p.name AS plugin_name "
                 "FROM plugin_approval_requests r "
                 "JOIN workspaces w ON w.id=r.workspace_id "
                 "JOIN plugins p ON p.plugin_id=r.plugin_id WHERE r.status=?"
+            )
             params: list[str] = [status]
             if workspace_id:
                 sql += " AND r.workspace_id=?"
@@ -2874,14 +2894,18 @@ class TaskStore:
             sql += " ORDER BY r.created_at, r.id"
             rows = db.execute(sql, params).fetchall()
         return [dict(row) for row in rows]
+
     def get_plugin_approval_request(
         self, workspace_id: str, request_id: str,
     ) -> dict | None:
         """Fetch one approval request without crossing workspace boundaries."""
+        with self._connection() as db:
             row = db.execute(
                 "SELECT * FROM plugin_approval_requests WHERE id=? AND workspace_id=?",
                 (request_id, workspace_id),
+            ).fetchone()
         return dict(row) if row else None
+
     def decide_plugin_approval_request(
         self, workspace_id: str, request_id: str, decision: str,
         decided_by: str, note: str = "",
@@ -2891,9 +2915,11 @@ class TaskStore:
         stamp = _now()
         error = None
         result = None
+        with self._connection() as db:
             row = db.execute(
                 "SELECT * FROM plugin_approval_requests WHERE id=? AND workspace_id=?",
                 (request_id, workspace_id),
+            ).fetchone()
             if not row:
                 raise ValueError("Plugin approval request not found in this workspace.")
             if row["status"] != "pending":
@@ -2924,6 +2950,7 @@ class TaskStore:
         if error:
             raise ValueError(error)
         return result
+
     def claim_plugin_approval_request(
         self, workspace_id: str, request_id: str, plugin_id: str,
         capability_id: str, plugin_version: str, execution_target: str,
@@ -2932,9 +2959,11 @@ class TaskStore:
         stamp = _now()
         error = None
         result = None
+        with self._connection() as db:
             row = db.execute(
                 "SELECT * FROM plugin_approval_requests WHERE id=? AND workspace_id=?",
                 (request_id, workspace_id),
+            ).fetchone()
             if not row:
                 error = "Approved plugin request was not found in this workspace."
             elif row["status"] != "approved":
@@ -2970,6 +2999,7 @@ class TaskStore:
         if error:
             raise PermissionError(error)
         return result
+
     def finish_plugin_approval_request(
         self, workspace_id: str, request_id: str, status: str,
         *, error_type: str = "",
@@ -2977,6 +3007,7 @@ class TaskStore:
         if status not in {"consumed", "failed"}:
             raise ValueError("Plugin approval completion must be consumed or failed.")
         stamp = _now()
+        with self._connection() as db:
             cursor = db.execute(
                 """UPDATE plugin_approval_requests
                    SET status=?, error_type=?, completed_at=?, updated_at=?
@@ -2984,9 +3015,11 @@ class TaskStore:
                      AND (status='executing' OR (status='approved' AND ?='failed'))""",
                 (status, (error_type or "")[:120], stamp, stamp,
                  request_id, workspace_id, status),
+            )
             if cursor.rowcount != 1:
                 raise ValueError("Plugin approval request is not executing.")
             row = db.execute(
                 "SELECT * FROM plugin_approval_requests WHERE id=?",
                 (request_id,),
+            ).fetchone()
         return dict(row)
