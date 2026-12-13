@@ -95,7 +95,7 @@ function renderBriefingCards(target,items,empty,format){
  const host=el(target);if(!host)return;
  host.replaceChildren();
  if(!items.length){const note=document.createElement("p");note.className="muted";note.textContent=empty;host.append(note);return;}
- items.forEach(item=>briefingCard(target,format(item).title,format(item).body));
+ items.forEach(item=>{const view= format(item);briefingCard(target,view.title,view.body);});
 }
 async function loadWorkspaceBriefing(){
  const targets=["briefing-summary","briefing-attention","briefing-approvals","briefing-missions","briefing-activity"];
@@ -129,7 +129,7 @@ async function loadWorkspaceBriefing(){
   }));
   renderBriefingCards("briefing-activity",report.recent_activity||[],"No recent task or mission events.",item=>({
    title:(item.event_type||"activity").replaceAll("_"," "),
-   body=(item.source||"record")+" · "+(item.status||"status not applicable")+" · "+(item.created_at||"time unavailable")
+   body:(item.source||"record")+" · "+(item.status||"status not applicable")+" · "+(item.created_at||"time unavailable")
   }));
  }catch(error){notice("Morning Intelligence could not be refreshed: "+error.message,"error");}
  finally{setBusy(button,false);}
