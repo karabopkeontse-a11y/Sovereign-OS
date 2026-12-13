@@ -175,6 +175,15 @@ class SovereignAPITests(unittest.TestCase):
         ).json()["discussions"]
         self.assertEqual(len(discussions), 1)
 
+    def test_edge_tts_voice_respects_selected_locale(self):
+        from sovereign_core.api import edge_tts_voice_for_language
+
+        self.assertEqual(edge_tts_voice_for_language("en-GB"), "en-GB-SoniaNeural")
+        self.assertEqual(edge_tts_voice_for_language("en-US"), "en-US-AriaNeural")
+        self.assertEqual(edge_tts_voice_for_language("en-ZA"), "en-ZA-LeahNeural")
+        self.assertEqual(edge_tts_voice_for_language("tn-BW"), "en-ZA-LeahNeural")
+        self.assertEqual(edge_tts_voice_for_language("unknown"), "en-GB-SoniaNeural")
+
     def test_voice_transcription_requires_auth(self):
         result = self.client.post(
             "/api/v1/voice/transcribe",
