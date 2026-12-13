@@ -46,6 +46,20 @@
 <section id="view-plugins" class="view hidden">
 <div class="section-intro"><div><h2>Plugin ecosystem</h2><p>Discover registered capabilities and manage each installation inside the active workspace.</p></div><span class="status-tag status-safe">WORKSPACE SCOPED</span></div>
 <div class="notice warning">Installing a plugin does not grant permissions or execute code. Each installation starts disabled. Only trusted adapters registered inside SovereignOS can run; plugin manifests cannot load arbitrary packages or scripts. Review each capability before granting it.</div>
+<details class="panel plugin-register-panel">
+<summary>Register plugin metadata <small>Operator action · no code execution</small></summary>
+<form id="plugin-register-form">
+<div class="plugin-register-grid">
+<label>Stable plugin ID<input id="plugin-id" required minlength="2" maxlength="80" placeholder="example.connector"></label>
+<label>Display name<input id="plugin-name" required maxlength="120" placeholder="Example Connector"></label>
+<label>Version<input id="plugin-version" required maxlength="64" value="1.0.0"></label>
+<label>Source type<select id="plugin-source-type"><option value="builtin">Built-in metadata</option><option value="local">Local</option><option value="git">Git repository</option><option value="cloud">Cloud metadata</option><option value="external">External metadata</option></select></label>
+</div>
+<label>Source URI <span class="muted">(optional metadata only)</span><input id="plugin-source-uri" maxlength="2048" placeholder="https://… or local reference"></label>
+<label>Declared capabilities <span class="muted">(JSON array)</span><textarea id="plugin-capabilities" rows="4" spellcheck="false">[{"capability_id":"example.read","execution_target":"local","risk_level":"low","contract":{}}]</textarea></label>
+<div class="plugin-register-actions"><button class="primary" type="submit">Register metadata</button><small>Registration does not download or import code. Runtime execution requires a separately registered trusted adapter and explicit workspace permissions.</small></div>
+</form>
+</details>
 <div class="plugin-toolbar"><span id="plugin-workspace-label" class="muted">Choose an active workspace to manage its plugins.</span><button id="refresh-plugins" type="button">↻ Refresh plugins</button></div>
 <div class="plugin-columns">
 <article class="panel"><div class="panelhead"><h3>Registered catalog</h3><span class="status-tag status-idle">METADATA</span></div><div id="plugin-registry-list"><p class="muted">Connect the API to load registered plugins.</p></div></article>
