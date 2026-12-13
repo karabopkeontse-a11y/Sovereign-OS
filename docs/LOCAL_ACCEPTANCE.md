@@ -4,6 +4,19 @@ This checklist is for the first Windows desktop acceptance pass after synchroniz
 `feature/workspace-plugin-invocation-ui` branch. The GitHub implementation and automated
 regression checks are not a substitute for this real desktop pass.
 
+## Synchronize the complete stack
+
+From the existing SovereignOS repository folder, update directly to the top integration
+branch. It already contains the stacked PR #27, #29, #30 and #31 work.
+
+```powershell
+git fetch origin
+git switch feature/workspace-plugin-invocation-ui
+git pull --ff-only origin feature/workspace-plugin-invocation-ui
+```
+
+This is a normal fast-forward update; it does not reset or overwrite other local branches.
+
 ## Launch
 
 1. Start from the SovereignOS repository root on the Windows machine.
