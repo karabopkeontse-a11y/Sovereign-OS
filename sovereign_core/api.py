@@ -19,6 +19,7 @@ from .specialists import specialist_for, specialist_prompt
 from .agent_tools import TOOLS as AGENT_TOOLS, execute_workspace_tool, validate_tool_input, verify_workspace_tool, workspace_root
 from .plugin_lifecycle import PluginLifecycleStore
 from .plugin_runtime import PluginRuntime
+from .builtin_plugins import register_builtin_workspace_plugin
 
 # Load local provider credentials from the project root without overriding
 # environment variables explicitly supplied by the launching process.
@@ -175,6 +176,7 @@ class SovereignAPI:
         self.workspaces.ensure_default_workspaces()
         self.plugins = PluginLifecycleStore(self.db_path)
         self.plugin_runtime = PluginRuntime(self.plugins, approval_store=self.workspaces.tasks)
+        register_builtin_workspace_plugin(self.plugins, self.plugin_runtime, self.db_path)
         self.router = router
         with sqlite3.connect(self.db_path) as db:
             db.executescript("""
