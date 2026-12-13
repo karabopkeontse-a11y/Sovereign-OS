@@ -355,6 +355,7 @@ function renderInstalledPlugins(installed){
   actions.append(pluginAction("Uninstall",async button=>{
    if(!await inAppConfirm({title:"Uninstall workspace plugin",message:"Remove "+plugin.name+" from this workspace? Its workspace installation and grants will be removed. Registry metadata and audit history are retained.",confirmLabel:"Uninstall"}))return;
    await pluginMutation(button,()=>api("/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins/"+encodeURIComponent(plugin.plugin_id)+"/uninstall",{method:"POST"}),plugin.name+" uninstalled from this workspace.");
+   await showPluginAudit(plugin.plugin_id);
   },{className:"danger"}));
   card.append(actions);list.append(card);
  });
