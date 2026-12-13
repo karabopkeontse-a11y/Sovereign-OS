@@ -1943,10 +1943,22 @@ def main_page():
 # ─────────────────────────────────────────────────────────────────────────────
 
 def start_web_client():
-    """Start or reuse the single Vite interface used by every desktop entry point."""
+    """Build and serve the production Vite bundle for the unified desktop client."""
     web_dir = BASE_DIR / "clients" / "web"
     if not (web_dir / "package.json").is_file():
         raise RuntimeError("SovereignOS web client is missing from clients/web.")
+
+    dist_index = web_dir / "dist" / "index.html"
+
+    def source_is_newer():
+        if not dist_index.is_file():
+            return True
+        built_at = dist_index.stat().st_mtime
+        inputs = [web_dir / "index.html", web_dir / "vite.config.js", web_dir / "package.json"]
+        for folder in (web_dir / "src", web_dir / "public"):
+            if folder.is_dir():
+                inputs.extend(path for path in folder.rglob("*") if path.is_file())
+        return any(path.is_file() and path.stat().st_mtime > built_at for path in inputs)
 
     def ready():
         try:
@@ -1959,58 +1971,77 @@ def start_web_client():
                     'id="run-libreoffice-test"',
                     "SovereignOS · 2030 Intelligence",
                 )
-                return response.status == 200 and all(marker in page for marker in required_markers)
+                production_bundle = "/@vite/client" not in page and "/src/main.js" not in page
+                return response.status == 200 and production_bundle and all(marker in page for marker in required_markers)
         except Exception:
             return False
 
-    if ready():
-        print("SovereignOS unified interface already running at http://127.0.0.1:5173/.")
+    already_serving = ready()
+    rebuild = source_is_newer()
+    if already_serving and not rebuild:
+        print("SovereignOS production interface already running at http://127.0.0.1:5173/.")
         return None
-    probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    try:
-        probe.bind(("127.0.0.1", 5173))
-    except OSError as exc:
-        raise RuntimeError("Port 5173 is occupied by a service that is not the SovereignOS web client.") from exc
-    finally:
-        probe.close()
+    if not already_serving:
+        probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            probe.bind(("127.0.0.1", 5173))
+        except OSError as exc:
+            raise RuntimeError("Port 5173 is occupied by a service that is not the SovereignOS production web client. Close the old preview/dev server and relaunch.") from exc
+        finally:
+            probe.close()
+
     node = shutil.which("node.exe") or shutil.which("node")
     if not node:
         raise RuntimeError("Node.js is required to launch SovereignOS.")
-
     npm_cli = Path(node).resolve().parent / "node_modules" / "npm" / "bin" / "npm-cli.js"
     if not npm_cli.is_file():
-        raise RuntimeError("npm's JavaScript CLI was not found at " + str(npm_cli))
+        raise RuntimeError("npm CLI was not found at " + str(npm_cli))
+    vite_entry = web_dir / "node_modules" / "vite" / "bin" / "vite.js"
+    if not vite_entry.is_file():
+        raise RuntimeError("SovereignOS web dependencies are missing. Restore the clients/web dependencies with npm install before launching.")
 
-    command = [
-        node, str(npm_cli), "run", "dev", "--",
-        "--host", "127.0.0.1", "--port", "5173", "--strictPort",
-    ]
-
-    # Preserve startup diagnostics instead of discarding npm/Vite's error output.
     vite_log_dir = BASE_DIR / "sovereign_workspace" / "logs"
     vite_log_dir.mkdir(parents=True, exist_ok=True)
-    vite_log_path = vite_log_dir / "vite-startup.log"
-    vite_log = open(vite_log_path, "a", encoding="utf-8")
+    build_log_path = vite_log_dir / "web-build.log"
+    build_command = [node, str(npm_cli), "run", "build"]
+    try:
+        with open(build_log_path, "a", encoding="utf-8") as build_log:
+            build = subprocess.run(
+                build_command, cwd=str(web_dir), stdout=build_log,
+                stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                timeout=240, check=False,
+            )
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError("SovereignOS production web build exceeded four minutes. Check " + str(build_log_path)) from exc
+    if build.returncode != 0 or not dist_index.is_file():
+        raise RuntimeError("SovereignOS production web build failed. Check " + str(build_log_path))
+
+    if already_serving:
+        print("SovereignOS production bundle rebuilt; the existing preview server is serving the updated dist folder.")
+        return None
+
+    command = [
+        node, str(npm_cli), "run", "preview", "--",
+        "--host", "127.0.0.1", "--port", "5173", "--strictPort",
+    ]
+    preview_log_path = vite_log_dir / "vite-preview.log"
+    preview_log = open(preview_log_path, "a", encoding="utf-8")
     try:
         process = subprocess.Popen(
-            command, cwd=str(web_dir), stdout=vite_log, stderr=subprocess.STDOUT,
+            command, cwd=str(web_dir), stdout=preview_log, stderr=subprocess.STDOUT,
             stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     finally:
-        vite_log.close()
+        preview_log.close()
     deadline = time.monotonic() + 60
     while time.monotonic() < deadline:
         if ready():
-            print("SovereignOS unified interface ready at http://127.0.0.1:5173/.")
+            print("SovereignOS production interface ready at http://127.0.0.1:5173/.")
             return process
         if process.poll() is not None:
-            raise RuntimeError(
-                "Vite stopped during startup. Check the diagnostic log at "
-                + str(vite_log_path) + " for the actual npm/Vite error."
-            )
+            raise RuntimeError("Vite preview stopped during startup. Check " + str(preview_log_path))
         time.sleep(0.25)
-    raise RuntimeError("SovereignOS web interface did not become ready on port 5173.")
-
+    raise RuntimeError("SovereignOS production web interface did not become ready on port 5173. Check " + str(preview_log_path))
 def start_embedded_api():
     """Start the authenticated REST API beside the desktop, sharing its live model router."""
     try:
