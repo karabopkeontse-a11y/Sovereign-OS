@@ -586,6 +586,9 @@ async function sendMessage(msg,{voice=false,voiceSession=callSession,images=[],o
  }catch(error){
   if(speech)speech.stop();
   if(voice){
+   // A failed/aborted stream must not leave a partially spoken answer playing
+   // while the call reopens the microphone for the next turn.
+   stopVoicePlayback();
    if(voiceStreamController===streamController)voiceStreamController=null;
    if(bargeInTriggered&&callActive&&voiceSession===callSession){
     setCallState("listening","LISTENING","I'm listening.","Sovereign paused. Finish speaking, then I'll respond.");
