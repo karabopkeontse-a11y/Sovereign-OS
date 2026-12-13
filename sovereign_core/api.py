@@ -56,6 +56,21 @@ def now():
 class VoiceInput(BaseModel):
     text: str = Field(min_length=1, max_length=3000)
     rate: float = Field(default=1.14, ge=0.75, le=1.2)
+    language: str = Field(default="en-GB", min_length=2, max_length=16)
+
+
+def edge_tts_voice_for_language(language: str) -> str:
+    """Choose an Edge voice matching the selected language locale."""
+    locale = (language or "en-GB").strip().replace("_", "-").casefold()
+    voices = {
+        "en-gb": "en-GB-SoniaNeural",
+        "en-us": edge_tts_voice_for_language(payload.language),
+        "en-za": "en-ZA-LeahNeural",
+        # Edge TTS has no Setswana voice; use a regional English voice rather
+        # than misrepresenting the output as spoken Setswana.
+        "tn-bw": "en-ZA-LeahNeural",
+    }
+    return voices.get(locale, "en-GB-SoniaNeural")
 
 
 class ChatInput(BaseModel):
