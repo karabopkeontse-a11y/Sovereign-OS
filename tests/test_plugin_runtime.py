@@ -1,0 +1,211 @@
+"""Security tests for the trusted plugin runtime adapter boundary."""
+import tempfile
+import unittest
+from pathlib import Path
+
+from sovereign_core.plugin_lifecycle import PluginLifecycleStore
+from sovereign_core.plugin_runtime import (
+    PluginAdapter, PluginAdapterUnavailable, PluginApprovalRequired,
+    PluginExecutionDenied, PluginRuntime,
+)
+from sovereign_core.workspaces import WorkspaceService
+
+
+class EchoAdapter(PluginAdapter):
+    execution_targets = frozenset({"local"})
+
+    def __init__(self):
+        self.calls = []
+
+    def execute(self, context, payload):
+        self.calls.append((context, dict(payload)))
+        return {"workspace_id": context.workspace_id, "received": dict(payload)}
+
+
+class PluginRuntimeTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.temp.name) / "runtime.sqlite3"
+        self.workspaces = WorkspaceService(self.db_path)
+        self.workspaces.ensure_default_workspaces()
+        self.lifecycle = PluginLifecycleStore(self.db_path)
+        self.workspace_a = next(w for w in self.workspaces.list_workspaces()
+                                if w.name == "Nikolai Creative Studio")
+        self.workspace_b = next(w for w in self.workspaces.list_workspaces()
+                                if w.name == "SmartFlow BW")
+        self.lifecycle.register(
+            plugin_id="runtime.demo", name="Runtime Demo", version="1.0.0",
+            source_type="builtin",
+            capabilities=[
+                {"capability_id": "demo.read", "execution_target": "local",
+                 "risk_level": "low", "contract": {"input": "object"}},
+                {"capability_id": "demo.publish", "execution_target": "local",
+                 "risk_level": "high", "contract": {"input": "object"}},
+            ],
+        )
+        for workspace in (self.workspace_a, self.workspace_b):
+            self.lifecycle.install(workspace.id, "runtime.demo")
+        self.lifecycle.set_permission(
+            self.workspace_a.id, "runtime.demo", "demo.read", True
+        )
+        self.lifecycle.set_enabled(self.workspace_a.id, "runtime.demo", True)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_dispatch_uses_only_registered_trusted_adapter_and_scoped_context(self):
+        runtime = PluginRuntime(self.lifecycle)
+        adapter = EchoAdapter()
+        runtime.register_builtin("runtime.demo", "demo.read", adapter)
+        result = runtime.invoke(
+            self.workspace_a.id, "runtime.demo", "demo.read", {"query": "hello"}
+        )
+        self.assertEqual(result["workspace_id"], self.workspace_a.id)
+        context, payload = adapter.calls[0]
+        self.assertEqual(context.workspace_id, self.workspace_a.id)
+        self.assertNotIn("config", context.__dict__)
+        self.assertEqual(payload, {"query": "hello"})
+        self.assertEqual(
+            [event["event_type"] for event in self.lifecycle.audit(
+                self.workspace_a.id, "runtime.demo"
+            )[:2]],
+            ["execution_completed", "execution_started"],
+        )
+        workspace_b_events = self.lifecycle.audit(self.workspace_b.id, "runtime.demo")
+        self.assertFalse(any(
+            event["event_type"].startswith("execution_") for event in workspace_b_events
+        ))
+
+    def test_missing_adapter_fails_closed_and_is_audited(self):
+        runtime = PluginRuntime(self.lifecycle)
+        with self.assertRaises(PluginAdapterUnavailable):
+            runtime.invoke(
+                self.workspace_a.id, "runtime.demo", "demo.read", {"query": "x"}
+            )
+        self.assertEqual(
+            self.lifecycle.audit(self.workspace_a.id, "runtime.demo")[0]["event_type"],
+            "execution_blocked",
+        )
+
+    def test_workspace_without_grant_cannot_dispatch(self):
+        runtime = PluginRuntime(self.lifecycle)
+        adapter = EchoAdapter()
+        runtime.register_builtin("runtime.demo", "demo.read", adapter)
+        with self.assertRaises(PermissionError):
+            runtime.invoke(
+                self.workspace_b.id, "runtime.demo", "demo.read", {"query": "x"}
+            )
+        self.assertEqual(adapter.calls, [])
+
+    def test_elevated_risk_requires_trusted_approval(self):
+        self.lifecycle.set_permission(
+            self.workspace_a.id, "runtime.demo", "demo.publish", True
+        )
+        self.lifecycle.set_enabled(self.workspace_a.id, "runtime.demo", True)
+        runtime = PluginRuntime(self.lifecycle)
+        adapter = EchoAdapter()
+        runtime.register_builtin("runtime.demo", "demo.publish", adapter)
+        with self.assertRaises(PluginApprovalRequired):
+            runtime.invoke(
+                self.workspace_a.id, "runtime.demo", "demo.publish", {"item": "draft"}
+            )
+        self.assertEqual(adapter.calls, [])
+
+    def test_revocation_during_approval_is_rechecked_before_dispatch(self):
+        self.lifecycle.set_permission(
+            self.workspace_a.id, "runtime.demo", "demo.publish", True
+        )
+        self.lifecycle.set_enabled(self.workspace_a.id, "runtime.demo", True)
+        adapter = EchoAdapter()
+
+        def approve_then_revoke(context, payload):
+            self.lifecycle.set_permission(
+                context.workspace_id, context.plugin_id, context.capability_id, False
+            )
+            return True
+
+        runtime = PluginRuntime(self.lifecycle, approval_checker=approve_then_revoke)
+        runtime.register_builtin("runtime.demo", "demo.publish", adapter)
+        with self.assertRaises(PermissionError):
+            runtime.invoke(
+                self.workspace_a.id, "runtime.demo", "demo.publish", {"item": "draft"}
+            )
+        self.assertEqual(adapter.calls, [])
+
+    def test_approved_elevated_call_is_dispatched(self):
+        self.lifecycle.set_permission(
+            self.workspace_a.id, "runtime.demo", "demo.publish", True
+        )
+        self.lifecycle.set_enabled(self.workspace_a.id, "runtime.demo", True)
+        adapter = EchoAdapter()
+        runtime = PluginRuntime(self.lifecycle, approval_checker=lambda _ctx, _payload: True)
+        runtime.register_builtin("runtime.demo", "demo.publish", adapter)
+        result = runtime.invoke(
+            self.workspace_a.id, "runtime.demo", "demo.publish", {"item": "draft"}
+        )
+        self.assertEqual(result["received"], {"item": "draft"})
+        self.assertEqual(len(adapter.calls), 1)
+
+    def test_payload_and_adapter_output_cannot_carry_secret_fields(self):
+        runtime = PluginRuntime(self.lifecycle)
+        adapter = EchoAdapter()
+        runtime.register_builtin("runtime.demo", "demo.read", adapter)
+        with self.assertRaisesRegex(ValueError, "secret references"):
+            runtime.invoke(
+                self.workspace_a.id, "runtime.demo", "demo.read",
+                {"nested": {"access_token": "do-not-accept"}},
+            )
+        self.assertEqual(adapter.calls, [])
+
+        class SecretAdapter(EchoAdapter):
+            def execute(self, context, payload):
+                return {"access_token": "must-not-return"}
+
+        runtime2 = PluginRuntime(self.lifecycle)
+        runtime2.register_builtin("runtime.demo", "demo.read", SecretAdapter())
+        with self.assertRaisesRegex(ValueError, "secret references"):
+            runtime2.invoke(
+                self.workspace_a.id, "runtime.demo", "demo.read", {"query": "ok"}
+            )
+
+    def test_runtime_audit_never_records_payload_or_exception_message(self):
+        class FailingAdapter(EchoAdapter):
+            def execute(self, context, payload):
+                raise RuntimeError("private payload should not appear in audit")
+
+        runtime = PluginRuntime(self.lifecycle)
+        runtime.register_builtin("runtime.demo", "demo.read", FailingAdapter())
+        with self.assertRaises(RuntimeError):
+            runtime.invoke(
+                self.workspace_a.id, "runtime.demo", "demo.read",
+                {"query": "private-data"},
+            )
+        events = self.lifecycle.audit(self.workspace_a.id, "runtime.demo")
+        self.assertEqual(events[0]["event_type"], "execution_failed")
+        audit_text = str(events)
+        self.assertNotIn("private-data", audit_text)
+        self.assertNotIn("private payload", audit_text)
+        self.assertEqual(events[0]["details"]["error_type"], "RuntimeError")
+
+    def test_duplicate_adapter_registration_and_target_mismatch_are_denied(self):
+        runtime = PluginRuntime(self.lifecycle)
+        adapter = EchoAdapter()
+        runtime.register_builtin("runtime.demo", "demo.read", adapter)
+        with self.assertRaisesRegex(ValueError, "already registered"):
+            runtime.register_builtin("runtime.demo", "demo.read", EchoAdapter())
+
+        class CloudOnly(EchoAdapter):
+            execution_targets = frozenset({"cloud"})
+
+        runtime2 = PluginRuntime(self.lifecycle)
+        cloud = CloudOnly()
+        runtime2.register_builtin("runtime.demo", "demo.read", cloud)
+        with self.assertRaises(PluginExecutionDenied):
+            runtime2.invoke(
+                self.workspace_a.id, "runtime.demo", "demo.read", {"query": "x"}
+            )
+        self.assertEqual(cloud.calls, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

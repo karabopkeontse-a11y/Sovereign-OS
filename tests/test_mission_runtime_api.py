@@ -61,6 +61,7 @@ class MissionRuntimeAPITests(unittest.TestCase):
             )
             first = client.post(path, headers=self.headers)
             self.assertEqual(first.status_code, 202)
+            self.assertFalse(first.json()["worker_enabled"])
             mission = first.json()["mission"]
             self.assertEqual(mission["status"], "queued")
             self.assertEqual(mission["payload"]["kind"], "registered_agent_step")
@@ -174,6 +175,7 @@ class MissionRuntimeAPITests(unittest.TestCase):
                 headers=self.headers,
             )
             self.assertEqual(queued.status_code, 202)
+            self.assertTrue(queued.json()["worker_enabled"])
             mission_id = queued.json()["mission"]["id"]
 
             deadline = time.monotonic() + 8
