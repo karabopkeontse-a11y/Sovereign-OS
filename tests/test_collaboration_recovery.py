@@ -50,6 +50,9 @@ class CollaborationRecoveryStoreTests(unittest.TestCase):
             self.assertIsNotNone(db.execute(
                 "SELECT 1 FROM schema_migrations WHERE version=6"
             ).fetchone())
+            self.assertIsNotNone(db.execute(
+                "SELECT 1 FROM schema_migrations WHERE version=10"
+            ).fetchone())
         self.assertIn("request_key", run_columns)
         self.assertTrue({
             "plugins", "workspace_metadata", "workspace_plugins",
