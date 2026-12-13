@@ -53,6 +53,13 @@ class PluginRuntimeTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
+    def test_adapter_availability_only_reports_registered_trusted_code(self):
+        runtime = PluginRuntime(self.lifecycle)
+        self.assertFalse(runtime.has_adapter("runtime.demo", "demo.read"))
+        runtime.register_builtin("runtime.demo", "demo.read", EchoAdapter())
+        self.assertTrue(runtime.has_adapter("runtime.demo", "demo.read"))
+        self.assertFalse(runtime.has_adapter("runtime.demo", "demo.publish"))
+
     def test_dispatch_uses_only_registered_trusted_adapter_and_scoped_context(self):
         runtime = PluginRuntime(self.lifecycle)
         adapter = EchoAdapter()
