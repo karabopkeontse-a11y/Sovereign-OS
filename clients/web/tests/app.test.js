@@ -70,3 +70,15 @@ test("workspace plugins queue low-risk actions and expose mission results",async
  assert.match(js,/Workspace plugin missions/);
  assert.match(js,/job\.result\?\.result/);
 });
+
+test("Morning Intelligence is a first-class workspace view backed by persisted records",async()=>{
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(html,/data-view="briefing"/);
+ assert.match(html,/id="view-briefing"/);
+ assert.match(html,/id="briefing-summary"/);
+ assert.match(js,/\/briefing\?limit=8/);
+ assert.match(js,/async function loadWorkspaceBriefing/);
+ assert.match(js,/Morning Intelligence could not be refreshed/);
+ assert.match(js,/view-briefing/);
+});
