@@ -544,7 +544,7 @@ async function loadAgentTasks(){
   ]);
   const missions=missionData.missions||[];
   list.replaceChildren();
-  if(!data.tasks.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="No agent plans in this workspace yet. Give SovereignOS a goal above to create the first plan.";list.append(empty);return;}
+  if(!data.tasks.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="No agent plans in this workspace yet. Give SovereignOS a goal above to create the first plan.";list.append(empty);}
   data.tasks.forEach(entry=>{
    const card=document.createElement("article");card.className="agent-task-card";
    const heading=document.createElement("h3");heading.textContent=entry.task.title;
@@ -616,6 +616,20 @@ async function loadAgentTasks(){
    }
    list.append(card);
   });
+  const pluginMissions=missions.filter(job=>job.payload?.kind==="plugin_runtime_invocation");
+  if(pluginMissions.length){
+   const panel=document.createElement("section");panel.className="agent-task-card plugin-agent-missions";
+   const heading=document.createElement("h3");heading.textContent="Workspace plugin missions";
+   const detail=document.createElement("p");detail.className="muted";detail.textContent="Low-risk plugin actions and human-approved plugin work appear here alongside agent plans.";
+   const items=document.createElement("ol");items.className="agent-activity-list";
+   pluginMissions.slice(-12).reverse().forEach(job=>{
+    const item=document.createElement("li");
+    const label=document.createElement("strong");label.textContent=(job.payload?.plugin_id||"Plugin")+" · "+(job.payload?.capability_id||"Capability");
+    const meta=document.createElement("small");meta.textContent=job.status.replaceAll("_"," ").toUpperCase()+" · "+(job.title||"Plugin mission")+" · "+job.id.slice(0,8);
+    item.append(label,meta);items.append(item);
+   });
+   panel.append(heading,detail,items);list.append(panel);
+  }
  }catch(error){list.textContent="Agent task list unavailable: "+error.message;}
  finally{agentTasksLoading=false;}
 }
