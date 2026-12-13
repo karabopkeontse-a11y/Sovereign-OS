@@ -1592,7 +1592,8 @@ def create_app(
                    "FROM plan_steps s JOIN problems p ON p.id=s.problem_id "
                    "JOIN workspaces w ON w.id=p.workspace_id "
                    "LEFT JOIN agent_step_specs sp ON sp.step_id=s.id "
-                   "WHERE s.status='awaiting_approval'")
+                   "WHERE s.status='awaiting_approval' "
+                   "AND p.status NOT IN ('blocked','failed','completed','cancelled')")
             params = []
             if workspace_id:
                 try:
