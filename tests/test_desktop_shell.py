@@ -24,6 +24,18 @@ class DesktopShellTests(unittest.TestCase):
         self.assertIn("enable_mission_worker=True", source)
         self.assertIn("start_embedded_api()", source)
 
+    def test_desktop_builds_and_serves_production_web_bundle(self):
+        source = DESKTOP.read_text(encoding="utf-8")
+        launcher = source.split("def start_web_client():", 1)[1].split(
+            "def start_embedded_api():", 1
+        )[0]
+        self.assertIn('"run", "build"', launcher)
+        self.assertIn('"run", "preview"', launcher)
+        self.assertIn("web-build.log", launcher)
+        self.assertIn("vite-preview.log", launcher)
+        self.assertNotIn('"run", "dev"', launcher)
+        self.assertIn('"/@vite/client" not in page', launcher)
+
     def test_desktop_has_os_command_surface(self):
         source = DESKTOP.read_text(encoding="utf-8")
         self.assertIn("sovereign-desktop-dock", source)

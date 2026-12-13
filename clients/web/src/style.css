@@ -1027,3 +1027,12 @@ body:has(#view-chat:not(.hidden)) header {
 .plugin-register-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .plugin-register-actions small{color:#91a9c2;max-width:560px}
 @media(max-width:620px){.plugin-register-grid{grid-template-columns:1fr}}
+
+.plugin-path-input{width:min(240px,100%);min-width:120px;border:1px solid #35516f;border-radius:8px;padding:7px 9px;color:#e6f2ff;background:#071221;font:inherit;font-size:11px}
+.plugin-run-action{font-size:11px;padding:7px 12px;white-space:nowrap}
+.plugin-mission-history{display:grid;gap:5px;padding:10px;border:1px solid rgba(99,145,185,.18);border-radius:9px;background:rgba(5,16,31,.35)}
+.plugin-mission-history strong{font-size:11px;color:#c7d9ec}
+.plugin-mission-history small{font-size:10px;color:#91a9c2;overflow-wrap:anywhere}
+@media(max-width:620px){.plugin-capability-row{align-items:flex-start;flex-wrap:wrap}.plugin-path-input{flex:1 1 100%}}
+
+.plugin-mission-result{max-height:220px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0 0;padding:9px;border:1px solid rgba(99,145,185,.18);border-radius:8px;background:#071221;color:#c9ddef;font:10px/1.45 ui-monospace,SFMono-Regular,Consolas,monospace}

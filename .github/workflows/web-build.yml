@@ -29,6 +29,31 @@ jobs:
         run: npm test
       - name: Build production frontend
         run: npm run build
+      - name: Smoke test production preview
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run preview -- --host 127.0.0.1 --port 4173 --strictPort > /tmp/sovereign-preview.log 2>&1 &
+          preview_pid=$!
+          trap 'kill "$preview_pid" 2>/dev/null || true' EXIT
+          ready=0
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4173/ -o /tmp/sovereign-preview.html; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ready" -ne 1 ]; then
+            cat /tmp/sovereign-preview.log
+            exit 1
+          fi
+          grep -q 'id="view-overview"' /tmp/sovereign-preview.html
+          grep -q 'id="view-agent"' /tmp/sovereign-preview.html
+          if grep -q '/@vite/client' /tmp/sovereign-preview.html; then
+            echo "Production preview unexpectedly served Vite development assets."
+            exit 1
+          fi
       - name: Publish testable web UI
         uses: actions/upload-artifact@v4
         with:

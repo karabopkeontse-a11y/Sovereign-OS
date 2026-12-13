@@ -21,6 +21,8 @@ py -3.11 sovereign_os_ultimate.py
 
 `auto` opens a native PyWebView window when the bridge is installed and otherwise safely falls back to the local browser. Set `SOVEREIGN_NATIVE_WINDOW=false` to force browser mode. Native mode uses the platform webview engine; Windows and Linux machines must have a compatible runtime installed.
 
+The desktop launcher builds the Vite production bundle before opening the interface, then serves it through Vite Preview on the local-only address `127.0.0.1:5173`. It does not launch the Vite development server. Build and preview diagnostics are retained under `sovereign_workspace/logs/web-build.log` and `sovereign_workspace/logs/vite-preview.log`. The first launch requires the web dependencies to be installed in `clients/web` (`npm install`); later launches rebuild when source files are newer than the production bundle.
+
 The desktop header and core orb both load `clients/web/public/sovereign-os-mark.svg` directly. The web/PWA surfaces reference that same master asset; do not redraw or replace it with platform-specific variants. Package icons may be raster exports of the same SVG, never a different monogram.
 
 ## New REST API and web client

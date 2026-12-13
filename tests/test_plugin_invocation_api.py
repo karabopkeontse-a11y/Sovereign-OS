@@ -1,0 +1,152 @@
+"""API and worker integration tests for low-risk workspace plugin missions."""
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from sovereign_core.api import create_app
+from sovereign_core.plugin_runtime import PluginAdapter
+
+
+class EchoWorkspaceAdapter(PluginAdapter):
+    execution_targets = frozenset({"local"})
+
+    def execute(self, context, payload):
+        return {"workspace_id": context.workspace_id, "payload": dict(payload)}
+
+
+class WorkspacePluginInvocationAPITests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.temp.name) / "plugin-invoke.sqlite3"
+        self.app = create_app(self.db_path, token="plugin-test-secret")
+        self.headers = {"Authorization": "Bearer plugin-test-secret"}
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def configure_plugin(self, client, *, plugin_id="test.workspace", risk="low"):
+        state = self.app.state.sovereign
+        workspace = next(
+            item for item in state.workspaces.list_workspaces()
+            if item.name == "Nikolai Creative Studio"
+        )
+        state.plugins.register(
+            plugin_id=plugin_id, name="Workspace Test Plugin", version="1.0.0",
+            source_type="builtin", capabilities=[{
+                "capability_id": "workspace.echo", "execution_target": "local",
+                "risk_level": risk, "contract": {"input": "object"},
+            }],
+        )
+        state.plugins.install(workspace.id, plugin_id)
+        state.plugins.set_permission(workspace.id, plugin_id, "workspace.echo", True)
+        state.plugins.set_enabled(workspace.id, plugin_id, True)
+        state.plugin_runtime.register_builtin(plugin_id, "workspace.echo", EchoWorkspaceAdapter())
+        return state, workspace
+
+    def test_low_risk_invocation_is_durable_idempotent_and_workspace_scoped(self):
+        with TestClient(self.app) as client:
+            state, workspace = self.configure_plugin(client)
+            path = f"/api/v1/workspaces/{workspace.id}/plugins/test.workspace/invoke"
+            headers = {**self.headers, "Idempotency-Key": "same-user-action-001"}
+            payload = {"capability_id": "workspace.echo", "payload": {"note": "hello"}}
+            first = client.post(path, headers=headers, json=payload)
+            self.assertEqual(first.status_code, 202, first.text)
+            mission = first.json()["mission"]
+            self.assertEqual(mission["status"], "queued")
+            self.assertEqual(mission["payload"]["kind"], "plugin_runtime_invocation")
+            self.assertIsNone(mission["payload"]["approval_id"])
+            self.assertFalse(first.json()["worker_enabled"])
+
+            replay = client.post(path, headers=headers, json=payload)
+            self.assertEqual(replay.status_code, 202, replay.text)
+            self.assertEqual(replay.json()["mission"]["id"], mission["id"])
+
+            conflicting_replay = client.post(
+                path, headers=headers,
+                json={"capability_id": "workspace.echo", "payload": {"note": "different action"}},
+            )
+            self.assertEqual(conflicting_replay.status_code, 409)
+
+            other = next(
+                item for item in state.workspaces.list_workspaces()
+                if item.name == "SmartFlow BW"
+            )
+            foreign = client.post(
+                f"/api/v1/workspaces/{other.id}/plugins/test.workspace/invoke",
+                headers={**self.headers, "Idempotency-Key": "foreign"}, json=payload,
+            )
+            self.assertEqual(foreign.status_code, 404)
+
+    def test_elevated_risk_and_secret_payloads_are_rejected_before_queueing(self):
+        with TestClient(self.app) as client:
+            state, workspace = self.configure_plugin(client, plugin_id="test.elevated", risk="high")
+            path = f"/api/v1/workspaces/{workspace.id}/plugins/test.elevated/invoke"
+            denied = client.post(
+                path, headers=self.headers,
+                json={"capability_id": "workspace.echo", "payload": {"note": "no direct dispatch"}},
+            )
+            self.assertEqual(denied.status_code, 403)
+            self.assertEqual(state.workspaces.tasks.list_mission_jobs(workspace.id), [])
+
+            low_state, low_workspace = self.configure_plugin(client, plugin_id="test.secret")
+            secret_path = f"/api/v1/workspaces/{low_workspace.id}/plugins/test.secret/invoke"
+            secret = client.post(
+                secret_path, headers=self.headers,
+                json={"capability_id": "workspace.echo", "payload": {"api_key": "must-not-persist"}},
+            )
+            self.assertEqual(secret.status_code, 422)
+            self.assertEqual(low_state.workspaces.tasks.list_mission_jobs(low_workspace.id), [])
+
+    def test_enabled_plugin_worker_executes_low_risk_mission(self):
+        app = create_app(
+            self.db_path, token="plugin-test-secret",
+            enable_mission_worker=True, mission_worker_poll_seconds=0.02,
+        )
+        with TestClient(app) as client:
+            state = app.state.sovereign
+            workspace = next(
+                item for item in state.workspaces.list_workspaces()
+                if item.name == "Nikolai Creative Studio"
+            )
+            state.plugins.register(
+                plugin_id="test.worker", name="Worker Test Plugin", version="1.0.0",
+                source_type="builtin", capabilities=[{
+                    "capability_id": "workspace.echo", "execution_target": "local",
+                    "risk_level": "low", "contract": {"input": "object"},
+                }],
+            )
+            state.plugins.install(workspace.id, "test.worker")
+            state.plugins.set_permission(workspace.id, "test.worker", "workspace.echo", True)
+            state.plugins.set_enabled(workspace.id, "test.worker", True)
+            state.plugin_runtime.register_builtin("test.worker", "workspace.echo", EchoWorkspaceAdapter())
+            queued = client.post(
+                f"/api/v1/workspaces/{workspace.id}/plugins/test.worker/invoke",
+                headers=self.headers,
+                json={"capability_id": "workspace.echo", "payload": {"note": "run once"}},
+            )
+            self.assertEqual(queued.status_code, 202, queued.text)
+            self.assertTrue(queued.json()["worker_enabled"])
+            mission_id = queued.json()["mission"]["id"]
+            deadline = time.monotonic() + 8
+            saved = None
+            while time.monotonic() < deadline:
+                response = client.get(
+                    f"/api/v1/workspaces/{workspace.id}/missions/{mission_id}",
+                    headers=self.headers,
+                )
+                self.assertEqual(response.status_code, 200)
+                saved = response.json()["mission"]
+                if saved["status"] in {"completed", "failed"}:
+                    break
+                time.sleep(0.03)
+            self.assertIsNotNone(saved)
+            self.assertEqual(saved["status"], "completed")
+            self.assertEqual(saved["result"]["result"]["payload"]["note"], "run once")
+            self.assertEqual(saved["result"]["result"]["workspace_id"], workspace.id)
+
+
+if __name__ == "__main__":
+    unittest.main()

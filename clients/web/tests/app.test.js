@@ -59,3 +59,14 @@ test("voice capture preserves ordered MediaRecorder chunks and asks for cloud co
  assert.match(js,/X-Sovereign-Cloud-Consent/);
  assert.match(js,/NO SPEECH DETECTED/);
 });
+
+test("workspace plugins queue low-risk actions and expose mission results",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(js,/async function queuePluginCapability/);
+ assert.match(js,/\/plugins\/".*\/invoke/);
+ assert.match(js,/const \[catalog,workspace,missionData\]/);
+ assert.match(js,/missions=missionData\.missions\|\|\[\]/);
+ assert.match(js,/function renderInstalledPlugins\(installed,missions=\[\]\)/);
+ assert.match(js,/Workspace plugin missions/);
+ assert.match(js,/job\.result\?\.result/);
+});

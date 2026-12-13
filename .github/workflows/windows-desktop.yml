@@ -6,7 +6,7 @@ on:
       - feature/sovereign-2030-actualization
   pull_request:
     branches:
-      - feature/2030-intelligence-experience
+      - "**"
   workflow_dispatch:
 
 permissions:
@@ -28,5 +28,18 @@ jobs:
           pip install -r requirements-api.txt -r requirements-desktop-native.txt
       - name: Compile desktop and core modules
         run: python -m compileall -q sovereign_core tests sovereign_os_ultimate.py
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install web dependencies
+        working-directory: clients/web
+        run: npm install --no-audit --no-fund
+      - name: Run frontend tests
+        working-directory: clients/web
+        run: npm test
+      - name: Build production web client
+        working-directory: clients/web
+        run: npm run build
       - name: Run regression tests
         run: python -m unittest discover -s tests -v

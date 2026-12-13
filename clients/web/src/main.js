@@ -292,7 +292,7 @@ async function pluginMutation(button,action,success){
  catch(error){notice("Plugin change failed: "+error.message,"error");}
  finally{setBusy(button,false);}
 }
-function renderPluginCapabilities(container,plugin,installed){
+function renderPluginCapabilities(container,plugin,installed,allowRun=true){
  const list=pluginElement("div","plugin-capability-list");
  (plugin.capabilities||[]).forEach(cap=>{
   const row=pluginElement("div","plugin-capability-row");
@@ -307,11 +307,51 @@ function renderPluginCapabilities(container,plugin,installed){
     ()=>api("/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins/"+encodeURIComponent(plugin.plugin_id)+"/permissions/"+encodeURIComponent(cap.capability_id),{method:"PUT",body:JSON.stringify({granted:!granted,note:"Changed by workspace owner in SovereignOS Plugins."})}),
     cap.capability_id+(granted?" permission revoked.":" permission granted.")
    ),{className:granted?"plugin-permission granted":"plugin-permission",disabled:!granted&&cap.enabled===false}));
+   const runnable=installed.status==="enabled"&&granted&&cap.enabled!==false&&cap.runtime_available&&cap.risk_level==="low";
+   if(runnable&&allowRun){
+    let pathInput=null;
+    if(cap.capability_id==="workspace.read_file"){
+     pathInput=pluginElement("input","plugin-path-input");
+     pathInput.type="text";pathInput.placeholder="Workspace-relative file path";pathInput.setAttribute("aria-label","Workspace-relative file path");
+     row.append(pathInput);
+    }
+    row.append(pluginAction("Run",button=>queuePluginCapability(plugin,cap,pathInput,button),{className:"primary plugin-run-action"}));
+   }
   }else row.append(pluginElement("span","status-tag status-idle",cap.enabled===false?"UNAVAILABLE":"DECLARED"));
   list.append(row);
  });
  if(!(plugin.capabilities||[]).length)list.append(pluginElement("p","muted","No capabilities declared."));
  container.append(list);
+}
+async function queuePluginCapability(plugin,cap,pathInput,button){
+ const payload={};
+ if(cap.capability_id==="workspace.read_file"){
+  const path=pathInput?.value.trim();
+  if(!path){notice("Enter a workspace-relative file path first.","warning");pathInput?.focus();return;}
+  payload.path=path;
+ }
+ setBusy(button,true,"Queueing…");
+ try{
+  const key=crypto.randomUUID?crypto.randomUUID():String(Date.now())+"-"+Math.random().toString(36).slice(2);
+  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins/"+encodeURIComponent(plugin.plugin_id)+"/invoke",{
+   method:"POST",headers:{"Idempotency-Key":key},
+   body:JSON.stringify({capability_id:cap.capability_id,payload})
+  });
+  let mission=result.mission;
+  if(result.worker_enabled){
+   for(let attempt=0;attempt<15;attempt++){
+    await new Promise(resolve=>window.setTimeout(resolve,800));
+    const detail=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/missions/"+encodeURIComponent(mission.id));
+    mission=detail.mission;
+    if(["completed","failed","cancelled"].includes(mission.status))break;
+   }
+  }
+  await loadPlugins();
+  if(mission.status==="completed")notice("Plugin mission "+mission.id.slice(0,8)+" completed. Its result is available in the workspace plugin history.");
+  else if(mission.status==="failed")notice("Plugin mission "+mission.id.slice(0,8)+" failed safely: "+(mission.last_error||"See mission details."),"error");
+  else notice("Plugin mission "+mission.id.slice(0,8)+" is "+mission.status+". "+(result.worker_enabled?"The worker is still processing it.":"It will wait safely until the desktop mission worker is enabled."),result.worker_enabled?"info":"warning");
+ }catch(error){notice("Plugin action could not be queued: "+error.message,"error");}
+ finally{setBusy(button,false);}
 }
 function renderPluginRegistry(registry,installed){
  const list=el("plugin-registry-list");list.replaceChildren();
@@ -323,7 +363,7 @@ function renderPluginRegistry(registry,installed){
   card.append(pluginElement("small","plugin-meta",plugin.plugin_id+" · v"+plugin.version+" · "+plugin.source_type));
   card.append(pluginElement("span","status-tag "+(current?(current.status==="enabled"?"status-safe":"status-warn"):"status-idle"),current?"INSTALLED · "+current.status.toUpperCase():plugin.status.toUpperCase()));
   card.append(pluginElement("span","status-tag "+(plugin.runtime_available?"status-safe":"status-idle"),plugin.runtime_available?"TRUSTED ADAPTER READY":"METADATA ONLY · NO ADAPTER"));
-  renderPluginCapabilities(card,plugin,current);
+  renderPluginCapabilities(card,plugin,current,false);
   if(!current)card.append(pluginAction("Install in active workspace",button=>pluginMutation(
    button,
    ()=>api("/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins/"+encodeURIComponent(plugin.plugin_id)+"/install",{method:"POST",body:JSON.stringify({})}),
@@ -333,7 +373,7 @@ function renderPluginRegistry(registry,installed){
   list.append(card);
  });
 }
-function renderInstalledPlugins(installed){
+function renderInstalledPlugins(installed,missions=[]){
  const list=el("plugin-installed-list");list.replaceChildren();
  if(!installed.length){list.append(pluginElement("p","muted","No plugins are installed in this workspace. Installations and permissions are never shared between workspaces."));return;}
  installed.forEach(plugin=>{
@@ -343,6 +383,19 @@ function renderInstalledPlugins(installed){
   card.append(pluginElement("span","status-tag "+(plugin.status==="enabled"?"status-safe":"status-warn"),plugin.status.toUpperCase()));
   card.append(pluginElement("small","plugin-meta",plugin.runtime_available?"A trusted in-process adapter is registered for at least one declared capability.":"No trusted adapter is registered. Permissions can be staged, but this plugin cannot execute yet."));
   renderPluginCapabilities(card,plugin,plugin);
+  const recentMissions=missions.filter(job=>job.payload?.kind==="plugin_runtime_invocation"&&job.payload?.plugin_id===plugin.plugin_id).slice(-5).reverse();
+  if(recentMissions.length){
+   const history=pluginElement("div","plugin-mission-history");
+   history.append(pluginElement("strong","","Recent plugin missions"));
+   recentMissions.forEach(job=>{
+    history.append(pluginElement("small","",job.status.toUpperCase()+" · "+job.title+" · "+job.id.slice(0,8)));
+    if(job.status==="completed"&&job.result?.result){
+     history.append(pluginElement("pre","plugin-mission-result",JSON.stringify(job.result.result,null,2)));
+    }
+    if(job.last_error)history.append(pluginElement("small","",job.last_error));
+   });
+   card.append(history);
+  }
   const actions=pluginElement("div","plugin-action-row");
   const hasGrant=(plugin.capabilities||[]).some(cap=>cap.enabled!==false&&plugin.permissions?.[cap.capability_id]===true);
   const canEnable=!!plugin.runtime_available&&hasGrant;
@@ -383,13 +436,16 @@ async function loadPlugins(){
  label.textContent="Managing plugins in "+(workspaces.find(item=>item.id===active)?.name||"the active workspace")+".";
  registryList.textContent="Loading registered plugins…";installedList.textContent="Loading workspace installations…";
  const path="/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins";
- const [catalog,workspace]=await Promise.all([api("/api/v1/plugins"),api(path)]);
- const registry=catalog.plugins||[],installed=workspace.plugins||[];
+ const [catalog,workspace,missionData]=await Promise.all([
+  api("/api/v1/plugins"),api(path),
+  api("/api/v1/workspaces/"+encodeURIComponent(active)+"/missions")
+ ]);
+ const registry=catalog.plugins||[],installed=workspace.plugins||[],missions=missionData.missions||[];
  const enriched=installed.map(item=>({...item,capabilities:(item.capabilities||[]).map(cap=>{
   const registered=registry.find(plugin=>plugin.plugin_id===item.plugin_id)?.capabilities?.find(value=>value.capability_id===cap.capability_id);
   return {...cap,enabled:registered?.enabled!==false};
  })}));
- renderPluginRegistry(registry,enriched);renderInstalledPlugins(enriched);
+ renderPluginRegistry(registry,enriched);renderInstalledPlugins(enriched,missions);
 }
 el("refresh-plugins")?.addEventListener("click",()=>loadPlugins().catch(error=>notice(error.message,"error")));
 async function registerPluginMetadata(event){
@@ -514,7 +570,7 @@ async function loadAgentTasks(){
   ]);
   const missions=missionData.missions||[];
   list.replaceChildren();
-  if(!data.tasks.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="No agent plans in this workspace yet. Give SovereignOS a goal above to create the first plan.";list.append(empty);return;}
+  if(!data.tasks.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="No agent plans in this workspace yet. Give SovereignOS a goal above to create the first plan.";list.append(empty);}
   data.tasks.forEach(entry=>{
    const card=document.createElement("article");card.className="agent-task-card";
    const heading=document.createElement("h3");heading.textContent=entry.task.title;
@@ -586,6 +642,25 @@ async function loadAgentTasks(){
    }
    list.append(card);
   });
+  const pluginMissions=missions.filter(job=>job.payload?.kind==="plugin_runtime_invocation");
+  if(pluginMissions.length){
+   const panel=document.createElement("section");panel.className="agent-task-card plugin-agent-missions";
+   const heading=document.createElement("h3");heading.textContent="Workspace plugin missions";
+   const detail=document.createElement("p");detail.className="muted";detail.textContent="Low-risk plugin actions and human-approved plugin work appear here alongside agent plans.";
+   const items=document.createElement("ol");items.className="agent-activity-list";
+   pluginMissions.slice(-12).reverse().forEach(job=>{
+    const item=document.createElement("li");
+    const label=document.createElement("strong");label.textContent=(job.payload?.plugin_id||"Plugin")+" · "+(job.payload?.capability_id||"Capability");
+    const meta=document.createElement("small");meta.textContent=job.status.replaceAll("_"," ").toUpperCase()+" · "+(job.title||"Plugin mission")+" · "+job.id.slice(0,8);
+    item.append(label,meta);
+    if(job.status==="completed"&&job.result?.result){
+     const output=document.createElement("pre");output.className="plugin-mission-result";output.textContent=JSON.stringify(job.result.result,null,2);item.append(output);
+    }
+    if(job.last_error){const error=document.createElement("small");error.textContent=job.last_error;item.append(error);}
+    items.append(item);
+   });
+   panel.append(heading,detail,items);list.append(panel);
+  }
  }catch(error){list.textContent="Agent task list unavailable: "+error.message;}
  finally{agentTasksLoading=false;}
 }

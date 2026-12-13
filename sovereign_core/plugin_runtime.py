@@ -312,11 +312,11 @@ class PluginRuntime:
         return result
 
 def plugin_runtime_invocation_executor(runtime: PluginRuntime):
-    """Build a durable mission executor for one approved plugin invocation.
+    """Build a durable executor for approved or explicitly queued low-risk actions.
 
-    The queue payload contains only the exact approved action and its approval ID.
-    Any dispatch failure is terminal: the approval is one-time and the worker must
-    never blindly retry a potentially side-effecting plugin action.
+    Elevated-risk missions must carry their one-time Approval Centre request ID.
+    Low-risk missions may omit it, but are re-authorized as low risk at dispatch.
+    Every invocation failure is terminal to prevent blind replay.
     """
     from .worker import MissionExecutionError
 
@@ -333,15 +333,25 @@ def plugin_runtime_invocation_executor(runtime: PluginRuntime):
         capability_id = payload.get("capability_id")
         approval_id = payload.get("approval_id")
         action_payload = payload.get("payload")
-        if not all(isinstance(value, str) and value.strip() for value in (
-            plugin_id, capability_id, approval_id
-        )) or not isinstance(action_payload, dict):
+        if (
+            not all(isinstance(value, str) and value.strip() for value in (plugin_id, capability_id))
+            or (approval_id is not None and (not isinstance(approval_id, str) or not approval_id.strip()))
+            or not isinstance(action_payload, dict)
+        ):
             raise MissionExecutionError(
                 "Plugin mission is missing its approved action identity.", retryable=False
             )
 
         context.check_cancelled()
         try:
+            if approval_id is None:
+                policy = runtime.lifecycle.authorize_capability(
+                    context.workspace_id, plugin_id.strip(), capability_id.strip()
+                )
+                if policy["risk_level"] != "low":
+                    raise PluginExecutionDenied(
+                        "Elevated-risk plugin missions require a one-time Approval Centre decision."
+                    )
             result = runtime.invoke(
                 context.workspace_id,
                 plugin_id.strip(),
@@ -349,12 +359,11 @@ def plugin_runtime_invocation_executor(runtime: PluginRuntime):
                 action_payload,
                 actor="durable_mission_worker",
                 request_id=context.mission_id,
-                approval_request_id=approval_id.strip(),
+                approval_request_id=approval_id.strip() if approval_id else None,
                 cancellation_check=context.check_cancelled,
             )
         except Exception as exc:
-            # The approval is claimed before adapter dispatch. A retry could repeat
-            # an external side effect if the worker lost its lease mid-call.
+            # Approval is claimed before elevated-risk dispatch; all failures are terminal.
             raise MissionExecutionError(
                 "Plugin invocation stopped safely (" + type(exc).__name__ + ").",
                 retryable=False,
@@ -370,4 +379,3 @@ def plugin_runtime_invocation_executor(runtime: PluginRuntime):
         }
 
     return execute
-
