@@ -446,11 +446,14 @@ async function runAgentStep(taskId,stepId,button){
   const path="/api/v1/workspaces/"+encodeURIComponent(active)+"/agent/tasks/"+encodeURIComponent(taskId)+"/steps/"+encodeURIComponent(stepId)+"/enqueue";
   const result=await api(path,{method:"POST",body:JSON.stringify({})});
   const mission=result.mission;
-  feedback.textContent="Mission "+mission.id.slice(0,8)+" is "+mission.status+". It is saved in the durable queue and continues in the background; consecutive approved safe steps are chained automatically.";
-  output.textContent="MISSION "+mission.id+"\nStatus: "+mission.status+"\nWorkspace: "+(workspaces.find(w=>w.id===active)?.name||active)+"\nThe browser can disconnect without cancelling this mission.";
+  const workerEnabled=!!result.worker_enabled;
+  feedback.textContent=workerEnabled
+   ? "Mission "+mission.id.slice(0,8)+" is "+mission.status+". It is saved in the durable queue and the mission worker is enabled; approved safe steps can continue in the background."
+   : "Mission "+mission.id.slice(0,8)+" is saved as "+mission.status+". The mission worker is disabled, so it will wait in the durable queue until the desktop/API worker is enabled. It has not started executing.";
+  output.textContent="MISSION "+mission.id+"\nStatus: "+mission.status+"\nWorker: "+(workerEnabled?"enabled":"disabled — waiting in queue")+"\nWorkspace: "+(workspaces.find(w=>w.id===active)?.name||active)+"\nThe browser can disconnect without cancelling this saved mission.";
   output.classList.remove("hidden");
   await loadAgentTasks();
-  notice("Registered agent mission queued. SovereignOS will continue in the background.");
+  notice(workerEnabled?"Registered agent mission queued. The mission worker is enabled.":"Mission saved safely, but the worker is disabled; execution is waiting.",workerEnabled?"info":"warning");
  }catch(error){
   feedback.textContent="Mission could not be queued: "+error.message;
   notice("Mission enqueue failed: "+error.message,"error");
