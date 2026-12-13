@@ -30,7 +30,7 @@ class MissionRuntimeStoreTests(unittest.TestCase):
                     "SELECT name FROM sqlite_master WHERE type='table'"
                 )
             }
-        self.assertGreaterEqual(version, 9)
+        self.assertGreaterEqual(version, 10)
         with closing(sqlite3.connect(self.db_path)) as db:
             self.assertIsNotNone(db.execute(
                 "SELECT 1 FROM schema_migrations WHERE version=8"
@@ -42,6 +42,7 @@ class MissionRuntimeStoreTests(unittest.TestCase):
             "mission_job_events", "mission_schedules",
             "mission_schedule_events",
             "mission_recurring_schedules", "mission_recurring_occurrences",
+            "plugin_approval_requests",
             "mission_recurring_schedule_events",
         }.issubset(tables))
 
@@ -343,7 +344,7 @@ class MissionRuntimeStoreTests(unittest.TestCase):
         with closing(sqlite3.connect(self.db_path)) as db:
             version = db.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0]
             tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        self.assertGreaterEqual(version, 9)
+        self.assertGreaterEqual(version, 10)
         with closing(sqlite3.connect(self.db_path)) as db:
             self.assertIsNotNone(db.execute(
                 "SELECT 1 FROM schema_migrations WHERE version=8"
