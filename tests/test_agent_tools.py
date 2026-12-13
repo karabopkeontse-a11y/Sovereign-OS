@@ -47,6 +47,19 @@ class AgentWorkspaceToolTests(unittest.TestCase):
             "workspace.search_files", args, result, self.root
         )[0])
 
+    def test_search_files_ignores_symlinks_resolving_outside_workspace(self):
+        outside = Path(self.temp.name) / "outside-report.md"
+        outside.write_text("outside", encoding="utf-8")
+        link = self.root / "outside-report.md"
+        try:
+            link.symlink_to(outside)
+        except (OSError, NotImplementedError):
+            self.skipTest("Symlinks are unavailable in this environment")
+        result = execute_workspace_tool(
+            "workspace.search_files", {"query": "outside"}, self.root
+        )
+        self.assertEqual(result["matches"], [])
+
     def test_search_files_validates_query_and_bounds_results(self):
         with self.assertRaises(ValueError):
             validate_tool_input("workspace.search_files", {"query": "x"})
