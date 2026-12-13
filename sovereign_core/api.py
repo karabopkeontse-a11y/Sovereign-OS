@@ -1816,9 +1816,12 @@ def create_app(
     def list_plugin_registry():
         plugins = state.plugins.list_registry()
         for plugin in plugins:
+            for capability in plugin.get("capabilities", []):
+                capability["runtime_available"] = state.plugin_runtime.has_adapter(
+                    plugin["plugin_id"], capability["capability_id"]
+                )
             plugin["runtime_available"] = any(
-                state.plugin_runtime.has_adapter(plugin["plugin_id"], cap["capability_id"])
-                for cap in plugin.get("capabilities", [])
+                capability["runtime_available"] for capability in plugin.get("capabilities", [])
             )
         return {"plugins": plugins,
                 "note": "Registry entries are metadata only; only trusted registered adapters can execute."}
@@ -1843,9 +1846,12 @@ def create_app(
             raise HTTPException(404, "Workspace not found")
         plugins = state.plugins.list_workspace_plugins(workspace_id)
         for plugin in plugins:
+            for capability in plugin.get("capabilities", []):
+                capability["runtime_available"] = state.plugin_runtime.has_adapter(
+                    plugin["plugin_id"], capability["capability_id"]
+                )
             plugin["runtime_available"] = any(
-                state.plugin_runtime.has_adapter(plugin["plugin_id"], cap["capability_id"])
-                for cap in plugin.get("capabilities", [])
+                capability["runtime_available"] for capability in plugin.get("capabilities", [])
             )
         return {"plugins": plugins}
 
