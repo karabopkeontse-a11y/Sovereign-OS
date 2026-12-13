@@ -2039,7 +2039,7 @@ def create_app(
 
         tasks = state.workspaces.tasks
         missions = tasks.list_mission_jobs(workspace.id, limit=100)
-        problems = tasks.list_problems(workspace.id)
+        problems = tasks.list_problems(workspace.id)[:100]
         approvals = []
         activity = []
 
