@@ -94,12 +94,14 @@ class SequenceStreamClient:
     def __init__(self, outcomes):
         self.outcomes = list(outcomes)
         self.calls = 0
+        self.received_messages = []
 
     def bind(self, **kwargs):
         return self
 
     def stream(self, messages):
         self.calls += 1
+        self.received_messages.append(messages)
         outcome = self.outcomes.pop(0)
         if isinstance(outcome, Exception):
             raise outcome
@@ -347,20 +349,22 @@ class ModelRouterTests(unittest.TestCase):
         self.assertEqual([item[0] for item in chunks], ["fallback"])
         self.assertEqual(chunks[0][1].provider, "Provider B")
 
-    def test_stream_never_switches_provider_after_output_starts(self):
+    def test_stream_continues_partial_answer_on_next_model_with_context(self):
         router = ModelRouter(environ={})
+        fallback = SequenceStreamClient([[" continued"]])
         router.candidates = [
             ModelCandidate(ModelInfo("Provider A", "model-a", "cloud"),
                            FakeStreamClient(["partial", FakeError("rate limit")])),
-            ModelCandidate(ModelInfo("Provider B", "model-b", "local"),
-                           FakeStreamClient(["must not be mixed in"])),
+            ModelCandidate(ModelInfo("Provider B", "model-b", "local"), fallback),
         ]
-        stream = router.stream([])
-        first = next(stream)
-        self.assertEqual(first[0], "partial")
-        with self.assertRaises(FakeError):
-            next(stream)
-        self.assertEqual(router.health_snapshot()[1]["successes"], 0)
+        chunks = list(router.stream([]))
+        self.assertEqual([item[0] for item in chunks], ["partial", " continued"])
+        self.assertEqual(chunks[-1][1].provider, "Provider B")
+        self.assertEqual(router.health_snapshot()[1]["successes"], 1)
+        self.assertEqual(fallback.calls, 1)
+        messages = fallback.received_messages[0]
+        self.assertEqual(messages[-2].content, "partial")
+        self.assertIn("Continue it from its final words", messages[-1].content)
 
 if __name__ == "__main__":
     unittest.main()
