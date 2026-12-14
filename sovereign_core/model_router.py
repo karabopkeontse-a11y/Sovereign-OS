@@ -187,7 +187,9 @@ class ModelRouter:
         self._candidate_cooldowns: dict[str, tuple[float, str]] = {}
         self._provider_failures: dict[str, int] = {}
         self._provider_successes: dict[str, int] = {}
-        self._provider_last_success_at: dict[str, float] = {}
+        self._candidate_successes: dict[str, int] = {}
+        self._candidate_failures: dict[str, int] = {}
+        self._candidate_last_success_at: dict[str, float] = {}
         self._provider_offline_until: dict[str, tuple[float, str]] = {}
         self.candidates = self._build_candidates()
         self.active_index = 0
@@ -393,6 +395,8 @@ class ModelRouter:
         status = _status_code(exc)
         duration = self._cooldown_duration(exc)
         self._provider_failures[provider] = self._provider_failures.get(provider, 0) + 1
+        candidate_key = self._cooldown_key(candidate)
+        self._candidate_failures[candidate_key] = self._candidate_failures.get(candidate_key, 0) + 1
         # A bad model ID/tool capability should not disable other models at the
         # same provider; account/auth/quota/network failures should.
         message = str(exc).casefold()
@@ -478,37 +482,43 @@ class ModelRouter:
         return True, ""
 
     def health_snapshot(self) -> list[dict]:
-        """Return safe, credential-free health details for a UI or diagnostics panel."""
+        """Return credential-free, candidate-specific readiness and connectivity."""
         rows = []
         now = self._clock()
-        for candidate in self.candidates:
+        for index, candidate in enumerate(self.candidates):
             provider = candidate.info.provider
+            provider_key = provider.casefold()
+            candidate_key = self._cooldown_key(candidate)
             eligible, reason = self._eligible(candidate)
+            offline = (
+                provider_key in self._provider_offline_until
+                and self._provider_offline_until[provider_key][0] > now
+            )
+            last_success = self._candidate_last_success_at.get(candidate_key)
+            if offline:
+                status = "offline"
+            elif not eligible:
+                status = "cooldown"
+            elif last_success is not None and now - last_success <= 300.0:
+                status = "ready"
+            else:
+                status = "connected"
             rows.append({
                 "provider": provider, "model": candidate.info.model,
-                "runtime": candidate.info.runtime,
-                "status": (
-                    "offline" if (
-                        provider.casefold() in self._provider_offline_until
-                        and self._provider_offline_until[provider.casefold()][0] > now
-                    ) else "cooldown" if not eligible else "ready" if (
-                        provider.casefold() in self._provider_last_success_at
-                        and now - self._provider_last_success_at[provider.casefold()] <= 300.0
-                    ) else "connected"
-                ),
-                "active": self.candidates.index(candidate) == self.active_index,
+                "runtime": candidate.info.runtime, "status": status,
+                "active": index == self.active_index,
                 "cooldown_reason": reason,
                 "last_success_seconds_ago": (
-                    max(0, int(now - self._provider_last_success_at[provider.casefold()]))
-                    if provider.casefold() in self._provider_last_success_at else None
+                    max(0, int(now - last_success)) if last_success is not None else None
                 ),
                 "offline_seconds_remaining": (
-                    max(0, int(self._provider_offline_until[provider.casefold()][0] - now))
-                    if provider.casefold() in self._provider_offline_until
-                    and self._provider_offline_until[provider.casefold()][0] > now else None
+                    max(0, int(self._provider_offline_until[provider_key][0] - now))
+                    if offline else None
                 ),
-                "failures": self._provider_failures.get(provider.casefold(), 0),
-                "successes": self._provider_successes.get(provider.casefold(), 0),
+                "failures": self._candidate_failures.get(candidate_key, 0),
+                "successes": self._candidate_successes.get(candidate_key, 0),
+                "provider_failures": self._provider_failures.get(provider_key, 0),
+                "provider_successes": self._provider_successes.get(provider_key, 0),
             })
         return rows
 
@@ -601,7 +611,9 @@ class ModelRouter:
                         break
                     provider = candidate.info.provider.casefold()
                     self._provider_successes[provider] = self._provider_successes.get(provider, 0) + 1
-                    self._provider_last_success_at[provider] = self._clock()
+                    candidate_key = self._cooldown_key(candidate)
+                    self._candidate_successes[candidate_key] = self._candidate_successes.get(candidate_key, 0) + 1
+                    self._candidate_last_success_at[candidate_key] = self._clock()
                     self._provider_offline_until.pop(provider, None)
                     return
                 except GeneratorExit:
@@ -687,7 +699,9 @@ class ModelRouter:
                     result = model.invoke(messages)
                     provider = candidate.info.provider.casefold()
                     self._provider_successes[provider] = self._provider_successes.get(provider, 0) + 1
-                    self._provider_last_success_at[provider] = self._clock()
+                    candidate_key = self._cooldown_key(candidate)
+                    self._candidate_successes[candidate_key] = self._candidate_successes.get(candidate_key, 0) + 1
+                    self._candidate_last_success_at[candidate_key] = self._clock()
                     self._provider_offline_until.pop(provider, None)
                     return result, candidate.info, index
                 except Exception as exc:
