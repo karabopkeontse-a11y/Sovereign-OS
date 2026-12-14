@@ -154,6 +154,20 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(status.json()["run"]["status"], "completed")
         self.assertNotIn("memory_context", status.json()["run"])
         self.assertEqual(len(status.json()["checkpoints"]), 7)
+        history = client.get(
+            f"/api/v1/workspaces/{workspace_id}/agent-collaboration-runs?limit=10",
+            headers=self.headers,
+        )
+        self.assertEqual(history.status_code, 200)
+        self.assertEqual(history.json()["runs"][0]["id"], run_id)
+        self.assertNotIn("memory_context", repr(history.json()))
+        self.assertNotIn("request_key", repr(history.json()))
+        foreign_history = client.get(
+            f"/api/v1/workspaces/{other_workspace_id}/agent-collaboration-runs",
+            headers=self.headers,
+        )
+        self.assertEqual(foreign_history.status_code, 200)
+        self.assertEqual(foreign_history.json()["runs"], [])
         other_workspace_id = next(
             item["id"] for item in workspaces if item["id"] != workspace_id
         )
