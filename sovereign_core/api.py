@@ -1170,6 +1170,29 @@ def create_app(
             )
 
     @app.get(
+        "/api/v1/workspaces/{workspace_id}/agent-collaboration-runs",
+        dependencies=[Depends(authorize)],
+    )
+    def list_collaboration_runs(workspace_id: str, limit: int = 20):
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        if workspace is None:
+            raise HTTPException(404, "Workspace not found")
+        runs = state.workspaces.tasks.list_agent_collaboration_runs(
+            workspace.id, limit=limit
+        )
+        public_runs = [
+            {
+                key: value for key, value in run.items()
+                if key not in {"memory_context", "request_key"}
+            }
+            for run in runs
+        ]
+        return {"runs": public_runs}
+
+    @app.get(
         "/api/v1/workspaces/{workspace_id}/agent-collaboration-runs/{run_id}",
         dependencies=[Depends(authorize)],
     )
