@@ -224,7 +224,7 @@ def render_workspace_illustration(root: Path, arguments: dict) -> dict:
         for x in range(width):
             red, green, blue = pixels[start + x * 3:start + x * 3 + 3]
             row.extend((blue, green, red))
-        row.extend(b"\\x00" * (row_stride - width * 3))
+        row.extend(b"\x00" * (row_stride - width * 3))
         bitmap.extend(row)
     file_size = 14 + 40 + len(bitmap)
     header = struct.pack("<2sIHHI", b"BM", file_size, 0, 0, 54)
