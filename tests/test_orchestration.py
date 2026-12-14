@@ -93,6 +93,9 @@ class FakeRouter:
             SimpleNamespace(info=SimpleNamespace(
                 provider="openrouter", model="deepseek-reasoner", runtime="cloud"
             )),
+            SimpleNamespace(info=SimpleNamespace(
+                provider="cloudflare", model="llama-3.1", runtime="cloud"
+            )),
         ]
         self.calls = 0
         self.invocations = []
@@ -113,7 +116,7 @@ class FakeRouter:
         self.invocations.append({"index": index, "prompt": prompt})
         response = SimpleNamespace(
             content=(
-                "" if self.empty_all or self.empty_at == self.calls
+                "" if self.empty_all or self.empty_at == self.calls or self.calls in self.empty_calls
                 else f"Test response {self.calls}. Reviewed the available evidence."
             )
         )
@@ -329,6 +332,40 @@ class DurableOrchestrationRecoveryTests(unittest.TestCase):
             )), 8)
             self.assertEqual(router.calls, 8)
 
+
+    def test_empty_response_fallback_tries_all_remaining_models(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = TaskStore(Path(directory) / "multi-fallback.sqlite3")
+            workspace = store.create_workspace(
+                "Multi Fallback Test", "Test provider fallback chain"
+            )
+            leader = store.create_agent_identity(
+                workspace.id, "leader", "Sovereign Lead"
+            )
+            discussion = store.create_agent_discussion(
+                workspace.id, "Try all available models", leader["id"]
+            )
+            run = store.create_agent_collaboration_run(
+                workspace.id, discussion["id"], "Prepare a safe launch plan",
+                specialist_ids=["specialist-0", "specialist-1"],
+                max_agents=2, request_key="multi-empty-fallback-test",
+            )
+            router = FakeRouter()
+            router.empty_calls = {1, 2}
+
+            result = run_collaboration(
+                store, router, workspace, run["task"],
+                specialist_ids=["specialist-0", "specialist-1"],
+                run_id=run["id"], discussion_id=discussion["id"],
+            )
+
+            checkpoints = store.list_agent_collaboration_checkpoints(
+                workspace.id, run["id"]
+            )
+            self.assertEqual(result["status"], "completed")
+            self.assertEqual(checkpoints[0]["provider"], "cloudflare")
+            self.assertEqual(router.calls, 9)
+            self.assertTrue(all(item["status"] == "completed" for item in checkpoints))
 
     def test_empty_responses_fail_checkpoint_with_actionable_error(self):
         with tempfile.TemporaryDirectory() as directory:
