@@ -2191,21 +2191,8 @@ def create_app(
         step = next((item for item in tasks.list_steps(problem.id) if item.id == step_id), None)
         if not step:
             raise HTTPException(404, "Plan step not found in this task")
-        if problem.status in {"blocked", "failed", "completed", "cancelled"}:
-            if step.status == "awaiting_approval":
-                # Clean up stale requests created before terminal-state cleanup was
-                # enforced centrally. Never allow a decision on closed work.
-                tasks.update_step_status(step.id, "cancelled")
-                tasks.record_approval_event(
-                    workspace.id, problem.id, step.id, "cancelled",
-                    "Automatically cancelled because the task was already " + problem.status + "."
-                )
-            raise HTTPException(
-                409, "This approval was closed because its task is " + problem.status +
-                ". No action was executed."
-            )
-        if step.status != "awaiting_approval":
-            raise HTTPException(409, "This step is no longer awaiting approval.")
+        # The store re-reads task/step state and commits the decision atomically.
+        # Do not make a preflight decision here: the task may close between reads.
         try:
             return tasks.decide_step_approval(
                 workspace.id, problem.id, step.id, payload.approved, payload.note
