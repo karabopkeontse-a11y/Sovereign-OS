@@ -1,6 +1,7 @@
 ﻿"""REST API authentication, workspace isolation and IoT safety tests."""
 import tempfile
 import json
+import sqlite3
 import unittest
 from pathlib import Path
 try:
@@ -810,6 +811,67 @@ class SovereignAPITests(unittest.TestCase):
         execute = client.post("/api/v1/workspaces/"+workspace["id"]+"/agent/tasks/"+task_id+"/execute-next",
                               headers=self.headers)
         self.assertEqual(execute.status_code, 409)
+
+
+    def test_legacy_pending_approval_on_terminal_task_is_reconciled_atomically(self):
+        db_path = Path(self.temp.name) / "legacy-closed-approval.sqlite3"
+        client = TestClient(create_app(db_path, router=FakePlanningRouter(), token="test-secret"))
+        workspaces = client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
+        workspace = next(w for w in workspaces if w["name"] == "Nikolai Creative Studio")
+        created = client.post(
+            "/api/v1/workspaces/" + workspace["id"] + "/agent/plan",
+            headers=self.headers,
+            json={"goal":"Prepare a safe launch plan for the new campaign."},
+        )
+        self.assertEqual(created.status_code, 200, created.text)
+        task_id = created.json()["task"]["id"]
+        pending = client.get(
+            "/api/v1/approvals?workspace_id=" + workspace["id"], headers=self.headers
+        ).json()["approvals"]
+        self.assertGreaterEqual(len(pending), 1)
+        approval = pending[0]
+
+        # Simulate a legacy database row from before terminal-task reconciliation.
+        # Keep the approval pending while making its parent task terminal.
+        with sqlite3.connect(db_path) as db:
+            db.execute("UPDATE problems SET status='completed' WHERE id=?", (task_id,))
+
+        decision_path = (
+            "/api/v1/workspaces/" + workspace["id"] + "/agent/tasks/" + task_id +
+            "/steps/" + approval["step_id"] + "/decision"
+        )
+        rejected = client.post(
+            decision_path, headers=self.headers,
+            json={"approved":True,"note":"This must not execute."},
+        )
+        self.assertEqual(rejected.status_code, 409, rejected.text)
+        self.assertIn("approval was closed", rejected.json()["detail"].lower())
+        self.assertIn("No action was executed", rejected.json()["detail"])
+
+        remaining = client.get(
+            "/api/v1/approvals?workspace_id=" + workspace["id"], headers=self.headers
+        ).json()["approvals"]
+        self.assertEqual(remaining, [])
+        detail = client.get(
+            "/api/v1/workspaces/" + workspace["id"] + "/agent/tasks/" + task_id,
+            headers=self.headers,
+        ).json()
+        self.assertEqual(
+            [event["decision"] for event in detail["approval_events"]].count("cancelled"),
+            1,
+        )
+        replay = client.post(
+            decision_path, headers=self.headers,
+            json={"approved":True,"note":"Replay must remain closed."},
+        )
+        self.assertEqual(replay.status_code, 409, replay.text)
+        self.assertEqual(
+            [event["decision"] for event in client.get(
+                "/api/v1/workspaces/" + workspace["id"] + "/agent/tasks/" + task_id,
+                headers=self.headers,
+            ).json()["approval_events"]].count("cancelled"),
+            1,
+        )
 
 
     def test_agent_planner_requires_server_verified_cloud_consent(self):
