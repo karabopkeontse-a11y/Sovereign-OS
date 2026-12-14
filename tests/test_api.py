@@ -211,10 +211,14 @@ class FakeCloudOnlyRouter(FakePlanningRouter):
 class SovereignAPITests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
+        self._extra_clients = []
         self.client = TestClient(create_app(Path(self.temp.name)/"api.sqlite3",
                                              router=FakeRouter(), token="test-secret"))
         self.headers = {"Authorization":"Bearer test-secret"}
     def tearDown(self):
+        for client in self._extra_clients:
+            client.close()
+        self.client.close()
         self.temp.cleanup()
     def test_orchestration_returns_durable_run_and_idempotent_replay(self):
         client = TestClient(create_app(
@@ -297,8 +301,7 @@ class SovereignAPITests(unittest.TestCase):
             ["en-ZA", "en-GB", "en-US"],
         )
         self.assertEqual(
-            voice_recognition_fallbacks("zh-CN"),
-            ["zh-CN", "en-US", "en-GB"],
+            voice_recognition_fallbacks("zh-CN"),            ["zh-CN", "en-US", "en-GB"],
         )
         self.assertEqual(
             voice_recognition_fallbacks("tn-BW"),
@@ -597,8 +600,7 @@ class SovereignAPITests(unittest.TestCase):
         workspace = next(w for w in workspaces if w["name"] == "Yard Truths")
         created = client.post("/api/v1/workspaces/"+workspace["id"]+"/agent/plan",
                               headers=self.headers,
-                              json={"goal":"Prepare a safe launch plan for the new campaign."})
-        self.assertEqual(created.status_code, 200, created.text)
+                              json={"goal":"Prepare a safe launch plan for the new campaign."})        self.assertEqual(created.status_code, 200, created.text)
         pending = client.get("/api/v1/approvals?workspace_id="+workspace["id"],
                              headers=self.headers).json()["approvals"]
         self.assertEqual(len(pending), 2)
@@ -830,6 +832,7 @@ class SovereignAPITests(unittest.TestCase):
     def test_legacy_pending_approval_on_terminal_task_is_reconciled_atomically(self):
         db_path = Path(self.temp.name) / "legacy-closed-approval.sqlite3"
         client = TestClient(create_app(db_path, router=FakePlanningRouter(), token="test-secret"))
+        self._extra_clients.append(client)
         workspaces = client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
         workspace = next(w for w in workspaces if w["name"] == "Nikolai Creative Studio")
         created = client.post(
@@ -897,8 +900,7 @@ class SovereignAPITests(unittest.TestCase):
         path = "/api/v1/workspaces/"+workspace["id"]+"/agent/plan"
         denied = client.post(path, headers=self.headers,
                              json={"goal":"Prepare a safe plan for a project milestone."})
-        self.assertEqual(denied.status_code, 403)
-        self.assertEqual(router.calls, 0)
+        self.assertEqual(denied.status_code, 403)        self.assertEqual(router.calls, 0)
         allowed = client.post(path, headers=self.headers,
                               json={"goal":"Prepare a safe plan for a project milestone.",
                                     "allow_cloud_processing":True})
@@ -1130,5 +1132,4 @@ class SovereignAPITests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
 
