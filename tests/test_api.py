@@ -662,6 +662,89 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(rejected.status_code, 404)
 
 
+    def test_workspace_mission_schedules_are_scoped_idempotent_and_cancellable(self):
+        workspaces = self.client.get(
+            "/api/v1/workspaces", headers=self.headers
+        ).json()["workspaces"]
+        workspace_id = workspaces[0]["id"]
+        other_workspace_id = workspaces[1]["id"]
+        payload = {
+            "title": "Prepare tomorrow's briefing",
+            "payload": {"kind": "briefing"},
+            "run_at": "2035-01-02T09:00:00+00:00",
+            "timezone_name": "UTC",
+            "priority": 5,
+            "max_attempts": 2,
+            "idempotency_key": "briefing-schedule-001",
+        }
+        created = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/mission-schedules",
+            headers=self.headers, json=payload,
+        )
+        self.assertEqual(created.status_code, 201)
+        schedule = created.json()["schedule"]
+        self.assertEqual(schedule["status"], "scheduled")
+        self.assertNotIn("payload_json", schedule)
+        schedule_id = schedule["id"]
+
+        replay = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/mission-schedules",
+            headers=self.headers, json=payload,
+        )
+        self.assertEqual(replay.status_code, 201)
+        self.assertEqual(replay.json()["schedule"]["id"], schedule_id)
+
+        listing = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/mission-schedules",
+            headers=self.headers,
+        )
+        self.assertEqual(listing.status_code, 200)
+        self.assertEqual([item["id"] for item in listing.json()["schedules"]], [schedule_id])
+
+        foreign = self.client.get(
+            f"/api/v1/workspaces/{other_workspace_id}/mission-schedules/{schedule_id}",
+            headers=self.headers,
+        )
+        self.assertEqual(foreign.status_code, 404)
+
+        detail = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/mission-schedules/{schedule_id}",
+            headers=self.headers,
+        )
+        self.assertEqual(detail.status_code, 200)
+        self.assertEqual(detail.json()["events"][0]["event_type"], "created")
+        self.assertNotIn("detail", repr(detail.json()["events"]))
+
+        cancelled = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/mission-schedules/{schedule_id}/cancel",
+            headers=self.headers,
+        )
+        self.assertEqual(cancelled.status_code, 200)
+        self.assertEqual(cancelled.json()["schedule"]["status"], "cancelled")
+        repeated_cancel = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/mission-schedules/{schedule_id}/cancel",
+            headers=self.headers,
+        )
+        self.assertEqual(repeated_cancel.status_code, 409)
+
+    def test_workspace_mission_schedule_rejects_naive_time_and_requires_auth(self):
+        workspaces = self.client.get(
+            "/api/v1/workspaces", headers=self.headers
+        ).json()["workspaces"]
+        workspace_id = workspaces[0]["id"]
+        denied = self.client.get(f"/api/v1/workspaces/{workspace_id}/mission-schedules")
+        self.assertEqual(denied.status_code, 401)
+        response = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/mission-schedules",
+            headers=self.headers,
+            json={
+                "title": "Invalid time",
+                "run_at": "2035-01-02T09:00:00",
+                "timezone_name": "UTC",
+            },
+        )
+        self.assertEqual(response.status_code, 409)
+
 if __name__ == "__main__":
     unittest.main()
 
