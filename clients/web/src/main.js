@@ -323,7 +323,79 @@ async function conversations(){
   });
   box.append(rail);await showHistory(chosen);
 }
-async function models(){try{const d=await api("/api/v1/models/health");routerData=d;const list=el("model-list");list.replaceChildren();const configured=d.providers;const ready=configured.filter(p=>p.status==="ready").length;const connected=configured.filter(p=>p.status==="connected").length;const activeModel=d.providers.find(p=>p.active);el("models-count").textContent=activeModel?"1 ACTIVE":"0 ACTIVE";el("overview-model-detail").textContent=activeModel?activeModel.provider+" · "+activeModel.model:configured.length+" connected · choose a model to activate";el("model-summary").textContent=(activeModel?"Active: "+activeModel.provider+" · "+activeModel.model:"No active selection")+" · "+ready+" ready · "+connected+" connected";el("model-badge").textContent=activeModel?activeModel.provider+" · "+activeModel.model:"SELECT A MODEL";el("model-ready-label").textContent=configured.length?configured.length+" model"+(configured.length===1?"":"s")+" configured":"No model provider configured";el("model-ready-detail").textContent="Connected means credentials and a client are configured. Ready means a successful request has been completed in this API session.";el("router-state").textContent=configured.length?"ROUTING AVAILABLE":"AWAITING MODEL";el("router-state").className="status-tag "+(configured.length?"status-safe":"status-warn");const select=el("model-select");select.replaceChildren();d.providers.forEach(p=>{const o=document.createElement("option");o.value=JSON.stringify({provider:p.provider,model:p.model});o.textContent=p.provider+" · "+p.model+(p.active?" · ACTIVE":"");if(p.active)o.selected=true;select.append(o);});providers.forEach(n=>{const p=d.providers.find(x=>x.provider.toLowerCase().includes(n.toLowerCase().split(" ")[0]));const c=document.createElement("article");c.className="model-card "+(p?"model-ready":"model-off");const top=document.createElement("div");top.className="model-card-top";const b=document.createElement("b");b.textContent=n;const badge=document.createElement("span");badge.className="status-tag "+(p?.status==="ready"?"status-safe":p?.status==="connected"?"status-idle":p?.status==="cooldown"?"status-warn":"status-idle");badge.textContent=p?(p.status==="ready"?"READY":p.status==="connected"?"CONNECTED":p.status==="cooldown"?"COOLDOWN":"UNAVAILABLE"):"NOT CONFIGURED";top.append(b,badge);const detail=document.createElement("p");detail.textContent=p?p.model+" · "+p.runtime:"No provider credentials loaded by the API";const stats=document.createElement("div");stats.className="model-stats";stats.textContent=p?(p.successes+" successful · "+p.failures+" failed"+(p.active?" · active selection":"")):"Add at least one provider credential to the project's local .env file, then restart the API.";c.append(top,detail,stats);list.append(c);});el("model-activate").disabled=!d.providers.length;updateCallSupport();await loadSpecialists();const warning=el("model-warnings");if(d.warnings?.length){warning.textContent=d.warnings.join(" ");warning.classList.remove("hidden");}else warning.classList.add("hidden");return d;}catch(e){notice("Could not read model health: "+e.message,"error");throw e;}}
+async function models(){
+ try{
+  const data=await api("/api/v1/models/health");routerData=data;
+  const list=el("model-list");list.replaceChildren();
+  const configured=data.providers||[];
+  const count=status=>configured.filter(item=>item.status===status).length;
+  const ready=count("ready"),connected=count("connected"),offline=count("offline"),cooldown=count("cooldown");
+  const activeModel=configured.find(item=>item.active);
+  const statusLabel=status=>({
+   ready:"READY",connected:"CONNECTED",offline:"OFFLINE",cooldown:"COOLDOWN"
+  }[status]||"UNAVAILABLE");
+  el("models-count").textContent=activeModel?"1 ACTIVE":"0 ACTIVE";
+  el("overview-model-detail").textContent=activeModel
+   ?activeModel.provider+" · "+activeModel.model+" · "+statusLabel(activeModel.status)
+   :configured.length+" configured · choose a model to activate";
+  el("model-summary").textContent=(activeModel
+   ?"Selected: "+activeModel.provider+" · "+activeModel.model
+   :"No active selection")+" · "+ready+" ready · "+connected+" connected · "+
+   offline+" offline · "+cooldown+" cooling down";
+  el("model-badge").textContent=activeModel
+   ?activeModel.provider+" · "+activeModel.model+" · "+statusLabel(activeModel.status)
+   :"SELECT A MODEL";
+  el("model-ready-label").textContent=configured.length
+   ?configured.length+" model"+(configured.length===1?"":"s")+" configured"
+   :"No model provider configured";
+  el("model-ready-detail").textContent=
+   "READY = successful request in the last 5 minutes. CONNECTED = credentials/client configured but not recently verified. OFFLINE = a recent connection attempt could not reach the provider. COOLDOWN = temporarily unavailable or quota-limited. No startup probe is billed.";
+  const usable=ready+connected;
+  el("router-state").textContent=!configured.length?"AWAITING MODEL":
+   usable?"ROUTING AVAILABLE":"FALLBACKS DEGRADED";
+  el("router-state").className="status-tag "+(usable?"status-safe":"status-warn");
+  const select=el("model-select");select.replaceChildren();
+  configured.forEach(item=>{
+   const option=document.createElement("option");
+   option.value=JSON.stringify({provider:item.provider,model:item.model});
+   option.textContent=item.provider+" · "+item.model+(item.active?" · SELECTED":"");
+   if(item.active)option.selected=true;select.append(option);
+  });
+  providers.forEach(name=>{
+   const item=configured.find(candidate=>
+    candidate.provider.toLowerCase().includes(name.toLowerCase().split(" ")[0])
+   );
+   const card=document.createElement("article");
+   card.className="model-card "+(!item||item.status==="offline"?"model-off":"model-ready");
+   const top=document.createElement("div");top.className="model-card-top";
+   const heading=document.createElement("b");heading.textContent=name;
+   const badge=document.createElement("span");badge.className="status-tag "+
+    (item?.status==="ready"?"status-safe":
+     ["offline","cooldown"].includes(item?.status)?"status-warn":"status-idle");
+   badge.textContent=item?statusLabel(item.status):"NOT CONFIGURED";
+   top.append(heading,badge);
+   const detail=document.createElement("p");
+   detail.textContent=item
+    ?item.model+" · "+item.runtime+
+     (item.last_success_seconds_ago!==null&&item.last_success_seconds_ago!==undefined
+      ?" · last success "+item.last_success_seconds_ago+"s ago":" · not yet verified")
+    :"No provider credentials loaded by the API";
+   const stats=document.createElement("div");stats.className="model-stats";
+   stats.textContent=item
+    ?item.successes+" successful · "+item.failures+" failed"+
+     (item.offline_seconds_remaining?" · offline check "+item.offline_seconds_remaining+"s remaining":"")+
+     (item.active?" · selected":"")
+    :"Add provider credentials to the API environment, then restart SovereignOS.";
+   card.append(top,detail,stats);list.append(card);
+  });
+  el("model-activate").disabled=!configured.length;
+  updateCallSupport();await loadSpecialists();
+  const warning=el("model-warnings");
+  if(data.warnings?.length){warning.textContent=data.warnings.join(" ");warning.classList.remove("hidden");}
+  else warning.classList.add("hidden");
+  return data;
+ }catch(error){notice("Could not read model health: "+error.message,"error");throw error;}
+}
 async function loadAgentCouncil(){
  const list=el("agent-council-roster");if(!list||!active)return;
  try{
