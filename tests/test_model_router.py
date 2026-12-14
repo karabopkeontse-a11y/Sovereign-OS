@@ -1,5 +1,6 @@
 """Offline tests for multi-provider routing and circuit-breaker behavior."""
 import unittest
+from unittest.mock import patch
 
 from sovereign_core.model_router import (
     ModelCandidate, ModelInfo, ModelRouter, ModelRoutingError, is_capacity_error,
@@ -305,6 +306,34 @@ class ModelRouterTests(unittest.TestCase):
         self.assertTrue(any("disabled" in warning for warning in router.configuration_warnings))
 
 
+
+    def test_open_source_local_runtime_endpoints_register_as_local(self):
+        router = ModelRouter(environ={
+            "LLAMACPP_MODEL": "qwen-small-q4",
+            "LOCALAI_MODEL": "llama-small-q4",
+            "VLLM_MODEL": "mistral-small",
+            "SOVEREIGN_MODEL_ORDER": "llamacpp,localai,vllm",
+        })
+        with patch.object(router, "_openai_compatible", return_value=FakeClient("local")) as factory:
+            router.candidates = router._build_candidates()
+        self.assertEqual(
+            [item.info.provider for item in router.candidates],
+            ["llama.cpp", "LocalAI", "vLLM"],
+        )
+        self.assertTrue(all(item.info.runtime == "local" for item in router.candidates))
+        self.assertEqual(factory.call_count, 3)
+
+    def test_remote_endpoint_is_never_mislabeled_as_local(self):
+        router = ModelRouter(environ={
+            "LLAMACPP_MODEL": "remote-model",
+            "LLAMACPP_BASE_URL": "https://models.example/v1",
+            "SOVEREIGN_MODEL_ORDER": "llamacpp",
+        })
+        with patch.object(router, "_openai_compatible", return_value=FakeClient("must not register")) as factory:
+            router.candidates = router._build_candidates()
+        self.assertEqual(router.candidates, [])
+        self.assertEqual(factory.call_count, 0)
+        self.assertTrue(any("not loopback" in warning for warning in router.configuration_warnings))
 
     def test_candidate_allowlist_prevents_qwen_fallback(self):
         router = ModelRouter(environ={})
