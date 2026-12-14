@@ -114,6 +114,10 @@ class SequenceStreamClient:
 
 class ModelRouterTests(unittest.TestCase):
 
+    def test_default_output_budget_allows_substantially_longer_answers(self):
+        router = ModelRouter(environ={})
+        self.assertEqual(router.max_tokens, 4096)
+
     def test_invoke_retries_transient_failure_with_injected_backoff(self):
         clock = FakeClock()
         waits = []
