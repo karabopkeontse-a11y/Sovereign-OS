@@ -150,7 +150,8 @@ test("closed approval decisions explain that no action ran and refresh the list"
  assert.match(js,/Promise\.allSettled\(\[approvals\(\),loadAgentTasks\(\)\]\)/);
 });
 
-test("Agent Collaboration shows bounded filename-search results in task activity",()=>{
- assert.match(js,/event\.event_type===\"tool_run\"&&event\.output_summary/);
- assert.match(js,/details\.push\(event\.output_summary\)/);
+test("Agent Collaboration shows bounded filename-search results in task activity",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(js,/event\\.event_type===\\"tool_run\\"&&event\\.output_summary/);
+ assert.match(js,/details\\.push\\(event\\.output_summary\\)/);
 });
