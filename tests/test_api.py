@@ -689,6 +689,20 @@ class SovereignAPITests(unittest.TestCase):
             "/steps/"+approval["step_id"]+"/decision",
             headers=self.headers, json={"approved":True,"note":"Approved local draft creation."})
         self.assertEqual(decision.status_code, 200, decision.text)
+        replay = client.post(
+            "/api/v1/workspaces/" + workspace["id"] + "/agent/tasks/" + task_id +
+            "/steps/" + approval["step_id"] + "/decision",
+            headers=self.headers, json={"approved":True,"note":"Duplicate decision must not be consumed."},
+        )
+        self.assertEqual(replay.status_code, 409, replay.text)
+        task_detail = client.get(
+            "/api/v1/workspaces/" + workspace["id"] + "/agent/tasks/" + task_id,
+            headers=self.headers,
+        ).json()
+        self.assertEqual(
+            [event["decision"] for event in task_detail["approval_events"]].count("approved"),
+            1,
+        )
         second = client.post("/api/v1/workspaces/"+workspace["id"]+"/agent/tasks/"+task_id+"/execute-next",
                              headers=self.headers, json={})
         self.assertEqual(second.status_code, 200, second.text)
