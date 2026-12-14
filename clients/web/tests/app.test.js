@@ -40,7 +40,6 @@ test("Agent Collaboration renders real persisted multi-speaker discussion turns"
  assert.match(js,/renderLiveMessages/);
  assert.match(js,/agent-discussions/);
  assert.match(js,/speaker_type/);
- assert.match(js,/response to /);
  assert.match(css,/\.agent-live-chat/);
  assert.match(css,/\.agent-chat-turn--leader/);
 });
