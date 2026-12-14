@@ -1510,19 +1510,19 @@ def create_app(
                     )
             planning_messages = [
                 SystemMessage(content=planning_prompt),
-                HumanMessage(content="Workspace: " + workspace.name + "\\nGoal: " + payload.goal),
+                HumanMessage(content="Workspace: " + workspace.name + "\nGoal: " + payload.goal),
             ]
 
             def validate_planner_response(response):
                 raw = response.content if hasattr(response, "content") else str(response)
                 if isinstance(raw, list):
-                    raw = "\\n".join(
+                    raw = "\n".join(
                         str(item.get("text", "")) if isinstance(item, dict) else str(item)
                         for item in raw
                     )
                 raw = str(raw).strip()
                 if raw.startswith("```"):
-                    raw = raw.split("\\n", 1)[-1].rsplit("```", 1)[0].strip()
+                    raw = raw.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
                     if raw[:4].casefold() == "json":
                         raw = raw[4:].strip()
                 plan = json.loads(raw)
