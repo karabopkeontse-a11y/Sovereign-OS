@@ -769,6 +769,18 @@ class SovereignAPITests(unittest.TestCase):
         )
         self.assertEqual(rejected.status_code, 422)
 
+        unapproved = dict(payload)
+        unapproved["payload"] = {
+            "kind": "registered_agent_step",
+            "problem_id": task_id,
+            "step_id": planned.json()["steps"][1]["id"],
+        }
+        denied = client.post(
+            f"/api/v1/workspaces/{workspace_id}/mission-schedules",
+            headers=self.headers, json=unapproved,
+        )
+        self.assertEqual(denied.status_code, 403)
+
         created = client.post(
             f"/api/v1/workspaces/{workspace_id}/mission-schedules",
             headers=self.headers, json=payload,
