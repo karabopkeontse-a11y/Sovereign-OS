@@ -44,6 +44,26 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
         self.assertEqual(result["tool_result"]["tool"], "workspace.list_files")
         self.assertEqual(self.store.get_problem(problem.id).status, "completed")
 
+    def test_filename_search_summary_is_persisted_without_file_contents(self):
+        root = Path(self.temp.name) / "agent_workspace" / self.workspace.id
+        (root / "Reports").mkdir(parents=True)
+        (root / "Reports" / "Annual-Report.md").write_text(
+            "private report body must not enter activity summaries", encoding="utf-8"
+        )
+        problem, step = self.create_task(
+            tool="workspace.search_files",
+            arguments={"query": "annual", "limit": 10},
+        )
+        result = execute_registered_step(
+            self.store, self.db_path, self.workspace.id, problem.id, step.id
+        )
+        self.assertTrue(result["verified"])
+        self.assertEqual(result["tool_result"]["matches"], ["Reports/Annual-Report.md"])
+        activity = self.store.list_task_activity(self.workspace.id, problem.id)
+        tool_event = next(item for item in activity if item["event_type"] == "tool_run")
+        self.assertIn("Reports/Annual-Report.md", tool_event["output_summary"])
+        self.assertNotIn("private report body", tool_event["output_summary"])
+
     def test_cross_workspace_task_reference_is_rejected(self):
         problem, step = self.create_task(self.workspace)
         with self.assertRaises(AgentStepExecutionError) as caught:
