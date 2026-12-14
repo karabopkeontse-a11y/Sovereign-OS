@@ -4,7 +4,8 @@ import test from "node:test";import assert from "node:assert/strict";import{read
  assert.match(js,/configured:"CONFIGURED · UNTESTED"/);
  assert.match(js,/stale:"STALE"/);
  assert.match(js,/CONFIGURED · UNTESTED = credentials and client are loaded/);
- assert.match(js,/usable=ready\+configuredCount\+stale/);
+ assert.match(js,/routeStatus=activeModel/);
+ assert.doesNotMatch(js,/ROUTING AVAILABLE/);
  assert.match(css,/\.model-unverified/);
 });
 test("chat path is workspace scoped",async()=>{const s=await readFile(new URL("src/main.js",root),"utf8");assert.match(s,/api\/v1\/workspaces/)});
