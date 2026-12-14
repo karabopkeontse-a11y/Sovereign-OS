@@ -21,7 +21,7 @@ function fitMessageComposer(){
 }
 let base="",token="",workspaces=[],active="",intelligenceConversation=null,callConversation=null,collaborationConversation=null,routerData=null,callActive=false,voiceBusy=false,apiConnected=false,listenTimer=null,voiceWaitTimer=null,callSession=0,pendingImages=[],cloudSessionApproval="",voiceCapabilities=null;
 let micStream=null,micRecorder=null,micAudioContext=null,micAnalyser=null,micFrame=null,micChunks=[],micDiscard=false,micFinalizing=false,micSpeechStartedAt=0,micLastVoiceAt=0,micNoiseFloor=0.003,micCalibrationStartedAt=0,micAboveCount=0,voiceTranscriptionController=null;
-const prefs={sound:true,noticeSeconds:10,voiceRate:1.14,voiceLanguage:"en-GB",voiceName:""};
+const prefs={sound:true,noticeSeconds:10,voiceRate:1.14,voiceLanguage:"en-ZA",voiceName:""};
 try{Object.assign(prefs,JSON.parse(localStorage.getItem("sovereign-ui-preferences")||"{}"));}catch(e){}
 if([0.96,1.08].includes(Number(prefs.voiceRate)))prefs.voiceRate=1.14;
 function savePrefs(){localStorage.setItem("sovereign-ui-preferences",JSON.stringify(prefs));}
@@ -1320,7 +1320,7 @@ function createLiveSpeechQueue(session){
    return;
   }
   const voices=window.speechSynthesis?.getVoices?.()||[];
-  const selected=voices.find(item=>item.name===prefs.voiceName)||voices.find(item=>item.lang===prefs.voiceLanguage)||voices.find(item=>item.lang?.startsWith((prefs.voiceLanguage||"en-GB").split("-")[0]));
+  const selected=voices.find(item=>item.name===prefs.voiceName)||voices.find(item=>item.lang===prefs.voiceLanguage)||voices.find(item=>item.lang?.startsWith((prefs.voiceLanguage||"en-ZA").split("-")[0]));
   const utterance=new SpeechSynthesisUtterance(phrase);utterance.voice=selected||null;utterance.lang=prefs.voiceLanguage||"en-GB";utterance.rate=Math.min(1.2,Math.max(.75,Number(prefs.voiceRate)||1.14));
   utterance.onstart=()=>{
    if(session!==callSession||!callActive)return;
