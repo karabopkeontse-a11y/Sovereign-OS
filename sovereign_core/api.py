@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field, field_validator
 from dotenv import load_dotenv
 from .workspaces import WorkspaceService
 from .specialists import specialist_for, specialist_prompt
-from .agent_tools import TOOLS as AGENT_TOOLS, execute_workspace_tool, validate_tool_input, verify_workspace_tool, workspace_root
+from .agent_tools import TOOLS as AGENT_TOOLS, capture_file_version, execute_workspace_tool, validate_tool_input, verify_workspace_tool, workspace_root
 from .plugin_lifecycle import PluginLifecycleStore, _reject_secret_fields
 from .plugin_runtime import PluginRuntime
 from .builtin_plugins import register_builtin_workspace_plugin
@@ -1485,7 +1485,12 @@ def create_app(
                 "objects with action, tool_name, arguments and verification_criterion. tool_name may be null. "
                 "The ONLY available tools are workspace.list_files (arguments: {}), workspace.search_files "
                 "(arguments: {\"query\":\"annual\",\"limit\":25}), workspace.read_file "
-                "(arguments: {\"path\":\"relative/path.md\"}), and workspace.create_note "
+                "(arguments: {\"path\":\"relative/path.md\"}), workspace.create_note "
+                "(arguments: {\"filename\":\"draft.md\",\"content\":\"draft text\"}), workspace.update_note "
+                "(arguments: {\"path\":\"draft.md\",\"content\":\"revised text\"}), and workspace.delete_note "
+                "(arguments: {\"path\":\"obsolete.md\"}). Update and delete only existing Markdown notes in this workspace, "
+                "require human approval, and use a server-captured file version so changed files are never overwritten. "
+                "Delete moves notes to a recoverable trash folder. Use list_files, "
                 "(arguments: {\"filename\":\"draft.md\",\"content\":\"draft text\"}). Use list_files, "
                 "search_files or read_file only inside the selected workspace agent folder. search_files "
                 "matches filenames only and never reads file contents. Use create_note only to create "
@@ -1556,6 +1561,11 @@ def create_app(
                         if not isinstance(tool_name, str):
                             raise ValueError("The planner returned an invalid tool name.")
                         arguments = validate_tool_input(tool_name, arguments)
+                        if tool_name in {"workspace.update_note", "workspace.delete_note"}:
+                            arguments["expected_sha256"] = capture_file_version(
+                                workspace_root(state.db_path, workspace.id),
+                                arguments["path"],
+                            )
                         permission = AGENT_TOOLS[tool_name]
                         if not criterion.strip():
                             criterion = "Verify the registered workspace tool completed within its scope."
