@@ -2025,6 +2025,17 @@ el("run-paint-test").onclick=async()=>{
  }catch(error){status.textContent=error.message;notice("Paint integration could not complete: "+error.message,"error");}
  finally{setBusy(button,false);}
 };
+el("open-latest-paint").onclick=async()=>{
+ const button=el("open-latest-paint"),status=el("paint-test-status");
+ if(!active){notice("Choose a workspace before opening its Paint illustration.","warning");return;}
+ setBusy(button,true,"Opening Paint…");
+ try{
+  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/desktop/paint/open-latest",{method:"POST",body:JSON.stringify({})});
+  status.textContent="Opened "+result.file_name+" in Microsoft Paint. File: "+result.path;
+  notice("Latest workspace illustration opened in Paint.");
+ }catch(error){status.textContent=error.message;notice("Could not open the latest Paint illustration: "+error.message,"error");}
+ finally{setBusy(button,false);}
+};
 el("run-libreoffice-test").onclick=async()=>{const button=el("run-libreoffice-test"),status=el("libreoffice-test-status");if(!await inAppConfirm({title:"Create LibreOffice test",message:"SovereignOS will create one new test document in its own agent workspace and ask LibreOffice to open it. It will not inspect or change your existing files.",confirmLabel:"Create and open"}))return;setBusy(button,true,"Creating document…");status.textContent="Creating a local test document and locating LibreOffice…";try{const result=await api("/api/v1/desktop/libreoffice/test",{method:"POST",body:JSON.stringify({})});status.textContent="Opened "+result.file_name+" in LibreOffice. Saved only in the SovereignOS agent workspace.";notice("LibreOffice integration test launched successfully.");}catch(error){status.textContent=error.message;notice("LibreOffice test could not complete: "+error.message,"error");}finally{setBusy(button,false);}};
 el("call-text-form").addEventListener("submit",async event=>{event.preventDefault();const field=el("call-text"),send=el("call-send"),message=field.value.trim();if(!message)return;if(!apiConnected||!active){notice("Connect the API and choose a workspace before messaging Sovereign.","warning");return;}if(!routerData?.providers?.length){notice("No AI model is configured. Add a provider credential to the project's local .env file and restart the API.","warning");return;}field.value="";field.style.height="48px";appendTranscript("YOU",message);send.disabled=true;try{const reply=await sendMessage(message,{voice:callActive,environment:"call"});if(!callActive)appendTranscript("SOVEREIGN",reply);}catch(error){appendTranscript("SYSTEM",error.message||"Message could not be sent.");notice(error.message||"Message could not be sent.","error");}finally{send.disabled=false;field.focus();}});
 el("call-text").addEventListener("input",event=>{event.target.style.height="48px";event.target.style.height=Math.min(event.target.scrollHeight,132)+"px";});
