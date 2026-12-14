@@ -25,7 +25,10 @@ $untracked = @(git ls-files --others --exclude-standard)
 $collisions = @(
   foreach ($path in $untracked) {
     if (($targetFiles -contains $path) -or
-        ($targetFiles | Where-Object { $_.StartsWith($path.TrimEnd("/") + "/") })) {
+        ($targetFiles | Where-Object {
+          $_.StartsWith($path.TrimEnd("/") + "/") -or
+          $path.StartsWith($_.TrimEnd("/") + "/")
+        })) {
       $path
     }
   }
