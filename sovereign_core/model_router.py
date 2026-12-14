@@ -143,7 +143,7 @@ def _supports_vision(candidate: ModelCandidate) -> bool:
 class ModelRouter:
     """Ordered model candidates with provider-level circuit breakers."""
 
-    def __init__(self, max_tokens: int = 800, temperature: float = 0.7,
+    def __init__(self, max_tokens: int = 4096, temperature: float = 0.7,
                  environ=None, clock=None, sleeper=None, random_source=None):
         self.env = os.environ if environ is None else environ
         self.max_tokens = int(max_tokens)
