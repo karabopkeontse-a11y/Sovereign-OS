@@ -1491,12 +1491,11 @@ def create_app(
                 "(arguments: {\"path\":\"obsolete.md\"}). Update and delete only existing Markdown notes in this workspace, "
                 "require human approval, and use a server-captured file version so changed files are never overwritten. "
                 "Delete moves notes to a recoverable trash folder. Use list_files, "
-                "(arguments: {\"filename\":\"draft.md\",\"content\":\"draft text\"}). Use list_files, "
                 "search_files or read_file only inside the selected workspace agent folder. search_files "
                 "matches filenames only and never reads file contents. Use create_note only to create "
                 "a new Markdown draft in that folder; it requires approval and never overwrites. Set tool_name "
                 "to null when no listed tool fits. Never invent a path, shell command, code, script, network "
-                "request, publishing action, payment, transfer, deletion or physical control. Include "
+                "request, publishing action, payment, transfer, permanent deletion or physical control. Include "
                 "verification_criterion for every tool step. The server assigns permissions independently."
             )
             planner_router = state.get_router()
