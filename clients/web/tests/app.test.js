@@ -8,6 +8,13 @@ import test from "node:test";import assert from "node:assert/strict";import{read
  assert.match(css,/\.model-unverified/);
 });
 test("chat path is workspace scoped",async()=>{const s=await readFile(new URL("src/main.js",root),"utf8");assert.match(s,/api\/v1\/workspaces/)});
+test("Intelligence, Call Your Agent and voice retain separate conversation contexts",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(js,/conversationStorageKey\(environment,workspaceId=active\)/);
+ assert.match(js,/environment==="call"\?callConversation:intelligenceConversation/);
+ assert.match(js,/persistConversationContext\("collaboration",collaborationConversation\)/);
+ assert.match(js,/el\("call-replay"\)\.onclick=\(\)=>\{if\(lastSpokenText\)speak\(lastSpokenText,callSession,true,true\);\}/);
+});
 test("chat messages are editable, copyable and shareable with rich markdown previews",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
  const css=await readFile(new URL("src/style.css",root),"utf8");
