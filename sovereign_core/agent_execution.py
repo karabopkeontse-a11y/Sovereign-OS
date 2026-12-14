@@ -217,7 +217,7 @@ def execute_registered_step(
         ]
         if not decisions or decisions[-1].get("decision") != "approved":
             raise AgentStepExecutionError(
-                403, "This tool step requires a persisted approval decision before execution."
+                403, "This tool step requires explicit approval with a persisted approval decision before execution."
             )
 
     if receipt is None:
