@@ -29,6 +29,57 @@ class AgentWorkspaceToolTests(unittest.TestCase):
         self.assertEqual(result["count"], 1)
         self.assertTrue(verify_workspace_tool("workspace.list_files", {}, result, self.root)[0])
 
+    def test_search_files_matches_names_only_and_stays_workspace_scoped(self):
+        (self.root / "Reports").mkdir()
+        (self.root / "Reports" / "Annual-Report.md").write_text(
+            "secret phrase must not be searched", encoding="utf-8"
+        )
+        (self.root / "notes.txt").write_text("Annual report in body only", encoding="utf-8")
+        other = workspace_root(self.database, "workspace-b")
+        (other / "Annual-Report-private.md").write_text("other workspace", encoding="utf-8")
+
+        args = {"query": "annual", "limit": 5}
+        result = execute_workspace_tool("workspace.search_files", args, self.root)
+        self.assertEqual(result["matches"], ["Reports/Annual-Report.md"])
+        self.assertEqual(result["count"], 1)
+        self.assertNotIn("secret phrase", repr(result))
+        self.assertTrue(verify_workspace_tool(
+            "workspace.search_files", args, result, self.root
+        )[0])
+
+    def test_search_files_ignores_symlinks_resolving_outside_workspace(self):
+        outside = Path(self.temp.name) / "outside-report.md"
+        outside.write_text("outside", encoding="utf-8")
+        link = self.root / "outside-report.md"
+        try:
+            link.symlink_to(outside)
+        except (OSError, NotImplementedError):
+            self.skipTest("Symlinks are unavailable in this environment")
+        result = execute_workspace_tool(
+            "workspace.search_files", {"query": "outside"}, self.root
+        )
+        self.assertEqual(result["matches"], [])
+
+    def test_search_files_validates_query_and_bounds_results(self):
+        with self.assertRaises(ValueError):
+            validate_tool_input("workspace.search_files", {"query": "x"})
+        with self.assertRaises(ValueError):
+            validate_tool_input("workspace.search_files", {"query": "ok", "limit": 51})
+        with self.assertRaises(ValueError):
+            validate_tool_input("workspace.search_files", {
+                "query": "ok", "unexpected": True
+            })
+
+        for index in range(4):
+            (self.root / f"report-{index}.md").write_text("x", encoding="utf-8")
+        result = execute_workspace_tool(
+            "workspace.search_files", {"query": "report", "limit": 2}, self.root
+        )
+        self.assertEqual(result["count"], 2)
+        self.assertEqual(len(result["matches"]), 2)
+        self.assertTrue(result["truncated"])
+
+
     def test_read_file_is_confined_to_workspace(self):
         (self.root / "brief.md").write_text("workspace content", encoding="utf-8")
         result = execute_workspace_tool("workspace.read_file", {"path": "brief.md"}, self.root)

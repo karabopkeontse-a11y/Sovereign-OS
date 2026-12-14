@@ -12,7 +12,7 @@ Each capability must have a real user outcome, permission model, online/offline 
 |---|---:|
 | Verified / released | 21 |
 | In development | 0 |
-| In testing | 1 |
+| In testing | 2 |
 | Planned | 0 |
 | Minimum product target | 200 |
 
@@ -62,6 +62,14 @@ MISSION-012 is VERIFIED from the user's reported focused local acceptance result
 SCHED-007 is verified from the user's focused local acceptance results: scheduler supervisor 5/5 and mission runtime 23/23 passed (2026-11-23). This is not a full-repository test claim.
 
 MISSION-011 is verified from the user's focused local acceptance result: worker supervisor 8/8 passed (2026-11-23), with worker/store syntax compilation also successful. The heartbeat test checks the persisted heartbeat during execution; terminal transitions correctly clear active heartbeat and lease fields. This is not a full-repository test claim.
+
+## File intelligence
+
+| Stable ID | Capability | User outcome | Permissions | Connectivity | Dependencies | Verification / tests | Status |
+|---|---|---|---|---|---|---|---|
+| FILE-001 | Workspace-scoped filename search | Find supported documents by filename within the active workspace without exposing file contents or other workspaces | Authenticated workspace task execution; read-only tool permission | Offline-capable | Workspace root isolation; registered agent tools | Tests for case-insensitive matching, nested paths, filename-only behavior, workspace isolation, symlink escape rejection, input validation and bounded results; desktop planner/UX acceptance pending | TESTING |
+
+FILE-001 searches filenames only; it does not index or inspect document contents. Results are limited to 50, filesystem traversal is bounded, and resolved paths outside the workspace are excluded. It is not counted toward the verified capability total until end-to-end acceptance passes.
 
 ## Backlog policy
 
