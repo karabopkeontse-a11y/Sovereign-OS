@@ -434,9 +434,20 @@ class SovereignAPI:
             except GeneratorExit:
                 raise
             except Exception as exc:
-                yield "event: error\ndata: " + json.dumps({
-                    "message": "Model stream failed: " + type(exc).__name__ + ": " + str(exc)
-                }) + "\n\n"
+                if type(exc).__name__ == "ModelRoutingError":
+                    message = (
+                        "Sovereign tried the configured model fallbacks but none could "
+                        "complete this response. Any partial text remains visible. "
+                        "Check Model health or retry after a provider recovers."
+                    )
+                else:
+                    message = (
+                        "Sovereign could not complete the response. Any partial text "
+                        "remains visible. Check the local connection and Model health."
+                    )
+                yield "event: error\\ndata: " + json.dumps({
+                    "message": message
+                }) + "\\n\\n"
 
         return events()
 
