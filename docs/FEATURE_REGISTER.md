@@ -12,7 +12,7 @@ Each capability must have a real user outcome, permission model, online/offline 
 |---|---:|
 | Verified / released | 21 |
 | In development | 1 |
-| In testing | 13 |
+| In testing | 14 |
 | Planned | 0 |
 | Minimum product target | 200 |
 
@@ -101,6 +101,12 @@ MORN-001 intentionally reports persisted records only. It does not infer opportu
 | Stable ID | Capability | User outcome | Permissions | Connectivity | Dependencies | Verification / tests | Status |
 |---|---|---|---|---|---|---|---|
 | VOICE-001 | Reliable voice turn-taking and replay | Avoid false keyboard/transient interruptions, allow natural speaking pauses, and replay the exact last streamed answer | Explicit microphone/cloud speech consent; user-controlled interruption | Browser microphone and speech services; local speech output where available | Voice capture, VAD, streaming response queue, speech output | Regression/build checks for sustained-signal interruption threshold, longer end-of-turn silence and streamed replay buffer; microphone acceptance across noise conditions and representative accents pending | TESTING |
+
+## Local desktop applications
+
+| Stable ID | Capability | User outcome | Permissions | Connectivity | Dependencies | Verification / tests | Status |
+|---|---|---|---|---|---|---|---|
+| DESKTOP-001 | Workspace-scoped Paint illustration canvas | Create a new original BMP illustration inside the active workspace and open it in Microsoft Paint for further editing | Explicit user confirmation; new file only; workspace agent-folder confinement; no existing personal files are read or changed | Offline-capable; Windows Paint required for launch | Authenticated desktop API; workspace_root confinement; Microsoft Paint | Tests validate BMP structure/dimensions and reject workspace symlink escape; Windows acceptance must confirm Paint opens the generated canvas and the user can edit/save it | TESTING |
 
 ## File intelligence
 
