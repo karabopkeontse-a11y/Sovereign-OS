@@ -143,6 +143,13 @@ class PluginInvokeInput(BaseModel):
     capability_id: str = Field(min_length=1, max_length=120)
     payload: dict = Field(default_factory=dict)
 
+class PluginScheduleInput(BaseModel):
+    capability_id: str = Field(min_length=1, max_length=120)
+    payload: dict = Field(default_factory=dict)
+    run_at: str = Field(min_length=1, max_length=80)
+    timezone_name: str = Field(min_length=1, max_length=80)
+    priority: int = Field(default=0, ge=-100, le=100)
+
 
 class AgentPlanInput(BaseModel):
     goal: str = Field(min_length=10, max_length=4000)
@@ -2076,6 +2083,86 @@ def create_app(
             "worker_enabled": bool(enable_mission_worker),
             "note": "Low-risk plugin mission saved in the workspace queue. Execution requires the trusted plugin worker.",
         }
+    @app.post(
+        "/api/v1/workspaces/{workspace_id}/plugins/{plugin_id}/schedule",
+        status_code=201, dependencies=[Depends(authorize)],
+    )
+    def schedule_low_risk_plugin_invocation(
+        workspace_id: str, plugin_id: str, payload: PluginScheduleInput,
+        idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    ):
+        """Schedule a low-risk plugin action; dispatch rechecks grants at execution time."""
+        try:
+            state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        try:
+            policy = state.plugins.authorize_capability(
+                workspace_id, plugin_id, payload.capability_id
+            )
+        except ValueError as exc:
+            raise HTTPException(404 if "not installed" in str(exc).lower() else 409, str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from exc
+        if policy["risk_level"] != "low":
+            raise HTTPException(
+                403,
+                "Only low-risk plugin capabilities can be scheduled directly. "
+                "Elevated-risk capabilities must use the Approval Centre.",
+            )
+        if not state.plugin_runtime.has_adapter(plugin_id, payload.capability_id):
+            raise HTTPException(409, "No trusted adapter is registered for this capability.")
+        try:
+            requested_time = datetime.fromisoformat(payload.run_at.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise HTTPException(422, "run_at must be a valid timezone-aware timestamp.") from exc
+        if requested_time.tzinfo is None or requested_time.utcoffset() is None:
+            raise HTTPException(422, "run_at must include an explicit UTC offset.")
+        if requested_time.astimezone(timezone.utc) <= datetime.now(timezone.utc):
+            raise HTTPException(422, "Choose a future date and time.")
+        try:
+            _reject_secret_fields(payload.payload, "scheduled invocation payload")
+            encoded = json.dumps(payload.payload, sort_keys=True, allow_nan=False)
+            if len(encoded.encode("utf-8")) > 65536:
+                raise ValueError("Plugin invocation payload exceeds 64 KB.")
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+        request_key = (idempotency_key or str(uuid4())).strip()
+        if not request_key or len(request_key) > 128:
+            raise HTTPException(422, "Idempotency-Key must contain 1 to 128 characters.")
+        durable_key = (
+            "plugin-schedule:" + workspace_id + ":" + plugin_id + ":" + request_key
+        )
+        mission_payload = {
+            "kind": "plugin_runtime_invocation",
+            "plugin_id": plugin_id,
+            "capability_id": payload.capability_id,
+            "approval_id": None,
+            "payload": payload.payload,
+        }
+        try:
+            schedule = state.workspaces.tasks.create_mission_schedule(
+                workspace_id,
+                (plugin_id + ": " + payload.capability_id)[:240],
+                mission_payload,
+                payload.run_at,
+                timezone_name=payload.timezone_name,
+                priority=payload.priority,
+                max_attempts=1,
+                idempotency_key=durable_key,
+            )
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return {
+            "schedule": _public_mission_schedule(schedule),
+            "note": (
+                "Low-risk plugin action scheduled. The trusted worker rechecks the "
+                "workspace grant and adapter before dispatch; revoked or disabled "
+                "permissions prevent execution. No automatic retry is allowed."
+            ),
+        }
+
     @app.post("/api/v1/workspaces/{workspace_id}/plugins/{plugin_id}/enable", dependencies=[Depends(authorize)])
     def enable_workspace_plugin(workspace_id: str, plugin_id: str):
         try:

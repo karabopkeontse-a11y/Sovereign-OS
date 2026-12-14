@@ -449,6 +449,15 @@ function renderPluginCapabilities(container,plugin,installed,allowRun=true){
      row.append(pathInput);
     }
     row.append(pluginAction("Run",button=>queuePluginCapability(plugin,cap,pathInput,button),{className:"primary plugin-run-action"}));
+    const scheduleFields=pluginElement("div","plugin-schedule-fields");
+    const whenInput=pluginElement("input","plugin-schedule-input");
+    whenInput.type="datetime-local";whenInput.setAttribute("aria-label","Schedule date and time");
+    const zoneInput=pluginElement("input","plugin-schedule-input");
+    zoneInput.type="text";zoneInput.value="Africa/Gaborone";zoneInput.setAttribute("aria-label","IANA timezone");
+    zoneInput.placeholder="IANA timezone";
+    scheduleFields.append(whenInput,zoneInput);
+    row.append(scheduleFields);
+    row.append(pluginAction("Schedule",button=>schedulePluginCapability(plugin,cap,pathInput,whenInput,zoneInput,button),{className:"secondary plugin-run-action"}));
    }
   }else row.append(pluginElement("span","status-tag status-idle",cap.enabled===false?"UNAVAILABLE":"DECLARED"));
   list.append(row);
@@ -484,6 +493,53 @@ async function queuePluginCapability(plugin,cap,pathInput,button){
   else if(mission.status==="failed")notice("Plugin mission "+mission.id.slice(0,8)+" failed safely: "+(mission.last_error||"See mission details."),"error");
   else notice("Plugin mission "+mission.id.slice(0,8)+" is "+mission.status+". "+(result.worker_enabled?"The worker is still processing it.":"It will wait safely until the desktop mission worker is enabled."),result.worker_enabled?"info":"warning");
  }catch(error){notice("Plugin action could not be queued: "+error.message,"error");}
+ finally{setBusy(button,false);}
+}
+function scheduledIsoWithZone(localValue,zone){
+ const match=String(localValue||"").match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/);
+ if(!match)throw new Error("Choose a valid future date and time.");
+ const [,year,month,day,hour,minute]=match;
+ const target=Date.UTC(Number(year),Number(month)-1,Number(day),Number(hour),Number(minute));
+ const offsetAt=instant=>{
+  const label=new Intl.DateTimeFormat("en-US",{timeZone:zone,timeZoneName:"longOffset"}).formatToParts(new Date(instant)).find(part=>part.type==="timeZoneName")?.value||"GMT";
+  const parsed=label.match(/^GMT([+-])(\d{2}):(\d{2})$/);
+  return parsed?parsed[1]+parsed[2]+":"+parsed[3]:"+00:00";
+ };
+ const toMinutes=offset=>{
+  const parsed=offset.match(/^([+-])(\d{2}):(\d{2})$/);
+  return parsed?(parsed[1]==="-"?-1:1)*(Number(parsed[2])*60+Number(parsed[3])):0;
+ };
+ const firstOffset=offsetAt(target),instant=target-toMinutes(firstOffset)*60000,actualOffset=offsetAt(instant);
+ if(actualOffset!==firstOffset)throw new Error("That local time falls inside a timezone clock change. Choose another time.");
+ const check=new Intl.DateTimeFormat("en-CA",{timeZone:zone,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date(instant));
+ const values=Object.fromEntries(check.filter(part=>part.type!=="literal").map(part=>[part.type,part.value]));
+ if(values.year!==year||values.month!==month||values.day!==day||values.hour!==hour||values.minute!==minute)throw new Error("That local time does not exist in the selected timezone.");
+ return localValue+":00"+actualOffset;
+}
+async function schedulePluginCapability(plugin,cap,pathInput,whenInput,zoneInput,button){
+ const payload={};
+ if(cap.capability_id==="workspace.read_file"){
+  const path=pathInput?.value.trim();
+  if(!path){notice("Enter a workspace-relative file path first.","warning");pathInput?.focus();return;}
+  payload.path=path;
+ }
+ const zone=zoneInput?.value.trim();
+ if(!zone){notice("Enter an IANA timezone such as Africa/Gaborone.","warning");zoneInput?.focus();return;}
+ let runAt;
+ try{runAt=scheduledIsoWithZone(whenInput?.value,zone);}
+ catch(error){notice(error.message,"warning");whenInput?.focus();return;}
+ if(Date.parse(runAt)<=Date.now()){notice("Choose a future date and time.","warning");whenInput?.focus();return;}
+ setBusy(button,true,"Scheduling…");
+ try{
+  const key=button.dataset.scheduleKey||(button.dataset.scheduleKey=(crypto.randomUUID?crypto.randomUUID():String(Date.now())+"-"+Math.random().toString(36).slice(2)));
+  await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins/"+encodeURIComponent(plugin.plugin_id)+"/schedule",{
+   method:"POST",headers:{"Idempotency-Key":key},
+   body:JSON.stringify({capability_id:cap.capability_id,payload,run_at:runAt,timezone_name:zone,priority:0})
+  });
+  notice("Scheduled "+plugin.plugin_id+" · "+cap.capability_id+". The worker rechecks workspace permission at dispatch; no automatic retry is allowed.");
+  delete button.dataset.scheduleKey;
+  await loadWorkspaceBriefing();
+ }catch(error){notice("Plugin action could not be scheduled: "+error.message,"error");}
  finally{setBusy(button,false);}
 }
 function renderPluginRegistry(registry,installed){
