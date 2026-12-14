@@ -165,6 +165,27 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
         target = Path(self.temp.name) / "agent_workspace" / self.workspace.id / "approved.md"
         self.assertFalse(target.exists())
 
+    def test_approved_status_without_persisted_decision_cannot_execute(self):
+        problem, step = self.create_task(
+            tool="workspace.create_note",
+            arguments={"filename": "orphan-approval.md", "content": "Must not run"},
+            permission="external_effect",
+        )
+        self.store.update_step_status(step.id, "approved")
+        target = Path(self.temp.name) / "agent_workspace" / self.workspace.id / "orphan-approval.md"
+
+        with self.assertRaises(AgentStepExecutionError) as caught:
+            execute_registered_step(
+                self.store, self.db_path, self.workspace.id, problem.id, step.id
+            )
+
+        self.assertEqual(caught.exception.status_code, 403)
+        self.assertIn("persisted approval decision", caught.exception.detail)
+        self.assertFalse(target.exists())
+        self.assertIsNone(
+            self.store.get_step_execution_receipt(self.workspace.id, step.id)
+        )
+
     def test_approved_note_is_created_and_readback_verified(self):
         problem, step = self.create_task(
             tool="workspace.create_note",
