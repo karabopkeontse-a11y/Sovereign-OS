@@ -125,8 +125,9 @@ class MissionWorkerSupervisorTests(unittest.TestCase):
         observed = {}
 
         def executor(_job, context):
-            time.sleep(0.08)
-            observed["heartbeat"] = context.heartbeat_event.is_set()
+            # Synchronize on the heartbeat instead of assuming the worker thread
+            # will be scheduled within a fixed sleep window on every CI runner.
+            observed["heartbeat"] = context.heartbeat_event.wait(timeout=1)
             observed["lease_lost"] = context.lease_lost
             observed["heartbeat_at"] = self.store.get_mission_job(
                 self.workspace.id, _job["id"]
