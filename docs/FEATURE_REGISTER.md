@@ -101,7 +101,7 @@ MORN-001 intentionally reports persisted records only. It does not infer opportu
 
 | Stable ID | Capability | User outcome | Permissions | Connectivity | Dependencies | Verification / tests | Status |
 |---|---|---|---|---|---|---|---|
-| VOICE-001 | Reliable voice turn-taking and replay | Avoid false keyboard/transient interruptions, allow natural speaking pauses, and replay the exact last streamed answer | Explicit microphone/cloud speech consent; user-controlled interruption | Browser microphone and speech services; local speech output where available | Voice capture, VAD, streaming response queue, speech output | Regression/build checks for sustained-signal interruption threshold, longer end-of-turn silence and streamed replay buffer; microphone acceptance across noise conditions and representative accents pending | TESTING |
+| VOICE-001 | Reliable voice turn-taking and replay | Avoid false keyboard/transient interruptions, allow natural speaking pauses, and replay the exact last streamed answer | Explicit microphone/cloud speech consent; user-controlled interruption | Browser microphone and speech services; local speech output where available | Voice capture, VAD, streaming response queue, speech output | Regression/build checks for sustained-signal interruption threshold, longer end-of-turn silence, streamed replay buffer, en-ZA regional English and zh-CN Mandarin recognition with en-US/en-GB fallback; microphone acceptance across noise conditions and representative accents pending | TESTING |
 
 ## Local desktop applications
 
