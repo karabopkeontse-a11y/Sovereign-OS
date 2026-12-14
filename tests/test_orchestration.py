@@ -100,6 +100,8 @@ class FakeRouter:
         self.empty_at = None
         self.empty_calls = set()
         self.empty_all = False
+        self.short_at = None
+        self.short_calls = set()
 
     def invoke(self, messages, start_index=None, **kwargs):
         index = start_index or 0
@@ -115,7 +117,11 @@ class FakeRouter:
         response = SimpleNamespace(
             content=(
                 "" if self.empty_all or self.empty_at == self.calls or self.calls in self.empty_calls
-                else f"Test response {self.calls}. Reviewed the available evidence."
+                else "Too short." if self.short_at == self.calls or self.calls in self.short_calls
+                else (
+                    f"Test response {self.calls}. Reviewed the available evidence, "
+                    "identified the key constraints, and prepared concrete next actions for this stage."
+                )
             )
         )
         return response, info, index
@@ -331,6 +337,41 @@ class DurableOrchestrationRecoveryTests(unittest.TestCase):
             self.assertEqual(router.calls, 8)
 
 
+    def test_too_short_model_response_uses_the_next_usable_candidate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = TaskStore(Path(directory) / "short-response.sqlite3")
+            workspace = store.create_workspace(
+                "Short Response Test", "Test fallback for incomplete output"
+            )
+            leader = store.create_agent_identity(
+                workspace.id, "leader", "Sovereign Lead"
+            )
+            discussion = store.create_agent_discussion(
+                workspace.id, "Reject fragmentary agent replies", leader["id"]
+            )
+            run = store.create_agent_collaboration_run(
+                workspace.id, discussion["id"], "Prepare a safe launch plan",
+                specialist_ids=["specialist-0", "specialist-1"],
+                max_agents=2, request_key="short-response-fallback-test",
+            )
+            router = FakeRouter()
+            router.short_at = 1
+
+            result = run_collaboration(
+                store, router, workspace, run["task"],
+                specialist_ids=["specialist-0", "specialist-1"],
+                run_id=run["id"], discussion_id=discussion["id"],
+            )
+
+            checkpoints = store.list_agent_collaboration_checkpoints(
+                workspace.id, run["id"]
+            )
+            self.assertEqual(result["status"], "completed")
+            self.assertEqual(checkpoints[0]["provider"], "openrouter")
+            self.assertGreaterEqual(len(checkpoints[0]["result"]), 80)
+            self.assertEqual(router.calls, 8)
+            self.assertTrue(all(item["status"] == "completed" for item in checkpoints))
+
     def test_empty_response_fallback_tries_all_remaining_models(self):
         with tempfile.TemporaryDirectory() as directory:
             store = TaskStore(Path(directory) / "multi-fallback.sqlite3")
@@ -389,7 +430,7 @@ class DurableOrchestrationRecoveryTests(unittest.TestCase):
             router.empty_all = True
 
             with self.assertRaisesRegex(
-                RuntimeError, "Model returned an empty response for collaboration stage"
+                RuntimeError, "No model returned a usable response for collaboration stage"
             ) as raised:
                 run_collaboration(
                     store, router, workspace, run["task"],
@@ -406,7 +447,7 @@ class DurableOrchestrationRecoveryTests(unittest.TestCase):
             self.assertEqual(checkpoints[0]["result"], "")
             saved_run = store.get_agent_collaboration_run(workspace.id, run["id"])
             self.assertEqual(saved_run["status"], "retryable")
-            self.assertIn("Model returned an empty response", saved_run["last_error"])
+            self.assertIn("No model returned a usable response", saved_run["last_error"])
             self.assertEqual(router.calls, 2)
 
 
