@@ -858,7 +858,7 @@ class SovereignAPITests(unittest.TestCase):
         ).json()
         self.assertEqual(
             [event["decision"] for event in detail["approval_events"]].count("cancelled"),
-            1,
+            len(pending),
         )
         replay = client.post(
             decision_path, headers=self.headers,
@@ -870,7 +870,7 @@ class SovereignAPITests(unittest.TestCase):
                 "/api/v1/workspaces/" + workspace["id"] + "/agent/tasks/" + task_id,
                 headers=self.headers,
             ).json()["approval_events"]].count("cancelled"),
-            1,
+            len(pending),
         )
 
 
