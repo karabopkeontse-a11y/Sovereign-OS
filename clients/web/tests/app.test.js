@@ -82,3 +82,14 @@ test("Morning Intelligence is a first-class workspace view backed by persisted r
  assert.match(js,/Morning Intelligence could not be refreshed/);
  assert.match(js,/view-briefing/);
 });
+
+test("Morning Intelligence exposes a safe mission lifecycle timeline",async()=>{
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(html,/id="briefing-mission-timeline"/);
+ assert.match(js,/Inspect timeline/);
+ assert.match(js,/\/missions\/"\+encodeURIComponent\(missionId\)/);
+ assert.match(js,/events\.slice\(-100\)\.reverse\(\)/);
+ assert.match(js,/event\.event_type/);
+ assert.doesNotMatch(js,/event\.detail/);
+});
