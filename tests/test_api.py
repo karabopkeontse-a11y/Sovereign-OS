@@ -730,51 +730,77 @@ class SovereignAPITests(unittest.TestCase):
 
 
     def test_workspace_mission_schedules_are_scoped_idempotent_and_cancellable(self):
-        workspaces = self.client.get(
+        client = TestClient(create_app(
+            Path(self.temp.name)/"scheduled-agent-step.sqlite3",
+            router=FakeToolPlanningRouter(), token="test-secret",
+        ))
+        workspaces = client.get(
             "/api/v1/workspaces", headers=self.headers
         ).json()["workspaces"]
-        workspace_id = workspaces[0]["id"]
-        other_workspace_id = workspaces[1]["id"]
+        workspace_id = next(w["id"] for w in workspaces if w["name"] == "Nikolai Creative Studio")
+        other_workspace_id = next(w["id"] for w in workspaces if w["name"] == "Yard Truths")
+        planned = client.post(
+            f"/api/v1/workspaces/{workspace_id}/agent/plan",
+            headers=self.headers,
+            json={"goal": "Create and verify a local draft in this workspace."},
+        )
+        self.assertEqual(planned.status_code, 200, planned.text)
+        task_id = planned.json()["task"]["id"]
+        step_id = planned.json()["steps"][0]["id"]
+
         payload = {
-            "title": "Prepare tomorrow's briefing",
-            "payload": {"kind": "briefing"},
+            "title": "Schedule the safe workspace file listing",
+            "payload": {
+                "kind": "registered_agent_step",
+                "problem_id": task_id,
+                "step_id": step_id,
+            },
             "run_at": "2035-01-02T09:00:00+00:00",
             "timezone_name": "UTC",
             "priority": 5,
-            "max_attempts": 2,
-            "idempotency_key": "briefing-schedule-001",
+            "max_attempts": 1,
+            "idempotency_key": "registered-step-schedule-001",
         }
-        created = self.client.post(
+        unsafe = dict(payload)
+        unsafe["payload"] = {"kind": "briefing"}
+        rejected = client.post(
+            f"/api/v1/workspaces/{workspace_id}/mission-schedules",
+            headers=self.headers, json=unsafe,
+        )
+        self.assertEqual(rejected.status_code, 422)
+
+        created = client.post(
             f"/api/v1/workspaces/{workspace_id}/mission-schedules",
             headers=self.headers, json=payload,
         )
-        self.assertEqual(created.status_code, 201)
+        self.assertEqual(created.status_code, 201, created.text)
         schedule = created.json()["schedule"]
         self.assertEqual(schedule["status"], "scheduled")
+        self.assertEqual(schedule["max_attempts"], 1)
         self.assertNotIn("payload_json", schedule)
         schedule_id = schedule["id"]
 
-        replay = self.client.post(
+        replay = client.post(
             f"/api/v1/workspaces/{workspace_id}/mission-schedules",
             headers=self.headers, json=payload,
         )
         self.assertEqual(replay.status_code, 201)
         self.assertEqual(replay.json()["schedule"]["id"], schedule_id)
 
-        listing = self.client.get(
+        listing = client.get(
             f"/api/v1/workspaces/{workspace_id}/mission-schedules",
             headers=self.headers,
         )
         self.assertEqual(listing.status_code, 200)
         self.assertEqual([item["id"] for item in listing.json()["schedules"]], [schedule_id])
 
-        foreign = self.client.get(
+        foreign = client.get(
             f"/api/v1/workspaces/{other_workspace_id}/mission-schedules/{schedule_id}",
             headers=self.headers,
         )
         self.assertEqual(foreign.status_code, 404)
 
-        detail = self.client.get(
+        detail = client.get(
             f"/api/v1/workspaces/{workspace_id}/mission-schedules/{schedule_id}",
             headers=self.headers,
         )
@@ -782,13 +808,13 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(detail.json()["events"][0]["event_type"], "created")
         self.assertNotIn("detail", repr(detail.json()["events"]))
 
-        cancelled = self.client.post(
+        cancelled = client.post(
             f"/api/v1/workspaces/{workspace_id}/mission-schedules/{schedule_id}/cancel",
             headers=self.headers,
         )
         self.assertEqual(cancelled.status_code, 200)
         self.assertEqual(cancelled.json()["schedule"]["status"], "cancelled")
-        repeated_cancel = self.client.post(
+        repeated_cancel = client.post(
             f"/api/v1/workspaces/{workspace_id}/mission-schedules/{schedule_id}/cancel",
             headers=self.headers,
         )
