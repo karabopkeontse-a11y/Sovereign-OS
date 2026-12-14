@@ -693,7 +693,7 @@ def open_latest_paint_image(workspace_root: Path, *, launch: bool = True) -> dic
     if os.name != "nt":
         raise RuntimeError("Microsoft Paint can only be opened from the Windows desktop runtime.")
     candidates = [shutil.which("mspaint.exe"), shutil.which("mspaint")]
-    windows_dir = os.getenv("WINDIR", r"C:\\Windows")
+    windows_dir = os.getenv("WINDIR", r"C:\Windows")
     candidates.append(str(Path(windows_dir) / "System32" / "mspaint.exe"))
     executable = next((item for item in candidates if item and Path(item).is_file()), None)
     if not executable:
