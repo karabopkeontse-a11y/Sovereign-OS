@@ -1157,6 +1157,11 @@ function safePreviewUrl(value){
  try{const url=new URL(value,location.href);if(!["http:","https:"].includes(url.protocol)||url.username||url.password)return "";return url.href;}
  catch(error){return "";}
 }
+function safeUserImageSource(value){
+ const source=String(value??"");
+ if(/^data:image\/(?:png|jpeg|webp);base64,/i.test(source))return source;
+ return safePreviewUrl(source);
+}
 function markdownCells(line){
  let value=line.trim();if(value.startsWith("|"))value=value.slice(1);if(value.endsWith("|"))value=value.slice(0,-1);
  return value.split("|").map(cell=>cell.trim());
@@ -1271,7 +1276,7 @@ function addBubble(role,text,images=[]){
  const render=()=>{
   if(role==="assistant")renderAssistantMarkdown(content,source);
   else{content.textContent=source;content.style.whiteSpace="pre-wrap";}
-  if(role==="user")images.forEach(src=>{const url=safePreviewUrl(src);if(!url)return;const img=document.createElement("img");img.className="assistant-image";img.src=url;img.alt="User attached image";img.loading="lazy";content.append(img);});
+  if(role==="user")images.forEach(src=>{const url=safeUserImageSource(src);if(!url)return;const img=document.createElement("img");img.className="assistant-image";img.src=url;img.alt="User attached image";img.loading="lazy";content.append(img);});
  };
  render();
  const toolbar=document.createElement("div");toolbar.className="message-toolbar";
