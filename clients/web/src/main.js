@@ -474,7 +474,7 @@ async function runSpecialistGroup(){
     const meta=document.createElement("small");meta.className="agent-chat-meta";
     const body=document.createElement("div");body.className="agent-chat-body";
     bubble.append(header,meta,body);turn.append(avatar,bubble);liveChatFeed.append(turn);
-    view={turn,avatar,name,role,meta,body};liveMessageCards.set(key,view);
+    view={turn,avatar,name,role,meta,body,lastContent:null};liveMessageCards.set(key,view);
    }
    const speaker=String(message.speaker_type||"agent");
    const identity=identities[message.agent_id]||{};
@@ -494,11 +494,12 @@ async function runSpecialistGroup(){
    view.name.textContent=name;
    view.role.textContent=role;
    view.meta.textContent=[label?label[1]:"Mission brief",timestamp].filter(Boolean).join(" · ");
-   renderAssistantMarkdown(view.body,bodyText);
+   if(view.lastContent!==bodyText){renderAssistantMarkdown(view.body,bodyText);view.lastContent=bodyText;}
   });
   if(messages&&messages.length){
    liveChatStatus.textContent="LIVE TRANSCRIPT · "+messages.length+" persisted turns · distinct agent identities";
-   liveChatFeed.scrollTop=liveChatFeed.scrollHeight;
+   const nearBottom=liveChatFeed.scrollHeight-liveChatFeed.scrollTop-liveChatFeed.clientHeight<72;
+   if(nearBottom)liveChatFeed.scrollTop=liveChatFeed.scrollHeight;
   }
  };
  const renderCheckpointFeed=(checkpoints,identities)=>{
