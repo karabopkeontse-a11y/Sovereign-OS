@@ -100,6 +100,93 @@ class WorkspacePluginInvocationAPITests(unittest.TestCase):
             self.assertEqual(secret.status_code, 422)
             self.assertEqual(low_state.workspaces.tasks.list_mission_jobs(low_workspace.id), [])
 
+    def test_low_risk_plugin_schedule_is_workspace_scoped_idempotent_and_single_attempt(self):
+        with TestClient(self.app) as client:
+            state, workspace = self.configure_plugin(client, plugin_id="test.scheduled")
+            path = f"/api/v1/workspaces/{workspace.id}/plugins/test.scheduled/schedule"
+            headers = {**self.headers, "Idempotency-Key": "scheduled-action-001"}
+            payload = {
+                "capability_id": "workspace.echo",
+                "payload": {"note": "run later"},
+                "run_at": "2030-01-15T10:30:00+02:00",
+                "timezone_name": "Africa/Gaborone",
+            }
+            first = client.post(path, headers=headers, json=payload)
+            self.assertEqual(first.status_code, 201, first.text)
+            schedule = first.json()["schedule"]
+            self.assertEqual(schedule["status"], "scheduled")
+            self.assertEqual(schedule["timezone_name"], "Africa/Gaborone")
+            stored = state.workspaces.tasks.get_mission_schedule(workspace.id, schedule["id"])
+            self.assertEqual(stored["max_attempts"], 1)
+            import json
+            self.assertEqual(json.loads(stored["payload_json"]), {
+                "kind": "plugin_runtime_invocation",
+                "plugin_id": "test.scheduled",
+                "capability_id": "workspace.echo",
+                "approval_id": None,
+                "payload": {"note": "run later"},
+            })
+
+            replay = client.post(path, headers=headers, json=payload)
+            self.assertEqual(replay.status_code, 201, replay.text)
+            self.assertEqual(replay.json()["schedule"]["id"], schedule["id"])
+            conflict = client.post(
+                path, headers=headers,
+                json={**payload, "payload": {"note": "different action"}},
+            )
+            self.assertEqual(conflict.status_code, 409)
+
+            other = next(
+                item for item in state.workspaces.list_workspaces()
+                if item.name == "SmartFlow BW"
+            )
+            foreign = client.get(
+                f"/api/v1/workspaces/{other.id}/mission-schedules/{schedule['id']}",
+                headers=self.headers,
+            )
+            self.assertEqual(foreign.status_code, 404)
+
+    def test_elevated_risk_and_secret_plugin_schedules_are_rejected(self):
+        with TestClient(self.app) as client:
+            state, workspace = self.configure_plugin(
+                client, plugin_id="test.scheduled-elevated", risk="high"
+            )
+            path = f"/api/v1/workspaces/{workspace.id}/plugins/test.scheduled-elevated/schedule"
+            base = {
+                "capability_id": "workspace.echo",
+                "payload": {"note": "not permitted"},
+                "run_at": "2030-01-15T10:30:00+02:00",
+                "timezone_name": "Africa/Gaborone",
+            }
+            denied = client.post(path, headers=self.headers, json=base)
+            self.assertEqual(denied.status_code, 403)
+            self.assertEqual(state.workspaces.tasks.list_mission_schedules(workspace.id), [])
+
+            low_state, low_workspace = self.configure_plugin(
+                client, plugin_id="test.scheduled-secret"
+            )
+            secret_path = f"/api/v1/workspaces/{low_workspace.id}/plugins/test.scheduled-secret/schedule"
+            secret = client.post(
+                secret_path, headers=self.headers,
+                json={**base, "payload": {"access_token": "never persist"}},
+            )
+            self.assertEqual(secret.status_code, 422)
+            self.assertEqual(low_state.workspaces.tasks.list_mission_schedules(low_workspace.id), [])
+
+    def test_plugin_schedule_requires_authentication(self):
+        with TestClient(self.app) as client:
+            _, workspace = self.configure_plugin(client, plugin_id="test.schedule-auth")
+            response = client.post(
+                f"/api/v1/workspaces/{workspace.id}/plugins/test.schedule-auth/schedule",
+                json={
+                    "capability_id": "workspace.echo",
+                    "payload": {},
+                    "run_at": "2030-01-15T10:30:00+02:00",
+                    "timezone_name": "Africa/Gaborone",
+                },
+            )
+            self.assertEqual(response.status_code, 401)
+
     def test_enabled_plugin_worker_executes_low_risk_mission(self):
         app = create_app(
             self.db_path, token="plugin-test-secret",
