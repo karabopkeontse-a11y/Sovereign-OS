@@ -676,9 +676,15 @@ def open_latest_paint_image(workspace_root: Path, *, launch: bool = True) -> dic
             item.resolve().relative_to(folder)
         except ValueError:
             continue
-        with item.open("rb") as handle:
-            is_bitmap = handle.read(2) == b"BM"
-        if is_bitmap:
+        data = item.read_bytes()
+        if len(data) < 54 or data[:2] != b"BM":
+            continue
+        try:
+            declared_size = struct.unpack_from("<I", data, 2)[0]
+            width, height, planes, bits = struct.unpack_from("<iiHH", data, 18)
+        except struct.error:
+            continue
+        if declared_size == len(data) and width > 0 and height > 0 and planes == 1 and bits == 24:
             images.append(item)
     if not images:
         raise FileNotFoundError("No verified BMP illustration exists in this workspace yet.")
