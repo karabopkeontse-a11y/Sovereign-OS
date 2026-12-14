@@ -26,6 +26,28 @@ jobs:
       - run: npm install
       - run: npm run build
       - run: npx cap add android
+      - name: Prefer a hosted Maven Central mirror for Android dependencies
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+
+          mirror = 'maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }'
+          changed = 0
+          for gradle_file in Path("android").rglob("*.gradle"):
+              source = gradle_file.read_text(encoding="utf-8")
+              updated, count = re.subn(
+                  r"(?m)^(\\s*)mavenCentral\\(\\s*\\)",
+                  lambda match: f"{match.group(1)}{mirror}\\n{match.group(1)}mavenCentral()",
+                  source,
+              )
+              if count:
+                  gradle_file.write_text(updated, encoding="utf-8")
+                  changed += count
+          if not changed:
+              raise SystemExit("No generated Maven Central repositories were found to mirror.")
+          print(f"Added the hosted Maven Central mirror before {changed} repository declaration(s).")
+          PY
       - run: npx cap sync android
       - run: cd android && chmod +x gradlew && ./gradlew assembleDebug
       - uses: actions/upload-artifact@v4
