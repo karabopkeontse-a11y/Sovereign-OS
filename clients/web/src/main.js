@@ -97,6 +97,40 @@ function renderBriefingCards(target,items,empty,format){
  if(!items.length){const note=document.createElement("p");note.className="muted";note.textContent=empty;host.append(note);return;}
  items.forEach(item=>{const view= format(item);briefingCard(target,view.title,view.body);});
 }
+function renderScheduledMissionCards(items){
+ const host=el("briefing-schedules");if(!host)return;host.replaceChildren();
+ if(!items.length){const note=document.createElement("p");note.className="muted";note.textContent="No scheduled missions in this workspace.";host.append(note);return;}
+ items.forEach(item=>{
+  const card=document.createElement("article");card.className="panel";
+  const heading=document.createElement("h3");heading.textContent=item.title||"Scheduled mission";
+  const copy=document.createElement("p");copy.textContent=
+   (item.status||"unknown").replaceAll("_"," ").toUpperCase()+
+   " · "+String(item.run_at_utc||"time unavailable")+
+   " · "+String(item.timezone_name||"timezone unavailable");
+  card.append(heading,copy);
+  if(item.status==="scheduled"){
+   const button=document.createElement("button");button.type="button";button.className="secondary";
+   button.textContent="Cancel schedule";button.dataset.scheduleId=String(item.id||"");
+   button.disabled=!item.id;card.append(button);
+  }
+  host.append(card);
+ });
+}
+async function cancelMissionSchedule(scheduleId,button){
+ if(!active||!scheduleId)return;
+ if(!await inAppConfirm({title:"Cancel scheduled mission?",message:"This cancels the pending schedule in the active workspace. It cannot cancel a mission that has already entered the queue.",confirmLabel:"Cancel schedule"}))return;
+ setBusy(button,true,"Cancelling…");
+ try{
+  await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/mission-schedules/"+encodeURIComponent(scheduleId)+"/cancel",{method:"POST",body:JSON.stringify({})});
+  notice("Scheduled mission cancelled.");
+  await loadWorkspaceBriefing();
+ }catch(error){notice("Schedule could not be cancelled: "+error.message,"error");}
+ finally{setBusy(button,false);}
+}
+el("briefing-schedules")?.addEventListener("click",event=>{
+ const button=event.target.closest("button[data-schedule-id]");if(!button)return;
+ cancelMissionSchedule(button.dataset.scheduleId,button);
+});
 function renderMissionCards(items){
  const host=el("briefing-missions");if(!host)return;host.replaceChildren();
  if(!items.length){const note=document.createElement("p");note.className="muted";note.textContent="No saved missions in this workspace.";host.append(note);return;}
@@ -147,11 +181,12 @@ el("briefing-missions")?.addEventListener("click",event=>{
  inspectMissionTimeline(button.dataset.missionId,button);
 });
 async function loadWorkspaceBriefing(){
- const targets=["briefing-summary","briefing-attention","briefing-approvals","briefing-missions","briefing-activity"];
+ const targets=["briefing-summary","briefing-attention","briefing-approvals","briefing-missions","briefing-activity","briefing-schedules"];
  if(!active){targets.forEach(id=>{const host=el(id);if(host)host.textContent="Select a workspace to load its briefing.";});return;}
  const button=el("refresh-briefing");setBusy(button,true,"Refreshing…");
  try{
-  const report=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/briefing?limit=8");
+  const [report,scheduleReport]=await Promise.all([api("/api/v1/workspaces/"+encodeURIComponent(active)+"/briefing?limit=8"),api("/api/v1/workspaces/"+encodeURIComponent(active)+"/mission-schedules?limit=20")]);
+  renderScheduledMissionCards(scheduleReport.schedules||[]);
   const summary=report.summary||{},summaryHost=el("briefing-summary");
   summaryHost.replaceChildren();
   const metrics=[
