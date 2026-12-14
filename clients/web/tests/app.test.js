@@ -105,3 +105,15 @@ test("Morning Intelligence lists and safely cancels pending mission schedules",a
  assert.match(js,/mission-schedules\/"\+encodeURIComponent\(scheduleId\)\+"\/cancel/);
  assert.match(js,/This cancels the pending schedule in the active workspace/);
 });
+
+test("Agent Collaboration restores saved Leader reports from workspace history",async()=>{
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(html,/id="agent-run-history"/);
+ assert.match(html,/id="agent-run-report"/);
+ assert.match(js,/agent-collaboration-runs\?limit=20/);
+ assert.match(js,/async function loadCollaborationHistory/);
+ assert.match(js,/async function openSavedLeaderReport/);
+ assert.match(js,/leader_synthesis/);
+ assert.match(js,/Open Leader report/);
+});
