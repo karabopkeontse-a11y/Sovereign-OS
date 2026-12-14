@@ -600,7 +600,8 @@ class SovereignAPITests(unittest.TestCase):
         workspace = next(w for w in workspaces if w["name"] == "Yard Truths")
         created = client.post("/api/v1/workspaces/"+workspace["id"]+"/agent/plan",
                               headers=self.headers,
-                              json={"goal":"Prepare a safe launch plan for the new campaign."})        self.assertEqual(created.status_code, 200, created.text)
+                              json={"goal":"Prepare a safe launch plan for the new campaign."})
+        self.assertEqual(created.status_code, 200, created.text)
         pending = client.get("/api/v1/approvals?workspace_id="+workspace["id"],
                              headers=self.headers).json()["approvals"]
         self.assertEqual(len(pending), 2)
