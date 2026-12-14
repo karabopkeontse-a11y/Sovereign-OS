@@ -97,6 +97,55 @@ function renderBriefingCards(target,items,empty,format){
  if(!items.length){const note=document.createElement("p");note.className="muted";note.textContent=empty;host.append(note);return;}
  items.forEach(item=>{const view= format(item);briefingCard(target,view.title,view.body);});
 }
+function renderMissionCards(items){
+ const host=el("briefing-missions");if(!host)return;host.replaceChildren();
+ if(!items.length){const note=document.createElement("p");note.className="muted";note.textContent="No saved missions in this workspace.";host.append(note);return;}
+ items.forEach(item=>{
+  const card=document.createElement("article");card.className="panel";
+  const heading=document.createElement("h3");heading.textContent=item.title||"Untitled mission";
+  const copy=document.createElement("p");copy.textContent=(item.status||"unknown").replaceAll("_"," ").toUpperCase()+" · "+(item.has_error?"Saved error recorded":"No saved error")+" · "+(item.updated_at||"time unavailable");
+  const button=document.createElement("button");button.type="button";button.className="secondary";button.textContent="Inspect timeline";
+  button.dataset.missionId=String(item.id||"");button.disabled=!item.id;
+  card.append(heading,copy,button);host.append(card);
+ });
+}
+async function inspectMissionTimeline(missionId,button){
+ const panel=el("briefing-mission-timeline");if(!panel||!active||!missionId)return;
+ panel.classList.remove("hidden");panel.replaceChildren();
+ const heading=document.createElement("h3");heading.textContent="Mission timeline";
+ const loading=document.createElement("p");loading.className="muted";loading.textContent="Loading saved mission events…";
+ panel.append(heading,loading);setBusy(button,true,"Loading…");
+ try{
+  const data=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/missions/"+encodeURIComponent(missionId));
+  const mission=data.mission||{},events=Array.isArray(data.events)?data.events:[];
+  panel.replaceChildren();
+  const title=document.createElement("h3");title.textContent=mission.title||"Mission";
+  const summary=document.createElement("p");summary.textContent=
+   "Status: "+String(mission.status||"unknown").replaceAll("_"," ")+
+   " · Attempts: "+String(mission.attempts??"not recorded")+"/"+String(mission.max_attempts??"not recorded")+
+   " · Updated: "+String(mission.updated_at||"time unavailable");
+  panel.append(title,summary);
+  if(!events.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="No lifecycle events have been recorded.";panel.append(empty);}
+  else{
+   const list=document.createElement("ol");list.className="mission-timeline";
+   events.slice(-100).reverse().forEach(event=>{
+    const item=document.createElement("li");
+    const name=document.createElement("strong");name.textContent=String(event.event_type||"event").replaceAll("_"," ");
+    const meta=document.createElement("p");meta.textContent=
+     String(event.created_at||"time unavailable")+
+     (event.worker_id?" · Worker "+String(event.worker_id).slice(0,80):"");
+    item.append(name,meta);list.append(item);
+   });
+   panel.append(list);
+  }
+ }catch(error){
+  panel.replaceChildren();const message=document.createElement("p");message.textContent="Mission timeline unavailable: "+error.message;panel.append(message);
+ }finally{setBusy(button,false);}
+}
+el("briefing-missions")?.addEventListener("click",event=>{
+ const button=event.target.closest("button[data-mission-id]");if(!button)return;
+ inspectMissionTimeline(button.dataset.missionId,button);
+});
 async function loadWorkspaceBriefing(){
  const targets=["briefing-summary","briefing-attention","briefing-approvals","briefing-missions","briefing-activity"];
  if(!active){targets.forEach(id=>{const host=el(id);if(host)host.textContent="Select a workspace to load its briefing.";});return;}
@@ -123,10 +172,8 @@ async function loadWorkspaceBriefing(){
    title:item.title||"Approval required",
    body:(item.type||"approval").replaceAll("_"," ")+" · "+(item.risk_level||"risk unspecified")+" · Expires "+(item.expires_at||"not supplied")
   }));
-  renderBriefingCards("briefing-missions",report.recent_missions||[],"No saved missions in this workspace.",item=>({
-   title:item.title||"Untitled mission",
-   body:(item.status||"unknown").replaceAll("_"," ").toUpperCase()+" · "+(item.has_error?"Saved error recorded":"No saved error")+" · "+(item.updated_at||"time unavailable")
-  }));
+  renderMissionCards(report.recent_missions||[]);
+  const timeline=el("briefing-mission-timeline");timeline.classList.add("hidden");timeline.replaceChildren();
   renderBriefingCards("briefing-activity",report.recent_activity||[],"No recent task or mission events.",item=>({
    title:(item.event_type||"activity").replaceAll("_"," "),
    body:(item.source||"record")+" · "+(item.status||"status not applicable")+" · "+(item.created_at||"time unavailable")
