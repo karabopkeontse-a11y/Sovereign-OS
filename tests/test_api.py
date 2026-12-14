@@ -100,7 +100,8 @@ class FakeSearchToolPlanningRouter(FakeRouter):
                        '"steps":[{"action":"Find annual report filenames",'
                        '"tool_name":"workspace.search_files",'
                        '"arguments":{"query":"annual","limit":5},'
-                       '"verification_criterion":"Only matching filenames from the active workspace are returned."}]}')
+                       '"verification_criterion":"Only matching filenames from the active workspace are returned."},'
+                       '{"action":"Review the matching filenames before opening any document."}]}')
         class Info:
             provider = "Test"
             model = "filename-planner"
