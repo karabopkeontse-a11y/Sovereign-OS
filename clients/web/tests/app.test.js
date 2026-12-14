@@ -33,6 +33,17 @@ test("Agent Collaboration can create approved Paint artwork and open the latest 
  assert.match(html,/id="open-latest-paint"/);
  assert.match(html,/Ask Sovereign in Agent Collaboration to draw an illustration/);
 });
+test("Agent Collaboration renders real persisted multi-speaker discussion turns",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ const css=await readFile(new URL("src/style.css",root),"utf8");
+ assert.match(js,/LIVE AI GROUP CHAT/);
+ assert.match(js,/renderLiveMessages/);
+ assert.match(js,/agent-discussions/);
+ assert.match(js,/speaker_type/);
+ assert.match(js,/response to /);
+ assert.match(css,/\.agent-live-chat/);
+ assert.match(css,/\.agent-chat-turn--leader/);
+});
 test("chat messages are editable, copyable and shareable with rich markdown previews",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
  const css=await readFile(new URL("src/style.css",root),"utf8");
