@@ -1621,8 +1621,13 @@ def create_app(
             raise HTTPException(409, "Earlier plan steps must be verified before this step can be scheduled.")
         if problem.status in {"blocked", "failed", "completed", "cancelled"}:
             raise HTTPException(409, "This task is closed to further execution.")
-        if step.permission_level != "read_only" and step.status != "approved":
-            raise HTTPException(403, "This step requires persisted human approval before it can be scheduled.")
+        if step.permission_level != "read_only":
+            decisions = [
+                event for event in tasks.list_approval_events(workspace.id, problem.id)
+                if event.get("step_id") == step.id
+            ]
+            if step.status != "approved" or not decisions or decisions[-1].get("decision") != "approved":
+                raise HTTPException(403, "This step requires a persisted human approval decision before it can be scheduled.")
         if step.status not in {"planned", "approved"}:
             raise HTTPException(409, "Only planned or approved steps can be scheduled.")
         spec = tasks.get_step_spec(step.id)
