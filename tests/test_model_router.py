@@ -1,5 +1,6 @@
 """Offline tests for multi-provider routing and circuit-breaker behavior."""
 import unittest
+from unittest.mock import patch
 
 from sovereign_core.model_router import (
     ModelCandidate, ModelInfo, ModelRouter, ModelRoutingError, is_capacity_error,
@@ -94,12 +95,14 @@ class SequenceStreamClient:
     def __init__(self, outcomes):
         self.outcomes = list(outcomes)
         self.calls = 0
+        self.received_messages = []
 
     def bind(self, **kwargs):
         return self
 
     def stream(self, messages):
         self.calls += 1
+        self.received_messages.append(messages)
         outcome = self.outcomes.pop(0)
         if isinstance(outcome, Exception):
             raise outcome
@@ -304,6 +307,34 @@ class ModelRouterTests(unittest.TestCase):
 
 
 
+    def test_open_source_local_runtime_endpoints_register_as_local(self):
+        router = ModelRouter(environ={
+            "LLAMACPP_MODEL": "qwen-small-q4",
+            "LOCALAI_MODEL": "llama-small-q4",
+            "VLLM_MODEL": "mistral-small",
+            "SOVEREIGN_MODEL_ORDER": "llamacpp,localai,vllm",
+        })
+        with patch.object(router, "_openai_compatible", return_value=FakeClient("local")) as factory:
+            router.candidates = router._build_candidates()
+        self.assertEqual(
+            [item.info.provider for item in router.candidates],
+            ["llama.cpp", "LocalAI", "vLLM"],
+        )
+        self.assertTrue(all(item.info.runtime == "local" for item in router.candidates))
+        self.assertEqual(factory.call_count, 3)
+
+    def test_remote_endpoint_is_never_mislabeled_as_local(self):
+        router = ModelRouter(environ={
+            "LLAMACPP_MODEL": "remote-model",
+            "LLAMACPP_BASE_URL": "https://models.example/v1",
+            "SOVEREIGN_MODEL_ORDER": "llamacpp",
+        })
+        with patch.object(router, "_openai_compatible", return_value=FakeClient("must not register")) as factory:
+            router.candidates = router._build_candidates()
+        self.assertEqual(router.candidates, [])
+        self.assertEqual(factory.call_count, 0)
+        self.assertTrue(any("not loopback" in warning for warning in router.configuration_warnings))
+
     def test_candidate_allowlist_prevents_qwen_fallback(self):
         router = ModelRouter(environ={})
         router.candidates = [
@@ -322,6 +353,43 @@ class ModelRouterTests(unittest.TestCase):
         with self.assertRaises(ModelRoutingError):
             router.invoke([], candidate_indices=[])
 
+
+    def test_health_requires_recent_success_before_reporting_ready(self):
+        clock = FakeClock()
+        router = ModelRouter(environ={}, clock=clock)
+        router.candidates = [candidate("Provider A", "model-a", "ready reply")]
+        self.assertEqual(router.health_snapshot()[0]["status"], "connected")
+        router.invoke([], tools=[])
+        self.assertEqual(router.health_snapshot()[0]["status"], "ready")
+        self.assertEqual(router.health_snapshot()[0]["last_success_seconds_ago"], 0)
+        clock.advance(301)
+        self.assertEqual(router.health_snapshot()[0]["status"], "connected")
+
+    def test_health_readiness_is_specific_to_each_model_not_provider(self):
+        router = ModelRouter(environ={}, clock=FakeClock())
+        router.candidates = [
+            candidate("Provider A", "model-a", "successful response"),
+            candidate("Provider A", "model-b", "not yet tested"),
+        ]
+        router.invoke([], tools=[], start_index=0)
+        health = router.health_snapshot()
+        self.assertEqual(health[0]["status"], "ready")
+        self.assertEqual(health[0]["successes"], 1)
+        self.assertEqual(health[1]["status"], "connected")
+        self.assertEqual(health[1]["successes"], 0)
+
+    def test_health_reports_confirmed_connection_failure_as_offline(self):
+        router = ModelRouter(
+            environ={"SOVEREIGN_MODEL_MAX_ATTEMPTS": "1"},
+            clock=FakeClock(),
+        )
+        router.candidates = [
+            candidate("Local Ollama", "llama3", ConnectionError("connection refused"))
+        ]
+        with self.assertRaises(ModelRoutingError):
+            router.invoke([], tools=[])
+        self.assertEqual(router.health_snapshot()[0]["status"], "offline")
+        self.assertGreater(router.health_snapshot()[0]["offline_seconds_remaining"], 0)
 
     def test_stream_yields_incremental_chunks_from_configured_candidate(self):
         router = ModelRouter(environ={})
@@ -347,20 +415,35 @@ class ModelRouterTests(unittest.TestCase):
         self.assertEqual([item[0] for item in chunks], ["fallback"])
         self.assertEqual(chunks[0][1].provider, "Provider B")
 
-    def test_stream_never_switches_provider_after_output_starts(self):
+    def test_stream_fails_over_when_candidate_returns_no_text(self):
         router = ModelRouter(environ={})
         router.candidates = [
             ModelCandidate(ModelInfo("Provider A", "model-a", "cloud"),
-                           FakeStreamClient(["partial", FakeError("rate limit")])),
+                           FakeStreamClient([])),
             ModelCandidate(ModelInfo("Provider B", "model-b", "local"),
-                           FakeStreamClient(["must not be mixed in"])),
+                           FakeStreamClient(["fallback text"])),
         ]
-        stream = router.stream([])
-        first = next(stream)
-        self.assertEqual(first[0], "partial")
-        with self.assertRaises(FakeError):
-            next(stream)
-        self.assertEqual(router.health_snapshot()[1]["successes"], 0)
+        chunks = list(router.stream([]))
+        self.assertEqual([item[0] for item in chunks], ["fallback text"])
+        self.assertEqual(chunks[0][1].provider, "Provider B")
+        self.assertEqual(router.health_snapshot()[0]["status"], "cooldown")
+
+    def test_stream_continues_partial_answer_on_next_model_with_context(self):
+        router = ModelRouter(environ={})
+        fallback = SequenceStreamClient([[" continued"]])
+        router.candidates = [
+            ModelCandidate(ModelInfo("Provider A", "model-a", "cloud"),
+                           FakeStreamClient(["partial", FakeError("rate limit")])),
+            ModelCandidate(ModelInfo("Provider B", "model-b", "local"), fallback),
+        ]
+        chunks = list(router.stream([]))
+        self.assertEqual([item[0] for item in chunks], ["partial", " continued"])
+        self.assertEqual(chunks[-1][1].provider, "Provider B")
+        self.assertEqual(router.health_snapshot()[1]["successes"], 1)
+        self.assertEqual(fallback.calls, 1)
+        messages = fallback.received_messages[0]
+        self.assertEqual(messages[-2].content, "partial")
+        self.assertIn("Continue it from its final words", messages[-1].content)
 
 if __name__ == "__main__":
     unittest.main()

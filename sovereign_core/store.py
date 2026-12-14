@@ -2199,8 +2199,9 @@ class TaskStore:
                 UPDATE mission_jobs
                 SET heartbeat_at=?, lease_expires_at=?, updated_at=?
                 WHERE id=? AND workspace_id=? AND status='running'
-                  AND worker_id=?
-            """, (now, expires, now, mission_id, workspace_id, worker_id))
+                  AND worker_id=? AND lease_expires_at IS NOT NULL
+                  AND lease_expires_at > ?
+            """, (now, expires, now, mission_id, workspace_id, worker_id, now))
             if cursor.rowcount != 1:
                 raise ValueError("Mission lease is not owned by this worker")
             row = db.execute("""
@@ -2252,6 +2253,10 @@ class TaskStore:
                 not worker_id or row["worker_id"] != worker_id
             ):
                 raise ValueError("Only the lease owner can change a running mission")
+            if row["status"] == "running" and (
+                not row["lease_expires_at"] or row["lease_expires_at"] <= now
+            ):
+                raise ValueError("Mission lease has expired; an expired worker cannot change mission state")
             if status == "queued" and row["status"] not in {"paused", "retryable"}:
                 raise ValueError("Only paused or retryable missions can be resumed")
             if status == "queued":

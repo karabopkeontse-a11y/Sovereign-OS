@@ -19,12 +19,28 @@ function fitMessageComposer(){
  const field=el("message");if(!field)return;
  field.style.setProperty("height","auto","important");field.style.setProperty("height",Math.min(120,Math.max(40,field.scrollHeight))+"px","important");
 }
-let base="",token="",workspaces=[],active="",conversation=null,routerData=null,callActive=false,voiceBusy=false,apiConnected=false,listenTimer=null,voiceWaitTimer=null,callSession=0,pendingImages=[],cloudSessionApproval="",voiceCapabilities=null;
+let base="",token="",workspaces=[],active="",intelligenceConversation=null,callConversation=null,collaborationConversation=null,routerData=null,callActive=false,voiceBusy=false,apiConnected=false,listenTimer=null,voiceWaitTimer=null,callSession=0,pendingImages=[],cloudSessionApproval="",voiceCapabilities=null;
 let micStream=null,micRecorder=null,micAudioContext=null,micAnalyser=null,micFrame=null,micChunks=[],micDiscard=false,micFinalizing=false,micSpeechStartedAt=0,micLastVoiceAt=0,micNoiseFloor=0.003,micCalibrationStartedAt=0,micAboveCount=0,voiceTranscriptionController=null;
 const prefs={sound:true,noticeSeconds:10,voiceRate:1.14,voiceLanguage:"en-GB",voiceName:""};
 try{Object.assign(prefs,JSON.parse(localStorage.getItem("sovereign-ui-preferences")||"{}"));}catch(e){}
 if([0.96,1.08].includes(Number(prefs.voiceRate)))prefs.voiceRate=1.14;
 function savePrefs(){localStorage.setItem("sovereign-ui-preferences",JSON.stringify(prefs));}
+function conversationStorageKey(environment,workspaceId=active){return "so-conversation:"+environment+":"+workspaceId;}
+function restoreConversationContexts(){
+ if(!active)return;
+ try{
+  intelligenceConversation=localStorage.getItem(conversationStorageKey("intelligence"))||null;
+  callConversation=localStorage.getItem(conversationStorageKey("call"))||null;
+  collaborationConversation=localStorage.getItem(conversationStorageKey("collaboration"))||null;
+ }catch(error){intelligenceConversation=null;callConversation=null;collaborationConversation=null;}
+}
+function persistConversationContext(environment,id){
+ if(!active)return;
+ try{
+  const key=conversationStorageKey(environment);
+  if(id)localStorage.setItem(key,id);else localStorage.removeItem(key);
+ }catch(error){/* Conversation remains available in the active API session. */}
+}
 let audioContext=null;
 
 let activeAudio=null,activeAudioUrl=null,voiceRequestController=null,activeUtterance=null,lastSpokenText="",voiceStreamController=null,activeLiveSpeechStop=null,bargeInMonitoring=false,bargeInTriggered=false;
@@ -78,7 +94,7 @@ function stopVoicePlayback(){
 }
 
 function notificationSound(){if(!prefs.sound)return;try{const Ctx=window.AudioContext||window.webkitAudioContext;if(!Ctx)return;audioContext=audioContext||new Ctx();if(audioContext.state==="suspended")audioContext.resume();const now=audioContext.currentTime;[660,880].forEach((hz,i)=>{const osc=audioContext.createOscillator(),gain=audioContext.createGain();osc.type="sine";osc.frequency.value=hz;gain.gain.setValueAtTime(0.0001,now+i*.13);gain.gain.exponentialRampToValueAtTime(.075,now+i*.13+.025);gain.gain.exponentialRampToValueAtTime(.0001,now+i*.13+.18);osc.connect(gain);gain.connect(audioContext.destination);osc.start(now+i*.13);osc.stop(now+i*.13+.2);});}catch(e){/* audio is optional */}}
-const providers=["Groq","OpenRouter Free","Cloudflare Workers AI","Z.AI","SambaNova","NVIDIA NIM","Ollama","Mistral API (paid opt-in)"];
+const providers=["Ollama","llama.cpp","LocalAI","vLLM","Groq","OpenRouter Free","Cloudflare Workers AI","Z.AI","SambaNova","NVIDIA NIM","Mistral API (paid opt-in)"];
 const titles={briefing:["Morning Intelligence","Evidence-backed workspace activity, outcomes and next actions."],plugins:["Plugin ecosystem","Manage trusted capabilities and workspace-local permissions."],agent:["Agent Collaboration","Mission Control, Agent Council, durable tasks and verified progress."],overview:["Command centre","Your intelligence. Your devices. Your control."],chat:["Workspace intelligence","A private intelligence workspace."],call:["Call your agent","Talk naturally. Hear Sovereign respond."],models:["Model health","Know which intelligence is ready and why."],iot:["IoT operations","Observe connected systems safely."],approvals:["Approval centre","Your permission is required for consequential actions."],settings:["Settings","Configure your local intelligence connection."]};
 function notice(msg,kind="info"){const stack=el("notification-stack");if(!stack)return;const card=document.createElement("article");card.className="toast toast-"+(kind==="error"?"error":kind==="warning"?"warning":"info");const icon=document.createElement("span");icon.className="toast-icon";icon.textContent=kind==="error"?"!":kind==="warning"?"△":"✦";const copy=document.createElement("div");copy.className="toast-copy";const title=document.createElement("b");title.textContent=kind==="error"?"Needs attention":kind==="warning"?"System notice":"SovereignOS";const body=document.createElement("p");body.textContent=msg;copy.append(title,body);const close=document.createElement("button");close.className="toast-close";close.type="button";close.setAttribute("aria-label","Dismiss notification");close.textContent="×";close.onclick=()=>card.remove();card.append(icon,copy,close);stack.append(card);notificationSound();const duration=Math.max(6,Number(prefs.noticeSeconds)||10)*1000;window.setTimeout(()=>{card.classList.add("toast-leaving");window.setTimeout(()=>card.remove(),350);},kind==="error"?Math.max(duration,16000):duration);while(stack.children.length>5)stack.firstElementChild.remove();}
 function setBusy(button,busy,label){if(!button)return;button.disabled=busy;if(busy){button.dataset.label=button.textContent;button.textContent=label||"Working…";}else if(button.dataset.label){button.textContent=button.dataset.label;delete button.dataset.label;}}
@@ -288,8 +304,98 @@ async function connect(){
  }finally{setBusy(button,false);}
 }
 async function voiceStatus(){try{voiceCapabilities=await api("/api/v1/voice/status");}catch(error){voiceCapabilities={available:false,reason:error.message||"Voice readiness could not be checked."};}updateCallSupport();return voiceCapabilities;}
-async function conversations(){const d=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/conversations");const box=el("messages");box.replaceChildren();if(!d.conversations.length){conversation=null;box.textContent="No conversations in this workspace yet. Start a new conversation below.";return;}const current=d.conversations.find(c=>c.id===conversation);const chosen=current||d.conversations[0];const history=async c=>{conversation=c.id;box.replaceChildren();const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/conversations/"+encodeURIComponent(c.id)+"/messages");result.messages.forEach(m=>addBubble(m.role,m.content));};const rail=document.createElement("div");rail.className="conversation-history-rail";d.conversations.forEach(c=>{const b=document.createElement("button");b.className="history-item";b.textContent=c.title;b.classList.toggle("history-active",c.id===chosen.id);b.onclick=()=>history(c).catch(err=>notice(err.message,"error"));rail.append(b);});box.append(rail);await history(chosen);}
-async function models(){try{const d=await api("/api/v1/models/health");routerData=d;const list=el("model-list");list.replaceChildren();const configured=d.providers;const ready=configured.filter(p=>p.status==="ready").length;const connected=configured.filter(p=>p.status==="connected").length;const activeModel=d.providers.find(p=>p.active);el("models-count").textContent=activeModel?"1 ACTIVE":"0 ACTIVE";el("overview-model-detail").textContent=activeModel?activeModel.provider+" · "+activeModel.model:configured.length+" connected · choose a model to activate";el("model-summary").textContent=(activeModel?"Active: "+activeModel.provider+" · "+activeModel.model:"No active selection")+" · "+ready+" ready · "+connected+" connected";el("model-badge").textContent=activeModel?activeModel.provider+" · "+activeModel.model:"SELECT A MODEL";el("model-ready-label").textContent=configured.length?configured.length+" model"+(configured.length===1?"":"s")+" configured":"No model provider configured";el("model-ready-detail").textContent="Connected means credentials and a client are configured. Ready means a successful request has been completed in this API session.";el("router-state").textContent=configured.length?"ROUTING AVAILABLE":"AWAITING MODEL";el("router-state").className="status-tag "+(configured.length?"status-safe":"status-warn");const select=el("model-select");select.replaceChildren();d.providers.forEach(p=>{const o=document.createElement("option");o.value=JSON.stringify({provider:p.provider,model:p.model});o.textContent=p.provider+" · "+p.model+(p.active?" · ACTIVE":"");if(p.active)o.selected=true;select.append(o);});providers.forEach(n=>{const p=d.providers.find(x=>x.provider.toLowerCase().includes(n.toLowerCase().split(" ")[0]));const c=document.createElement("article");c.className="model-card "+(p?"model-ready":"model-off");const top=document.createElement("div");top.className="model-card-top";const b=document.createElement("b");b.textContent=n;const badge=document.createElement("span");badge.className="status-tag "+(p?.status==="ready"?"status-safe":p?.status==="connected"?"status-idle":p?.status==="cooldown"?"status-warn":"status-idle");badge.textContent=p?(p.status==="ready"?"READY":p.status==="connected"?"CONNECTED":p.status==="cooldown"?"COOLDOWN":"UNAVAILABLE"):"NOT CONFIGURED";top.append(b,badge);const detail=document.createElement("p");detail.textContent=p?p.model+" · "+p.runtime:"No provider credentials loaded by the API";const stats=document.createElement("div");stats.className="model-stats";stats.textContent=p?(p.successes+" successful · "+p.failures+" failed"+(p.active?" · active selection":"")):"Add at least one provider credential to the project's local .env file, then restart the API.";c.append(top,detail,stats);list.append(c);});el("model-activate").disabled=!d.providers.length;updateCallSupport();await loadSpecialists();const warning=el("model-warnings");if(d.warnings?.length){warning.textContent=d.warnings.join(" ");warning.classList.remove("hidden");}else warning.classList.add("hidden");return d;}catch(e){notice("Could not read model health: "+e.message,"error");throw e;}}
+async function conversations(){
+  const data=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/conversations");
+  const box=el("messages");box.replaceChildren();
+  if(!data.conversations.length){intelligenceConversation=null;persistConversationContext("intelligence",null);box.textContent="No conversations in this workspace yet. Start a new conversation below.";return;}
+  const current=data.conversations.find(item=>item.id===intelligenceConversation);
+  const chosen=current||data.conversations[0];
+  const showHistory=async item=>{
+    intelligenceConversation=item.id;persistConversationContext("intelligence",item.id);box.replaceChildren();
+    const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/conversations/"+encodeURIComponent(item.id)+"/messages");
+    result.messages.forEach(message=>addBubble(message.role,message.content));
+  };
+  const rail=document.createElement("div");rail.className="conversation-history-rail";
+  data.conversations.forEach(item=>{
+    const button=document.createElement("button");button.className="history-item";
+    button.textContent=item.title;button.classList.toggle("history-active",item.id===chosen.id);
+    button.onclick=()=>showHistory(item).catch(error=>notice(error.message,"error"));rail.append(button);
+  });
+  box.append(rail);await showHistory(chosen);
+}
+async function models(){
+ try{
+  const data=await api("/api/v1/models/health");routerData=data;
+  const list=el("model-list");list.replaceChildren();
+  const configured=data.providers||[];
+  const count=status=>configured.filter(item=>item.status===status).length;
+  const ready=count("ready"),connected=count("connected"),offline=count("offline"),cooldown=count("cooldown");
+  const activeModel=configured.find(item=>item.active);
+  const statusLabel=status=>({
+   ready:"READY",connected:"CONNECTED",offline:"OFFLINE",cooldown:"COOLDOWN"
+  }[status]||"UNAVAILABLE");
+  el("models-count").textContent=activeModel?"1 ACTIVE":"0 ACTIVE";
+  el("overview-model-detail").textContent=activeModel
+   ?activeModel.provider+" · "+activeModel.model+" · "+statusLabel(activeModel.status)
+   :configured.length+" configured · choose a model to activate";
+  el("model-summary").textContent=(activeModel
+   ?"Selected: "+activeModel.provider+" · "+activeModel.model
+   :"No active selection")+" · "+ready+" ready · "+connected+" connected · "+
+   offline+" offline · "+cooldown+" cooling down";
+  el("model-badge").textContent=activeModel
+   ?activeModel.provider+" · "+activeModel.model+" · "+statusLabel(activeModel.status)
+   :"SELECT A MODEL";
+  el("model-ready-label").textContent=configured.length
+   ?configured.length+" model"+(configured.length===1?"":"s")+" configured"
+   :"No model provider configured";
+  el("model-ready-detail").textContent=
+   "READY = successful request in the last 5 minutes. CONNECTED = credentials/client configured but not recently verified. OFFLINE = a recent connection attempt could not reach the provider. COOLDOWN = temporarily unavailable or quota-limited. No startup probe is billed.";
+  const usable=ready+connected;
+  el("router-state").textContent=!configured.length?"AWAITING MODEL":
+   usable?"ROUTING AVAILABLE":"FALLBACKS DEGRADED";
+  el("router-state").className="status-tag "+(usable?"status-safe":"status-warn");
+  const select=el("model-select");select.replaceChildren();
+  configured.forEach(item=>{
+   const option=document.createElement("option");
+   option.value=JSON.stringify({provider:item.provider,model:item.model});
+   option.textContent=item.provider+" · "+item.model+(item.active?" · SELECTED":"");
+   if(item.active)option.selected=true;select.append(option);
+  });
+  providers.forEach(name=>{
+   const item=configured.find(candidate=>
+    candidate.provider.toLowerCase().includes(name.toLowerCase().split(" ")[0])
+   );
+   const card=document.createElement("article");
+   card.className="model-card "+(!item||item.status==="offline"?"model-off":"model-ready");
+   const top=document.createElement("div");top.className="model-card-top";
+   const heading=document.createElement("b");heading.textContent=name;
+   const badge=document.createElement("span");badge.className="status-tag "+
+    (item?.status==="ready"?"status-safe":
+     ["offline","cooldown"].includes(item?.status)?"status-warn":"status-idle");
+   badge.textContent=item?statusLabel(item.status):"NOT CONFIGURED";
+   top.append(heading,badge);
+   const detail=document.createElement("p");
+   detail.textContent=item
+    ?item.model+" · "+item.runtime+
+     (item.last_success_seconds_ago!==null&&item.last_success_seconds_ago!==undefined
+      ?" · last success "+item.last_success_seconds_ago+"s ago":" · not yet verified")
+    :"No provider credentials loaded by the API";
+   const stats=document.createElement("div");stats.className="model-stats";
+   stats.textContent=item
+    ?item.successes+" successful · "+item.failures+" failed"+
+     (item.offline_seconds_remaining?" · offline check "+item.offline_seconds_remaining+"s remaining":"")+
+     (item.active?" · selected":"")
+    :"Add provider credentials to the API environment, then restart SovereignOS.";
+   card.append(top,detail,stats);list.append(card);
+  });
+  el("model-activate").disabled=!configured.length;
+  updateCallSupport();await loadSpecialists();
+  const warning=el("model-warnings");
+  if(data.warnings?.length){warning.textContent=data.warnings.join(" ");warning.classList.remove("hidden");}
+  else warning.classList.add("hidden");
+  return data;
+ }catch(error){notice("Could not read model health: "+error.message,"error");throw error;}
+}
 async function loadAgentCouncil(){
  const list=el("agent-council-roster");if(!list||!active)return;
  try{
@@ -339,11 +445,39 @@ async function runSpecialistGroup(){
   const node=document.createElement("section");node.className="specialist-report-section";
   const heading=document.createElement("h3");heading.textContent=headingText;node.append(heading);output.append(node);return node;
  };
- const card=(parent,title,detail,content)=>{
-  const item=document.createElement("article");item.className="specialist-response";
-  const heading=document.createElement("b");heading.textContent=title;item.append(heading);
-  if(detail){const meta=document.createElement("small");meta.textContent=detail;item.append(meta);}
-  const body=document.createElement("p");body.textContent=content||"No content returned.";item.append(body);parent.append(item);
+ const stageTitles={
+  proposals:"Independent specialist proposals",
+  reviews:"Peer reviews and challenges",
+  responses:"Direct agent-to-agent replies",
+  leader_synthesis:"Sovereign Lead · Final synthesis"
+ };
+ const stageSections=new Map(),checkpointCards=new Map();
+ const renderCheckpointFeed=(checkpoints,identities)=>{
+  (checkpoints||[]).forEach(item=>{
+   const stage=item.stage||"other";
+   let parent=stageSections.get(stage);
+   if(!parent){parent=section(stageTitles[stage]||stage.replaceAll("_"," "));stageSections.set(stage,parent);}
+   const key=item.id||stage+":"+String(item.agent_id||"unknown");
+   let view=checkpointCards.get(key);
+   if(!view){
+    const card=document.createElement("article");card.className="specialist-response";
+    const heading=document.createElement("b"),meta=document.createElement("small"),body=document.createElement("p");
+    card.append(heading,meta,body);parent.append(card);
+    view={card,heading,meta,body};checkpointCards.set(key,view);
+   }
+   const identity=identities[item.agent_id]||{};
+   const name=stage==="leader_synthesis"?"Sovereign Lead":identity.name||item.agent_id||"Specialist";
+   const role=stage==="leader_synthesis"?"Leader":identity.role||"Specialist";
+   const state=String(item.status||"pending").replaceAll("_"," ").toUpperCase();
+   view.heading.textContent=name+" · "+role;
+   view.meta.textContent=[stageTitles[stage]||stage,item.provider,item.model,state].filter(Boolean).join(" · ");
+   view.card.dataset.status=item.status||"pending";
+   view.body.textContent=item.status==="completed"
+    ?(item.result||"No content returned.")
+    :item.status==="failed"
+     ?"This stage could not complete. "+(item.last_error||"Resume after checking model health.")
+     :"Working on this stage…";
+  });
  };
  const wait=ms=>new Promise(resolve=>window.setTimeout(resolve,ms));
  const pendingKey="so-collab-pending:"+active;
@@ -358,7 +492,7 @@ async function runSpecialistGroup(){
   const queued=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/orchestrate",{
    method:"POST",
    headers:{"Idempotency-Key":pending.key},
-   body:JSON.stringify({message:mission,conversation_id:conversation,specialist_ids:selected,max_agents:selected.length}),
+   body:JSON.stringify({message:mission,conversation_id:collaborationConversation,specialist_ids:selected,max_agents:selected.length}),
    timeoutMs:20000
   });
   runId=queued.run_id;
@@ -366,13 +500,14 @@ async function runSpecialistGroup(){
   sessionStorage.setItem("so-collab-active:"+active,JSON.stringify({runId,mission,key:pending.key}));
   status.textContent="Mission "+runId.slice(0,8)+" queued. Sovereign is saving each completed stage as it works...";
   const roster=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agents");
-  const names=Object.fromEntries((roster.agents||[]).map(agent=>[agent.id,agent.name]));
+  const identities=Object.fromEntries((roster.agents||[]).map(agent=>[agent.id,agent]));
   let snapshot=null;
   for(let attempt=0;attempt<900;attempt++){
    snapshot=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent-collaboration-runs/"+encodeURIComponent(runId),{timeoutMs:15000});
    const run=snapshot.run;
    status.textContent="Mission "+runId.slice(0,8)+" · "+(run.current_stage||run.status).replaceAll("_"," ")+" · attempt "+(run.attempts||0);
-   if(run.status==="completed")break;
+   renderCheckpointFeed(snapshot.checkpoints||[],identities);
+    if(run.status==="completed")break;
    if(run.status==="cancelled"){
     status.textContent="Mission was cancelled. Its saved checkpoints remain available for review.";
     return;
@@ -389,18 +524,8 @@ async function runSpecialistGroup(){
    status.textContent="The mission is still running. Its run ID is "+runId+". Reopen Agent Collaboration and resume/check this run; do not submit a new mission.";
    return;
   }
-  const checkpoints=snapshot.checkpoints||[];
-  const stageItems=stage=>checkpoints.filter(item=>item.stage===stage&&item.status==="completed");
-  const proposals=section("Specialist proposals");
-  stageItems("proposals").forEach(item=>card(proposals,names[item.agent_id]||item.agent_id,item.provider+" · "+item.model,item.result));
-  const reviews=section("Peer reviews");
-  stageItems("reviews").forEach(item=>card(reviews,(names[item.agent_id]||item.agent_id)+" · Peer review",item.provider+" · "+item.model,item.result));
-  const responses=section("Agent-to-agent responses");
-  stageItems("responses").forEach(item=>card(responses,(names[item.agent_id]||item.agent_id)+" · Direct response",item.provider+" · "+item.model,item.result));
-  const leader=stageItems("leader_synthesis")[0];
-  const report=section("Sovereign Lead · Consolidated report");
-  if(leader)card(report,"Final report","Discussion status: completed",leader.result);
-  conversation=snapshot.run.conversation_id||conversation;
+  renderCheckpointFeed(snapshot.checkpoints||[],identities);
+  collaborationConversation=snapshot.run.conversation_id||collaborationConversation;persistConversationContext("collaboration",collaborationConversation);
   sessionStorage.removeItem(pendingKey);
   notice("The Leader completed the mission. All four stages are persisted as workspace-scoped checkpoints.");loadCollaborationHistory();
  }catch(error){
@@ -872,6 +997,8 @@ async function loadAgentTasks(){
      if(event.event_type==="verification"){
       if(event.method)details.push("Method: "+event.method);
       if(event.evidence_reference)details.push("Evidence: "+event.evidence_reference);
+     }else if(event.event_type==="tool_run"&&event.output_summary){
+      details.push(event.output_summary);
      }else if(event.detail&&event.source!=="task"&&event.source!=="tool_run"&&event.source!=="execution_receipt"){
       details.push(event.detail);
      }
@@ -890,6 +1017,26 @@ async function loadAgentTasks(){
    if(nextStep&&!["blocked","failed","completed","cancelled"].includes(entry.task.status)){
     const run=document.createElement("button");run.type="button";run.className="primary";run.textContent="Queue safe step ↗";
     run.onclick=()=>runAgentStep(entry.task.id,nextStep.id,run);card.append(run);
+
+    const scheduleToggle=document.createElement("button");scheduleToggle.type="button";scheduleToggle.className="secondary";
+    scheduleToggle.textContent="Schedule this step";scheduleToggle.setAttribute("aria-expanded","false");
+    const scheduleForm=document.createElement("form");scheduleForm.className="agent-schedule-form hidden";
+    const scheduleLabel=document.createElement("label");scheduleLabel.textContent="Run at (your local time)";
+    const scheduleTime=document.createElement("input");scheduleTime.type="datetime-local";scheduleTime.required=true;scheduleTime.step="60";
+    const minTime=new Date(Date.now()+2*60*1000);minTime.setSeconds(0,0);
+    const pad=value=>String(value).padStart(2,"0");
+    scheduleTime.min=minTime.getFullYear()+"-"+pad(minTime.getMonth()+1)+"-"+pad(minTime.getDate())+"T"+pad(minTime.getHours())+":"+pad(minTime.getMinutes());
+    scheduleLabel.append(scheduleTime);
+    const zoneLabel=document.createElement("small");zoneLabel.className="muted";
+    const localZone=Intl.DateTimeFormat().resolvedOptions().timeZone||"UTC";
+    zoneLabel.textContent="Timezone: "+localZone+". The saved time is checked against this IANA timezone.";
+    const submit=document.createElement("button");submit.type="submit";submit.className="primary";submit.textContent="Save schedule";
+    const cancel=document.createElement("button");cancel.type="button";cancel.className="secondary";cancel.textContent="Close";
+    cancel.onclick=()=>{scheduleForm.classList.add("hidden");scheduleToggle.setAttribute("aria-expanded","false");};
+    scheduleForm.append(scheduleLabel,zoneLabel,submit,cancel);
+    scheduleToggle.onclick=()=>{const opening=scheduleForm.classList.contains("hidden");scheduleForm.classList.toggle("hidden",!opening);scheduleToggle.setAttribute("aria-expanded",String(opening));if(opening)scheduleTime.focus();};
+    scheduleForm.addEventListener("submit",event=>{event.preventDefault();createScheduledAgentStep(entry.task,nextStep,scheduleTime,localZone,submit);});
+    card.append(scheduleToggle,scheduleForm);
    }
    if(!["completed","cancelled"].includes(entry.task.status)){
     const cancel=document.createElement("button");cancel.type="button";cancel.className="agent-cancel";cancel.textContent="Cancel task";
@@ -918,6 +1065,41 @@ async function loadAgentTasks(){
   }
  }catch(error){list.textContent="Agent task list unavailable: "+error.message;}
  finally{agentTasksLoading=false;}
+}
+function localDateTimeToOffsetIso(value){
+ const date=new Date(value);
+ if(Number.isNaN(date.getTime()))throw Error("Choose a valid local date and time.");
+ const pad=number=>String(number).padStart(2,"0");
+ const localStamp=date.getFullYear()+"-"+pad(date.getMonth()+1)+"-"+pad(date.getDate())+"T"+pad(date.getHours())+":"+pad(date.getMinutes());
+ if(localStamp!==value.slice(0,16)){
+  throw Error("That local time does not exist because of a daylight-saving clock change. Choose another time.");
+ }
+ const offset=-date.getTimezoneOffset(),sign=offset>=0?"+":"-",absolute=Math.abs(offset);
+ return localStamp+sign+pad(Math.floor(absolute/60))+":"+pad(absolute%60);
+}
+async function createScheduledAgentStep(task,step,timeInput,timezoneName,button){
+ if(!active||!task?.id||!step?.id)return;
+ const feedback=el("agent-plan-feedback");
+ setBusy(button,true,"Saving schedule…");
+ try{
+  const runAt=localDateTimeToOffsetIso(timeInput.value);
+  const idempotencyKey=(globalThis.crypto?.randomUUID?.()||("scheduled-agent-step:"+task.id+":"+step.id+":"+Date.now()));
+  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/mission-schedules",{
+   method:"POST",
+   body:JSON.stringify({
+    title:(task.title+": "+step.action).slice(0,240),
+    payload:{kind:"registered_agent_step",problem_id:task.id,step_id:step.id},
+    run_at:runAt,timezone_name:timezoneName,priority:0,max_attempts:1,idempotency_key:idempotencyKey
+   })
+  });
+  const schedule=result.schedule;
+  feedback.textContent="Scheduled "+(schedule.title||"task step")+" for "+schedule.run_at_utc+" ("+schedule.timezone_name+"). The worker rechecks workspace and approval state at dispatch.";
+  notice("Registered task step scheduled.");
+  await Promise.all([loadAgentTasks(),loadWorkspaceBriefing()]);
+ }catch(error){
+  feedback.textContent="Could not schedule this step: "+error.message;
+  notice("Mission schedule was not saved: "+error.message,"error");
+ }finally{setBusy(button,false);}
 }
 async function runAgentStep(taskId,stepId,button){
  const feedback=el("agent-plan-feedback"),output=el("agent-tool-result");
@@ -1026,12 +1208,14 @@ function takeSpeechPhrases(buffer,flush=false){
  if(flush&&rest.trim())phrases.push(rest.trim());
  return {phrases,rest:flush?"":rest};
 }
-async function sendMessage(msg,{voice=false,voiceSession=callSession,images=[],onDelta=null}={}){
+async function sendMessage(msg,{voice=false,voiceSession=callSession,images=[],onDelta=null,environment=voice?"call":"intelligence"}={}){
+  const requestConversation=environment==="call"?callConversation:intelligenceConversation;
+  const rememberConversation=id=>{if(environment==="call")callConversation=id;else intelligenceConversation=id;persistConversationContext(environment,id);};
  if(!active)throw Error("Choose a workspace first.");
  setCoreState("thinking");const requestStarted=performance.now();
  if(images.length){
-  const d=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/chat",{method:"POST",body:JSON.stringify({message:msg,conversation_id:conversation,voice_mode:voice,images})});
-  conversation=d.conversation_id;el("model-badge").textContent=d.provider+" · "+d.model+" · "+(d.runtime==="local"?"LOCAL":"CLOUD");
+  const d=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/chat",{method:"POST",body:JSON.stringify({message:msg,conversation_id:requestConversation,voice_mode:voice,images})});
+  rememberConversation(d.conversation_id);el("model-badge").textContent=d.provider+" · "+d.model+" · "+(d.runtime==="local"?"LOCAL":"CLOUD");
   if(voice){appendTranscript("SOVEREIGN",d.reply);if(callActive&&voiceSession===callSession)speak(d.reply,voiceSession);else setCoreState("idle");}else setCoreState("idle");return d.reply;
  }
  let response;
@@ -1039,7 +1223,7 @@ async function sendMessage(msg,{voice=false,voiceSession=callSession,images=[],o
  if(voice){voiceStreamController=streamController;bargeInMonitoring=false;bargeInTriggered=false;}
  try{response=await fetch(base.replace(/\/$/,"")+"/api/v1/workspaces/"+encodeURIComponent(active)+"/chat/stream",{
   method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token,"Accept":"text/event-stream"},
-  body:JSON.stringify({message:msg,conversation_id:conversation,voice_mode:voice,images:[]}),
+  body:JSON.stringify({message:msg,conversation_id:requestConversation,voice_mode:voice,images:[]}),
   signal:voice?AbortSignal.any([streamController.signal,AbortSignal.timeout(120000)]):AbortSignal.timeout(120000)
  });}catch(error){if(voice&&voiceStreamController===streamController)voiceStreamController=null;if(!(voice&&bargeInTriggered))setCoreState("error");throw error;}
  if(!response.ok){let detail="HTTP "+response.status;try{const data=await response.json();detail=data.detail||detail;}catch(error){}setCoreState("error");throw new Error(detail);}
@@ -1055,7 +1239,7 @@ async function sendMessage(msg,{voice=false,voiceSession=callSession,images=[],o
   if(!frame.trim())return;let eventName="",dataLines=[];
   for(const line of frame.split(/\r?\n/)){if(line.startsWith("event:"))eventName=line.slice(6).trim();else if(line.startsWith("data:"))dataLines.push(line.slice(5).trimStart());}
   if(!dataLines.length)return;let data;try{data=JSON.parse(dataLines.join("\n"));}catch(error){throw new Error("The streaming API sent an invalid event.");}
-  if(eventName==="start")conversation=data.conversation_id;
+  if(eventName==="start")rememberConversation(data.conversation_id);
   else if(eventName==="delta"){
    const delta=String(data.text||"");if(!delta)return;fullReply+=delta;if(onDelta)onDelta(delta,fullReply);
    if(transcriptBody){transcriptBody.textContent=fullReply;el("call-transcript").scrollTop=el("call-transcript").scrollHeight;}
@@ -1071,7 +1255,7 @@ async function sendMessage(msg,{voice=false,voiceSession=callSession,images=[],o
   el("model-badge").textContent=done.provider+" · "+done.model+" · "+(done.runtime==="local"?"LOCAL":"CLOUD");
   el("model-badge").title="First streamed text: "+Math.round(startedAt-requestStarted)+" ms · Model completion: "+modelMs+" ms · Total: "+requestMs+" ms";
   if(done.fallback_used)notice("Sovereign switched its active brain to "+done.provider+" · "+done.model+" because the selected model was unavailable. Your request continued without a paid-provider upgrade.","warning");
-  if(voice){if(speech){const finalSplit=takeSpeechPhrases(speechBuffer,true);finalSplit.phrases.map(speechText).filter(Boolean).forEach(phrase=>speech.enqueue(phrase));speech.finish();}else if(callActive&&voiceSession===callSession)speak(fullReply,voiceSession);else voiceBusy=false;}else setCoreState("idle");
+  if(voice){lastSpokenText=speechText(fullReply);if(el("call-replay"))el("call-replay").disabled=!lastSpokenText;if(speech){const finalSplit=takeSpeechPhrases(speechBuffer,true);finalSplit.phrases.map(speechText).filter(Boolean).forEach(phrase=>speech.enqueue(phrase));speech.finish();}else if(callActive&&voiceSession===callSession)speak(fullReply,voiceSession);else voiceBusy=false;}else setCoreState("idle");
   return fullReply;
  }catch(error){
   if(speech)speech.stop();
@@ -1090,7 +1274,7 @@ async function sendMessage(msg,{voice=false,voiceSession=callSession,images=[],o
   setCoreState("error");throw error;
  }finally{if(voice&&voiceStreamController===streamController)voiceStreamController=null;}
 }
-el("workspace").onchange=async e=>{active=e.target.value;conversation=null;renderWorkspaces();updateCallSupport();try{await Promise.all([conversations(),approvals(),loadAgentTasks(),loadCollaborationHistory(),loadAgentCouncil(),loadSpecialists(),el("view-plugins").classList.contains("hidden")?Promise.resolve():loadPlugins(),el("view-briefing").classList.contains("hidden")?Promise.resolve():loadWorkspaceBriefing()]);}catch(err){notice(err.message,"error");}};
+el("workspace").onchange=async e=>{active=e.target.value;restoreConversationContexts();renderWorkspaces();updateCallSupport();try{await Promise.all([conversations(),approvals(),loadAgentTasks(),loadCollaborationHistory(),loadAgentCouncil(),loadSpecialists(),el("view-plugins").classList.contains("hidden")?Promise.resolve():loadPlugins(),el("view-briefing").classList.contains("hidden")?Promise.resolve():loadWorkspaceBriefing()]);}catch(err){notice(err.message,"error");}};
 el("connect").onclick=()=>{if(base&&token)connect();else view("settings");};
 el("save").onclick=autoConnectLocal;
 function populateVoiceOptions(){const select=el("voice-choice");if(!select||!window.speechSynthesis)return;const current=prefs.voiceName;select.replaceChildren();const automatic=document.createElement("option");automatic.value="";automatic.textContent="Automatic · recommended";select.append(automatic);window.speechSynthesis.getVoices().forEach(v=>{const o=document.createElement("option");o.value=v.name;o.textContent=v.name+" · "+v.lang;select.append(o);});select.value=current;}
@@ -1544,7 +1728,7 @@ async function startBatchRecognition(session){
     if(!calibrating){
      if(rms>threshold)micAboveCount++;
      else{micAboveCount=0;micNoiseFloor=Math.min(0.01,micNoiseFloor*0.96+rms*0.04);}
-     if(micAboveCount>=(bargeInMonitoring?10:3)){
+     if(micAboveCount>=(bargeInMonitoring?18:3)){
       micSpeechStartedAt=now;
       micLastVoiceAt=now;
       if(bargeInMonitoring&&!bargeInTriggered){
@@ -1558,7 +1742,7 @@ async function startBatchRecognition(session){
     }
    }else{
     if(rms>threshold)micLastVoiceAt=now;
-    if(now-micLastVoiceAt>=850||now-micSpeechStartedAt>=18000)finishUtterance();
+    if(now-micLastVoiceAt>=1200||now-micSpeechStartedAt>=18000)finishUtterance();
    }
    if(!micSpeechStartedAt&&now-micCalibrationStartedAt>=12000){
     micDiscard=true;
@@ -1684,8 +1868,20 @@ function endCall(){
 }
 el("call-start").onclick=startCall;el("call-end").onclick=endCall;el("call-interrupt").onclick=interruptCall;
 el("call-replay").onclick=()=>{if(lastSpokenText)speak(lastSpokenText,callSession,true,true);};
+el("run-paint-test").onclick=async()=>{
+ const button=el("run-paint-test"),status=el("paint-test-status");
+ if(!active){notice("Choose a workspace before creating a Paint illustration.","warning");return;}
+ if(!await inAppConfirm({title:"Create and open Paint illustration?",message:"SovereignOS will draw a new sample illustration inside the active workspace's agent folder and open that new BMP in Microsoft Paint. It will not read or change existing personal files.",confirmLabel:"Create and open Paint"}))return;
+ setBusy(button,true,"Drawing canvas…");status.textContent="Drawing a new workspace illustration and locating Microsoft Paint…";
+ try{
+  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/desktop/paint/test",{method:"POST",body:JSON.stringify({})});
+  status.textContent="Created "+result.file_name+" and opened Microsoft Paint. Saved only in the active workspace agent folder.";
+  notice("Paint illustration created and opened.");
+ }catch(error){status.textContent=error.message;notice("Paint integration could not complete: "+error.message,"error");}
+ finally{setBusy(button,false);}
+};
 el("run-libreoffice-test").onclick=async()=>{const button=el("run-libreoffice-test"),status=el("libreoffice-test-status");if(!await inAppConfirm({title:"Create LibreOffice test",message:"SovereignOS will create one new test document in its own agent workspace and ask LibreOffice to open it. It will not inspect or change your existing files.",confirmLabel:"Create and open"}))return;setBusy(button,true,"Creating document…");status.textContent="Creating a local test document and locating LibreOffice…";try{const result=await api("/api/v1/desktop/libreoffice/test",{method:"POST",body:JSON.stringify({})});status.textContent="Opened "+result.file_name+" in LibreOffice. Saved only in the SovereignOS agent workspace.";notice("LibreOffice integration test launched successfully.");}catch(error){status.textContent=error.message;notice("LibreOffice test could not complete: "+error.message,"error");}finally{setBusy(button,false);}};
-el("call-text-form").addEventListener("submit",async event=>{event.preventDefault();const field=el("call-text"),send=el("call-send"),message=field.value.trim();if(!message)return;if(!apiConnected||!active){notice("Connect the API and choose a workspace before messaging Sovereign.","warning");return;}if(!routerData?.providers?.length){notice("No AI model is configured. Add a provider credential to the project's local .env file and restart the API.","warning");return;}field.value="";field.style.height="48px";appendTranscript("YOU",message);send.disabled=true;try{const reply=await sendMessage(message,{voice:callActive});if(!callActive)appendTranscript("SOVEREIGN",reply);}catch(error){appendTranscript("SYSTEM",error.message||"Message could not be sent.");notice(error.message||"Message could not be sent.","error");}finally{send.disabled=false;field.focus();}});
+el("call-text-form").addEventListener("submit",async event=>{event.preventDefault();const field=el("call-text"),send=el("call-send"),message=field.value.trim();if(!message)return;if(!apiConnected||!active){notice("Connect the API and choose a workspace before messaging Sovereign.","warning");return;}if(!routerData?.providers?.length){notice("No AI model is configured. Add a provider credential to the project's local .env file and restart the API.","warning");return;}field.value="";field.style.height="48px";appendTranscript("YOU",message);send.disabled=true;try{const reply=await sendMessage(message,{voice:callActive,environment:"call"});if(!callActive)appendTranscript("SOVEREIGN",reply);}catch(error){appendTranscript("SYSTEM",error.message||"Message could not be sent.");notice(error.message||"Message could not be sent.","error");}finally{send.disabled=false;field.focus();}});
 el("call-text").addEventListener("input",event=>{event.target.style.height="48px";event.target.style.height=Math.min(event.target.scrollHeight,132)+"px";});
 el("call-attach").onclick=()=>{view("chat");window.setTimeout(()=>el("attach-image").click(),0);};
 if("serviceWorker" in navigator)window.addEventListener("load",async()=>{try{if(import.meta.env.DEV){const registrations=await navigator.serviceWorker.getRegistrations();await Promise.all(registrations.map(r=>r.unregister()));if("caches" in window){const keys=await caches.keys();await Promise.all(keys.map(k=>caches.delete(k)));}if(navigator.serviceWorker.controller&&!sessionStorage.getItem("so-dev-worker-cleared")){sessionStorage.setItem("so-dev-worker-cleared","1");window.location.reload();}return;}await navigator.serviceWorker.register(import.meta.env.BASE_URL+"sw.js",{updateViaCache:"none"});}catch(error){console.warn("SovereignOS worker update skipped:",error);}});

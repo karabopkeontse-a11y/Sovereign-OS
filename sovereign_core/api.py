@@ -3,7 +3,7 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 import asyncio, io, json
-import os, secrets, sqlite3, shutil, subprocess, zipfile
+import os, secrets, sqlite3, shutil, subprocess, zipfile, struct, math
 import time
 import logging
 import threading
@@ -434,9 +434,20 @@ class SovereignAPI:
             except GeneratorExit:
                 raise
             except Exception as exc:
-                yield "event: error\ndata: " + json.dumps({
-                    "message": "Model stream failed: " + type(exc).__name__ + ": " + str(exc)
-                }) + "\n\n"
+                if type(exc).__name__ == "ModelRoutingError":
+                    message = (
+                        "Sovereign tried the configured model fallbacks but none could "
+                        "complete this response. Any partial text remains visible. "
+                        "Check Model health or retry after a provider recovers."
+                    )
+                else:
+                    message = (
+                        "Sovereign could not complete the response. Any partial text "
+                        "remains visible. Check the local connection and Model health."
+                    )
+                yield "event: error\\ndata: " + json.dumps({
+                    "message": message
+                }) + "\\n\\n"
 
         return events()
 
@@ -497,6 +508,150 @@ def create_libreoffice_test_document(workspace_root: Path):
     )
     return {"file_name": target.name, "opened": True, "process_id": process.pid,
             "scope": "SovereignOS agent workspace only"}
+
+
+def create_paint_test_image(workspace_root: Path, *, launch: bool = True):
+    """Create a small original BMP illustration in one workspace and optionally open Paint."""
+    root = Path(workspace_root).resolve()
+    target_dir = (root / "paint").resolve()
+    try:
+        target_dir.relative_to(root)
+    except ValueError as exc:
+        raise RuntimeError("The Paint canvas folder resolves outside the active workspace.") from exc
+    target_dir.mkdir(parents=True, exist_ok=True)
+
+    width, height = 800, 500
+    pixels = bytearray(width * height * 3)
+
+    def put(x, y, color):
+        if 0 <= x < width and 0 <= y < height:
+            offset = (y * width + x) * 3
+            pixels[offset:offset + 3] = bytes(color)
+
+    def line(x0, y0, x1, y1, color, thickness=2):
+        dx, dy = abs(x1 - x0), abs(y1 - y0)
+        sx, sy = (1 if x0 < x1 else -1), (1 if y0 < y1 else -1)
+        error = dx - dy
+        while True:
+            radius = max(0, thickness // 2)
+            for oy in range(-radius, radius + 1):
+                for ox in range(-radius, radius + 1):
+                    put(x0 + ox, y0 + oy, color)
+            if x0 == x1 and y0 == y1:
+                break
+            twice = 2 * error
+            if twice > -dy:
+                error -= dy
+                x0 += sx
+            if twice < dx:
+                error += dx
+                y0 += sy
+
+    def circle(cx, cy, radius, color, filled=False, thickness=3):
+        outer = radius * radius
+        inner = max(0, radius - thickness) ** 2
+        for y in range(max(0, cy - radius), min(height, cy + radius + 1)):
+            for x in range(max(0, cx - radius), min(width, cx + radius + 1)):
+                distance = (x - cx) ** 2 + (y - cy) ** 2
+                if distance <= outer and (filled or distance >= inner):
+                    put(x, y, color)
+
+    def triangle(points, color):
+        (x1, y1), (x2, y2), (x3, y3) = points
+        area = (y2 - y3) * (x1 - x3) + (x3 - x2) * (y1 - y3)
+        if not area:
+            return
+        for y in range(max(0, min(y1, y2, y3)), min(height, max(y1, y2, y3) + 1)):
+            for x in range(max(0, min(x1, x2, x3)), min(width, max(x1, x2, x3) + 1)):
+                a = ((y2 - y3) * (x - x3) + (x3 - x2) * (y - y3)) / area
+                b = ((y3 - y1) * (x - x3) + (x1 - x3) * (y - y3)) / area
+                d = 1 - a - b
+                if a >= 0 and b >= 0 and d >= 0:
+                    put(x, y, color)
+
+    # Sky and ground gradients.
+    for y in range(height):
+        for x in range(width):
+            if y < 365:
+                blend = y / 365
+                color = (int(10 + 10 * blend), int(22 + 25 * blend), int(48 + 42 * blend))
+            else:
+                blend = (y - 365) / (height - 365)
+                color = (int(12 + 7 * blend), int(35 + 20 * blend), int(43 + 15 * blend))
+            put(x, y, color)
+
+    # Original geometric sunset, orbital rings and layered mountain silhouettes.
+    circle(590, 150, 54, (244, 190, 94), filled=True)
+    for radius_x, radius_y, color in (
+        (96, 58, (64, 191, 219)),
+        (132, 82, (42, 117, 164)),
+    ):
+        for step in range(720):
+            angle = step * math.tau / 720
+            put(
+                int(590 + math.cos(angle) * radius_x),
+                int(150 + math.sin(angle) * radius_y),
+                color,
+            )
+    triangle([(0, 365), (205, 175), (420, 365)], (27, 82, 112))
+    triangle([(260, 365), (500, 215), (735, 365)], (22, 67, 93))
+    triangle([(520, 365), (690, 245), (800, 365)], (18, 56, 79))
+    line(0, 365, 800, 365, (78, 185, 183), 3)
+    line(110, 420, 390, 420, (54, 148, 167), 2)
+    line(150, 445, 520, 445, (38, 112, 139), 2)
+    circle(590, 150, 6, (250, 226, 170), filled=True)
+
+    row_stride = (width * 3 + 3) & ~3
+    bitmap = bytearray()
+    for y in range(height - 1, -1, -1):
+        row = bytearray()
+        start = y * width * 3
+        for x in range(width):
+            red, green, blue = pixels[start + x * 3:start + x * 3 + 3]
+            row.extend((blue, green, red))
+        row.extend(b"\\x00" * (row_stride - width * 3))
+        bitmap.extend(row)
+    file_size = 14 + 40 + len(bitmap)
+    header = struct.pack("<2sIHHI", b"BM", file_size, 0, 0, 54)
+    dib = struct.pack(
+        "<IiiHHIIiiII", 40, width, height, 1, 24, 0, len(bitmap),
+        2835, 2835, 0, 0,
+    )
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    target = (target_dir / f"sovereignos-paint-canvas-{stamp}.bmp").resolve()
+    try:
+        target.relative_to(root)
+    except ValueError as exc:
+        raise RuntimeError("The Paint canvas path escaped the active workspace.") from exc
+    target.write_bytes(header + dib + bitmap)
+
+    if not launch:
+        return {
+            "file_name": target.name, "opened": False,
+            "scope": "active workspace agent folder only",
+        }
+    if os.name != "nt":
+        raise RuntimeError("Microsoft Paint can only be opened from the Windows desktop runtime.")
+    candidates = [shutil.which("mspaint.exe"), shutil.which("mspaint")]
+    windows_dir = os.getenv("WINDIR", r"C:\\Windows")
+    candidates.append(str(Path(windows_dir) / "System32" / "mspaint.exe"))
+    executable = next(
+        (item for item in candidates if item and Path(item).is_file()), None
+    )
+    if not executable:
+        raise FileNotFoundError(
+            "The illustration was created in the active workspace, but Microsoft Paint "
+            "was not found on this Windows installation."
+        )
+    process = subprocess.Popen(
+        [executable, str(target)],
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL, shell=False, close_fds=False,
+    )
+    return {
+        "file_name": target.name, "opened": True, "process_id": process.pid,
+        "scope": "active workspace agent folder only",
+    }
 
 
 def _schedule_collaboration_run(background_tasks, state, workspace_id, run_id):
@@ -851,6 +1006,23 @@ def create_app(
             raise HTTPException(503, str(exc))
         except Exception as exc:
             raise HTTPException(500, "LibreOffice test failed: " + type(exc).__name__ + ": " + str(exc))
+
+    @app.post("/api/v1/workspaces/{workspace_id}/desktop/paint/test", dependencies=[Depends(authorize)])
+    def paint_test(workspace_id: str):
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        try:
+            root = workspace_root(state.db_path, workspace.id)
+            result = create_paint_test_image(root)
+            return {"status": "opened", **result}
+        except FileNotFoundError as exc:
+            raise HTTPException(503, str(exc))
+        except RuntimeError as exc:
+            raise HTTPException(503, str(exc))
+        except Exception as exc:
+            raise HTTPException(500, "Paint integration test failed: " + type(exc).__name__ + ": " + str(exc))
 
     @app.get("/api/v1/workspaces", dependencies=[Depends(authorize)])
     def list_workspaces():
@@ -1311,10 +1483,12 @@ def create_app(
                 "practical, ordered plan. Return ONLY valid JSON with keys title, description, steps. "
                 "title must be concise. description must restate the goal. steps must contain 2 to 8 "
                 "objects with action, tool_name, arguments and verification_criterion. tool_name may be null. "
-                "The ONLY available tools are workspace.list_files (arguments: {}), workspace.read_file "
+                "The ONLY available tools are workspace.list_files (arguments: {}), workspace.search_files "
+                "(arguments: {\"query\":\"annual\",\"limit\":25}), workspace.read_file "
                 "(arguments: {\"path\":\"relative/path.md\"}), and workspace.create_note "
-                "(arguments: {\"filename\":\"draft.md\",\"content\":\"draft text\"}). Use list_files "
-                "or read_file only inside the selected workspace agent folder. Use create_note only to create "
+                "(arguments: {\"filename\":\"draft.md\",\"content\":\"draft text\"}). Use list_files, "
+                "search_files or read_file only inside the selected workspace agent folder. search_files "
+                "matches filenames only and never reads file contents. Use create_note only to create "
                 "a new Markdown draft in that folder; it requires approval and never overwrites. Set tool_name "
                 "to null when no listed tool fits. Never invent a path, shell command, code, script, network "
                 "request, publishing action, payment, transfer, deletion or physical control. Include "
@@ -1584,14 +1758,84 @@ def create_app(
             raise HTTPException(404, "Workspace not found")
         if workspace is None:
             raise HTTPException(404, "Workspace not found")
-        try:
-            schedule = state.workspaces.tasks.create_mission_schedule(
-                workspace.id, payload.title, payload.payload, payload.run_at,
-                timezone_name=payload.timezone_name, priority=payload.priority,
-                max_attempts=payload.max_attempts,
-                idempotency_key=payload.idempotency_key,
+
+        # Mission schedules are deliberately limited to a persisted registered
+        # agent step. Never accept arbitrary worker payloads from this endpoint.
+        mission_payload = payload.payload
+        if (
+            not isinstance(mission_payload, dict)
+            or set(mission_payload) != {"kind", "problem_id", "step_id"}
+            or mission_payload.get("kind") != "registered_agent_step"
+            or not isinstance(mission_payload.get("problem_id"), str)
+            or not isinstance(mission_payload.get("step_id"), str)
+            or not mission_payload["problem_id"].strip()
+            or not mission_payload["step_id"].strip()
+        ):
+            raise HTTPException(
+                422,
+                "A scheduled mission must reference one persisted registered-agent task step.",
             )
-            return {"schedule": _public_mission_schedule(schedule)}
+
+        tasks = state.workspaces.tasks
+        problem = tasks.get_problem(mission_payload["problem_id"].strip())
+        if not problem or problem.workspace_id != workspace.id:
+            raise HTTPException(404, "Task not found in this workspace")
+        ordered_steps = tasks.list_steps(problem.id)
+        step_index = next(
+            (index for index, item in enumerate(ordered_steps)
+             if item.id == mission_payload["step_id"].strip()),
+            None,
+        )
+        if step_index is None:
+            raise HTTPException(404, "Plan step not found in this task")
+        step = ordered_steps[step_index]
+        if any(item.status != "verified" for item in ordered_steps[:step_index]):
+            raise HTTPException(409, "Earlier plan steps must be verified before this step can be scheduled.")
+        if problem.status in {"blocked", "failed", "completed", "cancelled"}:
+            raise HTTPException(409, "This task is closed to further execution.")
+        if step.permission_level != "read_only":
+            decisions = [
+                event for event in tasks.list_approval_events(workspace.id, problem.id)
+                if event.get("step_id") == step.id
+            ]
+            if step.status != "approved" or not decisions or decisions[-1].get("decision") != "approved":
+                raise HTTPException(403, "This step requires a persisted human approval decision before it can be scheduled.")
+        if step.status not in {"planned", "approved"}:
+            raise HTTPException(409, "Only planned or approved steps can be scheduled.")
+        spec = tasks.get_step_spec(step.id)
+        if not spec or spec.get("tool_name") not in AGENT_TOOLS:
+            raise HTTPException(403, "Only registered workspace-tool steps can be scheduled.")
+        try:
+            validate_tool_input(spec["tool_name"], json.loads(spec["input_json"]))
+        except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+            raise HTTPException(422, "Registered tool input is invalid: " + str(exc)) from exc
+
+        queued_key = "registered-agent-step:" + problem.id + ":" + step.id
+        if tasks.get_mission_job_by_idempotency_key(workspace.id, queued_key):
+            raise HTTPException(409, "This task step is already queued for execution.")
+        schedule_key = "registered-agent-step-schedule:" + problem.id + ":" + step.id
+        try:
+            schedule = tasks.create_mission_schedule(
+                workspace.id,
+                (problem.title + ": " + step.action)[:240],
+                {
+                    "kind": "registered_agent_step",
+                    "problem_id": problem.id,
+                    "step_id": step.id,
+                },
+                payload.run_at,
+                timezone_name=payload.timezone_name,
+                priority=payload.priority,
+                # One persisted step gets one schedule. The stable key prevents
+                # duplicate schedules even when a client retries with a new key.
+                # The durable execution receipt handles recovery without blind retries.
+                max_attempts=1,
+                idempotency_key=schedule_key,
+            )
+            return {
+                "schedule": _public_mission_schedule(schedule),
+                "note": "One registered task step is scheduled. Workspace, approval and tool checks run again when the worker dispatches it.",
+            }
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from exc
 

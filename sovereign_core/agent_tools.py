@@ -13,6 +13,7 @@ MAX_TEXT_BYTES = 1_000_000
 ALLOWED_READ_EXTENSIONS = {".md", ".txt", ".json", ".csv"}
 TOOLS = {
     "workspace.list_files": "read_only",
+    "workspace.search_files": "read_only",
     "workspace.read_file": "read_only",
     "workspace.create_note": "external_effect",
 }
@@ -46,6 +47,16 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
         if arguments:
             raise ValueError("workspace.list_files takes no arguments.")
         return {}
+    if tool_name == "workspace.search_files":
+        if set(arguments) - {"query", "limit"}:
+            raise ValueError("workspace.search_files accepts query and optional limit only.")
+        query = arguments.get("query")
+        limit = arguments.get("limit", 25)
+        if not isinstance(query, str) or len(query.strip()) < 2 or len(query) > 80 or "\x00" in query:
+            raise ValueError("Search query must contain 2 to 80 safe characters.")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 50:
+            raise ValueError("Search result limit must be an integer from 1 to 50.")
+        return {"query": query.strip(), "limit": limit}
     if tool_name == "workspace.read_file":
         if set(arguments) != {"path"} or not isinstance(arguments.get("path"), str):
             raise ValueError("workspace.read_file requires only a relative path.")
@@ -103,6 +114,31 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
             if resolved.suffix.casefold() in ALLOWED_READ_EXTENSIONS:
                 files.append(relative)
         return {"tool": tool_name, "files": sorted(files), "count": len(files)}
+    if tool_name == "workspace.search_files":
+        query = args["query"].casefold()
+        matches = []
+        scanned = 0
+        for item in root.rglob("*"):
+            scanned += 1
+            if scanned > 5000:
+                break
+            if not item.is_file():
+                continue
+            resolved = item.resolve()
+            try:
+                relative = resolved.relative_to(root).as_posix()
+            except ValueError:
+                continue
+            if resolved.suffix.casefold() in ALLOWED_READ_EXTENSIONS and query in item.name.casefold():
+                matches.append(relative)
+        matches = sorted(set(matches))
+        limit = args["limit"]
+        return {
+            "tool": tool_name, "query": args["query"],
+            "matches": matches[:limit], "count": min(len(matches), limit),
+            "truncated": len(matches) > limit or scanned > 5000,
+            "scan_limit_reached": scanned > 5000,
+        }
     if tool_name == "workspace.read_file":
         target = _inside_root(root, args["path"])
         if not target.is_file():
@@ -131,6 +167,16 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
     if tool_name == "workspace.list_files":
         passed = isinstance(result.get("files"), list) and result.get("count") == len(result["files"])
         return passed, "A scoped file listing was returned.", "file-count:" + str(result.get("count", 0))
+    if tool_name == "workspace.search_files":
+        matches = result.get("matches")
+        passed = (
+            isinstance(matches, list)
+            and result.get("count") == len(matches)
+            and len(matches) <= arguments.get("limit", 25)
+            and all(isinstance(path, str) and not Path(path).is_absolute()
+                    and ".." not in Path(path).parts for path in matches)
+        )
+        return passed, "Matching filenames were returned from the active workspace only.", "search-count:" + str(result.get("count", 0))
     if tool_name == "workspace.read_file":
         target = _inside_root(root, arguments["path"])
         passed = target.is_file() and target.stat().st_size == result.get("bytes")

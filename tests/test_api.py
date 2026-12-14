@@ -92,6 +92,23 @@ class FakeToolPlanningRouter(FakeRouter):
         return Reply(), Info(), 0
 
 
+class FakeSearchToolPlanningRouter(FakeRouter):
+    def invoke(self, messages, **kwargs):
+        class Reply:
+            content = ('{"title":"Find workspace documents",'
+                       '"description":"Find matching document names in this workspace only.",'
+                       '"steps":[{"action":"Find annual report filenames",'
+                       '"tool_name":"workspace.search_files",'
+                       '"arguments":{"query":"annual","limit":5},'
+                       '"verification_criterion":"Only matching filenames from the active workspace are returned."},'
+                       '{"action":"Review the matching filenames before opening any document."}]}')
+        class Info:
+            provider = "Test"
+            model = "filename-planner"
+            runtime = "local"
+        return Reply(), Info(), 0
+
+
 class FakeSequencingRouter(FakeRouter):
     def invoke(self, messages, **kwargs):
         class Reply:
@@ -483,6 +500,42 @@ class SovereignAPITests(unittest.TestCase):
         self.assertIn("Created by the approved agent tool", created_file.read_text(encoding="utf-8"))
 
 
+    def test_agent_planner_can_search_filenames_without_reading_file_contents(self):
+        client = TestClient(create_app(Path(self.temp.name)/"filename-search.sqlite3",
+                                       router=FakeSearchToolPlanningRouter(), token="test-secret"))
+        workspaces = client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
+        workspace = next(w for w in workspaces if w["name"] == "SovereignOS")
+        root = Path(self.temp.name) / "agent_workspace" / workspace["id"]
+        (root / "Reports").mkdir(parents=True)
+        (root / "Reports" / "Annual-Report.md").write_text(
+            "sensitive body text must never be returned by filename search", encoding="utf-8"
+        )
+        other = Path(self.temp.name) / "agent_workspace" / next(
+            w["id"] for w in workspaces if w["id"] != workspace["id"]
+        )
+        other.mkdir(parents=True)
+        (other / "Annual-Report-private.md").write_text("private", encoding="utf-8")
+
+        created = client.post(
+            "/api/v1/workspaces/"+workspace["id"]+"/agent/plan",
+            headers=self.headers,
+            json={"goal":"Find annual report filenames in this workspace without reading contents."}
+        )
+        self.assertEqual(created.status_code, 200, created.text)
+        task_id = created.json()["task"]["id"]
+        result = client.post(
+            "/api/v1/workspaces/"+workspace["id"]+"/agent/tasks/"+task_id+"/run-safe",
+            headers=self.headers, json={}
+        )
+        self.assertEqual(result.status_code, 200, result.text)
+        self.assertEqual(result.json()["executed_count"], 1)
+        tool_result = result.json()["results"][0]["tool_result"]
+        self.assertEqual(tool_result["tool"], "workspace.search_files")
+        self.assertEqual(tool_result["matches"], ["Reports/Annual-Report.md"])
+        self.assertNotIn("sensitive body text", repr(tool_result))
+        self.assertNotIn("Annual-Report-private.md", repr(tool_result))
+        self.assertTrue(result.json()["verified"])
+
     def test_run_safe_does_not_skip_unregistered_step_ahead_of_registered_tool(self):
         client = TestClient(create_app(Path(self.temp.name)/"sequence.sqlite3",
                                        router=FakeSequencingRouter(), token="test-secret"))
@@ -677,51 +730,92 @@ class SovereignAPITests(unittest.TestCase):
 
 
     def test_workspace_mission_schedules_are_scoped_idempotent_and_cancellable(self):
-        workspaces = self.client.get(
+        client = TestClient(create_app(
+            Path(self.temp.name)/"scheduled-agent-step.sqlite3",
+            router=FakeToolPlanningRouter(), token="test-secret",
+        ))
+        workspaces = client.get(
             "/api/v1/workspaces", headers=self.headers
         ).json()["workspaces"]
-        workspace_id = workspaces[0]["id"]
-        other_workspace_id = workspaces[1]["id"]
+        workspace_id = next(w["id"] for w in workspaces if w["name"] == "Nikolai Creative Studio")
+        other_workspace_id = next(w["id"] for w in workspaces if w["name"] == "Yard Truths")
+        planned = client.post(
+            f"/api/v1/workspaces/{workspace_id}/agent/plan",
+            headers=self.headers,
+            json={"goal": "Create and verify a local draft in this workspace."},
+        )
+        self.assertEqual(planned.status_code, 200, planned.text)
+        task_id = planned.json()["task"]["id"]
+        step_id = planned.json()["steps"][0]["id"]
+
         payload = {
-            "title": "Prepare tomorrow's briefing",
-            "payload": {"kind": "briefing"},
+            "title": "Schedule the safe workspace file listing",
+            "payload": {
+                "kind": "registered_agent_step",
+                "problem_id": task_id,
+                "step_id": step_id,
+            },
             "run_at": "2035-01-02T09:00:00+00:00",
             "timezone_name": "UTC",
             "priority": 5,
-            "max_attempts": 2,
-            "idempotency_key": "briefing-schedule-001",
+            "max_attempts": 1,
+            "idempotency_key": "registered-step-schedule-001",
         }
-        created = self.client.post(
+        unsafe = dict(payload)
+        unsafe["payload"] = {"kind": "briefing"}
+        rejected = client.post(
+            f"/api/v1/workspaces/{workspace_id}/mission-schedules",
+            headers=self.headers, json=unsafe,
+        )
+        self.assertEqual(rejected.status_code, 422)
+
+        unapproved = dict(payload)
+        unapproved["payload"] = {
+            "kind": "registered_agent_step",
+            "problem_id": task_id,
+            "step_id": planned.json()["steps"][1]["id"],
+        }
+        out_of_order = client.post(
+            f"/api/v1/workspaces/{workspace_id}/mission-schedules",
+            headers=self.headers, json=unapproved,
+        )
+        self.assertEqual(out_of_order.status_code, 409)
+        self.assertIn("Earlier plan steps must be verified", out_of_order.json()["detail"])
+
+        created = client.post(
             f"/api/v1/workspaces/{workspace_id}/mission-schedules",
             headers=self.headers, json=payload,
         )
-        self.assertEqual(created.status_code, 201)
+        self.assertEqual(created.status_code, 201, created.text)
         schedule = created.json()["schedule"]
         self.assertEqual(schedule["status"], "scheduled")
+        self.assertEqual(schedule["max_attempts"], 1)
         self.assertNotIn("payload_json", schedule)
         schedule_id = schedule["id"]
 
-        replay = self.client.post(
+        replay_payload = dict(payload)
+        replay_payload["idempotency_key"] = "different-client-retry-key"
+        replay = client.post(
             f"/api/v1/workspaces/{workspace_id}/mission-schedules",
-            headers=self.headers, json=payload,
+            headers=self.headers, json=replay_payload,
         )
         self.assertEqual(replay.status_code, 201)
         self.assertEqual(replay.json()["schedule"]["id"], schedule_id)
 
-        listing = self.client.get(
+        listing = client.get(
             f"/api/v1/workspaces/{workspace_id}/mission-schedules",
             headers=self.headers,
         )
         self.assertEqual(listing.status_code, 200)
         self.assertEqual([item["id"] for item in listing.json()["schedules"]], [schedule_id])
 
-        foreign = self.client.get(
+        foreign = client.get(
             f"/api/v1/workspaces/{other_workspace_id}/mission-schedules/{schedule_id}",
             headers=self.headers,
         )
         self.assertEqual(foreign.status_code, 404)
 
-        detail = self.client.get(
+        detail = client.get(
             f"/api/v1/workspaces/{workspace_id}/mission-schedules/{schedule_id}",
             headers=self.headers,
         )
@@ -729,19 +823,19 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(detail.json()["events"][0]["event_type"], "created")
         self.assertNotIn("detail", repr(detail.json()["events"]))
 
-        cancelled = self.client.post(
+        cancelled = client.post(
             f"/api/v1/workspaces/{workspace_id}/mission-schedules/{schedule_id}/cancel",
             headers=self.headers,
         )
         self.assertEqual(cancelled.status_code, 200)
         self.assertEqual(cancelled.json()["schedule"]["status"], "cancelled")
-        repeated_cancel = self.client.post(
+        repeated_cancel = client.post(
             f"/api/v1/workspaces/{workspace_id}/mission-schedules/{schedule_id}/cancel",
             headers=self.headers,
         )
         self.assertEqual(repeated_cancel.status_code, 409)
 
-    def test_workspace_mission_schedule_rejects_naive_time_and_requires_auth(self):
+    def test_workspace_mission_schedule_requires_registered_step_and_auth(self):
         workspaces = self.client.get(
             "/api/v1/workspaces", headers=self.headers
         ).json()["workspaces"]
@@ -757,7 +851,8 @@ class SovereignAPITests(unittest.TestCase):
                 "timezone_name": "UTC",
             },
         )
-        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("persisted registered-agent task step", response.json()["detail"])
 
 if __name__ == "__main__":
     unittest.main()

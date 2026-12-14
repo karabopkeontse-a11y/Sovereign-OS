@@ -148,6 +148,58 @@ class MissionWorkerSupervisorTests(unittest.TestCase):
         self.assertIsNone(saved["heartbeat_at"])
         self.assertEqual(saved["status"], "completed")
 
+    def test_expired_lease_cannot_be_renewed_by_old_worker(self):
+        job = self.store.create_mission_job(
+            self.workspace.id, "Expired heartbeat", {}, max_attempts=3
+        )
+        self.store.claim_mission_job(
+            self.workspace.id, "worker-expired", lease_seconds=10
+        )
+        expired_at = (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()
+        with self.store._connection() as db:
+            db.execute(
+                "UPDATE mission_jobs SET lease_expires_at=? WHERE id=?",
+                (expired_at, job["id"]),
+            )
+
+        with self.assertRaisesRegex(ValueError, "lease is not owned"):
+            self.store.heartbeat_mission_job(
+                self.workspace.id, job["id"], "worker-expired", lease_seconds=10
+            )
+
+        saved = self.store.get_mission_job(self.workspace.id, job["id"])
+        self.assertEqual(saved["status"], "running")
+        self.assertEqual(saved["lease_expires_at"], expired_at)
+
+    def test_expired_lease_owner_cannot_write_terminal_result(self):
+        job = self.store.create_mission_job(
+            self.workspace.id, "Expired completion", {}, max_attempts=3
+        )
+        self.store.claim_mission_job(
+            self.workspace.id, "worker-expired", lease_seconds=10
+        )
+        expired_at = (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()
+        with self.store._connection() as db:
+            db.execute(
+                "UPDATE mission_jobs SET lease_expires_at=? WHERE id=?",
+                (expired_at, job["id"]),
+            )
+
+        with self.assertRaisesRegex(ValueError, "lease has expired"):
+            self.store.set_mission_job_status(
+                self.workspace.id, job["id"], "completed",
+                worker_id="worker-expired", result={"stale": True},
+            )
+
+        saved = self.store.get_mission_job(self.workspace.id, job["id"])
+        self.assertEqual(saved["status"], "running")
+        self.assertEqual(saved["result"], {})
+        self.assertNotIn(
+            "completed",
+            [event["event_type"] for event in
+             self.store.list_mission_job_events(self.workspace.id, job["id"])],
+        )
+
     def test_heartbeat_failure_prevents_stale_worker_completion(self):
         job = self.store.create_mission_job(
             self.workspace.id, "Lease lost task", {}, max_attempts=2

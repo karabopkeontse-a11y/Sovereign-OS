@@ -21,6 +21,12 @@ class WorkspaceServiceTests(unittest.TestCase):
         self.assertTrue({"General", "Nikolai Creative Studio", "Yard Truths",
                          "SmartFlow BW", "SovereignOS"}.issubset({w.name for w in second}))
 
+    def test_existing_custom_workspace_set_is_not_repopulated_with_defaults(self):
+        custom = self.service.create_workspace("My Workspace", "User-created workspace")
+        result = self.service.ensure_default_workspaces()
+        self.assertEqual([item.id for item in result], [custom.id])
+        self.assertEqual([item.name for item in result], ["My Workspace"])
+
     def test_create_workspace_is_case_insensitive_and_idempotent(self):
         one = self.service.create_workspace("Project X", "First purpose")
         two = self.service.create_workspace("project x", "Ignored duplicate purpose")

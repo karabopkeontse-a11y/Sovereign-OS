@@ -106,6 +106,18 @@ test("Morning Intelligence lists and safely cancels pending mission schedules",a
  assert.match(js,/This cancels the pending schedule in the active workspace/);
 });
 
+test("Agent Collaboration can schedule an eligible registered task step in local time",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(js,/Schedule this step/);
+ assert.match(js,/scheduleTime\.type="datetime-local"/);
+ assert.match(js,/Intl\.DateTimeFormat\(\)\.resolvedOptions\(\)\.timeZone/);
+ assert.match(js,/function localDateTimeToOffsetIso/);
+ assert.match(js,/async function createScheduledAgentStep/);
+ assert.match(js,/kind:"registered_agent_step",problem_id:task\.id,step_id:step\.id/);
+ assert.match(js,/max_attempts:1/);
+ assert.match(js,/run_at:runAt,timezone_name:timezoneName,priority:0,max_attempts:1/);
+});
+
 test("Agent Collaboration restores saved Leader reports from workspace history",async()=>{
  const html=await readFile(new URL("index.html",root),"utf8");
  const js=await readFile(new URL("src/main.js",root),"utf8");
@@ -148,4 +160,10 @@ test("closed approval decisions explain that no action ran and refresh the list"
  assert.match(js,/This approval is no longer active because its task has closed/);
  assert.match(js,/No action was executed/);
  assert.match(js,/Promise\.allSettled\(\[approvals\(\),loadAgentTasks\(\)\]\)/);
+});
+
+test("Agent Collaboration shows bounded filename-search results in task activity",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(js,/event\.event_type==="tool_run"&&event\.output_summary/);
+ assert.match(js,/details\.push\(event\.output_summary\)/);
 });

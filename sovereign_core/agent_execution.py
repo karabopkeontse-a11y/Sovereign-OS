@@ -57,12 +57,25 @@ def execute_registered_step(
     selected = None
     spec = None
     if step_id:
-        selected = next((item for item in steps if item.id == step_id), None)
-        if selected is None:
+        selected_index = next(
+            (index for index, item in enumerate(steps) if item.id == step_id),
+            None,
+        )
+        if selected_index is None:
             raise AgentStepExecutionError(404, "Plan step not found in this task")
+        selected = steps[selected_index]
+        if any(item.status != "verified" for item in steps[:selected_index]):
+            raise AgentStepExecutionError(
+                409, "Earlier plan steps must be verified before this step can execute."
+            )
         spec = store.get_step_spec(selected.id)
     else:
+        # The first unverified plan step is the only eligible candidate. A
+        # missing tool, pending approval, or failed state is a hard boundary:
+        # never skip forward to a later step.
         for candidate in steps:
+            if candidate.status == "verified":
+                continue
             candidate_spec = store.get_step_spec(candidate.id)
             candidate_receipt = (
                 store.get_step_execution_receipt(workspace.id, candidate.id)
@@ -74,7 +87,7 @@ def execute_registered_step(
             }
             if candidate_spec and (ready or recoverable):
                 selected, spec = candidate, candidate_spec
-                break
+            break
 
     if selected is None or spec is None:
         raise AgentStepExecutionError(
@@ -191,11 +204,21 @@ def execute_registered_step(
                 "tool_result": saved_result, "verified": True, "duration_ms": 0,
                 "task_status": store.get_problem(problem.id).status, "reconciled": True,
             }
-        elif spec["tool_name"] not in {"workspace.list_files", "workspace.read_file"}:
+        elif spec["tool_name"] not in {"workspace.list_files", "workspace.search_files", "workspace.read_file"}:
             raise AgentStepExecutionError(409, "This execution receipt requires manual reconciliation; the tool will not be repeated.")
 
     if problem.status in {"blocked", "failed", "completed", "cancelled"} and not receipt:
         raise AgentStepExecutionError(409, "This task is not in an executable state.")
+
+    if selected.permission_level != "read_only":
+        decisions = [
+            event for event in store.list_approval_events(workspace.id, problem.id)
+            if event.get("step_id") == selected.id
+        ]
+        if not decisions or decisions[-1].get("decision") != "approved":
+            raise AgentStepExecutionError(
+                403, "This tool step requires explicit approval with a persisted approval decision before execution."
+            )
 
     if receipt is None:
         if (
@@ -242,6 +265,12 @@ def execute_registered_step(
         output_summary = (
             f"Listed {result.get('count')} workspace files"
             if spec["tool_name"] == "workspace.list_files"
+            else (
+                "Found " + str(result.get("count", 0)) + " matching filenames: "
+                + ", ".join(result.get("matches", [])[:8])
+                + (" (more results omitted)" if result.get("truncated") else "")
+            )
+            if spec["tool_name"] == "workspace.search_files"
             else f"Read {result.get('path')} ({result.get('bytes')} bytes)"
             if spec["tool_name"] == "workspace.read_file"
             else f"Created {result.get('path')} ({result.get('bytes')} bytes)"

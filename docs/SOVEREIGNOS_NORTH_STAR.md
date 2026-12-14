@@ -171,3 +171,37 @@ A feature is not complete merely because it appears in the UI. It must:
 - avoid silent paid usage and unapproved consequential actions.
 
 **North-star test:** the user can assign SovereignOS a legitimate, well-scoped mission in the evening, allow it to work within configured permissions and resource limits, leave the computer unattended, and receive an accurate morning report with completed artifacts, evidence, exceptions, and next steps.
+
+
+## 9. Product direction update — 2026-12-14 (Mission Control #40)
+
+The user reaffirmed the competitive ambition: **"They play catch-up while we cash out."** This is a product-quality mandate, not permission to exaggerate readiness. SovereignOS must earn differentiation through dependable execution, user empowerment, local-first control, model independence and sustainable economics.
+
+Mission Control issue: https://github.com/karabopkeontse-a11y/Sovereign-OS/issues/40
+
+### New non-negotiable experience requirements
+
+- Intelligence and Call Your Agent are separate environments with separate conversation histories and interaction state. Switching models must never switch, erase or fragment the canonical conversation.
+- Conversation history, user intent, artifacts and task context are provider-neutral. Model routing changes the inference engine, not the identity or memory of the conversation.
+- Startup model health is candid and capability-aware: ready, degraded, offline, cooling down, quota-limited or unavailable. Automatic fallback should preserve context and explain a brain switch without exposing raw provider errors.
+- Voice interruption is voice-activity-driven. Keyboard and incidental UI events must never cut narration. Turn-end detection must avoid answering before the user finishes; replay must actually play or regenerate the exact saved answer.
+- Speech recognition quality must be evaluated with consented, representative speech samples, including Botswana/Southern African English, Setswana-influenced English and Mandarin-accented English. Do not assume accent quality; measure it and let users correct transcripts.
+- Chat is an editable artifact surface: complete outputs, copy/edit/share/export, expandable long responses, high-quality code and table rendering, and safe previews for links, images, apps and video.
+- Agent Collaboration must display attributable, distinct agent-to-agent discussion with clear identities, roles, turn order and live state. A normal assistant answer is not a substitute for group chat.
+- Approved missions must enter execution and expose observable progress, receipts and artifacts. Provider failures trigger bounded, context-preserving fallback/replanning; if blocked, show the exact blocker and safe alternatives.
+- Workspace context must remain visible. Permissioned local tools should support file CRUD, application discovery/launch and controlled UI operations, beginning with reversible file operations and LibreOffice/Paint workflows. Destructive and consequential actions remain explicitly approved and auditable.
+- Workspace defaults are seed data for a fresh database only. Once a user has a workspace set, startup must never recreate missing defaults or placeholders; workspace create/rename/archive/delete lifecycle remains user-controlled and auditable.
+- Complex tasks should deliver a useful first draft from known context, then offer low-friction interactive refinement. The product should teach and empower users, not create unnecessary dependence or ask repetitive questions.
+- Expand local/open model and plugin choices based on measured quality, context capacity, hardware fit, reliability, latency, resource use and sustainability. Preserve Qwen as a supported and tested option; never silently use paid services.
+
+### Updated delivery sequence
+
+1. Provider-neutral conversation persistence, context reconstruction, model health and resilient fallback.
+2. Voice interruption, end-of-turn detection, replay and accent-aware evaluation.
+3. Separate Intelligence and Call Your Agent environments; visible workspaces; editable and richly rendered chat artifacts.
+4. Genuine live Agent Council discussion and reliable planner/mission execution.
+5. Permissioned local file CRUD, application launch and real LibreOffice/Paint artifact workflows.
+6. Open/local model benchmarking, expanded plugin catalog and sustainable resource-aware routing.
+7. Consolidated Windows desktop acceptance, restart/recovery drills, workspace isolation and security validation.
+
+Each slice requires user-visible end-to-end evidence. CI is necessary but not sufficient for desktop capabilities. Keep the existing architecture, plugin lifecycle, workspace isolation and 200+ meaningful verified-capability target intact.

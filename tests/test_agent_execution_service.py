@@ -44,6 +44,55 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
         self.assertEqual(result["tool_result"]["tool"], "workspace.list_files")
         self.assertEqual(self.store.get_problem(problem.id).status, "completed")
 
+    def test_filename_search_summary_is_persisted_without_file_contents(self):
+        root = Path(self.temp.name) / "agent_workspace" / self.workspace.id
+        (root / "Reports").mkdir(parents=True)
+        (root / "Reports" / "Annual-Report.md").write_text(
+            "private report body must not enter activity summaries", encoding="utf-8"
+        )
+        problem, step = self.create_task(
+            tool="workspace.search_files",
+            arguments={"query": "annual", "limit": 10},
+        )
+        result = execute_registered_step(
+            self.store, self.db_path, self.workspace.id, problem.id, step.id
+        )
+        self.assertTrue(result["verified"])
+        self.assertEqual(result["tool_result"]["matches"], ["Reports/Annual-Report.md"])
+        activity = self.store.list_task_activity(self.workspace.id, problem.id)
+        tool_event = next(item for item in activity if item["event_type"] == "tool_run")
+        self.assertIn("Reports/Annual-Report.md", tool_event["output_summary"])
+        self.assertNotIn("private report body", tool_event["output_summary"])
+
+    def test_interrupted_filename_search_recovers_without_duplicate_side_effect(self):
+        root = Path(self.temp.name) / "agent_workspace" / self.workspace.id
+        root.mkdir(parents=True)
+        (root / "Annual-Report.md").write_text("private body", encoding="utf-8")
+        problem, step = self.create_task(
+            tool="workspace.search_files",
+            arguments={"query": "annual", "limit": 5},
+        )
+        with patch(
+            "sovereign_core.agent_execution.execute_workspace_tool",
+            side_effect=SystemExit("simulated interruption before read-only search"),
+        ):
+            with self.assertRaises(SystemExit):
+                execute_registered_step(
+                    self.store, self.db_path, self.workspace.id, problem.id, step.id
+                )
+        receipt = self.store.get_step_execution_receipt(self.workspace.id, step.id)
+        self.assertEqual(receipt["status"], "executing")
+        recovered = execute_registered_step(
+            self.store, self.db_path, self.workspace.id, problem.id, step.id,
+            recover_interrupted=True,
+        )
+        self.assertTrue(recovered["verified"])
+        self.assertEqual(recovered["tool_result"]["matches"], ["Annual-Report.md"])
+        self.assertEqual(
+            self.store.get_step_execution_receipt(self.workspace.id, step.id)["status"],
+            "verified",
+        )
+
     def test_cross_workspace_task_reference_is_rejected(self):
         problem, step = self.create_task(self.workspace)
         with self.assertRaises(AgentStepExecutionError) as caught:
@@ -52,6 +101,55 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
             )
         self.assertEqual(caught.exception.status_code, 404)
         self.assertEqual(self.store.get_step(step.id).status, "planned")
+
+    def test_direct_step_execution_cannot_skip_unverified_predecessor(self):
+        problem, first = self.create_task()
+        second = self.store.add_plan_step(
+            problem.id, 2, "Read a report after listing files", "read_only"
+        )
+        self.store.add_step_spec(
+            second.id, "workspace.list_files", json.dumps({}),
+            "The scoped workspace file listing is returned.",
+        )
+
+        with self.assertRaises(AgentStepExecutionError) as caught:
+            execute_registered_step(
+                self.store, self.db_path, self.workspace.id, problem.id, second.id
+            )
+
+        self.assertEqual(caught.exception.status_code, 409)
+        self.assertIn("Earlier plan steps must be verified", caught.exception.detail)
+        self.assertEqual(self.store.get_step(first.id).status, "planned")
+        self.assertEqual(self.store.get_step(second.id).status, "planned")
+        self.assertIsNone(
+            self.store.get_step_execution_receipt(self.workspace.id, second.id)
+        )
+
+    def test_execute_next_does_not_skip_a_first_step_without_a_registered_tool(self):
+        problem = self.store.create_problem(
+            self.workspace.id, "Ordered task", "The first step needs user input."
+        )
+        self.store.set_problem_status(problem.id, "diagnosing")
+        self.store.set_problem_status(problem.id, "planned")
+        first = self.store.add_plan_step(
+            problem.id, 1, "Clarify the goal before using tools", "read_only"
+        )
+        second = self.store.add_plan_step(
+            problem.id, 2, "List workspace files", "read_only"
+        )
+        self.store.add_step_spec(
+            second.id, "workspace.list_files", json.dumps({}),
+            "The scoped workspace file listing is returned.",
+        )
+
+        with self.assertRaises(AgentStepExecutionError) as caught:
+            execute_registered_step(
+                self.store, self.db_path, self.workspace.id, problem.id
+            )
+
+        self.assertEqual(caught.exception.status_code, 409)
+        self.assertEqual(self.store.get_step(first.id).status, "planned")
+        self.assertEqual(self.store.get_step(second.id).status, "planned")
 
     def test_non_read_only_step_cannot_run_without_persisted_approval(self):
         problem, step = self.create_task(
@@ -66,6 +164,27 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
         self.assertEqual(caught.exception.status_code, 403)
         target = Path(self.temp.name) / "agent_workspace" / self.workspace.id / "approved.md"
         self.assertFalse(target.exists())
+
+    def test_approved_status_without_persisted_decision_cannot_execute(self):
+        problem, step = self.create_task(
+            tool="workspace.create_note",
+            arguments={"filename": "orphan-approval.md", "content": "Must not run"},
+            permission="external_effect",
+        )
+        self.store.update_step_status(step.id, "approved")
+        target = Path(self.temp.name) / "agent_workspace" / self.workspace.id / "orphan-approval.md"
+
+        with self.assertRaises(AgentStepExecutionError) as caught:
+            execute_registered_step(
+                self.store, self.db_path, self.workspace.id, problem.id, step.id
+            )
+
+        self.assertEqual(caught.exception.status_code, 403)
+        self.assertIn("persisted approval decision", caught.exception.detail)
+        self.assertFalse(target.exists())
+        self.assertIsNone(
+            self.store.get_step_execution_receipt(self.workspace.id, step.id)
+        )
 
     def test_approved_note_is_created_and_readback_verified(self):
         problem, step = self.create_task(

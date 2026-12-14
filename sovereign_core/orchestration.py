@@ -162,22 +162,44 @@ def resume_collaboration(
                 # that as an unusable completion and try one other configured
                 # candidate before persisting a failed checkpoint.
                 candidates = getattr(router, "candidates", [])
-                if len(candidates) > 1:
-                    fallback_index = (int(selected_index) + 1) % len(candidates)
-                    response, fallback_info, _ = router.invoke(
-                        [SystemMessage(content=system), HumanMessage(content=prompt)],
-                        start_index=fallback_index,
-                        candidate_indices=[fallback_index],
-                    )
-                    fallback_reply = _content(response).strip()
-                    if fallback_reply:
-                        reply, info = fallback_reply, fallback_info
+                fallback_failures = []
+                if candidates:
+                    origin_index = int(selected_index)
+                    # Try every remaining configured candidate once, in router
+                    # order, while preserving this exact stage prompt and context.
+                    for offset in range(1, len(candidates)):
+                        fallback_index = (origin_index + offset) % len(candidates)
+                        try:
+                            fallback_response, fallback_info, _ = router.invoke(
+                                [SystemMessage(content=system), HumanMessage(content=prompt)],
+                                start_index=fallback_index,
+                                candidate_indices=[fallback_index],
+                            )
+                            fallback_reply = _content(fallback_response).strip()
+                        except Exception as fallback_error:
+                            fallback_failures.append(
+                                f"{fallback_index}: {type(fallback_error).__name__}"
+                            )
+                            continue
+                        if fallback_reply:
+                            reply, info = fallback_reply, fallback_info
+                            break
+                        fallback_failures.append(
+                            f"{fallback_index}: empty response from "
+                            f"{fallback_info.provider}/{fallback_info.model}"
+                        )
                 if not reply:
+                    attempted = (
+                        " Fallback attempts: " + ", ".join(fallback_failures) + "."
+                        if fallback_failures else ""
+                    )
                     raise RuntimeError(
                         f"Model returned an empty response for collaboration stage "
-                        f"'{stage}' (provider {info.provider}, model {info.model}). "
-                        "No checkpoint was completed. Check model output limits or "
-                        "provider health before resuming this stage."
+                        f"'{stage}' (provider {info.provider}, model {info.model})."
+                        + attempted
+                        + " No checkpoint was completed. All configured candidates "
+                        "were tried for this stage; check provider health or resume "
+                        "after changing the available model set."
                     )
             store.complete_agent_collaboration_checkpoint(
                 workspace_id, checkpoint["id"], reply, speaker_type,

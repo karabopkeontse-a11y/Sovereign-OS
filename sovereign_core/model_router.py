@@ -13,6 +13,7 @@ import os
 import re
 import time
 import random
+from urllib.parse import urlparse
 from email.utils import parsedate_to_datetime
 
 
@@ -187,6 +188,10 @@ class ModelRouter:
         self._candidate_cooldowns: dict[str, tuple[float, str]] = {}
         self._provider_failures: dict[str, int] = {}
         self._provider_successes: dict[str, int] = {}
+        self._candidate_successes: dict[str, int] = {}
+        self._candidate_failures: dict[str, int] = {}
+        self._candidate_last_success_at: dict[str, float] = {}
+        self._provider_offline_until: dict[str, tuple[float, str]] = {}
         self.candidates = self._build_candidates()
         self.active_index = 0
 
@@ -255,10 +260,32 @@ class ModelRouter:
                 ModelCandidate(ModelInfo(provider, model, runtime), client)
             )
 
+    def _add_local_endpoint(self, groups, group: str, provider: str,
+                            model_key: str, base_url_key: str, default_base: str):
+        model = self.env.get(model_key, "").strip()
+        if not model:
+            return
+        base_url = self.env.get(base_url_key, default_base).strip()
+        try:
+            host = urlparse(base_url).hostname
+        except ValueError:
+            host = None
+        if host not in {"localhost", "127.0.0.1", "::1"}:
+            self.configuration_warnings.append(
+                f"{provider} was not registered as local because its endpoint is not loopback. "
+                "Remote endpoints must use an explicitly consented cloud provider."
+            )
+            return
+        client = self._openai_compatible(provider, "local", model, base_url, "local")
+        if client is not None:
+            groups[group].append(
+                ModelCandidate(ModelInfo(provider, model, "local"), client)
+            )
+
     def _build_candidates(self) -> list[ModelCandidate]:
         groups = {name: [] for name in (
             "groq", "openrouter", "cloudflare", "zai", "sambanova",
-            "nvidia", "ollama", "mistral"
+            "nvidia", "ollama", "llamacpp", "localai", "vllm", "mistral"
         )}
         groq_key = self.env.get("GROQ_API_KEY", "").strip()
         if groq_key:
@@ -350,9 +377,25 @@ class ModelRouter:
             if client is not None:
                 groups["ollama"].append(ModelCandidate(ModelInfo("Ollama", ollama_model, "local"), client))
 
+        # Optional open-source local inference servers. No runtime is installed
+        # or started automatically; only explicitly configured loopback endpoints
+        # are treated as local and eligible for offline routing.
+        self._add_local_endpoint(
+            groups, "llamacpp", "llama.cpp", "LLAMACPP_MODEL",
+            "LLAMACPP_BASE_URL", "http://127.0.0.1:8080/v1",
+        )
+        self._add_local_endpoint(
+            groups, "localai", "LocalAI", "LOCALAI_MODEL",
+            "LOCALAI_BASE_URL", "http://127.0.0.1:8081/v1",
+        )
+        self._add_local_endpoint(
+            groups, "vllm", "vLLM", "VLLM_MODEL",
+            "VLLM_BASE_URL", "http://127.0.0.1:8000/v1",
+        )
+
         order = [part.strip().casefold() for part in self.env.get(
             "SOVEREIGN_MODEL_ORDER",
-            "groq,openrouter,cloudflare,zai,sambanova,nvidia,ollama"
+            "ollama,llamacpp,localai,vllm,groq,openrouter,cloudflare,zai,sambanova,nvidia"
         ).split(",") if part.strip()]
         result = []
         for provider in order:
@@ -391,9 +434,20 @@ class ModelRouter:
         status = _status_code(exc)
         duration = self._cooldown_duration(exc)
         self._provider_failures[provider] = self._provider_failures.get(provider, 0) + 1
+        candidate_key = self._cooldown_key(candidate)
+        self._candidate_failures[candidate_key] = self._candidate_failures.get(candidate_key, 0) + 1
         # A bad model ID/tool capability should not disable other models at the
         # same provider; account/auth/quota/network failures should.
         message = str(exc).casefold()
+        if any(marker in message for marker in (
+            "connection refused", "connection reset", "connection aborted",
+            "network is unreachable", "failed to establish a new connection",
+            "temporary failure in name resolution", "name or service not known",
+            "no route to host", "nodename nor servname provided",
+        )):
+            self._provider_offline_until[provider] = (
+                self._clock() + 60.0, "last connection attempt could not reach the provider"
+            )
         candidate_fault = (
             status == 404 or "model not found" in message
             or "unknown model" in message or "unsupported tool" in message
@@ -467,27 +521,50 @@ class ModelRouter:
         return True, ""
 
     def health_snapshot(self) -> list[dict]:
-        """Return safe, credential-free health details for a UI or diagnostics panel."""
+        """Return credential-free, candidate-specific readiness and connectivity."""
         rows = []
         now = self._clock()
-        for candidate in self.candidates:
+        for index, candidate in enumerate(self.candidates):
             provider = candidate.info.provider
+            provider_key = provider.casefold()
+            candidate_key = self._cooldown_key(candidate)
             eligible, reason = self._eligible(candidate)
+            offline = (
+                provider_key in self._provider_offline_until
+                and self._provider_offline_until[provider_key][0] > now
+            )
+            last_success = self._candidate_last_success_at.get(candidate_key)
+            if offline:
+                status = "offline"
+            elif not eligible:
+                status = "cooldown"
+            elif last_success is not None and now - last_success <= 300.0:
+                status = "ready"
+            else:
+                status = "connected"
             rows.append({
                 "provider": provider, "model": candidate.info.model,
-                "runtime": candidate.info.runtime,
-                "status": ("cooldown" if not eligible else ("ready" if self._provider_successes.get(provider.casefold(), 0) else "connected")),
-                "active": self.candidates.index(candidate) == self.active_index,
+                "runtime": candidate.info.runtime, "status": status,
+                "active": index == self.active_index,
                 "cooldown_reason": reason,
-                "failures": self._provider_failures.get(provider.casefold(), 0),
-                "successes": self._provider_successes.get(provider.casefold(), 0),
+                "last_success_seconds_ago": (
+                    max(0, int(now - last_success)) if last_success is not None else None
+                ),
+                "offline_seconds_remaining": (
+                    max(0, int(self._provider_offline_until[provider_key][0] - now))
+                    if offline else None
+                ),
+                "failures": self._candidate_failures.get(candidate_key, 0),
+                "successes": self._candidate_successes.get(candidate_key, 0),
+                "provider_failures": self._provider_failures.get(provider_key, 0),
+                "provider_successes": self._provider_successes.get(provider_key, 0),
             })
         return rows
 
     def stream(self, messages, max_tokens: int | None = None,
                start_index: int | None = None,
                candidate_indices: list[int] | None = None):
-        """Yield stream chunks; retry only before the first visible chunk."""
+        """Stream with context-preserving fallback, including after partial output."""
         if start_index is None:
             start_index = self.active_index
         failures: list[str] = []
@@ -506,6 +583,7 @@ class ModelRouter:
             if not order:
                 raise ModelRoutingError("No permitted model candidate is available for this request.")
         deadline = self._clock() + self.total_deadline_seconds
+        assembled_text = ""
         for index in order:
             if self._clock() >= deadline:
                 break
@@ -514,7 +592,28 @@ class ModelRouter:
             if not eligible:
                 failures.append(f"{candidate.info.label}: skipped: {reason}")
                 continue
-            emitted = False
+            request_messages = messages
+            if assembled_text:
+                # Continue from the exact text already shown to the user. The
+                # next provider must not restart or discard the partial answer.
+                try:
+                    from langchain_core.messages import AIMessage, HumanMessage
+                    request_messages = list(messages) + [
+                        AIMessage(content=assembled_text),
+                        HumanMessage(content=(
+                            "The assistant response above was interrupted by a provider failure. "
+                            "Continue it from its final words without repeating or summarizing "
+                            "the text already written. Preserve the requested format and finish "
+                            "the original task."
+                        )),
+                    ]
+                except ImportError as exc:
+                    raise ModelRoutingError(
+                        "Context-preserving model fallback is unavailable because the message "
+                        "compatibility layer is missing. The partial response remains visible."
+                    ) from exc
+            candidate_emitted = False
+            candidate_start_length = len(assembled_text)
             for attempt in range(1, self.max_attempts + 1):
                 if self._clock() >= deadline:
                     break
@@ -525,21 +624,52 @@ class ModelRouter:
                     stream_method = getattr(model, "stream", None)
                     if not callable(stream_method):
                         raise TypeError(f"{candidate.info.label} does not support streaming.")
-                    for chunk in stream_method(messages):
-                        emitted = True
+                    for chunk in stream_method(request_messages):
+                        candidate_emitted = True
+                        if isinstance(chunk, str):
+                            assembled_text += chunk
+                        content = getattr(chunk, "content", None)
+                        if isinstance(content, str):
+                            assembled_text += content
+                        elif isinstance(content, list):
+                            for part in content:
+                                if isinstance(part, str):
+                                    assembled_text += part
+                                elif isinstance(part, dict) and isinstance(part.get("text"), str):
+                                    assembled_text += part["text"]
+                        elif isinstance(getattr(chunk, "text", None), str):
+                            assembled_text += chunk.text
                         yield chunk, candidate.info, index
+                    if len(assembled_text) == candidate_start_length:
+                        failures.append(
+                            f"{candidate.info.label}: completed without returning response text"
+                        )
+                        self._candidate_cooldowns[self._cooldown_key(candidate)] = (
+                            self._clock() + 60.0, "empty streamed response"
+                        )
+                        break
                     provider = candidate.info.provider.casefold()
                     self._provider_successes[provider] = self._provider_successes.get(provider, 0) + 1
+                    candidate_key = self._cooldown_key(candidate)
+                    self._candidate_successes[candidate_key] = self._candidate_successes.get(candidate_key, 0) + 1
+                    self._candidate_last_success_at[candidate_key] = self._clock()
+                    self._provider_offline_until.pop(provider, None)
                     return
                 except GeneratorExit:
                     raise
                 except Exception as exc:
-                    if emitted or not is_capacity_error(exc):
+                    if not is_capacity_error(exc):
                         raise
                     failures.append(
                         f"{candidate.info.label} attempt {attempt}/{self.max_attempts}: "
                         f"{type(exc).__name__}: {exc}"
                     )
+                    # Once text has reached the user, retrying this same model
+                    # can duplicate content. Move to the next eligible candidate
+                    # and continue from the accumulated assistant text instead.
+                    if candidate_emitted and assembled_text:
+                        self._record_failure(candidate, exc)
+                        break
                     if (attempt < self.max_attempts
                             and self._is_retryable_error(exc)
                             and self._retry_wait(exc, attempt, deadline)):
@@ -550,9 +680,9 @@ class ModelRouter:
                     break
         detail = "\\n".join(failures[-10:])
         raise ModelRoutingError(
-            "All configured model options are currently unavailable, cooling down, "
-            "or out of quota. Sovereign did not make a paid request. "
-            "Paid providers remain disabled unless explicitly opted in.\\nProvider details:\\n" + detail,
+            "Sovereign could not complete this response with the configured model options. "
+            "Any partial text remains visible. Check Model health or retry after a provider "
+            "recovers. No unapproved paid-provider upgrade was made.\\nProvider diagnostics:\\n" + detail,
             failures=failures, checkout_url=self.checkout_url,
         )
 
@@ -608,6 +738,10 @@ class ModelRouter:
                     result = model.invoke(messages)
                     provider = candidate.info.provider.casefold()
                     self._provider_successes[provider] = self._provider_successes.get(provider, 0) + 1
+                    candidate_key = self._cooldown_key(candidate)
+                    self._candidate_successes[candidate_key] = self._candidate_successes.get(candidate_key, 0) + 1
+                    self._candidate_last_success_at[candidate_key] = self._clock()
+                    self._provider_offline_until.pop(provider, None)
                     return result, candidate.info, index
                 except Exception as exc:
                     failures.append(
