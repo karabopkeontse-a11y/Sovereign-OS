@@ -21,7 +21,7 @@ function fitMessageComposer(){
 }
 let base="",token="",workspaces=[],active="",intelligenceConversation=null,callConversation=null,collaborationConversation=null,routerData=null,callActive=false,voiceBusy=false,apiConnected=false,listenTimer=null,voiceWaitTimer=null,callSession=0,pendingImages=[],cloudSessionApproval="",voiceCapabilities=null;
 let micStream=null,micRecorder=null,micAudioContext=null,micAnalyser=null,micFrame=null,micChunks=[],micDiscard=false,micFinalizing=false,micSpeechStartedAt=0,micLastVoiceAt=0,micNoiseFloor=0.003,micCalibrationStartedAt=0,micAboveCount=0,voiceTranscriptionController=null;
-const prefs={sound:true,noticeSeconds:10,voiceRate:1.14,voiceLanguage:"en-GB",voiceName:""};
+const prefs={sound:true,noticeSeconds:10,voiceRate:1.14,voiceLanguage:"en-ZA",voiceName:""};
 try{Object.assign(prefs,JSON.parse(localStorage.getItem("sovereign-ui-preferences")||"{}"));}catch(e){}
 if([0.96,1.08].includes(Number(prefs.voiceRate)))prefs.voiceRate=1.14;
 function savePrefs(){localStorage.setItem("sovereign-ui-preferences",JSON.stringify(prefs));}
@@ -350,10 +350,13 @@ async function models(){
    :"No model provider configured";
   el("model-ready-detail").textContent=
    "READY = successful request in the last 5 minutes. CONFIGURED · UNTESTED = credentials and client are loaded, but no successful request has verified this model yet. STALE = its last successful request was more than 5 minutes ago; current connectivity is unknown. OFFLINE = a recent request confirmed a connection failure. COOLDOWN = temporarily unavailable or quota-limited. Startup does not make billable probe requests.";
-  const usable=ready+configuredCount+stale;
-  el("router-state").textContent=!configured.length?"AWAITING MODEL":
-   usable?"ROUTING AVAILABLE":"FALLBACKS DEGRADED";
-  el("router-state").className="status-tag "+(usable?"status-safe":"status-warn");
+  const routeStatus=activeModel?.status==="ready"?"SELECTED MODEL VERIFIED":
+   ready>0?"VERIFIED FALLBACK AVAILABLE":
+   activeModel?.status==="stale"?"SELECTED MODEL STALE · FALLBACK UNVERIFIED":
+   configuredCount>0?"CONFIGURED · NOT YET VERIFIED":
+   stale>0?"STALE · CURRENT HEALTH UNKNOWN":"FALLBACKS DEGRADED";
+  el("router-state").textContent=!configured.length?"AWAITING MODEL":routeStatus;
+  el("router-state").className="status-tag "+(ready>0?"status-safe":"status-warn");
   const select=el("model-select");select.replaceChildren();
   configured.forEach(item=>{
    const option=document.createElement("option");
@@ -1320,7 +1323,7 @@ function createLiveSpeechQueue(session){
    return;
   }
   const voices=window.speechSynthesis?.getVoices?.()||[];
-  const selected=voices.find(item=>item.name===prefs.voiceName)||voices.find(item=>item.lang===prefs.voiceLanguage)||voices.find(item=>item.lang?.startsWith((prefs.voiceLanguage||"en-GB").split("-")[0]));
+  const selected=voices.find(item=>item.name===prefs.voiceName)||voices.find(item=>item.lang===prefs.voiceLanguage)||voices.find(item=>item.lang?.startsWith((prefs.voiceLanguage||"en-ZA").split("-")[0]));
   const utterance=new SpeechSynthesisUtterance(phrase);utterance.voice=selected||null;utterance.lang=prefs.voiceLanguage||"en-GB";utterance.rate=Math.min(1.2,Math.max(.75,Number(prefs.voiceRate)||1.14));
   utterance.onstart=()=>{
    if(session!==callSession||!callActive)return;
@@ -1643,6 +1646,7 @@ async function transcribeVoiceBlob(blob,session){
   if(!transcript)throw new Error("No speech was detected. Please try again.");
   const elapsed=Math.round(performance.now()-started);
   appendTranscript("YOU",transcript);
+  if(data.fallback_used&&data.language_used)appendTranscript("SYSTEM","Recognition fallback used "+data.language_used+" for this turn.");
   setCallState("thinking","THINKING","Thinking…","Transcription "+(data.processing_ms||elapsed)+" ms · sending to "+(workspaces.find(w=>w.id===active)?.name||"your workspace")+".");
   const waitStarted=performance.now();
   clearInterval(voiceWaitTimer);

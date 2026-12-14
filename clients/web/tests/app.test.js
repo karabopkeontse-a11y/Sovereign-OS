@@ -4,10 +4,21 @@ import test from "node:test";import assert from "node:assert/strict";import{read
  assert.match(js,/configured:"CONFIGURED · UNTESTED"/);
  assert.match(js,/stale:"STALE"/);
  assert.match(js,/CONFIGURED · UNTESTED = credentials and client are loaded/);
- assert.match(js,/usable=ready\+configuredCount\+stale/);
+ assert.match(js,/routeStatus=activeModel/);
+ assert.doesNotMatch(js,/ROUTING AVAILABLE/);
  assert.match(css,/\.model-unverified/);
 });
 test("chat path is workspace scoped",async()=>{const s=await readFile(new URL("src/main.js",root),"utf8");assert.match(s,/api\/v1\/workspaces/)});
+test("voice settings expose Southern African and Mandarin recognition with visible fallback",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ const html=await readFile(new URL("index.html",root),"utf8");
+ assert.match(js,/voiceLanguage:"en-ZA"/);
+ assert.match(js,/X-Sovereign-Language/);
+ assert.match(js,/data\.fallback_used/);
+ assert.match(html,/value="en-ZA"/);
+ assert.match(html,/value="zh-CN"/);
+ assert.match(html,/regional English fallback/);
+});
 test("Intelligence, Call Your Agent and voice retain separate conversation contexts",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
  assert.match(js,/conversationStorageKey\(environment,workspaceId=active\)/);
