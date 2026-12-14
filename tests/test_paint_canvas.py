@@ -18,7 +18,7 @@ class PaintCanvasRendererTests(unittest.TestCase):
             "background": "#10243A",
             "shapes": [
                 {"type": "circle", "cx": 250, "cy": 65, "radius": 28, "fill": "#F2C078"},
-                {"type": "polygon", "points": [[0, 240], [120, 90], [250, 240]], "fill": "#28617A"},
+                {"type": "polygon", "points": [[0, 239], [120, 90], [250, 239]], "fill": "#28617A"},
                 {"type": "line", "x1": 0, "y1": 200, "x2": 319, "y2": 200,
                  "color": "#7AD4CE", "thickness": 3},
                 {"type": "rect", "x": 20, "y": 20, "width": 40, "height": 30,
