@@ -872,6 +872,8 @@ async function loadAgentTasks(){
      if(event.event_type==="verification"){
       if(event.method)details.push("Method: "+event.method);
       if(event.evidence_reference)details.push("Evidence: "+event.evidence_reference);
+     }else if(event.event_type==="tool_run"&&event.output_summary){
+      details.push(event.output_summary);
      }else if(event.detail&&event.source!=="task"&&event.source!=="tool_run"&&event.source!=="execution_receipt"){
       details.push(event.detail);
      }
