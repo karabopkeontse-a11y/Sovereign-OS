@@ -325,6 +325,30 @@ class ModelRouterTests(unittest.TestCase):
             router.invoke([], candidate_indices=[])
 
 
+    def test_health_requires_recent_success_before_reporting_ready(self):
+        clock = FakeClock()
+        router = ModelRouter(environ={}, clock=clock)
+        router.candidates = [candidate("Provider A", "model-a", "ready reply")]
+        self.assertEqual(router.health_snapshot()[0]["status"], "connected")
+        router.invoke([], tools=[])
+        self.assertEqual(router.health_snapshot()[0]["status"], "ready")
+        self.assertEqual(router.health_snapshot()[0]["last_success_seconds_ago"], 0)
+        clock.advance(301)
+        self.assertEqual(router.health_snapshot()[0]["status"], "connected")
+
+    def test_health_reports_confirmed_connection_failure_as_offline(self):
+        router = ModelRouter(
+            environ={"SOVEREIGN_MODEL_MAX_ATTEMPTS": "1"},
+            clock=FakeClock(),
+        )
+        router.candidates = [
+            candidate("Local Ollama", "llama3", ConnectionError("connection refused"))
+        ]
+        with self.assertRaises(ModelRoutingError):
+            router.invoke([], tools=[])
+        self.assertEqual(router.health_snapshot()[0]["status"], "offline")
+        self.assertGreater(router.health_snapshot()[0]["offline_seconds_remaining"], 0)
+
     def test_stream_yields_incremental_chunks_from_configured_candidate(self):
         router = ModelRouter(environ={})
         router.candidates = [
