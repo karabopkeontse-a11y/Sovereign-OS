@@ -939,6 +939,29 @@ body:has(#view-chat:not(.hidden)) header {
 .agent-step-list li { padding-left: 4px; }
 .agent-step-list li span, .agent-step-list li small { display: block; }
 .agent-step-list li small { margin-top: 4px; text-transform: capitalize; }
+.agent-schedule-form {
+    display: grid;
+    gap: 10px;
+    max-width: 520px;
+    margin-top: 12px;
+    padding: 14px;
+    border: 1px solid #35516f;
+    border-radius: 12px;
+    background: #0b1627;
+}
+.agent-schedule-form label { display: grid; gap: 7px; color: #d7e9fa; }
+.agent-schedule-form input {
+    width: 100%;
+    min-height: 42px;
+    padding: 9px 11px;
+    border: 1px solid #48617f;
+    border-radius: 8px;
+    color: #f2f7ff;
+    background: #071221;
+    color-scheme: dark;
+}
+.agent-schedule-form small { line-height: 1.5; }
+.agent-schedule-form button { justify-self: start; }
 .approval-item > small {
     display: block;
     margin: 0 0 12px;
