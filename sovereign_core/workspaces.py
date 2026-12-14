@@ -61,6 +61,12 @@ class WorkspaceService:
             raise
 
     def ensure_default_workspaces(self) -> list[Workspace]:
+        # Seed a fresh database once. Never repopulate missing defaults when a
+        # user already has workspaces; defaults are starting points, not fixed
+        # system workspaces that reappear after the user customizes their set.
+        existing = self.list_workspaces()
+        if existing:
+            return existing
         for name, purpose in self.DEFAULT_WORKSPACES:
             self.create_workspace(name, purpose)
         return self.list_workspaces()
