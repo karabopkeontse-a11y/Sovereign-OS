@@ -3,7 +3,8 @@ import unittest
 from pathlib import Path
 
 from sovereign_core.agent_tools import (
-    execute_workspace_tool, validate_tool_input, verify_workspace_tool, workspace_root,
+    capture_file_version, execute_workspace_tool, validate_tool_input,
+    verify_workspace_tool, workspace_root,
 )
 
 
@@ -96,6 +97,83 @@ class AgentWorkspaceToolTests(unittest.TestCase):
         self.assertEqual((self.root / "approved-draft.md").read_text(encoding="utf-8"), args["content"])
         with self.assertRaises(FileExistsError):
             execute_workspace_tool("workspace.create_note", args, self.root)
+
+    def test_update_note_is_version_checked_and_preserves_a_recovery_copy(self):
+        target = self.root / "brief.md"
+        target.write_text("original content", encoding="utf-8")
+        expected = capture_file_version(self.root, "brief.md")
+        args = {
+            "path": "brief.md",
+            "content": "approved revised content",
+            "expected_sha256": expected,
+        }
+        result = execute_workspace_tool("workspace.update_note", args, self.root)
+        self.assertTrue(result["updated"])
+        self.assertEqual(target.read_text(encoding="utf-8"), "approved revised content")
+        backup = self.root / result["backup_path"]
+        self.assertTrue(backup.is_file())
+        self.assertEqual(backup.read_text(encoding="utf-8"), "original content")
+        self.assertTrue(verify_workspace_tool(
+            "workspace.update_note", args, result, self.root
+        )[0])
+
+    def test_update_note_refuses_to_overwrite_a_changed_file(self):
+        target = self.root / "brief.md"
+        target.write_text("original content", encoding="utf-8")
+        expected = capture_file_version(self.root, "brief.md")
+        target.write_text("user changed this after approval was prepared", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "changed after approval"):
+            execute_workspace_tool(
+                "workspace.update_note",
+                {"path": "brief.md", "content": "stale replacement",
+                 "expected_sha256": expected},
+                self.root,
+            )
+        self.assertEqual(
+            target.read_text(encoding="utf-8"),
+            "user changed this after approval was prepared",
+        )
+
+    def test_delete_note_moves_to_recoverable_trash_and_hides_it_from_listing(self):
+        target = self.root / "obsolete.md"
+        target.write_text("recoverable original", encoding="utf-8")
+        expected = capture_file_version(self.root, "obsolete.md")
+        args = {"path": "obsolete.md", "expected_sha256": expected}
+        result = execute_workspace_tool("workspace.delete_note", args, self.root)
+        self.assertTrue(result["deleted"])
+        self.assertTrue(result["recoverable"])
+        self.assertFalse(target.exists())
+        moved = self.root / result["trash_path"]
+        self.assertEqual(moved.read_text(encoding="utf-8"), "recoverable original")
+        self.assertTrue(verify_workspace_tool(
+            "workspace.delete_note", args, result, self.root
+        )[0])
+        listing = execute_workspace_tool("workspace.list_files", {}, self.root)
+        self.assertNotIn(result["trash_path"], listing["files"])
+
+    def test_update_and_delete_reject_non_markdown_and_symlink_paths(self):
+        with self.assertRaises(ValueError):
+            validate_tool_input(
+                "workspace.update_note",
+                {"path": "notes.csv", "content": "not allowed"},
+            )
+        with self.assertRaises(ValueError):
+            validate_tool_input("workspace.delete_note", {"path": "../outside.md"})
+        outside = Path(self.temp.name) / "outside.md"
+        outside.write_text("outside", encoding="utf-8")
+        link = self.root / "linked.md"
+        try:
+            link.symlink_to(outside)
+        except (OSError, NotImplementedError):
+            self.skipTest("File symlinks are unavailable in this environment")
+        expected = capture_file_version(self.root, "linked.md")
+        with self.assertRaisesRegex(ValueError, "Symbolic links"):
+            execute_workspace_tool(
+                "workspace.delete_note",
+                {"path": "linked.md", "expected_sha256": expected},
+                self.root,
+            )
+        self.assertEqual(outside.read_text(encoding="utf-8"), "outside")
 
     def test_unknown_tools_and_unsafe_note_names_are_rejected(self):
         with self.assertRaises(ValueError):
