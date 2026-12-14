@@ -892,6 +892,26 @@ async function loadAgentTasks(){
    if(nextStep&&!["blocked","failed","completed","cancelled"].includes(entry.task.status)){
     const run=document.createElement("button");run.type="button";run.className="primary";run.textContent="Queue safe step ↗";
     run.onclick=()=>runAgentStep(entry.task.id,nextStep.id,run);card.append(run);
+
+    const scheduleToggle=document.createElement("button");scheduleToggle.type="button";scheduleToggle.className="secondary";
+    scheduleToggle.textContent="Schedule this step";scheduleToggle.setAttribute("aria-expanded","false");
+    const scheduleForm=document.createElement("form");scheduleForm.className="agent-schedule-form hidden";
+    const scheduleLabel=document.createElement("label");scheduleLabel.textContent="Run at (your local time)";
+    const scheduleTime=document.createElement("input");scheduleTime.type="datetime-local";scheduleTime.required=true;scheduleTime.step="60";
+    const minTime=new Date(Date.now()+2*60*1000);minTime.setSeconds(0,0);
+    const pad=value=>String(value).padStart(2,"0");
+    scheduleTime.min=minTime.getFullYear()+"-"+pad(minTime.getMonth()+1)+"-"+pad(minTime.getDate())+"T"+pad(minTime.getHours())+":"+pad(minTime.getMinutes());
+    scheduleLabel.append(scheduleTime);
+    const zoneLabel=document.createElement("small");zoneLabel.className="muted";
+    const localZone=Intl.DateTimeFormat().resolvedOptions().timeZone||"UTC";
+    zoneLabel.textContent="Timezone: "+localZone+". The saved time is checked against this IANA timezone.";
+    const submit=document.createElement("button");submit.type="submit";submit.className="primary";submit.textContent="Save schedule";
+    const cancel=document.createElement("button");cancel.type="button";cancel.className="secondary";cancel.textContent="Close";
+    cancel.onclick=()=>{scheduleForm.classList.add("hidden");scheduleToggle.setAttribute("aria-expanded","false");};
+    scheduleForm.append(scheduleLabel,zoneLabel,submit,cancel);
+    scheduleToggle.onclick=()=>{const opening=scheduleForm.classList.contains("hidden");scheduleForm.classList.toggle("hidden",!opening);scheduleToggle.setAttribute("aria-expanded",String(opening));if(opening)scheduleTime.focus();};
+    scheduleForm.addEventListener("submit",event=>{event.preventDefault();createScheduledAgentStep(entry.task,nextStep,scheduleTime,localZone,submit);});
+    card.append(scheduleToggle,scheduleForm);
    }
    if(!["completed","cancelled"].includes(entry.task.status)){
     const cancel=document.createElement("button");cancel.type="button";cancel.className="agent-cancel";cancel.textContent="Cancel task";
@@ -920,6 +940,41 @@ async function loadAgentTasks(){
   }
  }catch(error){list.textContent="Agent task list unavailable: "+error.message;}
  finally{agentTasksLoading=false;}
+}
+function localDateTimeToOffsetIso(value){
+ const date=new Date(value);
+ if(Number.isNaN(date.getTime()))throw Error("Choose a valid local date and time.");
+ const pad=number=>String(number).padStart(2,"0");
+ const local=[date.getFullYear(),pad(date.getMonth()+1),pad(date.getDate()),pad(date.getHours()),pad(date.getMinutes())];
+ if(local.join("-").replace(/-(?=\\d{2}$)/,"T")!==value.slice(0,16).replace("T","-").replace(":","-").replace(":","-")){
+  throw Error("That local time does not exist because of a daylight-saving clock change. Choose another time.");
+ }
+ const offset=-date.getTimezoneOffset(),sign=offset>=0?"+":"-",absolute=Math.abs(offset);
+ return local[0]+"-"+local[1]+"-"+local[2]+"T"+local[3]+":"+local[4]+sign+pad(Math.floor(absolute/60))+":"+pad(absolute%60);
+}
+async function createScheduledAgentStep(task,step,timeInput,timezoneName,button){
+ if(!active||!task?.id||!step?.id)return;
+ const feedback=el("agent-plan-feedback");
+ setBusy(button,true,"Saving schedule…");
+ try{
+  const runAt=localDateTimeToOffsetIso(timeInput.value);
+  const idempotencyKey=(globalThis.crypto?.randomUUID?.()||("scheduled-agent-step:"+task.id+":"+step.id+":"+Date.now()));
+  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/mission-schedules",{
+   method:"POST",
+   body:JSON.stringify({
+    title:(task.title+": "+step.action).slice(0,240),
+    payload:{kind:"registered_agent_step",problem_id:task.id,step_id:step.id},
+    run_at:runAt,timezone_name:timezoneName,priority:0,max_attempts:1,idempotency_key:idempotencyKey
+   })
+  });
+  const schedule=result.schedule;
+  feedback.textContent="Scheduled "+(schedule.title||"task step")+" for "+schedule.run_at_utc+" ("+schedule.timezone_name+"). The worker rechecks workspace and approval state at dispatch.";
+  notice("Registered task step scheduled.");
+  await Promise.all([loadAgentTasks(),loadWorkspaceBriefing()]);
+ }catch(error){
+  feedback.textContent="Could not schedule this step: "+error.message;
+  notice("Mission schedule was not saved: "+error.message,"error");
+ }finally{setBusy(button,false);}
 }
 async function runAgentStep(taskId,stepId,button){
  const feedback=el("agent-plan-feedback"),output=el("agent-tool-result");
