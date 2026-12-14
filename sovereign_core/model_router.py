@@ -347,13 +347,13 @@ class ModelRouter:
                 continue
             seen_openrouter.add(model.casefold())
             if index == 0:
-                self._add_compatible(groups, "OpenRouter Free", "OPENROUTER_API_KEY",
+                self._add_compatible(groups, "OpenRouter", "OPENROUTER_API_KEY",
                     "OPENROUTER_MODEL", "openrouter/free", "https://openrouter.ai/api/v1",
                     headers={"X-Title": "SovereignOS"})
             else:
                 key = self.env.get("OPENROUTER_API_KEY", "").strip()
                 if key:
-                    client = self._openai_compatible("OpenRouter Free", key, model,
+                    client = self._openai_compatible("OpenRouter", key, model,
                         "https://openrouter.ai/api/v1", extra_headers={"X-Title": "SovereignOS"})
                     if client is not None:
                         groups["openrouter"].append(
