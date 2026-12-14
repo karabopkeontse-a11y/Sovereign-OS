@@ -2206,28 +2206,10 @@ def create_app(
             )
         if step.status != "awaiting_approval":
             raise HTTPException(409, "This step is no longer awaiting approval.")
-        decision = "approved" if payload.approved else "rejected"
         try:
-            tasks.update_step_status(step.id, "approved" if payload.approved else "cancelled")
-            event = tasks.record_approval_event(workspace.id, problem.id, step.id,
-                                                decision, payload.note)
-            remaining = [item for item in tasks.list_steps(problem.id)
-                         if item.status == "awaiting_approval"]
-            if not payload.approved:
-                # A rejected step closes the task and cancels its other pending requests.
-                for pending_step in remaining:
-                    tasks.update_step_status(pending_step.id, "cancelled")
-                    tasks.record_approval_event(
-                        workspace.id, problem.id, pending_step.id, "cancelled",
-                        "Cancelled because another step was rejected."
-                    )
-                current = tasks.get_problem(problem.id)
-                if current and current.status in {"planned", "awaiting_approval", "running"}:
-                    tasks.set_problem_status(problem.id, "blocked")
-            elif not remaining and problem.status == "awaiting_approval":
-                tasks.set_problem_status(problem.id, "planned")
-            return {"decision": event, "task_status": tasks.get_problem(problem.id).status,
-                    "execution_started": False}
+            return tasks.decide_step_approval(
+                workspace.id, problem.id, step.id, payload.approved, payload.note
+            )
         except ValueError as exc:
             raise HTTPException(409, str(exc))
 
