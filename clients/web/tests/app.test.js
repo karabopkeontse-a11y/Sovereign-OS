@@ -8,6 +8,22 @@ import test from "node:test";import assert from "node:assert/strict";import{read
  assert.match(css,/\.model-unverified/);
 });
 test("chat path is workspace scoped",async()=>{const s=await readFile(new URL("src/main.js",root),"utf8");assert.match(s,/api\/v1\/workspaces/)});
+test("chat messages are editable, copyable and shareable with rich markdown previews",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ const css=await readFile(new URL("src/style.css",root),"utf8");
+ assert.match(js,/function renderAssistantMarkdown/);
+ assert.match(js,/function appendMarkdownInline/);
+ assert.match(js,/function copyMessageText/);
+ assert.match(js,/action\("Copy"/);
+ assert.match(js,/action\("Edit"/);
+ assert.match(js,/action\("Share"/);
+ assert.match(js,/className="chat-table"/);
+ assert.match(js,/className="assistant-video"/);
+ assert.match(js,/Save local edit/);
+ assert.match(css,/\.chat-table-wrap/);
+ assert.match(css,/\.chat-code-block/);
+ assert.match(css,/\.message-toolbar/);
+});
 test("voice workspace exposes replay for the latest spoken answer",async()=>{
  const html=await readFile(new URL("index.html",root),"utf8");
  const js=await readFile(new URL("src/main.js",root),"utf8");
