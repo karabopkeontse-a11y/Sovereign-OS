@@ -130,3 +130,14 @@ test("Agent Collaboration exposes workspace-scoped saved run history and Leader 
  assert.match(js,/Open Leader report/);
  assert.match(js,/loadCollaborationHistory\(\);loadAgentCouncil/);
 });
+
+test("workspace plugins can schedule only the exposed low-risk action path",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(js,/async function schedulePluginCapability/);
+ assert.match(js,/\/plugins\/".*\/schedule/);
+ assert.match(js,/max_attempts|no automatic retry is allowed/i);
+ assert.match(js,/function scheduledIsoWithZone/);
+ assert.match(js,/timeZoneName:"longOffset"/);
+ assert.match(js,/That local time does not exist in the selected timezone/);
+ assert.match(js,/zoneInput\.value="Africa\/Gaborone"/);
+});
