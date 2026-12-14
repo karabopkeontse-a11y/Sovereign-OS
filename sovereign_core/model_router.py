@@ -251,6 +251,7 @@ class ModelRouter:
         if client is not None:
             provider_key = {
                 "openrouter free": "openrouter",
+                "openrouter (paid opt-in)": "openrouter",
                 "cloudflare workers ai": "cloudflare",
                 "z.ai": "zai",
                 "nvidia nim": "nvidia",
@@ -260,27 +261,38 @@ class ModelRouter:
                 ModelCandidate(ModelInfo(provider, model, runtime), client)
             )
 
-    def _add_local_endpoint(self, groups, group: str, provider: str,
-                            model_key: str, base_url_key: str, default_base: str):
-        model = self.env.get(model_key, "").strip()
-        if not model:
-            return
+    def _add_local_endpoint(
+        self, groups, group: str, provider: str, model_key: str,
+        base_url_key: str, default_base: str, fallback_models_key: str | None = None,
+    ):
+        models = [self.env.get(model_key, "").strip()]
+        if fallback_models_key:
+            models.extend(
+                value.strip() for value in self.env.get(fallback_models_key, "").split(",")
+                if value.strip()
+            )
         base_url = self.env.get(base_url_key, default_base).strip()
         try:
             host = urlparse(base_url).hostname
         except ValueError:
             host = None
         if host not in {"localhost", "127.0.0.1", "::1"}:
-            self.configuration_warnings.append(
-                f"{provider} was not registered as local because its endpoint is not loopback. "
-                "Remote endpoints must use an explicitly consented cloud provider."
-            )
+            if any(models):
+                self.configuration_warnings.append(
+                    f"{provider} was not registered as local because its endpoint is not loopback. "
+                    "Remote endpoints must use an explicitly consented cloud provider."
+                )
             return
-        client = self._openai_compatible(provider, "local", model, base_url, "local")
-        if client is not None:
-            groups[group].append(
-                ModelCandidate(ModelInfo(provider, model, "local"), client)
-            )
+        seen = set()
+        for model in models:
+            if not model or model.casefold() in seen:
+                continue
+            seen.add(model.casefold())
+            client = self._openai_compatible(provider, "local", model, base_url, "local")
+            if client is not None:
+                groups[group].append(
+                    ModelCandidate(ModelInfo(provider, model, "local"), client)
+                )
 
     def _build_candidates(self) -> list[ModelCandidate]:
         groups = {name: [] for name in (
@@ -326,7 +338,7 @@ class ModelRouter:
             self.env.get("OPENROUTER_MODEL", "openrouter/free").strip(),
             *[value.strip() for value in self.env.get(
                 "OPENROUTER_FALLBACK_MODELS",
-                "nvidia/nemotron-3.5-super-vl:free,nvidia/nemotron-3-ultra-550b-a55b:free,cohere/north-mini-code:free"
+                "nvidia/nemotron-3.5-super-vl:free,nvidia/nemotron-3-ultra-550b-a55b:free,cohere/north-mini-code:free,recursive/flint-v1.1:free"
             ).split(",") if value.strip()],
         ]
         seen_openrouter = set()
@@ -347,6 +359,16 @@ class ModelRouter:
                         groups["openrouter"].append(
                             ModelCandidate(ModelInfo("OpenRouter Free", model, "cloud"), client)
                         )
+        # Open-weight Qwen4 is a paid hosted model. It is never added unless
+        # the user explicitly opts in to OpenRouter billing.
+        self._add_compatible(
+            groups, "OpenRouter (paid opt-in)", "OPENROUTER_API_KEY",
+            "OPENROUTER_PAID_MODEL", "qwen/qwen4-35b-a3b",
+            "https://openrouter.ai/api/v1",
+            headers={"X-Title": "SovereignOS"},
+            require_opt_in="SOVEREIGN_ENABLE_PAID_OPENROUTER",
+        )
+
         # Cloudflare's free daily allocation is shared across its account. Choose
         # a model that Cloudflare currently lists as Free-plan eligible by default.
         account = self.env.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
@@ -370,12 +392,13 @@ class ModelRouter:
             "MISTRAL_MODEL", "mistral-small-latest",
             "https://api.mistral.ai/v1", require_opt_in="SOVEREIGN_ENABLE_PAID_MISTRAL")
 
-        ollama_model = self.env.get("OLLAMA_MODEL", "").strip()
-        if ollama_model:
-            base_url = self.env.get("OLLAMA_BASE_URL", "http://localhost:11434/v1").strip()
-            client = self._openai_compatible("Ollama", "ollama", ollama_model, base_url, "local")
-            if client is not None:
-                groups["ollama"].append(ModelCandidate(ModelInfo("Ollama", ollama_model, "local"), client))
+        # Optional local Ollama models. The model list is explicit and no model
+        # is downloaded or server started automatically.
+        self._add_local_endpoint(
+            groups, "ollama", "Ollama", "OLLAMA_MODEL",
+            "OLLAMA_BASE_URL", "http://localhost:11434/v1",
+            fallback_models_key="OLLAMA_FALLBACK_MODELS",
+        )
 
         # Optional open-source local inference servers. No runtime is installed
         # or started automatically; only explicitly configured loopback endpoints
