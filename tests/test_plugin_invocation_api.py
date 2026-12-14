@@ -173,6 +173,23 @@ class WorkspacePluginInvocationAPITests(unittest.TestCase):
             self.assertEqual(secret.status_code, 422)
             self.assertEqual(low_state.workspaces.tasks.list_mission_schedules(low_workspace.id), [])
 
+    def test_plugin_schedule_rejects_past_and_timezone_naive_times(self):
+        with TestClient(self.app) as client:
+            state, workspace = self.configure_plugin(client, plugin_id="test.schedule-time")
+            path = f"/api/v1/workspaces/{workspace.id}/plugins/test.schedule-time/schedule"
+            base = {"capability_id": "workspace.echo", "payload": {}}
+            past = client.post(
+                path, headers=self.headers,
+                json={**base, "run_at": "2020-01-15T10:30:00+02:00", "timezone_name": "Africa/Gaborone"},
+            )
+            self.assertEqual(past.status_code, 422)
+            naive = client.post(
+                path, headers=self.headers,
+                json={**base, "run_at": "2030-01-15T10:30:00", "timezone_name": "Africa/Gaborone"},
+            )
+            self.assertEqual(naive.status_code, 422)
+            self.assertEqual(state.workspaces.tasks.list_mission_schedules(workspace.id), [])
+
     def test_plugin_schedule_requires_authentication(self):
         with TestClient(self.app) as client:
             _, workspace = self.configure_plugin(client, plugin_id="test.schedule-auth")
