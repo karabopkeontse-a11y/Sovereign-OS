@@ -329,10 +329,10 @@ async function models(){
   const list=el("model-list");list.replaceChildren();
   const configured=data.providers||[];
   const count=status=>configured.filter(item=>item.status===status).length;
-  const ready=count("ready"),connected=count("connected"),offline=count("offline"),cooldown=count("cooldown");
+  const ready=count("ready"),configuredCount=count("configured"),stale=count("stale"),offline=count("offline"),cooldown=count("cooldown");
   const activeModel=configured.find(item=>item.active);
   const statusLabel=status=>({
-   ready:"READY",connected:"CONNECTED",offline:"OFFLINE",cooldown:"COOLDOWN"
+   ready:"READY",configured:"CONFIGURED · UNTESTED",stale:"STALE",offline:"OFFLINE",cooldown:"COOLDOWN"
   }[status]||"UNAVAILABLE");
   el("models-count").textContent=activeModel?"1 ACTIVE":"0 ACTIVE";
   el("overview-model-detail").textContent=activeModel
@@ -340,8 +340,8 @@ async function models(){
    :configured.length+" configured · choose a model to activate";
   el("model-summary").textContent=(activeModel
    ?"Selected: "+activeModel.provider+" · "+activeModel.model
-   :"No active selection")+" · "+ready+" ready · "+connected+" connected · "+
-   offline+" offline · "+cooldown+" cooling down";
+   :"No active selection")+" · "+ready+" ready · "+configuredCount+" configured/untested · "+
+   stale+" stale · "+offline+" offline · "+cooldown+" cooling down";
   el("model-badge").textContent=activeModel
    ?activeModel.provider+" · "+activeModel.model+" · "+statusLabel(activeModel.status)
    :"SELECT A MODEL";
@@ -349,8 +349,8 @@ async function models(){
    ?configured.length+" model"+(configured.length===1?"":"s")+" configured"
    :"No model provider configured";
   el("model-ready-detail").textContent=
-   "READY = successful request in the last 5 minutes. CONNECTED = credentials/client configured but not recently verified. OFFLINE = a recent connection attempt could not reach the provider. COOLDOWN = temporarily unavailable or quota-limited. No startup probe is billed.";
-  const usable=ready+connected;
+   "READY = successful request in the last 5 minutes. CONFIGURED · UNTESTED = credentials and client are loaded, but no successful request has verified this model yet. STALE = its last successful request was more than 5 minutes ago; current connectivity is unknown. OFFLINE = a recent request confirmed a connection failure. COOLDOWN = temporarily unavailable or quota-limited. Startup does not make billable probe requests.";
+  const usable=ready+configuredCount+stale;
   el("router-state").textContent=!configured.length?"AWAITING MODEL":
    usable?"ROUTING AVAILABLE":"FALLBACKS DEGRADED";
   el("router-state").className="status-tag "+(usable?"status-safe":"status-warn");
@@ -366,7 +366,7 @@ async function models(){
     candidate.provider.toLowerCase().includes(name.toLowerCase().split(" ")[0])
    );
    const card=document.createElement("article");
-   card.className="model-card "+(!item||item.status==="offline"?"model-off":"model-ready");
+   card.className="model-card "+(!item||["offline","cooldown"].includes(item.status)?"model-off":item.status==="ready"?"model-ready":"model-unverified");
    const top=document.createElement("div");top.className="model-card-top";
    const heading=document.createElement("b");heading.textContent=name;
    const badge=document.createElement("span");badge.className="status-tag "+
