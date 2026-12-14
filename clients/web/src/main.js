@@ -496,17 +496,17 @@ async function queuePluginCapability(plugin,cap,pathInput,button){
  finally{setBusy(button,false);}
 }
 function scheduledIsoWithZone(localValue,zone){
- const match=String(localValue||"").match(/^(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2}):(\\d{2})$/);
+ const match=String(localValue||"").match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/);
  if(!match)throw new Error("Choose a valid future date and time.");
  const [,year,month,day,hour,minute]=match;
  const target=Date.UTC(Number(year),Number(month)-1,Number(day),Number(hour),Number(minute));
  const offsetAt=instant=>{
   const label=new Intl.DateTimeFormat("en-US",{timeZone:zone,timeZoneName:"longOffset"}).formatToParts(new Date(instant)).find(part=>part.type==="timeZoneName")?.value||"GMT";
-  const parsed=label.match(/^GMT([+-])(\\d{2}):(\\d{2})$/);
+  const parsed=label.match(/^GMT([+-])(\d{2}):(\d{2})$/);
   return parsed?parsed[1]+parsed[2]+":"+parsed[3]:"+00:00";
  };
  const toMinutes=offset=>{
-  const parsed=offset.match(/^([+-])(\\d{2}):(\\d{2})$/);
+  const parsed=offset.match(/^([+-])(\d{2}):(\d{2})$/);
   return parsed?(parsed[1]==="-"?-1:1)*(Number(parsed[2])*60+Number(parsed[3])):0;
  };
  const firstOffset=offsetAt(target),instant=target-toMinutes(firstOffset)*60000,actualOffset=offsetAt(instant);
