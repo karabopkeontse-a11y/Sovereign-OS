@@ -106,6 +106,16 @@ class OrchestrationInput(BaseModel):
         default=None, min_length=2, max_length=4
     )
 
+class MissionScheduleInput(BaseModel):
+    title: str = Field(min_length=1, max_length=240)
+    payload: dict = Field(default_factory=dict)
+    run_at: str = Field(min_length=1, max_length=80)
+    timezone_name: str = Field(min_length=1, max_length=80)
+    priority: int = Field(default=0, ge=-100, le=100)
+    max_attempts: int = Field(default=3, ge=1, le=20)
+    idempotency_key: str = Field(default="", max_length=200)
+
+
 class PluginRegisterInput(BaseModel):
     plugin_id: str = Field(min_length=2, max_length=80)
     name: str = Field(min_length=1, max_length=120)
@@ -1160,6 +1170,30 @@ def create_app(
             )
 
     @app.get(
+        "/api/v1/workspaces/{workspace_id}/agent-collaboration-runs",
+        dependencies=[Depends(authorize)],
+    )
+    def list_collaboration_runs(workspace_id: str, limit: int = 20):
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        if workspace is None:
+            raise HTTPException(404, "Workspace not found")
+        runs = state.workspaces.tasks.list_agent_collaboration_runs(
+            workspace.id, limit=limit
+        )
+        public_fields = {
+            "id", "discussion_id", "task", "specialist_ids", "max_agents",
+            "status", "current_stage", "attempts", "created_at", "updated_at",
+        }
+        public_runs = [
+            {key: value for key, value in run.items() if key in public_fields}
+            for run in runs
+        ]
+        return {"runs": public_runs}
+
+    @app.get(
         "/api/v1/workspaces/{workspace_id}/agent-collaboration-runs/{run_id}",
         dependencies=[Depends(authorize)],
     )
@@ -1514,6 +1548,83 @@ def create_app(
         except ValueError:
             raise HTTPException(404, "Workspace not found")
         return {"missions": state.workspaces.tasks.list_mission_jobs(workspace.id, limit=100)}
+
+    def _public_mission_schedule(item):
+        return {
+            key: item.get(key) for key in (
+                "id", "workspace_id", "title", "run_at_utc", "timezone_name",
+                "priority", "max_attempts", "status", "mission_job_id",
+                "promoted_at", "created_at", "updated_at",
+            )
+        }
+
+    @app.get("/api/v1/workspaces/{workspace_id}/mission-schedules", dependencies=[Depends(authorize)])
+    def list_workspace_mission_schedules(workspace_id: str, limit: int = 50):
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        if workspace is None:
+            raise HTTPException(404, "Workspace not found")
+        schedules = state.workspaces.tasks.list_mission_schedules(workspace.id, limit=limit)
+        return {"schedules": [_public_mission_schedule(item) for item in schedules]}
+
+    @app.post("/api/v1/workspaces/{workspace_id}/mission-schedules", status_code=201, dependencies=[Depends(authorize)])
+    def create_workspace_mission_schedule(workspace_id: str, payload: MissionScheduleInput):
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        if workspace is None:
+            raise HTTPException(404, "Workspace not found")
+        try:
+            schedule = state.workspaces.tasks.create_mission_schedule(
+                workspace.id, payload.title, payload.payload, payload.run_at,
+                timezone_name=payload.timezone_name, priority=payload.priority,
+                max_attempts=payload.max_attempts,
+                idempotency_key=payload.idempotency_key,
+            )
+            return {"schedule": _public_mission_schedule(schedule)}
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.get("/api/v1/workspaces/{workspace_id}/mission-schedules/{schedule_id}", dependencies=[Depends(authorize)])
+    def get_workspace_mission_schedule(workspace_id: str, schedule_id: str):
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        if workspace is None:
+            raise HTTPException(404, "Workspace not found")
+        tasks = state.workspaces.tasks
+        schedule = tasks.get_mission_schedule(workspace.id, schedule_id)
+        if schedule is None:
+            raise HTTPException(404, "Mission schedule not found in this workspace")
+        events = tasks.list_mission_schedule_events(workspace.id, schedule_id)
+        return {
+            "schedule": _public_mission_schedule(schedule),
+            "events": [
+                {key: item.get(key) for key in ("id", "event_type", "created_at")}
+                for item in events[-100:]
+            ],
+        }
+
+    @app.post("/api/v1/workspaces/{workspace_id}/mission-schedules/{schedule_id}/cancel", dependencies=[Depends(authorize)])
+    def cancel_workspace_mission_schedule(workspace_id: str, schedule_id: str):
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        if workspace is None:
+            raise HTTPException(404, "Workspace not found")
+        try:
+            schedule = state.workspaces.tasks.cancel_mission_schedule(
+                workspace.id, schedule_id, detail="Cancelled by workspace user"
+            )
+            return {"schedule": _public_mission_schedule(schedule)}
+        except ValueError as exc:
+            message = str(exc)
+            raise HTTPException(404 if "not found" in message.lower() else 409, message) from exc
 
     @app.get("/api/v1/workspaces/{workspace_id}/missions/{mission_id}", dependencies=[Depends(authorize)])
     def get_workspace_mission(workspace_id: str, mission_id: str):

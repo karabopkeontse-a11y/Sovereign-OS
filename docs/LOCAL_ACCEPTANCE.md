@@ -1,18 +1,18 @@
 # SovereignOS local acceptance checklist
 
 This checklist is for the first Windows desktop acceptance pass after synchronizing the
-`feature/workspace-plugin-invocation-ui` branch. The GitHub implementation and automated
+`feature/mission-timeline-inspector` branch. The GitHub implementation and automated
 regression checks are not a substitute for this real desktop pass.
 
 ## Synchronize the complete stack
 
 From the existing SovereignOS repository folder, update directly to the top integration
-branch. It already contains the stacked PR #27, #29, #30 and #31 work.
+branch. It contains the stacked PR #27, #29, #30, #31, #32, #35 and #36 work. PR #33 and #34 remain sibling branches and are not included in this sync target.
 
 ```powershell
 git fetch origin
-git switch feature/workspace-plugin-invocation-ui
-git pull --ff-only origin feature/workspace-plugin-invocation-ui
+git switch feature/mission-timeline-inspector
+git pull --ff-only origin feature/mission-timeline-inspector
 ```
 
 This is a normal fast-forward update; it does not reset or overwrite other local branches.
@@ -46,6 +46,18 @@ This is a normal fast-forward update; it does not reset or overwrite other local
 - [ ] Confirm elevated-risk plugin capabilities still require Approval Centre approval.
 - [ ] Confirm the Call Your Agent microphone, transcript, interruption and speech playback work without mojibake or false interruption.
 - [ ] Confirm workspace switching does not expose conversations, files, missions, plugin grants or approval details from another workspace.
+
+## New Mission Control and Morning Intelligence acceptance
+
+- [ ] Open Morning Intelligence and confirm the summary, attention items, pending approvals, saved missions, scheduled missions and recent activity load for the selected workspace.
+- [ ] Open a saved mission timeline; verify events are newest-first and only lifecycle type, timestamp and worker ownership are shown. Mission payloads, results and raw event details must not appear.
+- [ ] Cancel a pending schedule and confirm it changes to cancelled. Confirm a promoted/non-pending schedule cannot be cancelled.
+- [ ] Switch workspaces and confirm schedules, missions and briefing data change to the selected workspace only.
+- [ ] Open Agent Collaboration and confirm saved collaboration history is loaded for the active workspace.
+- [ ] Open a completed mission's Sovereign Lead report after navigating away and returning or refreshing the client. Confirm the saved synthesis is displayed from persisted checkpoints, not regenerated.
+- [ ] Confirm collaboration history does not expose model memory context or idempotency request keys.
+- [ ] The one-time schedule creation API is implemented, but command-centre creation controls are still in development. Do not mark MISSION-017 accepted until supported step scheduling is available through the interface.
+- [ ] Do not count MISSION-016, MISSION-018, MORN-001 or MISSION-017 as verified until their full local acceptance checks pass.
 
 ## Release boundary
 

@@ -11,8 +11,8 @@ Each capability must have a real user outcome, permission model, online/offline 
 | Measure | Count |
 |---|---:|
 | Verified / released | 21 |
-| In development | 0 |
-| In testing | 1 |
+| In development | 1 |
+| In testing | 4 |
 | Planned | 0 |
 | Minimum product target | 200 |
 
@@ -70,6 +70,14 @@ MISSION-011 is verified from the user's focused local acceptance result: worker 
 | MORN-001 | Evidence-backed workspace morning briefing | Review saved mission outcomes, active/blocked tasks, pending approvals and recent verification activity in one concise workspace-scoped report | Authenticated workspace access; read-only aggregation; existing approval decisions remain separate | Offline-capable from local SQLite records | Mission runtime, TaskStore task timeline, Approval Centre, `sovereign_core.briefing` | Unit tests for counts, ordering, output bounds and sensitive-data exclusion; API tests for authentication, workspace isolation and persisted mission retrieval; Windows desktop presentation and local acceptance still required | TESTING |
 
 MORN-001 intentionally reports persisted records only. It does not infer opportunity validity, revenue, or external action completion, and it excludes raw prompts, file contents, tool payloads, credentials and execution outputs. It is not counted toward the 200-capability target until the full acceptance path passes.
+
+## Mission observability
+
+| Stable ID | Capability | User outcome | Permissions | Connectivity | Dependencies | Verification / tests | Status |
+|---|---|---|---|---|---|---|---|
+| MISSION-018 | Persistent collaboration history and Leader report reopening | Browse completed workspace missions and reopen the saved Sovereign Lead synthesis after navigating away or restarting the client | Authenticated active-workspace access; read-only report retrieval | Offline-capable from persisted SQLite checkpoints | Durable collaboration run and checkpoint stores; workspace history API; Agent Collaboration UI | API tests cover authentication, workspace isolation and exclusion of memory context/request keys; frontend tests cover history loading and safe Leader synthesis rendering; desktop acceptance pending | TESTING |
+| MISSION-017 | Authenticated one-time workspace mission scheduling API | Create, list, inspect and cancel a workspace-scoped future mission with explicit IANA timezone validation and idempotency | Authenticated workspace access; schedule creation and cancellation are explicit user actions | Offline-capable local SQLite scheduler | Mission schedule store; timezone database; independent scheduler supervisor | API tests cover authentication, workspace isolation, idempotent replay, invalid timezone timestamps, schedule history and cancellation; command-centre scheduling controls remain in development | IN DEVELOPMENT |
+| MISSION-016 | Workspace mission lifecycle timeline inspector | Inspect a saved mission's immutable lifecycle events, timestamps and worker ownership from Morning Intelligence without exposing mission payloads or execution results | Authenticated active-workspace access; read-only | Offline-capable from local SQLite | Durable mission event store; authenticated mission detail API; Morning Intelligence UI | Frontend regression for workspace-scoped route, bounded event rendering and payload/detail exclusion; API endpoint already enforces workspace ownership; Windows desktop acceptance pending | TESTING |
 
 ## Backlog policy
 

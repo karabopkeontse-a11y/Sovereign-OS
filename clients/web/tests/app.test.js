@@ -82,3 +82,51 @@ test("Morning Intelligence is a first-class workspace view backed by persisted r
  assert.match(js,/Morning Intelligence could not be refreshed/);
  assert.match(js,/view-briefing/);
 });
+
+test("Morning Intelligence exposes a safe mission lifecycle timeline",async()=>{
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(html,/id="briefing-mission-timeline"/);
+ assert.match(js,/Inspect timeline/);
+ assert.match(js,/\/missions\/"\+encodeURIComponent\(missionId\)/);
+ assert.match(js,/events\.slice\(-100\)\.reverse\(\)/);
+ assert.match(js,/event\.event_type/);
+ const timeline=js.slice(js.indexOf("async function inspectMissionTimeline"),js.indexOf("async function loadWorkspaceBriefing"));
+ assert.doesNotMatch(timeline,/event\.detail/);
+});
+
+test("Morning Intelligence lists and safely cancels pending mission schedules",async()=>{
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(html,/id="briefing-schedules"/);
+ assert.match(js,/\/mission-schedules\?limit=20/);
+ assert.match(js,/Cancel schedule/);
+ assert.match(js,/async function cancelMissionSchedule/);
+ assert.match(js,/mission-schedules\/"\+encodeURIComponent\(scheduleId\)\+"\/cancel/);
+ assert.match(js,/This cancels the pending schedule in the active workspace/);
+});
+
+test("Agent Collaboration restores saved Leader reports from workspace history",async()=>{
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(html,/id="agent-run-history"/);
+ assert.match(html,/id="agent-run-report"/);
+ assert.match(js,/agent-collaboration-runs\?limit=20/);
+ assert.match(js,/async function loadCollaborationHistory/);
+ assert.match(js,/async function openSavedLeaderReport/);
+ assert.match(js,/leader_synthesis/);
+ assert.match(js,/Open Leader report/);
+});
+
+test("Agent Collaboration exposes workspace-scoped saved run history and Leader report reopening",async()=>{
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(html,/id="agent-run-history"/);
+ assert.match(html,/id="agent-run-report"/);
+ assert.match(js,/agent-collaboration-runs\?limit=20/);
+ assert.match(js,/async function loadCollaborationHistory/);
+ assert.match(js,/async function openSavedLeaderReport/);
+ assert.match(js,/leader_synthesis/);
+ assert.match(js,/Open Leader report/);
+ assert.match(js,/loadCollaborationHistory\(\);loadAgentCouncil/);
+});
