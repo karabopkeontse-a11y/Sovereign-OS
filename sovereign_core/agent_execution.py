@@ -210,6 +210,16 @@ def execute_registered_step(
     if problem.status in {"blocked", "failed", "completed", "cancelled"} and not receipt:
         raise AgentStepExecutionError(409, "This task is not in an executable state.")
 
+    if selected.permission_level != "read_only":
+        decisions = [
+            event for event in store.list_approval_events(workspace.id, problem.id)
+            if event.get("step_id") == selected.id
+        ]
+        if not decisions or decisions[-1].get("decision") != "approved":
+            raise AgentStepExecutionError(
+                403, "This tool step requires a persisted approval decision before execution."
+            )
+
     if receipt is None:
         if (
             selected.status == "awaiting_approval"
