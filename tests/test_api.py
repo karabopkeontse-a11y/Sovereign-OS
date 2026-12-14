@@ -820,7 +820,7 @@ class SovereignAPITests(unittest.TestCase):
         )
         self.assertEqual(repeated_cancel.status_code, 409)
 
-    def test_workspace_mission_schedule_rejects_naive_time_and_requires_auth(self):
+    def test_workspace_mission_schedule_requires_registered_step_and_auth(self):
         workspaces = self.client.get(
             "/api/v1/workspaces", headers=self.headers
         ).json()["workspaces"]
@@ -836,7 +836,8 @@ class SovereignAPITests(unittest.TestCase):
                 "timezone_name": "UTC",
             },
         )
-        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("persisted registered-agent task step", response.json()["detail"])
 
 if __name__ == "__main__":
     unittest.main()
