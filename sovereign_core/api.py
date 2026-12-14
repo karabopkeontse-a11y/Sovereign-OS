@@ -59,7 +59,7 @@ def now():
 class VoiceInput(BaseModel):
     text: str = Field(min_length=1, max_length=3000)
     rate: float = Field(default=1.14, ge=0.75, le=1.2)
-    language: str = Field(default="en-GB", min_length=2, max_length=16)
+    language: str = Field(default="en-ZA", min_length=2, max_length=16)
 
 
 def voice_recognition_fallbacks(language: str) -> list[str]:
@@ -82,7 +82,7 @@ def voice_recognition_fallbacks(language: str) -> list[str]:
 
 def edge_tts_voice_for_language(language: str) -> str:
     """Choose an Edge voice matching the selected language locale."""
-    locale = (language or "en-GB").strip().replace("_", "-").casefold()
+    locale = (language or "en-ZA").strip().replace("_", "-").casefold()
     voices = {
         "en-gb": "en-GB-SoniaNeural",
         "en-us": "en-US-AriaNeural",
@@ -92,7 +92,7 @@ def edge_tts_voice_for_language(language: str) -> str:
         # than misrepresenting the output as spoken Setswana.
         "tn-bw": "en-ZA-LeahNeural",
     }
-    return voices.get(locale, "en-GB-SoniaNeural")
+    return voices.get(locale, "en-ZA-LeahNeural")
 
 
 class ChatInput(BaseModel):
