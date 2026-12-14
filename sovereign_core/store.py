@@ -2667,18 +2667,22 @@ class TaskStore:
             terminal = {"blocked", "failed", "completed", "cancelled"}
             stamp = _now()
             if row["problem_status"] in terminal:
-                if row["step_status"] == "awaiting_approval":
+                pending = db.execute(
+                    "SELECT id FROM plan_steps WHERE problem_id=? AND status='awaiting_approval'",
+                    (problem_id,),
+                ).fetchall()
+                for pending_step in pending:
                     updated = db.execute(
                         "UPDATE plan_steps SET status='cancelled' "
                         "WHERE id=? AND status='awaiting_approval'",
-                        (step_id,),
+                        (pending_step["id"],),
                     )
                     if updated.rowcount == 1:
                         db.execute(
                             """INSERT INTO approval_events
                                (id, workspace_id, problem_id, step_id, decision, note, created_at)
                                VALUES (?, ?, ?, ?, 'cancelled', ?, ?)""",
-                            (str(uuid4()), workspace_id, problem_id, step_id,
+                            (str(uuid4()), workspace_id, problem_id, pending_step["id"],
                              "Automatically cancelled because the task was already "
                              + row["problem_status"] + ".", stamp),
                         )
