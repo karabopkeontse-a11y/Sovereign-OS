@@ -5,8 +5,12 @@ No shell, process, network, or arbitrary host-filesystem tools are registered he
 """
 from __future__ import annotations
 
+import hashlib
+import os
 import re
+import time
 from pathlib import Path
+from uuid import uuid4
 
 
 MAX_TEXT_BYTES = 1_000_000
@@ -16,6 +20,8 @@ TOOLS = {
     "workspace.search_files": "read_only",
     "workspace.read_file": "read_only",
     "workspace.create_note": "external_effect",
+    "workspace.update_note": "external_effect",
+    "workspace.delete_note": "external_effect",
 }
 
 
@@ -73,6 +79,40 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
         if "\x00" in content:
             raise ValueError("Note content contains an invalid null character.")
         return {"filename": filename, "content": content}
+    if tool_name == "workspace.update_note":
+        if set(arguments) - {"path", "content", "expected_sha256"} or not {"path", "content"}.issubset(arguments):
+            raise ValueError("workspace.update_note requires path and content; expected_sha256 is supplied by the server.")
+        path, content = arguments["path"], arguments["content"]
+        _validate_relative_path(path)
+        if Path(path).suffix.casefold() != ".md":
+            raise ValueError("Only Markdown notes can be updated by the agent.")
+        if not isinstance(content, str) or len(content.encode("utf-8")) > 50_000 or "\x00" in content:
+            raise ValueError("Updated note content must be valid text no larger than 50 KB.")
+        expected = arguments.get("expected_sha256")
+        if expected is not None and (
+            not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected)
+        ):
+            raise ValueError("expected_sha256 must be a lowercase SHA-256 digest.")
+        result = {"path": path, "content": content}
+        if expected is not None:
+            result["expected_sha256"] = expected
+        return result
+    if tool_name == "workspace.delete_note":
+        if set(arguments) - {"path", "expected_sha256"} or "path" not in arguments:
+            raise ValueError("workspace.delete_note requires a path; expected_sha256 is supplied by the server.")
+        path = arguments["path"]
+        _validate_relative_path(path)
+        if Path(path).suffix.casefold() != ".md":
+            raise ValueError("Only Markdown notes can be moved to the workspace trash.")
+        expected = arguments.get("expected_sha256")
+        if expected is not None and (
+            not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected)
+        ):
+            raise ValueError("expected_sha256 must be a lowercase SHA-256 digest.")
+        result = {"path": path}
+        if expected is not None:
+            result["expected_sha256"] = expected
+        return result
     raise ValueError("This agent tool is not registered.")
 
 
@@ -84,6 +124,48 @@ def _validate_relative_path(relative_path: str) -> None:
         raise ValueError("Absolute paths and parent-directory traversal are not allowed.")
     if candidate.suffix.casefold() not in ALLOWED_READ_EXTENSIONS:
         raise ValueError("Only Markdown, text, JSON and CSV files can be read.")
+
+
+def _existing_note(root: Path, relative_path: str) -> Path:
+    _validate_relative_path(relative_path)
+    if Path(relative_path).suffix.casefold() != ".md":
+        raise ValueError("Only Markdown notes can be updated or deleted.")
+    candidate = Path(root) / relative_path
+    current = Path(root)
+    for part in Path(relative_path).parts:
+        current = current / part
+        if current.is_symlink():
+            raise ValueError("Symbolic links cannot be updated or deleted by the agent.")
+    target = candidate.resolve()
+    try:
+        target.relative_to(Path(root).resolve())
+    except ValueError as exc:
+        raise ValueError("Requested note resolves outside this workspace.") from exc
+    if not target.is_file():
+        raise FileNotFoundError("The requested Markdown note does not exist in this workspace.")
+    return target
+
+
+def _managed_folder(root: Path, name: str) -> Path:
+    candidate = Path(root) / name
+    if candidate.is_symlink():
+        raise ValueError("Workspace recovery folders cannot be symbolic links.")
+    candidate.mkdir(parents=True, exist_ok=True)
+    folder = candidate.resolve()
+    try:
+        folder.relative_to(Path(root).resolve())
+    except ValueError as exc:
+        raise ValueError("Workspace recovery folder escaped its approved root.") from exc
+    return folder
+
+
+def capture_file_version(root: Path, relative_path: str) -> str:
+    """Capture a note's current version before an approval request is presented."""
+    target = _existing_note(Path(root).resolve(), relative_path)
+    data = target.read_bytes()
+    if len(data) > 50_000:
+        raise ValueError("The note is larger than the 50 KB agent update limit.")
+    return hashlib.sha256(data).hexdigest()
 
 
 def _inside_root(root: Path, relative_path: str) -> Path:
@@ -106,6 +188,8 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
                 break
             if not item.is_file():
                 continue
+            if any(part in {".trash", ".history"} for part in item.relative_to(root).parts):
+                continue
             resolved = item.resolve()
             try:
                 relative = resolved.relative_to(root).as_posix()
@@ -123,6 +207,8 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
             if scanned > 5000:
                 break
             if not item.is_file():
+                continue
+            if any(part in {".trash", ".history"} for part in item.relative_to(root).parts):
                 continue
             resolved = item.resolve()
             try:
@@ -151,7 +237,8 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
             text = data.decode("utf-8")
         except UnicodeDecodeError as exc:
             raise ValueError("The requested file is not valid UTF-8 text.") from exc
-        return {"tool": tool_name, "path": args["path"], "content": text, "bytes": len(data)}
+        return {"tool": tool_name, "path": args["path"], "content": text, "bytes": len(data),
+                "sha256": hashlib.sha256(data).hexdigest()}
     if tool_name == "workspace.create_note":
         target = _inside_root(root, args["filename"])
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -159,6 +246,41 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
             handle.write(args["content"])
         return {"tool": tool_name, "path": args["filename"],
                 "bytes": target.stat().st_size, "created": True}
+    if tool_name == "workspace.update_note":
+        target = _existing_note(root, args["path"])
+        current = target.read_bytes()
+        current_hash = hashlib.sha256(current).hexdigest()
+        if not args.get("expected_sha256") or current_hash != args["expected_sha256"]:
+            raise ValueError("The note changed after approval was prepared; no changes were made. Read it again and create a new approval.")
+        history = _managed_folder(root, ".history")
+        backup = history / (str(time.time_ns()) + "-" + uuid4().hex[:8] + "-" + target.name + ".bak")
+        with backup.open("xb") as handle:
+            handle.write(current)
+        temporary = target.with_name("." + target.name + "." + uuid4().hex + ".tmp")
+        new_data = args["content"].encode("utf-8")
+        try:
+            with temporary.open("xb") as handle:
+                handle.write(new_data)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary, target)
+        finally:
+            temporary.unlink(missing_ok=True)
+        return {"tool": tool_name, "path": args["path"], "bytes": len(new_data),
+                "sha256": hashlib.sha256(new_data).hexdigest(),
+                "backup_path": backup.relative_to(root).as_posix(), "updated": True}
+    if tool_name == "workspace.delete_note":
+        target = _existing_note(root, args["path"])
+        current = target.read_bytes()
+        current_hash = hashlib.sha256(current).hexdigest()
+        if not args.get("expected_sha256") or current_hash != args["expected_sha256"]:
+            raise ValueError("The note changed after approval was prepared; no changes were made. Read it again and create a new approval.")
+        trash = _managed_folder(root, ".trash")
+        moved = trash / (str(time.time_ns()) + "-" + uuid4().hex[:8] + "-" + target.name)
+        target.replace(moved)
+        return {"tool": tool_name, "path": args["path"],
+                "trash_path": moved.relative_to(root).as_posix(),
+                "sha256": current_hash, "deleted": True, "recoverable": True}
     raise ValueError("This agent tool is not registered.")
 
 
@@ -185,4 +307,32 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
         target = _inside_root(root, arguments["filename"])
         passed = target.is_file() and target.read_text(encoding="utf-8") == arguments["content"]
         return passed, "The new note was read back and matched the approved content.", arguments["filename"]
+    if tool_name == "workspace.update_note":
+        target = _existing_note(root, arguments["path"])
+        backup = (root / result.get("backup_path", "")).resolve()
+        try:
+            backup.relative_to(root)
+        except ValueError:
+            return False, "The update backup escaped the workspace.", ""
+        passed = (
+            target.is_file()
+            and hashlib.sha256(target.read_bytes()).hexdigest() == result.get("sha256")
+            and backup.is_file()
+            and hashlib.sha256(backup.read_bytes()).hexdigest() == arguments.get("expected_sha256")
+        )
+        return passed, "The approved note update was verified and the previous version was preserved.", arguments["path"]
+    if tool_name == "workspace.delete_note":
+        original = root / arguments["path"]
+        moved = (root / result.get("trash_path", "")).resolve()
+        try:
+            moved.relative_to(root)
+        except ValueError:
+            return False, "The recovery copy escaped the workspace.", ""
+        passed = (
+            not original.exists()
+            and moved.is_file()
+            and hashlib.sha256(moved.read_bytes()).hexdigest() == arguments.get("expected_sha256")
+            and result.get("recoverable") is True
+        )
+        return passed, "The approved note was moved to the workspace recovery folder.", result.get("trash_path", "")
     return False, "No verification rule is registered for this tool.", ""

@@ -104,6 +104,25 @@ class FakeStructuredFallbackRouter(FakeRouter):
         return Reply(), Info(), index
 
 
+class FakeUpdatePlanningRouter(FakeRouter):
+    def invoke(self, messages, **kwargs):
+        class Reply:
+            content = (
+                '{"title":"Update a workspace note",'
+                '"description":"Revise an existing note with explicit approval.",'
+                '"steps":[{"action":"Update the approved Markdown note",'
+                '"tool_name":"workspace.update_note",'
+                '"arguments":{"path":"brief.md","content":"Approved revised content."},'
+                '"verification_criterion":"The updated note matches the approved text and its previous version is preserved."},'
+                '{"action":"Review the updated note"}]}'
+            )
+        class Info:
+            provider = "Test"
+            model = "update-planner"
+            runtime = "local"
+        return Reply(), Info(), 0
+
+
 class FakeToolPlanningRouter(FakeRouter):
     def invoke(self, messages, **kwargs):
         class Reply:
@@ -426,6 +445,52 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(router.calls, [0, 1])
         self.assertEqual(result.json()["planner"]["model"], "valid-json")
         self.assertEqual(len(result.json()["steps"]), 2)
+
+    def test_agent_planner_prepares_version_checked_update_and_executes_after_approval(self):
+        db_path = Path(self.temp.name)/"crud-plan.sqlite3"
+        app = create_app(db_path, router=FakeUpdatePlanningRouter(), token="test-secret")
+        client = TestClient(app)
+        workspaces = client.get(
+            "/api/v1/workspaces", headers=self.headers
+        ).json()["workspaces"]
+        workspace = next(w for w in workspaces if w["name"] == "SovereignOS")
+        root = Path(db_path).parent / "agent_workspace" / workspace["id"]
+        root.mkdir(parents=True, exist_ok=True)
+        target = root / "brief.md"
+        target.write_text("Original approved source.", encoding="utf-8")
+
+        created = client.post(
+            "/api/v1/workspaces/"+workspace["id"]+"/agent/plan",
+            headers=self.headers,
+            json={"goal":"Update brief.md with the approved revised content."},
+        )
+        self.assertEqual(created.status_code, 200, created.text)
+        step = created.json()["steps"][0]
+        self.assertEqual(step["status"], "awaiting_approval")
+        task_id = created.json()["task"]["id"]
+        approval = client.get(
+            "/api/v1/approvals?workspace_id="+workspace["id"],
+            headers=self.headers,
+        ).json()["approvals"]
+        self.assertEqual(len(approval), 1)
+        decision = client.post(
+            "/api/v1/workspaces/"+workspace["id"]+"/agent/tasks/"+task_id+
+            "/steps/"+step["id"]+"/decision",
+            headers=self.headers,
+            json={"approved":True,"note":"Approved the exact note update."},
+        )
+        self.assertEqual(decision.status_code, 200, decision.text)
+        executed = client.post(
+            "/api/v1/workspaces/"+workspace["id"]+"/agent/tasks/"+task_id+
+            "/execute-next",
+            headers=self.headers,
+            json={},
+        )
+        self.assertEqual(executed.status_code, 200, executed.text)
+        self.assertTrue(executed.json()["verified"])
+        self.assertEqual(target.read_text(encoding="utf-8"), "Approved revised content.")
+        backup = root / executed.json()["tool_result"]["backup_path"]
+        self.assertEqual(backup.read_text(encoding="utf-8"), "Original approved source.")
 
     def test_agent_plan_is_persisted_and_sensitive_steps_need_approval(self):
         client = TestClient(create_app(Path(self.temp.name)/"planner.sqlite3",
