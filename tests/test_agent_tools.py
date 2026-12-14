@@ -183,7 +183,7 @@ class AgentWorkspaceToolTests(unittest.TestCase):
             "shapes": [
                 {"type": "circle", "cx": 240, "cy": 60, "radius": 25,
                  "fill": "#F4C078"},
-                {"type": "polygon", "points": [[0, 240], [130, 100], [270, 240]],
+                {"type": "polygon", "points": [[0, 239], [130, 100], [270, 239]],
                  "fill": "#23546E"},
             ],
         }
