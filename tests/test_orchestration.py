@@ -101,6 +101,7 @@ class FakeRouter:
         self.invocations = []
         self.fail_at = None
         self.empty_at = None
+        self.empty_calls = set()
         self.empty_all = False
 
     def invoke(self, messages, start_index=None, **kwargs):
@@ -406,7 +407,7 @@ class DurableOrchestrationRecoveryTests(unittest.TestCase):
             saved_run = store.get_agent_collaboration_run(workspace.id, run["id"])
             self.assertEqual(saved_run["status"], "retryable")
             self.assertIn("Model returned an empty response", saved_run["last_error"])
-            self.assertEqual(router.calls, 2)
+            self.assertEqual(router.calls, 3)
 
 
 if __name__ == "__main__":
