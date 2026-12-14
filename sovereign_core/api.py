@@ -1083,6 +1083,23 @@ def create_app(
         except Exception as exc:
             raise HTTPException(500, "Paint integration test failed: " + type(exc).__name__ + ": " + str(exc))
 
+    @app.post("/api/v1/workspaces/{workspace_id}/desktop/paint/open-latest",
+              dependencies=[Depends(authorize)])
+    def paint_open_latest(workspace_id: str):
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        try:
+            result = open_latest_paint_image(workspace_root(state.db_path, workspace.id))
+            return {"status": "opened" if result["opened"] else "created", **result}
+        except FileNotFoundError as exc:
+            raise HTTPException(404, str(exc))
+        except RuntimeError as exc:
+            raise HTTPException(503, str(exc))
+        except Exception as exc:
+            raise HTTPException(500, "Paint could not open the workspace illustration: " + type(exc).__name__)
+
     @app.get("/api/v1/workspaces", dependencies=[Depends(authorize)])
     def list_workspaces():
         return {"workspaces": [{"id": w.id, "name": w.name, "purpose": w.purpose}
