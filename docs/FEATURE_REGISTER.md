@@ -71,6 +71,12 @@ MISSION-011 is verified from the user's focused local acceptance result: worker 
 
 MORN-001 intentionally reports persisted records only. It does not infer opportunity validity, revenue, or external action completion, and it excludes raw prompts, file contents, tool payloads, credentials and execution outputs. It is not counted toward the 200-capability target until the full acceptance path passes.
 
+## Mission observability
+
+| Stable ID | Capability | User outcome | Permissions | Connectivity | Dependencies | Verification / tests | Status |
+|---|---|---|---|---|---|---|---|
+| MISSION-016 | Workspace mission lifecycle timeline inspector | Inspect a saved mission's immutable lifecycle events, timestamps and worker ownership from Morning Intelligence without exposing mission payloads or execution results | Authenticated active-workspace access; read-only | Offline-capable from local SQLite | Durable mission event store; authenticated mission detail API; Morning Intelligence UI | Frontend regression for workspace-scoped route, bounded event rendering and payload/detail exclusion; API endpoint already enforces workspace ownership; Windows desktop acceptance pending | TESTING |
+
 ## Backlog policy
 
 - Add a stable ID before implementation; never recycle IDs.
