@@ -12,7 +12,7 @@ Each capability must have a real user outcome, permission model, online/offline 
 |---|---:|
 | Verified / released | 21 |
 | In development | 1 |
-| In testing | 15 |
+| In testing | 16 |
 | Planned | 0 |
 | Minimum product target | 200 |
 
