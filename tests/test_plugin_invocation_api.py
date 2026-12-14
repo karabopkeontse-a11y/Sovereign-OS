@@ -1,6 +1,7 @@
 """API and worker integration tests for low-risk workspace plugin missions."""
 import tempfile
 import time
+from datetime import datetime, timezone
 import unittest
 from pathlib import Path
 
@@ -168,6 +169,13 @@ class WorkspacePluginInvocationAPITests(unittest.TestCase):
             )
             self.assertEqual(len(promoted), 1)
             mission_id = promoted[0]["id"]
+            # Promotion used a simulated future clock; make the queued job due
+            # against the worker's real clock before testing its dispatch policy.
+            with state.workspaces.tasks._connection() as db:
+                db.execute(
+                    "UPDATE mission_jobs SET scheduled_at=? WHERE id=?",
+                    (datetime.now(timezone.utc).isoformat(), mission_id),
+                )
 
             # Permissions can be revoked after scheduling but before dispatch.
             state.plugins.set_permission(
