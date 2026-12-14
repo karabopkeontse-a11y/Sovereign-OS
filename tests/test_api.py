@@ -73,6 +73,37 @@ class FakePlanningRouter(FakeRouter):
         return Reply(), Info(), 0
 
 
+class FakeStructuredFallbackRouter(FakeRouter):
+    candidates = [
+        type("Candidate", (), {"info": type("Info", (), {
+            "provider": "Test", "model": "invalid-json", "runtime": "local"
+        })()})(),
+        type("Candidate", (), {"info": type("Info", (), {
+            "provider": "Test", "model": "valid-json", "runtime": "local"
+        })()})(),
+    ]
+    active_index = 0
+
+    def __init__(self):
+        self.calls = []
+
+    def invoke(self, messages, **kwargs):
+        allowed = kwargs.get("candidate_indices") or [0, 1]
+        index = allowed[0]
+        self.calls.append(index)
+        class Info:
+            provider = "Test"
+            model = "invalid-json" if index == 0 else "valid-json"
+            runtime = "local"
+        class Reply:
+            content = "not valid json" if index == 0 else (
+                '{"title":"Fallback plan","description":"A validated fallback plan.",'
+                '"steps":[{"action":"Research the task scope"},'
+                '{"action":"Review the proposed outcome"}]}'
+            )
+        return Reply(), Info(), index
+
+
 class FakeToolPlanningRouter(FakeRouter):
     def invoke(self, messages, **kwargs):
         class Reply:
@@ -373,6 +404,28 @@ class SovereignAPITests(unittest.TestCase):
                                 json={"command":"open_valve"})
         self.assertEqual(result.status_code,403)
 
+
+    def test_agent_planner_falls_back_when_primary_returns_invalid_json(self):
+        router = FakeStructuredFallbackRouter()
+        client = TestClient(create_app(
+            Path(self.temp.name)/"planner-fallback.sqlite3",
+            router=router, token="test-secret",
+        ))
+        workspaces = client.get(
+            "/api/v1/workspaces", headers=self.headers
+        ).json()["workspaces"]
+        workspace = next(
+            w for w in workspaces if w["name"] == "SovereignOS"
+        )
+        result = client.post(
+            "/api/v1/workspaces/"+workspace["id"]+"/agent/plan",
+            headers=self.headers,
+            json={"goal":"Prepare a safe plan for a project milestone."},
+        )
+        self.assertEqual(result.status_code, 200, result.text)
+        self.assertEqual(router.calls, [0, 1])
+        self.assertEqual(result.json()["planner"]["model"], "valid-json")
+        self.assertEqual(len(result.json()["steps"]), 2)
 
     def test_agent_plan_is_persisted_and_sensitive_steps_need_approval(self):
         client = TestClient(create_app(Path(self.temp.name)/"planner.sqlite3",
