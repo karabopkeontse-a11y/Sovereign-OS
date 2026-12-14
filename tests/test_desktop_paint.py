@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from sovereign_core.api import open_latest_paint_image
+from sovereign_core.api import create_paint_test_image, open_latest_paint_image
 from sovereign_core.paint_canvas import render_workspace_illustration
 
 
