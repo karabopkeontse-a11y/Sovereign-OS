@@ -13,6 +13,7 @@ import os
 import re
 import time
 import random
+from urllib.parse import urlparse
 from email.utils import parsedate_to_datetime
 
 
@@ -259,10 +260,32 @@ class ModelRouter:
                 ModelCandidate(ModelInfo(provider, model, runtime), client)
             )
 
+    def _add_local_endpoint(self, groups, group: str, provider: str,
+                            model_key: str, base_url_key: str, default_base: str):
+        model = self.env.get(model_key, "").strip()
+        if not model:
+            return
+        base_url = self.env.get(base_url_key, default_base).strip()
+        try:
+            host = urlparse(base_url).hostname
+        except ValueError:
+            host = None
+        if host not in {"localhost", "127.0.0.1", "::1"}:
+            self.configuration_warnings.append(
+                f"{provider} was not registered as local because its endpoint is not loopback. "
+                "Remote endpoints must use an explicitly consented cloud provider."
+            )
+            return
+        client = self._openai_compatible(provider, "local", model, base_url, "local")
+        if client is not None:
+            groups[group].append(
+                ModelCandidate(ModelInfo(provider, model, "local"), client)
+            )
+
     def _build_candidates(self) -> list[ModelCandidate]:
         groups = {name: [] for name in (
             "groq", "openrouter", "cloudflare", "zai", "sambanova",
-            "nvidia", "ollama", "mistral"
+            "nvidia", "ollama", "llamacpp", "localai", "vllm", "mistral"
         )}
         groq_key = self.env.get("GROQ_API_KEY", "").strip()
         if groq_key:
@@ -354,9 +377,25 @@ class ModelRouter:
             if client is not None:
                 groups["ollama"].append(ModelCandidate(ModelInfo("Ollama", ollama_model, "local"), client))
 
+        # Optional open-source local inference servers. No runtime is installed
+        # or started automatically; only explicitly configured loopback endpoints
+        # are treated as local and eligible for offline routing.
+        self._add_local_endpoint(
+            groups, "llamacpp", "llama.cpp", "LLAMACPP_MODEL",
+            "LLAMACPP_BASE_URL", "http://127.0.0.1:8080/v1",
+        )
+        self._add_local_endpoint(
+            groups, "localai", "LocalAI", "LOCALAI_MODEL",
+            "LOCALAI_BASE_URL", "http://127.0.0.1:8081/v1",
+        )
+        self._add_local_endpoint(
+            groups, "vllm", "vLLM", "VLLM_MODEL",
+            "VLLM_BASE_URL", "http://127.0.0.1:8000/v1",
+        )
+
         order = [part.strip().casefold() for part in self.env.get(
             "SOVEREIGN_MODEL_ORDER",
-            "groq,openrouter,cloudflare,zai,sambanova,nvidia,ollama"
+            "groq,openrouter,cloudflare,zai,sambanova,nvidia,ollama,llamacpp,localai,vllm"
         ).split(",") if part.strip()]
         result = []
         for provider in order:
