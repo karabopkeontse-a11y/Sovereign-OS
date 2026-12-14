@@ -349,6 +349,19 @@ class ModelRouterTests(unittest.TestCase):
         self.assertEqual([item[0] for item in chunks], ["fallback"])
         self.assertEqual(chunks[0][1].provider, "Provider B")
 
+    def test_stream_fails_over_when_candidate_returns_no_text(self):
+        router = ModelRouter(environ={})
+        router.candidates = [
+            ModelCandidate(ModelInfo("Provider A", "model-a", "cloud"),
+                           FakeStreamClient([])),
+            ModelCandidate(ModelInfo("Provider B", "model-b", "local"),
+                           FakeStreamClient(["fallback text"])),
+        ]
+        chunks = list(router.stream([]))
+        self.assertEqual([item[0] for item in chunks], ["fallback text"])
+        self.assertEqual(chunks[0][1].provider, "Provider B")
+        self.assertEqual(router.health_snapshot()[0]["status"], "cooldown")
+
     def test_stream_continues_partial_answer_on_next_model_with_context(self):
         router = ModelRouter(environ={})
         fallback = SequenceStreamClient([[" continued"]])
