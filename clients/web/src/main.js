@@ -1643,6 +1643,7 @@ async function transcribeVoiceBlob(blob,session){
   if(!transcript)throw new Error("No speech was detected. Please try again.");
   const elapsed=Math.round(performance.now()-started);
   appendTranscript("YOU",transcript);
+  if(data.fallback_used&&data.language_used)appendTranscript("SYSTEM","Recognition fallback used "+data.language_used+" for this turn.");
   setCallState("thinking","THINKING","Thinking…","Transcription "+(data.processing_ms||elapsed)+" ms · sending to "+(workspaces.find(w=>w.id===active)?.name||"your workspace")+".");
   const waitStarted=performance.now();
   clearInterval(voiceWaitTimer);
