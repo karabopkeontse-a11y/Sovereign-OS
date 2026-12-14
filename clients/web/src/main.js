@@ -1637,7 +1637,7 @@ async function startBatchRecognition(session){
     if(!calibrating){
      if(rms>threshold)micAboveCount++;
      else{micAboveCount=0;micNoiseFloor=Math.min(0.01,micNoiseFloor*0.96+rms*0.04);}
-     if(micAboveCount>=(bargeInMonitoring?10:3)){
+     if(micAboveCount>=(bargeInMonitoring?18:3)){
       micSpeechStartedAt=now;
       micLastVoiceAt=now;
       if(bargeInMonitoring&&!bargeInTriggered){
@@ -1651,7 +1651,7 @@ async function startBatchRecognition(session){
     }
    }else{
     if(rms>threshold)micLastVoiceAt=now;
-    if(now-micLastVoiceAt>=850||now-micSpeechStartedAt>=18000)finishUtterance();
+    if(now-micLastVoiceAt>=1200||now-micSpeechStartedAt>=18000)finishUtterance();
    }
    if(!micSpeechStartedAt&&now-micCalibrationStartedAt>=12000){
     micDiscard=true;
