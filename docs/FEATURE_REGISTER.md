@@ -12,7 +12,7 @@ Each capability must have a real user outcome, permission model, online/offline 
 |---|---:|
 | Verified / released | 21 |
 | In development | 1 |
-| In testing | 8 |
+| In testing | 11 |
 | Planned | 0 |
 | Minimum product target | 200 |
 
@@ -79,8 +79,21 @@ MORN-001 intentionally reports persisted records only. It does not infer opportu
 | MISSION-018 | Persistent collaboration history and Leader report reopening | Browse completed workspace missions and reopen the saved Sovereign Lead synthesis after navigating away or restarting the client | Authenticated active-workspace access; read-only report retrieval | Offline-capable from persisted SQLite checkpoints | Durable collaboration run and checkpoint stores; workspace history API; Agent Collaboration UI | API tests cover authentication, workspace isolation and exclusion of memory context/request keys; frontend tests cover history loading and safe Leader synthesis rendering; desktop acceptance pending | TESTING |
 | MISSION-019 | Strict registered-step execution ordering | Prevent direct API calls and scheduled workers from skipping unfinished or unsupported earlier plan steps | Workspace-scoped execution; registered tools only; existing persisted approval gates remain mandatory | Offline-capable | MISSION-012 through MISSION-014; registered agent execution service | Service regression tests cover direct later-step rejection, no skipping when the first step lacks a registered tool, unchanged step states and no execution receipt for rejected work; full GitHub CI and consolidated Windows acceptance pending | TESTING |
 | MISSION-020 | Expired mission lease fencing | Prevent an expired worker from renewing ownership or writing stale completion, failure or retry state while another worker is entitled to recover the mission | Active workspace-scoped lease owner only; expired leases are read-only for the former worker | Offline-capable | MISSION-007 through MISSION-012; SQLite mission queue | Regression tests force lease expiry and verify heartbeat renewal and terminal result writes are rejected without changing job state or result; 252-test GitHub offline suite and API/workspace regression passed; consolidated Windows acceptance pending | TESTING |
+| MISSION-021 | Full-candidate fallback for empty collaboration responses | Keep a collaboration stage moving when a model returns empty content by trying every remaining configured candidate before checkpoint failure | Workspace-scoped mission context; configured model candidates only; existing paid-provider opt-in rules remain in force | Online provider inference; no automatic paid fallback | MISSION-015; model router; durable collaboration checkpoints | Orchestration regression tests prove first and second candidates can return empty while a third candidate completes the same stage with unchanged prompt context; all-empty case fails the checkpoint with actionable diagnostics; full CI pending | TESTING |
 | MISSION-017 | Authenticated one-time workspace mission scheduling API | Create, list, inspect and cancel a workspace-scoped future mission with explicit IANA timezone validation and idempotency | Authenticated workspace access; schedule creation and cancellation are explicit user actions | Offline-capable local SQLite scheduler | Mission schedule store; timezone database; independent scheduler supervisor | API tests cover authentication, workspace isolation, idempotent replay, invalid timezone timestamps, schedule history and cancellation; command-centre scheduling controls remain in development | IN DEVELOPMENT |
 | MISSION-016 | Workspace mission lifecycle timeline inspector | Inspect a saved mission's immutable lifecycle events, timestamps and worker ownership from Morning Intelligence without exposing mission payloads or execution results | Authenticated active-workspace access; read-only | Offline-capable from local SQLite | Durable mission event store; authenticated mission detail API; Morning Intelligence UI | Frontend regression for workspace-scoped route, bounded event rendering and payload/detail exclusion; API endpoint already enforces workspace ownership; Windows desktop acceptance pending | TESTING |
+
+## Conversation environments
+
+| Stable ID | Capability | User outcome | Permissions | Connectivity | Dependencies | Verification / tests | Status |
+|---|---|---|---|---|---|---|---|
+| CHAT-001 | Workspace-scoped conversation environment isolation | Keep Intelligence, Call Your Agent and Agent Collaboration histories separate so switching surfaces or models cannot cross-wire context | Active-workspace conversation access; each environment uses its own persisted conversation ID | Offline-capable when local API and store are available; model inference follows provider policy | Conversation API; browser client; workspace context store | Frontend regression/build checks for separate IDs, per-workspace persistence and model-switch continuity; browser acceptance across navigation, reload and provider changes pending | TESTING |
+
+## Voice experience
+
+| Stable ID | Capability | User outcome | Permissions | Connectivity | Dependencies | Verification / tests | Status |
+|---|---|---|---|---|---|---|---|
+| VOICE-001 | Reliable voice turn-taking and replay | Avoid false keyboard/transient interruptions, allow natural speaking pauses, and replay the exact last streamed answer | Explicit microphone/cloud speech consent; user-controlled interruption | Browser microphone and speech services; local speech output where available | Voice capture, VAD, streaming response queue, speech output | Regression/build checks for sustained-signal interruption threshold, longer end-of-turn silence and streamed replay buffer; microphone acceptance across noise conditions and representative accents pending | TESTING |
 
 ## File intelligence
 
