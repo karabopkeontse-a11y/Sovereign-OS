@@ -12,7 +12,7 @@ Each capability must have a real user outcome, permission model, online/offline 
 |---|---:|
 | Verified / released | 21 |
 | In development | 1 |
-| In testing | 11 |
+| In testing | 12 |
 | Planned | 0 |
 | Minimum product target | 200 |
 
@@ -82,6 +82,12 @@ MORN-001 intentionally reports persisted records only. It does not infer opportu
 | MISSION-021 | Full-candidate fallback for empty collaboration responses | Keep a collaboration stage moving when a model returns empty content by trying every remaining configured candidate before checkpoint failure | Workspace-scoped mission context; configured model candidates only; existing paid-provider opt-in rules remain in force | Online provider inference; no automatic paid fallback | MISSION-015; model router; durable collaboration checkpoints | Orchestration regression tests prove first and second candidates can return empty while a third candidate completes the same stage with unchanged prompt context; all-empty case fails the checkpoint with actionable diagnostics; full CI pending | TESTING |
 | MISSION-017 | Authenticated one-time workspace mission scheduling API | Create, list, inspect and cancel a workspace-scoped future mission with explicit IANA timezone validation and idempotency | Authenticated workspace access; schedule creation and cancellation are explicit user actions | Offline-capable local SQLite scheduler | Mission schedule store; timezone database; independent scheduler supervisor | API tests cover authentication, workspace isolation, idempotent replay, invalid timezone timestamps, schedule history and cancellation; command-centre scheduling controls remain in development | IN DEVELOPMENT |
 | MISSION-016 | Workspace mission lifecycle timeline inspector | Inspect a saved mission's immutable lifecycle events, timestamps and worker ownership from Morning Intelligence without exposing mission payloads or execution results | Authenticated active-workspace access; read-only | Offline-capable from local SQLite | Durable mission event store; authenticated mission detail API; Morning Intelligence UI | Frontend regression for workspace-scoped route, bounded event rendering and payload/detail exclusion; API endpoint already enforces workspace ownership; Windows desktop acceptance pending | TESTING |
+
+## Model routing and health
+
+| Stable ID | Capability | User outcome | Permissions | Connectivity | Dependencies | Verification / tests | Status |
+|---|---|---|---|---|---|---|---|
+| MODEL-001 | Context-preserving streamed model failover | Continue a partially streamed answer on the next eligible configured model without discarding the text already shown or repeating it | Configured candidate allowlist; workspace cloud-consent and paid-provider opt-in policies remain authoritative | Requires eligible inference connectivity; no silent paid upgrade | ModelRouter; chat streaming API; provider health/cooldown state | Regression test simulates a rate-limit failure after partial output and verifies the next model receives the exact partial assistant text plus a continuation instruction; 253-test GitHub Python suite and API/workspace regression passed; Windows desktop acceptance pending | TESTING |
 
 ## Conversation environments
 
