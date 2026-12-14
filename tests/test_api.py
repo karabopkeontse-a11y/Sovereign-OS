@@ -775,11 +775,12 @@ class SovereignAPITests(unittest.TestCase):
             "problem_id": task_id,
             "step_id": planned.json()["steps"][1]["id"],
         }
-        denied = client.post(
+        out_of_order = client.post(
             f"/api/v1/workspaces/{workspace_id}/mission-schedules",
             headers=self.headers, json=unapproved,
         )
-        self.assertEqual(denied.status_code, 403)
+        self.assertEqual(out_of_order.status_code, 409)
+        self.assertIn("Earlier plan steps must be verified", out_of_order.json()["detail"])
 
         created = client.post(
             f"/api/v1/workspaces/{workspace_id}/mission-schedules",
