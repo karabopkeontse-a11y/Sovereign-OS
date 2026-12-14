@@ -3,7 +3,7 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 import asyncio, io, json
-import os, secrets, sqlite3, shutil, subprocess, zipfile
+import os, secrets, sqlite3, shutil, subprocess, zipfile, struct, math
 import time
 import logging
 import threading
@@ -510,6 +510,150 @@ def create_libreoffice_test_document(workspace_root: Path):
             "scope": "SovereignOS agent workspace only"}
 
 
+def create_paint_test_image(workspace_root: Path, *, launch: bool = True):
+    """Create a small original BMP illustration in one workspace and optionally open Paint."""
+    root = Path(workspace_root).resolve()
+    target_dir = (root / "paint").resolve()
+    try:
+        target_dir.relative_to(root)
+    except ValueError as exc:
+        raise RuntimeError("The Paint canvas folder resolves outside the active workspace.") from exc
+    target_dir.mkdir(parents=True, exist_ok=True)
+
+    width, height = 800, 500
+    pixels = bytearray(width * height * 3)
+
+    def put(x, y, color):
+        if 0 <= x < width and 0 <= y < height:
+            offset = (y * width + x) * 3
+            pixels[offset:offset + 3] = bytes(color)
+
+    def line(x0, y0, x1, y1, color, thickness=2):
+        dx, dy = abs(x1 - x0), abs(y1 - y0)
+        sx, sy = (1 if x0 < x1 else -1), (1 if y0 < y1 else -1)
+        error = dx - dy
+        while True:
+            radius = max(0, thickness // 2)
+            for oy in range(-radius, radius + 1):
+                for ox in range(-radius, radius + 1):
+                    put(x0 + ox, y0 + oy, color)
+            if x0 == x1 and y0 == y1:
+                break
+            twice = 2 * error
+            if twice > -dy:
+                error -= dy
+                x0 += sx
+            if twice < dx:
+                error += dx
+                y0 += sy
+
+    def circle(cx, cy, radius, color, filled=False, thickness=3):
+        outer = radius * radius
+        inner = max(0, radius - thickness) ** 2
+        for y in range(max(0, cy - radius), min(height, cy + radius + 1)):
+            for x in range(max(0, cx - radius), min(width, cx + radius + 1)):
+                distance = (x - cx) ** 2 + (y - cy) ** 2
+                if distance <= outer and (filled or distance >= inner):
+                    put(x, y, color)
+
+    def triangle(points, color):
+        (x1, y1), (x2, y2), (x3, y3) = points
+        area = (y2 - y3) * (x1 - x3) + (x3 - x2) * (y1 - y3)
+        if not area:
+            return
+        for y in range(max(0, min(y1, y2, y3)), min(height, max(y1, y2, y3) + 1)):
+            for x in range(max(0, min(x1, x2, x3)), min(width, max(x1, x2, x3) + 1)):
+                a = ((y2 - y3) * (x - x3) + (x3 - x2) * (y - y3)) / area
+                b = ((y3 - y1) * (x - x3) + (x1 - x3) * (y - y3)) / area
+                d = 1 - a - b
+                if a >= 0 and b >= 0 and d >= 0:
+                    put(x, y, color)
+
+    # Sky and ground gradients.
+    for y in range(height):
+        for x in range(width):
+            if y < 365:
+                blend = y / 365
+                color = (int(10 + 10 * blend), int(22 + 25 * blend), int(48 + 42 * blend))
+            else:
+                blend = (y - 365) / (height - 365)
+                color = (int(12 + 7 * blend), int(35 + 20 * blend), int(43 + 15 * blend))
+            put(x, y, color)
+
+    # Original geometric sunset, orbital rings and layered mountain silhouettes.
+    circle(590, 150, 54, (244, 190, 94), filled=True)
+    for radius_x, radius_y, color in (
+        (96, 58, (64, 191, 219)),
+        (132, 82, (42, 117, 164)),
+    ):
+        for step in range(720):
+            angle = step * math.tau / 720
+            put(
+                int(590 + math.cos(angle) * radius_x),
+                int(150 + math.sin(angle) * radius_y),
+                color,
+            )
+    triangle([(0, 365), (205, 175), (420, 365)], (27, 82, 112))
+    triangle([(260, 365), (500, 215), (735, 365)], (22, 67, 93))
+    triangle([(520, 365), (690, 245), (800, 365)], (18, 56, 79))
+    line(0, 365, 800, 365, (78, 185, 183), 3)
+    line(110, 420, 390, 420, (54, 148, 167), 2)
+    line(150, 445, 520, 445, (38, 112, 139), 2)
+    circle(590, 150, 6, (250, 226, 170), filled=True)
+
+    row_stride = (width * 3 + 3) & ~3
+    bitmap = bytearray()
+    for y in range(height - 1, -1, -1):
+        row = bytearray()
+        start = y * width * 3
+        for x in range(width):
+            red, green, blue = pixels[start + x * 3:start + x * 3 + 3]
+            row.extend((blue, green, red))
+        row.extend(b"\\x00" * (row_stride - width * 3))
+        bitmap.extend(row)
+    file_size = 14 + 40 + len(bitmap)
+    header = struct.pack("<2sIHHI", b"BM", file_size, 0, 0, 54)
+    dib = struct.pack(
+        "<IiiHHIIiiII", 40, width, height, 1, 24, 0, len(bitmap),
+        2835, 2835, 0, 0,
+    )
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    target = (target_dir / f"sovereignos-paint-canvas-{stamp}.bmp").resolve()
+    try:
+        target.relative_to(root)
+    except ValueError as exc:
+        raise RuntimeError("The Paint canvas path escaped the active workspace.") from exc
+    target.write_bytes(header + dib + bitmap)
+
+    if not launch:
+        return {
+            "file_name": target.name, "opened": False,
+            "scope": "active workspace agent folder only",
+        }
+    if os.name != "nt":
+        raise RuntimeError("Microsoft Paint can only be opened from the Windows desktop runtime.")
+    candidates = [shutil.which("mspaint.exe"), shutil.which("mspaint")]
+    windows_dir = os.getenv("WINDIR", r"C:\\Windows")
+    candidates.append(str(Path(windows_dir) / "System32" / "mspaint.exe"))
+    executable = next(
+        (item for item in candidates if item and Path(item).is_file()), None
+    )
+    if not executable:
+        raise FileNotFoundError(
+            "The illustration was created in the active workspace, but Microsoft Paint "
+            "was not found on this Windows installation."
+        )
+    process = subprocess.Popen(
+        [executable, str(target)],
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL, shell=False, close_fds=False,
+    )
+    return {
+        "file_name": target.name, "opened": True, "process_id": process.pid,
+        "scope": "active workspace agent folder only",
+    }
+
+
 def _schedule_collaboration_run(background_tasks, state, workspace_id, run_id):
     with _collaboration_active_lock:
         if run_id in _collaboration_active_runs:
@@ -862,6 +1006,23 @@ def create_app(
             raise HTTPException(503, str(exc))
         except Exception as exc:
             raise HTTPException(500, "LibreOffice test failed: " + type(exc).__name__ + ": " + str(exc))
+
+    @app.post("/api/v1/workspaces/{workspace_id}/desktop/paint/test", dependencies=[Depends(authorize)])
+    def paint_test(workspace_id: str):
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        try:
+            root = workspace_root(state.db_path, workspace.id)
+            result = create_paint_test_image(root)
+            return {"status": "opened", **result}
+        except FileNotFoundError as exc:
+            raise HTTPException(503, str(exc))
+        except RuntimeError as exc:
+            raise HTTPException(503, str(exc))
+        except Exception as exc:
+            raise HTTPException(500, "Paint integration test failed: " + type(exc).__name__ + ": " + str(exc))
 
     @app.get("/api/v1/workspaces", dependencies=[Depends(authorize)])
     def list_workspaces():
