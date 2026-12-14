@@ -1183,11 +1183,12 @@ def create_app(
         runs = state.workspaces.tasks.list_agent_collaboration_runs(
             workspace.id, limit=limit
         )
+        public_fields = {
+            "id", "discussion_id", "task", "specialist_ids", "max_agents",
+            "status", "current_stage", "attempts", "created_at", "updated_at",
+        }
         public_runs = [
-            {
-                key: value for key, value in run.items()
-                if key not in {"memory_context", "request_key"}
-            }
+            {key: value for key, value in run.items() if key in public_fields}
             for run in runs
         ]
         return {"runs": public_runs}
