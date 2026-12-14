@@ -242,6 +242,12 @@ def execute_registered_step(
         output_summary = (
             f"Listed {result.get('count')} workspace files"
             if spec["tool_name"] == "workspace.list_files"
+            else (
+                "Found " + str(result.get("count", 0)) + " matching filenames: "
+                + ", ".join(result.get("matches", [])[:8])
+                + (" (more results omitted)" if result.get("truncated") else "")
+            )
+            if spec["tool_name"] == "workspace.search_files"
             else f"Read {result.get('path')} ({result.get('bytes')} bytes)"
             if spec["tool_name"] == "workspace.read_file"
             else f"Created {result.get('path')} ({result.get('bytes')} bytes)"
