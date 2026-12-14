@@ -9,11 +9,11 @@ from pathlib import Path
 from uuid import uuid4
 
 
-MAX_WIDTH = 1200
-MAX_HEIGHT = 900
-MAX_SHAPES = 60
+MAX_WIDTH = 1000
+MAX_HEIGHT = 750
+MAX_SHAPES = 40
 _COLOR = re.compile(r"#[0-9a-fA-F]{6}")
-_FILENAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\\.bmp")
+_FILENAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.bmp")
 
 
 def _integer(value, name, minimum, maximum):
@@ -38,7 +38,7 @@ def validate_drawing_spec(arguments):
         raise ValueError("Illustration filename must be a simple .bmp filename.")
     width = _integer(arguments["width"], "width", 320, MAX_WIDTH)
     height = _integer(arguments["height"], "height", 240, MAX_HEIGHT)
-    if width * height > 1_080_000:
+    if width * height > 750_000:
         raise ValueError("Illustration canvas exceeds the safe pixel limit.")
     background = _color(arguments["background"], "background")
     shapes = arguments["shapes"]
