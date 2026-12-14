@@ -3,7 +3,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from sovereign_core.api import create_paint_test_image, open_latest_paint_image
+from sovereign_core.api import open_latest_paint_image
+from sovereign_core.paint_canvas import render_workspace_illustration
 
 
 class PaintCanvasTests(unittest.TestCase):
@@ -28,9 +29,16 @@ class PaintCanvasTests(unittest.TestCase):
         self.assertEqual(struct.unpack_from("<I", data, 10)[0], 54)
 
     def test_open_latest_paint_image_selects_only_verified_workspace_bmps(self):
-        created = create_paint_test_image(self.root, launch=False)
+        created = render_workspace_illustration(self.root, {
+            "filename": "latest-workspace-art.bmp",
+            "width": 320,
+            "height": 240,
+            "background": "#10243A",
+            "shapes": [{"type": "circle", "cx": 200, "cy": 100,
+                        "radius": 35, "fill": "#F2C078"}],
+        })
         result = open_latest_paint_image(self.root, launch=False)
-        self.assertEqual(result["file_name"], created["file_name"])
+        self.assertEqual(result["file_name"], Path(created["path"]).name)
         self.assertFalse(result["opened"])
         self.assertEqual(result["scope"], "active workspace paint folder only")
 
