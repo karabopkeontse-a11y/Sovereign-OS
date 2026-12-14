@@ -115,7 +115,7 @@ class FakePaintPlanningRouter(FakeRouter):
                 '"arguments":{"filename":"mountain-sunrise.bmp","width":320,"height":240,'
                 '"background":"#10243A","shapes":['
                 '{"type":"circle","cx":250,"cy":65,"radius":28,"fill":"#F2C078"},'
-                '{"type":"polygon","points":[[0,240],[120,90],[250,240]],"fill":"#28617A"}]},'
+                '{"type":"polygon","points":[[0,239],[120,90],[250,239]],"fill":"#28617A"}]},'
                 '"verification_criterion":"A valid editable BMP is saved inside the active workspace paint folder."},'
                 '{"action":"Review the illustration in Paint"}]}'
             )
