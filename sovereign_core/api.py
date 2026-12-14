@@ -654,6 +654,63 @@ def create_paint_test_image(workspace_root: Path, *, launch: bool = True):
     }
 
 
+
+def open_latest_paint_image(workspace_root: Path, *, launch: bool = True) -> dict:
+    """Open the newest verified BMP in the active workspace's Paint folder."""
+    root = Path(workspace_root).resolve()
+    folder_candidate = root / "paint"
+    if folder_candidate.is_symlink():
+        raise RuntimeError("The Paint canvas folder cannot be a symbolic link.")
+    if not folder_candidate.is_dir():
+        raise FileNotFoundError("No workspace Paint illustrations have been created yet.")
+    folder = folder_candidate.resolve()
+    try:
+        folder.relative_to(root)
+    except ValueError as exc:
+        raise RuntimeError("The Paint canvas folder escaped the active workspace.") from exc
+    images = []
+    for item in folder.iterdir():
+        if item.is_symlink() or not item.is_file() or item.suffix.casefold() != ".bmp":
+            continue
+        try:
+            item.resolve().relative_to(folder)
+        except ValueError:
+            continue
+        if item.open("rb").read(2) == b"BM":
+            images.append(item)
+    if not images:
+        raise FileNotFoundError("No verified BMP illustration exists in this workspace yet.")
+    target = max(images, key=lambda item: item.stat().st_mtime_ns).resolve()
+    if not launch:
+        return {
+            "file_name": target.name,
+            "path": target.relative_to(root).as_posix(),
+            "opened": False,
+            "scope": "active workspace paint folder only",
+        }
+    if os.name != "nt":
+        raise RuntimeError("Microsoft Paint can only be opened from the Windows desktop runtime.")
+    candidates = [shutil.which("mspaint.exe"), shutil.which("mspaint")]
+    windows_dir = os.getenv("WINDIR", r"C:\\Windows")
+    candidates.append(str(Path(windows_dir) / "System32" / "mspaint.exe"))
+    executable = next((item for item in candidates if item and Path(item).is_file()), None)
+    if not executable:
+        raise FileNotFoundError("Microsoft Paint was not found on this Windows installation.")
+    process = subprocess.Popen(
+        [executable, str(target)],
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL, shell=False, close_fds=False,
+    )
+    return {
+        "file_name": target.name,
+        "path": target.relative_to(root).as_posix(),
+        "opened": True,
+        "process_id": process.pid,
+        "scope": "active workspace paint folder only",
+    }
+
+
+
 def _schedule_collaboration_run(background_tasks, state, workspace_id, run_id):
     with _collaboration_active_lock:
         if run_id in _collaboration_active_runs:
