@@ -901,7 +901,8 @@ class SovereignAPITests(unittest.TestCase):
         path = "/api/v1/workspaces/"+workspace["id"]+"/agent/plan"
         denied = client.post(path, headers=self.headers,
                              json={"goal":"Prepare a safe plan for a project milestone."})
-        self.assertEqual(denied.status_code, 403)        self.assertEqual(router.calls, 0)
+        self.assertEqual(denied.status_code, 403)
+        self.assertEqual(router.calls, 0)
         allowed = client.post(path, headers=self.headers,
                               json={"goal":"Prepare a safe plan for a project milestone.",
                                     "allow_cloud_processing":True})
