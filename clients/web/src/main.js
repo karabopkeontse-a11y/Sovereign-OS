@@ -25,6 +25,22 @@ const prefs={sound:true,noticeSeconds:10,voiceRate:1.14,voiceLanguage:"en-GB",vo
 try{Object.assign(prefs,JSON.parse(localStorage.getItem("sovereign-ui-preferences")||"{}"));}catch(e){}
 if([0.96,1.08].includes(Number(prefs.voiceRate)))prefs.voiceRate=1.14;
 function savePrefs(){localStorage.setItem("sovereign-ui-preferences",JSON.stringify(prefs));}
+function conversationStorageKey(environment,workspaceId=active){return "so-conversation:"+environment+":"+workspaceId;}
+function restoreConversationContexts(){
+ if(!active)return;
+ try{
+  intelligenceConversation=localStorage.getItem(conversationStorageKey("intelligence"))||null;
+  callConversation=localStorage.getItem(conversationStorageKey("call"))||null;
+  collaborationConversation=localStorage.getItem(conversationStorageKey("collaboration"))||null;
+ }catch(error){intelligenceConversation=null;callConversation=null;collaborationConversation=null;}
+}
+function persistConversationContext(environment,id){
+ if(!active)return;
+ try{
+  const key=conversationStorageKey(environment);
+  if(id)localStorage.setItem(key,id);else localStorage.removeItem(key);
+ }catch(error){/* Conversation remains available in the active API session. */}
+}
 let audioContext=null;
 
 let activeAudio=null,activeAudioUrl=null,voiceRequestController=null,activeUtterance=null,lastSpokenText="",voiceStreamController=null,activeLiveSpeechStop=null,bargeInMonitoring=false,bargeInTriggered=false;
@@ -291,11 +307,11 @@ async function voiceStatus(){try{voiceCapabilities=await api("/api/v1/voice/stat
 async function conversations(){
   const data=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/conversations");
   const box=el("messages");box.replaceChildren();
-  if(!data.conversations.length){intelligenceConversation=null;box.textContent="No conversations in this workspace yet. Start a new conversation below.";return;}
+  if(!data.conversations.length){intelligenceConversation=null;persistConversationContext("intelligence",null);box.textContent="No conversations in this workspace yet. Start a new conversation below.";return;}
   const current=data.conversations.find(item=>item.id===intelligenceConversation);
   const chosen=current||data.conversations[0];
   const showHistory=async item=>{
-    intelligenceConversation=item.id;box.replaceChildren();
+    intelligenceConversation=item.id;persistConversationContext("intelligence",item.id);box.replaceChildren();
     const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/conversations/"+encodeURIComponent(item.id)+"/messages");
     result.messages.forEach(message=>addBubble(message.role,message.content));
   };
@@ -418,7 +434,7 @@ async function runSpecialistGroup(){
   const leader=stageItems("leader_synthesis")[0];
   const report=section("Sovereign Lead · Consolidated report");
   if(leader)card(report,"Final report","Discussion status: completed",leader.result);
-  collaborationConversation=snapshot.run.conversation_id||collaborationConversation;
+  collaborationConversation=snapshot.run.conversation_id||collaborationConversation;persistConversationContext("collaboration",collaborationConversation);
   sessionStorage.removeItem(pendingKey);
   notice("The Leader completed the mission. All four stages are persisted as workspace-scoped checkpoints.");loadCollaborationHistory();
  }catch(error){
@@ -1103,7 +1119,7 @@ function takeSpeechPhrases(buffer,flush=false){
 }
 async function sendMessage(msg,{voice=false,voiceSession=callSession,images=[],onDelta=null,environment=voice?"call":"intelligence"}={}){
   const requestConversation=environment==="call"?callConversation:intelligenceConversation;
-  const rememberConversation=id=>{if(environment==="call")callConversation=id;else intelligenceConversation=id;};
+  const rememberConversation=id=>{if(environment==="call")callConversation=id;else intelligenceConversation=id;persistConversationContext(environment,id);};
  if(!active)throw Error("Choose a workspace first.");
  setCoreState("thinking");const requestStarted=performance.now();
  if(images.length){
@@ -1167,7 +1183,7 @@ async function sendMessage(msg,{voice=false,voiceSession=callSession,images=[],o
   setCoreState("error");throw error;
  }finally{if(voice&&voiceStreamController===streamController)voiceStreamController=null;}
 }
-el("workspace").onchange=async e=>{active=e.target.value;intelligenceConversation=null;callConversation=null;collaborationConversation=null;renderWorkspaces();updateCallSupport();try{await Promise.all([conversations(),approvals(),loadAgentTasks(),loadCollaborationHistory(),loadAgentCouncil(),loadSpecialists(),el("view-plugins").classList.contains("hidden")?Promise.resolve():loadPlugins(),el("view-briefing").classList.contains("hidden")?Promise.resolve():loadWorkspaceBriefing()]);}catch(err){notice(err.message,"error");}};
+el("workspace").onchange=async e=>{active=e.target.value;restoreConversationContexts();renderWorkspaces();updateCallSupport();try{await Promise.all([conversations(),approvals(),loadAgentTasks(),loadCollaborationHistory(),loadAgentCouncil(),loadSpecialists(),el("view-plugins").classList.contains("hidden")?Promise.resolve():loadPlugins(),el("view-briefing").classList.contains("hidden")?Promise.resolve():loadWorkspaceBriefing()]);}catch(err){notice(err.message,"error");}};
 el("connect").onclick=()=>{if(base&&token)connect();else view("settings");};
 el("save").onclick=autoConnectLocal;
 function populateVoiceOptions(){const select=el("voice-choice");if(!select||!window.speechSynthesis)return;const current=prefs.voiceName;select.replaceChildren();const automatic=document.createElement("option");automatic.value="";automatic.textContent="Automatic · recommended";select.append(automatic);window.speechSynthesis.getVoices().forEach(v=>{const o=document.createElement("option");o.value=v.name;o.textContent=v.name+" · "+v.lang;select.append(o);});select.value=current;}
