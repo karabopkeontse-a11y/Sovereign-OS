@@ -187,6 +187,8 @@ class ModelRouter:
         self._candidate_cooldowns: dict[str, tuple[float, str]] = {}
         self._provider_failures: dict[str, int] = {}
         self._provider_successes: dict[str, int] = {}
+        self._provider_last_success_at: dict[str, float] = {}
+        self._provider_offline_until: dict[str, tuple[float, str]] = {}
         self.candidates = self._build_candidates()
         self.active_index = 0
 
@@ -394,6 +396,15 @@ class ModelRouter:
         # A bad model ID/tool capability should not disable other models at the
         # same provider; account/auth/quota/network failures should.
         message = str(exc).casefold()
+        if any(marker in message for marker in (
+            "connection refused", "connection reset", "connection aborted",
+            "network is unreachable", "failed to establish a new connection",
+            "temporary failure in name resolution", "name or service not known",
+            "no route to host", "nodename nor servname provided",
+        )):
+            self._provider_offline_until[provider] = (
+                self._clock() + 60.0, "last connection attempt could not reach the provider"
+            )
         candidate_fault = (
             status == 404 or "model not found" in message
             or "unknown model" in message or "unsupported tool" in message
@@ -476,9 +487,26 @@ class ModelRouter:
             rows.append({
                 "provider": provider, "model": candidate.info.model,
                 "runtime": candidate.info.runtime,
-                "status": ("cooldown" if not eligible else ("ready" if self._provider_successes.get(provider.casefold(), 0) else "connected")),
+                "status": (
+                    "offline" if (
+                        provider.casefold() in self._provider_offline_until
+                        and self._provider_offline_until[provider.casefold()][0] > now
+                    ) else "cooldown" if not eligible else "ready" if (
+                        provider.casefold() in self._provider_last_success_at
+                        and now - self._provider_last_success_at[provider.casefold()] <= 300.0
+                    ) else "connected"
+                ),
                 "active": self.candidates.index(candidate) == self.active_index,
                 "cooldown_reason": reason,
+                "last_success_seconds_ago": (
+                    max(0, int(now - self._provider_last_success_at[provider.casefold()]))
+                    if provider.casefold() in self._provider_last_success_at else None
+                ),
+                "offline_seconds_remaining": (
+                    max(0, int(self._provider_offline_until[provider.casefold()][0] - now))
+                    if provider.casefold() in self._provider_offline_until
+                    and self._provider_offline_until[provider.casefold()][0] > now else None
+                ),
                 "failures": self._provider_failures.get(provider.casefold(), 0),
                 "successes": self._provider_successes.get(provider.casefold(), 0),
             })
@@ -573,6 +601,8 @@ class ModelRouter:
                         break
                     provider = candidate.info.provider.casefold()
                     self._provider_successes[provider] = self._provider_successes.get(provider, 0) + 1
+                    self._provider_last_success_at[provider] = self._clock()
+                    self._provider_offline_until.pop(provider, None)
                     return
                 except GeneratorExit:
                     raise
@@ -657,6 +687,8 @@ class ModelRouter:
                     result = model.invoke(messages)
                     provider = candidate.info.provider.casefold()
                     self._provider_successes[provider] = self._provider_successes.get(provider, 0) + 1
+                    self._provider_last_success_at[provider] = self._clock()
+                    self._provider_offline_until.pop(provider, None)
                     return result, candidate.info, index
                 except Exception as exc:
                     failures.append(
