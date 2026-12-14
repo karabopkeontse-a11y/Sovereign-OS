@@ -676,7 +676,9 @@ def open_latest_paint_image(workspace_root: Path, *, launch: bool = True) -> dic
             item.resolve().relative_to(folder)
         except ValueError:
             continue
-        if item.open("rb").read(2) == b"BM":
+        with item.open("rb") as handle:
+            is_bitmap = handle.read(2) == b"BM"
+        if is_bitmap:
             images.append(item)
     if not images:
         raise FileNotFoundError("No verified BMP illustration exists in this workspace yet.")
