@@ -64,6 +64,35 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
         self.assertIn("Reports/Annual-Report.md", tool_event["output_summary"])
         self.assertNotIn("private report body", tool_event["output_summary"])
 
+    def test_interrupted_filename_search_recovers_without_duplicate_side_effect(self):
+        root = Path(self.temp.name) / "agent_workspace" / self.workspace.id
+        root.mkdir(parents=True)
+        (root / "Annual-Report.md").write_text("private body", encoding="utf-8")
+        problem, step = self.create_task(
+            tool="workspace.search_files",
+            arguments={"query": "annual", "limit": 5},
+        )
+        with patch(
+            "sovereign_core.agent_execution.execute_workspace_tool",
+            side_effect=SystemExit("simulated interruption before read-only search"),
+        ):
+            with self.assertRaises(SystemExit):
+                execute_registered_step(
+                    self.store, self.db_path, self.workspace.id, problem.id, step.id
+                )
+        receipt = self.store.get_step_execution_receipt(self.workspace.id, step.id)
+        self.assertEqual(receipt["status"], "executing")
+        recovered = execute_registered_step(
+            self.store, self.db_path, self.workspace.id, problem.id, step.id,
+            recover_interrupted=True,
+        )
+        self.assertTrue(recovered["verified"])
+        self.assertEqual(recovered["tool_result"]["matches"], ["Annual-Report.md"])
+        self.assertEqual(
+            self.store.get_step_execution_receipt(self.workspace.id, step.id)["status"],
+            "verified",
+        )
+
     def test_cross_workspace_task_reference_is_rejected(self):
         problem, step = self.create_task(self.workspace)
         with self.assertRaises(AgentStepExecutionError) as caught:
