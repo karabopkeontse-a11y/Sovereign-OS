@@ -1064,3 +1064,5 @@ body:has(#view-chat:not(.hidden)) header {
 .plugin-schedule-input{width:165px;max-width:100%;min-width:0;border:1px solid #35516f;border-radius:8px;padding:7px 8px;color:#e6f2ff;background:#071221;font:inherit;font-size:10px}
 .plugin-schedule-input[type="text"]{width:135px}
 @media(max-width:620px){.plugin-schedule-fields{flex:1 1 100%}.plugin-schedule-input{flex:1 1 145px}}
+
+.model-unverified{border-color:#405071}.model-unverified:before{content:"";display:block;width:30px;height:3px;background:#7d91b4;border-radius:4px;margin-bottom:12px}
