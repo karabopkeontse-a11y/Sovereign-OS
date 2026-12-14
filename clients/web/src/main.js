@@ -506,7 +506,8 @@ async function runSpecialistGroup(){
    snapshot=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent-collaboration-runs/"+encodeURIComponent(runId),{timeoutMs:15000});
    const run=snapshot.run;
    status.textContent="Mission "+runId.slice(0,8)+" · "+(run.current_stage||run.status).replaceAll("_"," ")+" · attempt "+(run.attempts||0);
-   renderCheckpointFeed(snapshot.checkpoints||[],identities);\n    if(run.status==="completed")break;
+   renderCheckpointFeed(snapshot.checkpoints||[],identities);
+    if(run.status==="completed")break;
    if(run.status==="cancelled"){
     status.textContent="Mission was cancelled. Its saved checkpoints remain available for review.";
     return;
