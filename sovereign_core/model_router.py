@@ -548,6 +548,8 @@ class ModelRouter:
                         raise TypeError(f"{candidate.info.label} does not support streaming.")
                     for chunk in stream_method(request_messages):
                         candidate_emitted = True
+                        if isinstance(chunk, str):
+                            assembled_text += chunk
                         content = getattr(chunk, "content", None)
                         if isinstance(content, str):
                             assembled_text += content
