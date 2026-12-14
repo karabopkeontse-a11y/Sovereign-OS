@@ -540,8 +540,10 @@ class ModelRouter:
                 status = "cooldown"
             elif last_success is not None and now - last_success <= 300.0:
                 status = "ready"
+            elif last_success is None:
+                status = "configured"
             else:
-                status = "connected"
+                status = "stale"
             rows.append({
                 "provider": provider, "model": candidate.info.model,
                 "runtime": candidate.info.runtime, "status": status,
