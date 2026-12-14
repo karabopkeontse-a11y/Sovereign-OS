@@ -102,6 +102,55 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
         self.assertEqual(caught.exception.status_code, 404)
         self.assertEqual(self.store.get_step(step.id).status, "planned")
 
+    def test_direct_step_execution_cannot_skip_unverified_predecessor(self):
+        problem, first = self.create_task()
+        second = self.store.add_plan_step(
+            problem.id, 2, "Read a report after listing files", "read_only"
+        )
+        self.store.add_step_spec(
+            second.id, "workspace.list_files", json.dumps({}),
+            "The scoped workspace file listing is returned.",
+        )
+
+        with self.assertRaises(AgentStepExecutionError) as caught:
+            execute_registered_step(
+                self.store, self.db_path, self.workspace.id, problem.id, second.id
+            )
+
+        self.assertEqual(caught.exception.status_code, 409)
+        self.assertIn("Earlier plan steps must be verified", caught.exception.detail)
+        self.assertEqual(self.store.get_step(first.id).status, "planned")
+        self.assertEqual(self.store.get_step(second.id).status, "planned")
+        self.assertIsNone(
+            self.store.get_step_execution_receipt(self.workspace.id, second.id)
+        )
+
+    def test_execute_next_does_not_skip_a_first_step_without_a_registered_tool(self):
+        problem = self.store.create_problem(
+            self.workspace.id, "Ordered task", "The first step needs user input."
+        )
+        self.store.set_problem_status(problem.id, "diagnosing")
+        self.store.set_problem_status(problem.id, "planned")
+        first = self.store.add_plan_step(
+            problem.id, 1, "Clarify the goal before using tools", "read_only"
+        )
+        second = self.store.add_plan_step(
+            problem.id, 2, "List workspace files", "read_only"
+        )
+        self.store.add_step_spec(
+            second.id, "workspace.list_files", json.dumps({}),
+            "The scoped workspace file listing is returned.",
+        )
+
+        with self.assertRaises(AgentStepExecutionError) as caught:
+            execute_registered_step(
+                self.store, self.db_path, self.workspace.id, problem.id
+            )
+
+        self.assertEqual(caught.exception.status_code, 409)
+        self.assertEqual(self.store.get_step(first.id).status, "planned")
+        self.assertEqual(self.store.get_step(second.id).status, "planned")
+
     def test_non_read_only_step_cannot_run_without_persisted_approval(self):
         problem, step = self.create_task(
             tool="workspace.create_note",
