@@ -311,6 +311,87 @@ class ModelRouterTests(unittest.TestCase):
 
 
 
+    def test_openrouter_adds_free_open_weight_flint_agent_fallback(self):
+        router = ModelRouter(environ={
+            "OPENROUTER_API_KEY": "test-key",
+            "OPENROUTER_MODEL": "openrouter/free",
+            "SOVEREIGN_MODEL_ORDER": "openrouter",
+        })
+        with patch.object(
+            router, "_openai_compatible", return_value=FakeClient("free model")
+        ):
+            router.candidates = router._build_candidates()
+        self.assertIn(
+            ("OpenRouter", "recursive/flint-v1.1:free", "cloud"),
+            [(item.info.provider, item.info.model, item.info.runtime)
+             for item in router.candidates],
+        )
+
+    def test_openrouter_qwen4_paid_model_requires_explicit_opt_in(self):
+        base = {
+            "OPENROUTER_API_KEY": "test-key",
+            "OPENROUTER_PAID_MODEL": "qwen/qwen4-35b-a3b",
+            "SOVEREIGN_MODEL_ORDER": "openrouter",
+        }
+        router = ModelRouter(environ=base)
+        with patch.object(
+            router, "_openai_compatible", return_value=FakeClient("paid model")
+        ):
+            router.candidates = router._build_candidates()
+        self.assertNotIn(
+            "qwen/qwen4-35b-a3b", [item.info.model for item in router.candidates]
+        )
+        self.assertTrue(any(
+            "SOVEREIGN_ENABLE_PAID_OPENROUTER" in warning
+            for warning in router.configuration_warnings
+        ))
+
+        opted_in = {**base, "SOVEREIGN_ENABLE_PAID_OPENROUTER": "true"}
+        router = ModelRouter(environ=opted_in)
+        with patch.object(
+            router, "_openai_compatible", return_value=FakeClient("paid model")
+        ):
+            router.candidates = router._build_candidates()
+        self.assertIn(
+            ("OpenRouter (paid opt-in)", "qwen/qwen4-35b-a3b", "cloud"),
+            [(item.info.provider, item.info.model, item.info.runtime)
+             for item in router.candidates],
+        )
+
+    def test_ollama_supports_multiple_explicit_local_models(self):
+        router = ModelRouter(environ={
+            "OLLAMA_MODEL": "qwen3:0.6b",
+            "OLLAMA_FALLBACK_MODELS": "llama3.2:1b,gemma2:2b",
+            "SOVEREIGN_MODEL_ORDER": "ollama",
+        })
+        with patch.object(
+            router, "_openai_compatible", return_value=FakeClient("local")
+        ) as factory:
+            router.candidates = router._build_candidates()
+        self.assertEqual(
+            [item.info.model for item in router.candidates],
+            ["qwen3:0.6b", "llama3.2:1b", "gemma2:2b"],
+        )
+        self.assertTrue(all(item.info.runtime == "local" for item in router.candidates))
+        self.assertEqual(factory.call_count, 3)
+
+    def test_remote_ollama_endpoint_is_not_mislabeled_as_local(self):
+        router = ModelRouter(environ={
+            "OLLAMA_MODEL": "qwen3:0.6b",
+            "OLLAMA_BASE_URL": "https://remote-models.example/v1",
+            "SOVEREIGN_MODEL_ORDER": "ollama",
+        })
+        with patch.object(
+            router, "_openai_compatible", return_value=FakeClient("must not register")
+        ) as factory:
+            router.candidates = router._build_candidates()
+        self.assertEqual(router.candidates, [])
+        self.assertEqual(factory.call_count, 0)
+        self.assertTrue(any(
+            "Ollama was not registered as local" in warning
+            for warning in router.configuration_warnings
+        ))
+
     def test_open_source_local_runtime_endpoints_register_as_local(self):
         router = ModelRouter(environ={
             "LLAMACPP_MODEL": "qwen-small-q4",
