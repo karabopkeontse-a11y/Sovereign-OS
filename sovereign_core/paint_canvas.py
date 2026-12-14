@@ -25,6 +25,10 @@ def _integer(value, name, minimum, maximum):
 def _color(value, name):
     if not isinstance(value, str) or not _COLOR.fullmatch(value):
         raise ValueError(f"{name} must be a six-digit hexadecimal color.")
+    return value.upper()
+
+
+def _rgb(value):
     return tuple(int(value[index:index + 2], 16) for index in (1, 3, 5))
 
 
@@ -162,28 +166,29 @@ def render_workspace_illustration(root: Path, arguments: dict) -> dict:
                 error += dx
                 y0 += sy
 
+    background = _rgb(spec["background"])
     for y in range(height):
         for x in range(width):
-            put(x, y, spec["background"])
+            put(x, y, background)
 
     for shape in spec["shapes"]:
         kind = shape["type"]
         if kind == "line":
             line(shape["x1"], shape["y1"], shape["x2"], shape["y2"],
-                 shape["color"], shape["thickness"])
+                 _rgb(shape["color"]), shape["thickness"])
         elif kind == "rect":
             x, y = shape["x"], shape["y"]
             x2, y2 = x + shape["width"] - 1, y + shape["height"] - 1
             if "fill" in shape:
                 for py in range(y, y2 + 1):
                     for px in range(x, x2 + 1):
-                        put(px, py, shape["fill"])
+                        put(px, py, _rgb(shape["fill"]))
             if "stroke" in shape:
                 for offset in range(shape["stroke_width"]):
-                    line(x + offset, y + offset, x2 - offset, y + offset, shape["stroke"])
-                    line(x + offset, y2 - offset, x2 - offset, y2 - offset, shape["stroke"])
-                    line(x + offset, y + offset, x + offset, y2 - offset, shape["stroke"])
-                    line(x2 - offset, y + offset, x2 - offset, y2 - offset, shape["stroke"])
+                    line(x + offset, y + offset, x2 - offset, y + offset, _rgb(shape["stroke"]))
+                    line(x + offset, y2 - offset, x2 - offset, y2 - offset, _rgb(shape["stroke"]))
+                    line(x + offset, y + offset, x + offset, y2 - offset, _rgb(shape["stroke"]))
+                    line(x2 - offset, y + offset, x2 - offset, y2 - offset, _rgb(shape["stroke"]))
         elif kind == "circle":
             cx, cy, radius = shape["cx"], shape["cy"], shape["radius"]
             outer = radius * radius
@@ -192,9 +197,9 @@ def render_workspace_illustration(root: Path, arguments: dict) -> dict:
                 for px in range(cx - radius, cx + radius + 1):
                     distance = (px - cx) ** 2 + (py - cy) ** 2
                     if "fill" in shape and distance <= outer:
-                        put(px, py, shape["fill"])
+                        put(px, py, _rgb(shape["fill"]))
                     if "stroke" in shape and inner <= distance <= outer:
-                        put(px, py, shape["stroke"])
+                        put(px, py, _rgb(shape["stroke"]))
         elif kind == "polygon":
             points = shape["points"]
             if "fill" in shape:
@@ -210,11 +215,11 @@ def render_workspace_illustration(root: Path, arguments: dict) -> dict:
                     intersections.sort()
                     for offset in range(0, len(intersections) - 1, 2):
                         for px in range(intersections[offset], intersections[offset + 1] + 1):
-                            put(px, py, shape["fill"])
+                            put(px, py, _rgb(shape["fill"]))
             if "stroke" in shape:
                 for index, (x1, y1) in enumerate(points):
                     x2, y2 = points[(index + 1) % len(points)]
-                    line(x1, y1, x2, y2, shape["stroke"], shape["stroke_width"])
+                    line(x1, y1, x2, y2, _rgb(shape["stroke"]), shape["stroke_width"])
 
     row_stride = (width * 3 + 3) & ~3
     bitmap = bytearray()
