@@ -1153,7 +1153,146 @@ async function createAgentPlan(){
 }
 function cleanAssistantText(value){return String(value??"").replace(/\r\n?/g,"\n").replace(/\u00a0/g," ").replace(/^[\x60]{3}[\w-]*\s*$/gm,"").replace(/!\[([^\]]*)\]\([^)]+\)/g,"$1").replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g,"$1 ($2)").replace(/[\x60]([^\x60]+)[\x60]/g,"$1").replace(/^\s{0,3}#{1,6}\s+/gm,"").replace(/^\s*>\s?/gm,"").replace(/^\s*[-*+]\s+/gm,"• ").replace(/^\s*[-*_]{3,}\s*$/gm,"").replace(/\*\*(.*?)\*\*/g,"$1").replace(/__(.*?)__/g,"$1").replace(/(?<!\w)\*(.*?)\*(?!\w)/g,"$1").replace(/(?<!\w)_(.*?)_(?!\w)/g,"$1").replace(/[ \t]+\n/g,"\n").replace(/\n{3,}/g,"\n\n").trim();}
 function speechText(value){let text=cleanAssistantText(value);const urls=[];text=text.replace(/\b(?:https?:\/\/|www\.)[^\s<>]+/gi,match=>{const url=match.replace(/[),.;!?]+$/,"");urls.push(url);return " URLTOKEN"+(urls.length-1)+" ";});text=text.replace(/[#*_~>|{}\[\]]/g," ").replace(/[•▪◦]/g," ").replace(/\s*[-–—]{2,}\s*/g,". ").replace(/\s+/g," ").trim();return text.replace(/URLTOKEN(\d+)/g,(_,index)=>urls[Number(index)]||"");}
-function addBubble(role,text,images=[]){const box=el("messages");const welcome=box.querySelector(".chat-welcome");if(welcome)welcome.remove();if(box.childNodes.length===1&&box.firstChild.nodeType===3&&/No conversations|Connect the API/.test(box.textContent))box.replaceChildren();const b=document.createElement("div");b.className="bubble "+(role==="user"?"user":"assistant");if(role==="assistant"){const source=String(text??"");const pattern=/!\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)/g;let cursor=0,match;while((match=pattern.exec(source))){const before=source.slice(cursor,match.index);if(before.trim()){const p=document.createElement("p");p.textContent=cleanAssistantText(before);b.append(p);}const img=document.createElement("img");img.className="assistant-image";img.src=match[2];img.alt=match[1]||"Sovereign illustration";img.loading="lazy";img.referrerPolicy="no-referrer";b.append(img);cursor=pattern.lastIndex;}const tail=source.slice(cursor);if(tail.trim()){const p=document.createElement("p");p.textContent=cleanAssistantText(tail);b.append(p);}if(!b.childNodes.length)b.textContent=cleanAssistantText(source);}else{b.textContent=text;images.forEach(src=>{const img=document.createElement("img");img.className="assistant-image";img.src=src;img.alt="User attached image";img.loading="lazy";b.append(img);});}box.append(b);box.scrollTop=box.scrollHeight;return b;}
+function safePreviewUrl(value){
+ try{const url=new URL(value,location.href);if(!["http:","https:"].includes(url.protocol)||url.username||url.password)return "";return url.href;}
+ catch(error){return "";}
+}
+function markdownCells(line){
+ let value=line.trim();if(value.startsWith("|"))value=value.slice(1);if(value.endsWith("|"))value=value.slice(0,-1);
+ return value.split("|").map(cell=>cell.trim());
+}
+function isMarkdownTableRule(line){
+ const cells=markdownCells(line);
+ return cells.length>0&&cells.every(cell=>/^:?-{3,}:?$/.test(cell));
+}
+function appendMarkdownInline(parent,value){
+ const source=String(value??"");
+ const pattern=/(!\[([^\]]*)\]\((https?:\/\/[^)\s]+)\)|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|(\x60[^\x60]+\x60)|\*\*(.+?)\*\*|~~(.+?)~~|(?<!\*)\*(?!\s)(.+?)(?<!\s)\*(?!\*))/g;
+ let cursor=0,match;
+ while((match=pattern.exec(source))){
+  if(match.index>cursor)parent.append(document.createTextNode(source.slice(cursor,match.index)));
+  if(match[2]!==undefined){
+   const url=safePreviewUrl(match[3]);
+   if(url){const img=document.createElement("img");img.className="assistant-image";img.src=url;img.alt=match[2]||"Sovereign illustration";img.loading="lazy";img.referrerPolicy="no-referrer";parent.append(img);}
+   else parent.append(document.createTextNode(match[0]));
+  }else if(match[4]!==undefined){
+   const url=safePreviewUrl(match[5]);
+   if(url){
+    if(/\.(mp4|webm|ogg)(?:$|[?#])/i.test(url)){
+     const video=document.createElement("video");video.className="assistant-video";video.controls=true;video.preload="metadata";video.src=url;parent.append(video);
+    }else{
+     const link=document.createElement("a");link.href=url;link.target="_blank";link.rel="noopener noreferrer";link.textContent=match[4];parent.append(link);
+    }
+   }else parent.append(document.createTextNode(match[0]));
+  }else if(match[6]){
+   const code=document.createElement("code");code.textContent=match[6].slice(1,-1);parent.append(code);
+  }else if(match[7]!==undefined){
+   const strong=document.createElement("strong");strong.textContent=match[7];parent.append(strong);
+  }else if(match[8]!==undefined){
+   const strike=document.createElement("del");strike.textContent=match[8];parent.append(strike);
+  }else if(match[9]!==undefined){
+   const italic=document.createElement("em");italic.textContent=match[9];parent.append(italic);
+  }
+  cursor=pattern.lastIndex;
+ }
+ if(cursor<source.length)parent.append(document.createTextNode(source.slice(cursor)));
+}
+function renderAssistantMarkdown(container,source){
+ container.replaceChildren();
+ const lines=String(source??"").replace(/\r\n?/g,"\n").split("\n");
+ let index=0;
+ const isBlockStart=(line,next)=>/^\x60{3}/.test(line)||/^#{1,6}\s/.test(line)||/^\s*(?:[-*+]\s+|\d+[.)]\s+)/.test(line)||/^\s*>/.test(line)||/^\s*(?:---+|___+|\*\*\*+)\s*$/.test(line)||(line.trim().startsWith("|")&&next!==undefined&&isMarkdownTableRule(next));
+ while(index<lines.length){
+  const line=lines[index];
+  if(!line.trim()){index++;continue;}
+  if(line.startsWith("\x60\x60\x60")){
+   const language=line.slice(3).trim();const codeLines=[];index++;
+   while(index<lines.length&&!lines[index].startsWith("\x60\x60\x60")){codeLines.push(lines[index]);index++;}
+   if(index<lines.length)index++;
+   const wrap=document.createElement("div");wrap.className="chat-code-block";
+   const header=document.createElement("div");header.className="chat-code-header";
+   const lang=document.createElement("span");lang.textContent=language||"CODE";
+   const copy=document.createElement("button");copy.type="button";copy.textContent="Copy code";copy.onclick=()=>copyMessageText(codeLines.join("\n"));
+   header.append(lang,copy);
+   const pre=document.createElement("pre");const code=document.createElement("code");code.textContent=codeLines.join("\n");pre.append(code);
+   wrap.append(header,pre);container.append(wrap);continue;
+  }
+  if(line.trim().startsWith("|")&&index+1<lines.length&&isMarkdownTableRule(lines[index+1])){
+   const headers=markdownCells(line);index+=2;
+   const table=document.createElement("table");table.className="chat-table";
+   const thead=document.createElement("thead"),headRow=document.createElement("tr");
+   headers.forEach(value=>{const cell=document.createElement("th");appendMarkdownInline(cell,value);headRow.append(cell);});
+   thead.append(headRow);table.append(thead);
+   const body=document.createElement("tbody");
+   while(index<lines.length&&lines[index].trim().startsWith("|")){
+    const values=markdownCells(lines[index]);const row=document.createElement("tr");
+    headers.forEach((_,cellIndex)=>{const cell=document.createElement("td");appendMarkdownInline(cell,values[cellIndex]||"");row.append(cell);});
+    body.append(row);index++;
+   }
+   table.append(body);const wrap=document.createElement("div");wrap.className="chat-table-wrap";wrap.append(table);container.append(wrap);continue;
+  }
+  const heading=line.match(/^(#{1,6})\s+(.+)$/);
+  if(heading){const node=document.createElement("h"+Math.min(4,heading[1].length+1));appendMarkdownInline(node,heading[2]);container.append(node);index++;continue;}
+  if(/^\s*(?:---+|___+|\*\*\*+)\s*$/.test(line)){container.append(document.createElement("hr"));index++;continue;}
+  if(/^\s*>/.test(line)){
+   const quote=document.createElement("blockquote");
+   while(index<lines.length&&/^\s*>/.test(lines[index])){const p=document.createElement("p");appendMarkdownInline(p,lines[index].replace(/^\s*>\s?/,""));quote.append(p);index++;}
+   container.append(quote);continue;
+  }
+  const unordered=line.match(/^\s*[-*+]\s+(.+)$/),ordered=line.match(/^\s*\d+[.)]\s+(.+)$/);
+  if(unordered||ordered){
+   const list=document.createElement(ordered?"ol":"ul");
+   while(index<lines.length){
+    const item=lines[index].match(ordered?/^\s*\d+[.)]\s+(.+)$/:/^\s*[-*+]\s+(.+)$/);
+    if(!item)break;const li=document.createElement("li");appendMarkdownInline(li,item[1]);list.append(li);index++;
+   }
+   container.append(list);continue;
+  }
+  const paragraph=[];
+  while(index<lines.length&&lines[index].trim()&&!isBlockStart(lines[index],lines[index+1])){paragraph.push(lines[index]);index++;}
+  if(!paragraph.length){paragraph.push(lines[index]);index++;}
+  const p=document.createElement("p");paragraph.forEach((part,i)=>{if(i)p.append(document.createElement("br"));appendMarkdownInline(p,part);});container.append(p);
+ }
+}
+async function copyMessageText(value){
+ const text=String(value??"");
+ try{
+  if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(text);notice("Copied to clipboard.");return;}
+  const field=document.createElement("textarea");field.value=text;field.style.position="fixed";field.style.opacity="0";document.body.append(field);field.select();
+  const copied=document.execCommand("copy");field.remove();if(!copied)throw Error("Clipboard access is unavailable.");notice("Copied to clipboard.");
+ }catch(error){notice("Could not copy this text. Select it and copy manually.", "warning");}
+}
+function addBubble(role,text,images=[]){
+ const box=el("messages");const welcome=box.querySelector(".chat-welcome");if(welcome)welcome.remove();
+ if(box.childNodes.length===1&&box.firstChild.nodeType===3&&/No conversations|Connect the API/.test(box.textContent))box.replaceChildren();
+ const bubble=document.createElement("div");bubble.className="bubble "+(role==="user"?"user":"assistant");
+ const content=document.createElement("div");content.className="message-content";
+ let source=String(text??"");
+ const render=()=>{
+  if(role==="assistant")renderAssistantMarkdown(content,source);
+  else{content.textContent=source;content.style.whiteSpace="pre-wrap";}
+  if(role==="user")images.forEach(src=>{const url=safePreviewUrl(src);if(!url)return;const img=document.createElement("img");img.className="assistant-image";img.src=url;img.alt="User attached image";img.loading="lazy";content.append(img);});
+ };
+ render();
+ const toolbar=document.createElement("div");toolbar.className="message-toolbar";
+ const action=(label,handler)=>{const button=document.createElement("button");button.type="button";button.textContent=label;button.setAttribute("aria-label",label+" message");button.onclick=handler;toolbar.append(button);};
+ action("Copy",()=>copyMessageText(source));
+ action("Edit",()=>{
+  const editor=document.createElement("textarea");editor.className="message-editor";editor.value=source;editor.rows=Math.min(18,Math.max(4,source.split("\n").length));
+  const controls=document.createElement("div");controls.className="message-edit-actions";
+  const save=document.createElement("button");save.type="button";save.className="primary";save.textContent="Save local edit";
+  const cancel=document.createElement("button");cancel.type="button";cancel.textContent="Cancel";
+  save.onclick=()=>{source=editor.value;bubble.classList.add("message-edited");render();controls.remove();editor.remove();};
+  cancel.onclick=()=>{render();controls.remove();editor.remove();};
+  content.replaceChildren(editor,controls);controls.append(save,cancel);editor.focus();
+ });
+ action("Share",async()=>{
+  try{if(navigator.share){await navigator.share({title:"SovereignOS message",text:source});}
+  else await copyMessageText(source);}
+  catch(error){if(error.name!=="AbortError")notice("Sharing is unavailable; use Copy instead.","warning");}
+ });
+ bubble.append(content,toolbar);box.append(bubble);box.scrollTop=box.scrollHeight;return bubble;
+}
 
 // Live voice starts speaking while the rest of the answer is generated.
 // Each completed phrase is enqueued and played without waiting for stream completion.
