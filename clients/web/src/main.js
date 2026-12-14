@@ -1718,7 +1718,8 @@ async function startBatchRecognition(session){
    const now=performance.now();
    const calibrating=now-micCalibrationStartedAt<500;
    // Stricter threshold while Sovereign speaks to reject speaker echo.
-   const threshold=bargeInMonitoring?Math.max(0.006,micNoiseFloor*3.2):Math.max(0.0018,micNoiseFloor*2.0);
+   // During playback, require stronger sustained input so keyboard clicks and brief room transients do not cancel speech.
+   const threshold=bargeInMonitoring?Math.max(0.008,micNoiseFloor*3.8):Math.max(0.0018,micNoiseFloor*2.0);
    if(now-lastMeterUpdate>=250){
     const detail=el("voice-state-detail");
     if(detail)detail.textContent="Microphone active · "+micLabel;
@@ -1728,7 +1729,7 @@ async function startBatchRecognition(session){
     if(!calibrating){
      if(rms>threshold)micAboveCount++;
      else{micAboveCount=0;micNoiseFloor=Math.min(0.01,micNoiseFloor*0.96+rms*0.04);}
-     if(micAboveCount>=(bargeInMonitoring?18:3)){
+     if(micAboveCount>=(bargeInMonitoring?24:3)){
       micSpeechStartedAt=now;
       micLastVoiceAt=now;
       if(bargeInMonitoring&&!bargeInTriggered){
@@ -1742,7 +1743,7 @@ async function startBatchRecognition(session){
     }
    }else{
     if(rms>threshold)micLastVoiceAt=now;
-    if(now-micLastVoiceAt>=1200||now-micSpeechStartedAt>=18000)finishUtterance();
+    if(now-micLastVoiceAt>=1800||now-micSpeechStartedAt>=45000)finishUtterance();
    }
    if(!micSpeechStartedAt&&now-micCalibrationStartedAt>=12000){
     micDiscard=true;
