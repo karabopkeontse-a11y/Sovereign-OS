@@ -106,6 +106,18 @@ test("Morning Intelligence lists and safely cancels pending mission schedules",a
  assert.match(js,/This cancels the pending schedule in the active workspace/);
 });
 
+test("Agent Collaboration can schedule an eligible registered task step in local time",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(js,/Schedule this step/);
+ assert.match(js,/type="datetime-local"/);
+ assert.match(js,/Intl\.DateTimeFormat\(\)\.resolvedOptions\(\)\.timeZone/);
+ assert.match(js,/function localDateTimeToOffsetIso/);
+ assert.match(js,/async function createScheduledAgentStep/);
+ assert.match(js,/kind:"registered_agent_step",problem_id:task\.id,step_id:step\.id/);
+ assert.match(js,/max_attempts:1/);
+ assert.match(js,/Earlier plan steps must be verified/);
+});
+
 test("Agent Collaboration restores saved Leader reports from workspace history",async()=>{
  const html=await readFile(new URL("index.html",root),"utf8");
  const js=await readFile(new URL("src/main.js",root),"utf8");
