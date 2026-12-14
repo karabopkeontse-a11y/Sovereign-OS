@@ -336,6 +336,19 @@ class ModelRouterTests(unittest.TestCase):
         clock.advance(301)
         self.assertEqual(router.health_snapshot()[0]["status"], "connected")
 
+    def test_health_readiness_is_specific_to_each_model_not_provider(self):
+        router = ModelRouter(environ={}, clock=FakeClock())
+        router.candidates = [
+            candidate("Provider A", "model-a", "successful response"),
+            candidate("Provider A", "model-b", "not yet tested"),
+        ]
+        router.invoke([], tools=[], start_index=0)
+        health = router.health_snapshot()
+        self.assertEqual(health[0]["status"], "ready")
+        self.assertEqual(health[0]["successes"], 1)
+        self.assertEqual(health[1]["status"], "connected")
+        self.assertEqual(health[1]["successes"], 0)
+
     def test_health_reports_confirmed_connection_failure_as_offline(self):
         router = ModelRouter(
             environ={"SOVEREIGN_MODEL_MAX_ATTEMPTS": "1"},
