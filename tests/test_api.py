@@ -511,7 +511,7 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(executed.status_code, 200, executed.text)
         self.assertTrue(executed.json()["verified"])
         self.assertEqual(target.read_text(encoding="utf-8"), "Approved revised content.")
-        backup = root / executed.json()["results"][0]["tool_result"]["backup_path"]
+        backup = root / executed.json()["tool_result"]["backup_path"]
         self.assertEqual(backup.read_text(encoding="utf-8"), "Original approved source.")
 
     def test_agent_planner_creates_approved_paint_illustration_in_workspace(self):
