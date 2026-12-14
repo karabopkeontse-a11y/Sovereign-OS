@@ -445,11 +445,39 @@ async function runSpecialistGroup(){
   const node=document.createElement("section");node.className="specialist-report-section";
   const heading=document.createElement("h3");heading.textContent=headingText;node.append(heading);output.append(node);return node;
  };
- const card=(parent,title,detail,content)=>{
-  const item=document.createElement("article");item.className="specialist-response";
-  const heading=document.createElement("b");heading.textContent=title;item.append(heading);
-  if(detail){const meta=document.createElement("small");meta.textContent=detail;item.append(meta);}
-  const body=document.createElement("p");body.textContent=content||"No content returned.";item.append(body);parent.append(item);
+ const stageTitles={
+  proposals:"Independent specialist proposals",
+  reviews:"Peer reviews and challenges",
+  responses:"Direct agent-to-agent replies",
+  leader_synthesis:"Sovereign Lead · Final synthesis"
+ };
+ const stageSections=new Map(),checkpointCards=new Map();
+ const renderCheckpointFeed=(checkpoints,identities)=>{
+  (checkpoints||[]).forEach(item=>{
+   const stage=item.stage||"other";
+   let parent=stageSections.get(stage);
+   if(!parent){parent=section(stageTitles[stage]||stage.replaceAll("_"," "));stageSections.set(stage,parent);}
+   const key=item.id||stage+":"+String(item.agent_id||"unknown");
+   let view=checkpointCards.get(key);
+   if(!view){
+    const card=document.createElement("article");card.className="specialist-response";
+    const heading=document.createElement("b"),meta=document.createElement("small"),body=document.createElement("p");
+    card.append(heading,meta,body);parent.append(card);
+    view={card,heading,meta,body};checkpointCards.set(key,view);
+   }
+   const identity=identities[item.agent_id]||{};
+   const name=stage==="leader_synthesis"?"Sovereign Lead":identity.name||item.agent_id||"Specialist";
+   const role=stage==="leader_synthesis"?"Leader":identity.role||"Specialist";
+   const state=String(item.status||"pending").replaceAll("_"," ").toUpperCase();
+   view.heading.textContent=name+" · "+role;
+   view.meta.textContent=[stageTitles[stage]||stage,item.provider,item.model,state].filter(Boolean).join(" · ");
+   view.card.dataset.status=item.status||"pending";
+   view.body.textContent=item.status==="completed"
+    ?(item.result||"No content returned.")
+    :item.status==="failed"
+     ?"This stage could not complete. "+(item.last_error||"Resume after checking model health.")
+     :"Working on this stage…";
+  });
  };
  const wait=ms=>new Promise(resolve=>window.setTimeout(resolve,ms));
  const pendingKey="so-collab-pending:"+active;
@@ -472,13 +500,13 @@ async function runSpecialistGroup(){
   sessionStorage.setItem("so-collab-active:"+active,JSON.stringify({runId,mission,key:pending.key}));
   status.textContent="Mission "+runId.slice(0,8)+" queued. Sovereign is saving each completed stage as it works...";
   const roster=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agents");
-  const names=Object.fromEntries((roster.agents||[]).map(agent=>[agent.id,agent.name]));
+  const identities=Object.fromEntries((roster.agents||[]).map(agent=>[agent.id,agent]));
   let snapshot=null;
   for(let attempt=0;attempt<900;attempt++){
    snapshot=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent-collaboration-runs/"+encodeURIComponent(runId),{timeoutMs:15000});
    const run=snapshot.run;
    status.textContent="Mission "+runId.slice(0,8)+" · "+(run.current_stage||run.status).replaceAll("_"," ")+" · attempt "+(run.attempts||0);
-   if(run.status==="completed")break;
+   renderCheckpointFeed(snapshot.checkpoints||[],identities);\n    if(run.status==="completed")break;
    if(run.status==="cancelled"){
     status.textContent="Mission was cancelled. Its saved checkpoints remain available for review.";
     return;
@@ -495,17 +523,7 @@ async function runSpecialistGroup(){
    status.textContent="The mission is still running. Its run ID is "+runId+". Reopen Agent Collaboration and resume/check this run; do not submit a new mission.";
    return;
   }
-  const checkpoints=snapshot.checkpoints||[];
-  const stageItems=stage=>checkpoints.filter(item=>item.stage===stage&&item.status==="completed");
-  const proposals=section("Specialist proposals");
-  stageItems("proposals").forEach(item=>card(proposals,names[item.agent_id]||item.agent_id,item.provider+" · "+item.model,item.result));
-  const reviews=section("Peer reviews");
-  stageItems("reviews").forEach(item=>card(reviews,(names[item.agent_id]||item.agent_id)+" · Peer review",item.provider+" · "+item.model,item.result));
-  const responses=section("Agent-to-agent responses");
-  stageItems("responses").forEach(item=>card(responses,(names[item.agent_id]||item.agent_id)+" · Direct response",item.provider+" · "+item.model,item.result));
-  const leader=stageItems("leader_synthesis")[0];
-  const report=section("Sovereign Lead · Consolidated report");
-  if(leader)card(report,"Final report","Discussion status: completed",leader.result);
+  renderCheckpointFeed(snapshot.checkpoints||[],identities);
   collaborationConversation=snapshot.run.conversation_id||collaborationConversation;persistConversationContext("collaboration",collaborationConversation);
   sessionStorage.removeItem(pendingKey);
   notice("The Leader completed the mission. All four stages are persisted as workspace-scoped checkpoints.");loadCollaborationHistory();
