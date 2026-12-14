@@ -12,9 +12,12 @@ import time
 from pathlib import Path
 from uuid import uuid4
 
+from .paint_canvas import render_workspace_illustration, validate_drawing_spec
+
 
 MAX_TEXT_BYTES = 1_000_000
 ALLOWED_READ_EXTENSIONS = {".md", ".txt", ".json", ".csv"}
+ALLOWED_LIST_EXTENSIONS = ALLOWED_READ_EXTENSIONS | {".bmp"}
 TOOLS = {
     "workspace.list_files": "read_only",
     "workspace.search_files": "read_only",
@@ -22,6 +25,7 @@ TOOLS = {
     "workspace.create_note": "external_effect",
     "workspace.update_note": "external_effect",
     "workspace.delete_note": "external_effect",
+    "workspace.draw_illustration": "external_effect",
 }
 
 
@@ -113,6 +117,8 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
         if expected is not None:
             result["expected_sha256"] = expected
         return result
+    if tool_name == "workspace.draw_illustration":
+        return validate_drawing_spec(arguments)
     raise ValueError("This agent tool is not registered.")
 
 
@@ -195,7 +201,7 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
                 relative = resolved.relative_to(root).as_posix()
             except ValueError:
                 continue
-            if resolved.suffix.casefold() in ALLOWED_READ_EXTENSIONS:
+            if resolved.suffix.casefold() in ALLOWED_LIST_EXTENSIONS:
                 files.append(relative)
         return {"tool": tool_name, "files": sorted(files), "count": len(files)}
     if tool_name == "workspace.search_files":
@@ -281,6 +287,8 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
         return {"tool": tool_name, "path": args["path"],
                 "trash_path": moved.relative_to(root).as_posix(),
                 "sha256": current_hash, "deleted": True, "recoverable": True}
+    if tool_name == "workspace.draw_illustration":
+        return render_workspace_illustration(root, args)
     raise ValueError("This agent tool is not registered.")
 
 
@@ -335,4 +343,18 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
             and result.get("recoverable") is True
         )
         return passed, "The approved note was moved to the workspace recovery folder.", result.get("trash_path", "")
+    if tool_name == "workspace.draw_illustration":
+        target = (root / result.get("path", "")).resolve()
+        try:
+            target.relative_to(root)
+        except ValueError:
+            return False, "The generated illustration escaped the workspace.", ""
+        passed = (
+            target.is_file()
+            and target.suffix.casefold() == ".bmp"
+            and target.read_bytes()[:2] == b"BM"
+            and hashlib.sha256(target.read_bytes()).hexdigest() == result.get("sha256")
+            and result.get("created") is True
+        )
+        return passed, "The original BMP illustration was saved and verified inside the active workspace.", result.get("path", "")
     return False, "No verification rule is registered for this tool.", ""
