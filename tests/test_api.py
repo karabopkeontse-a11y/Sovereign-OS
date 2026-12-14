@@ -780,9 +780,11 @@ class SovereignAPITests(unittest.TestCase):
         self.assertNotIn("payload_json", schedule)
         schedule_id = schedule["id"]
 
+        replay_payload = dict(payload)
+        replay_payload["idempotency_key"] = "different-client-retry-key"
         replay = client.post(
             f"/api/v1/workspaces/{workspace_id}/mission-schedules",
-            headers=self.headers, json=payload,
+            headers=self.headers, json=replay_payload,
         )
         self.assertEqual(replay.status_code, 201)
         self.assertEqual(replay.json()["schedule"]["id"], schedule_id)
