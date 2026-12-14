@@ -1,0 +1,262 @@
+"""Safe, dependency-free vector-to-BMP renderer for workspace Paint illustrations."""
+from __future__ import annotations
+
+import hashlib
+import os
+import re
+import struct
+from pathlib import Path
+from uuid import uuid4
+
+
+MAX_WIDTH = 1000
+MAX_HEIGHT = 750
+MAX_SHAPES = 40
+_COLOR = re.compile(r"#[0-9a-fA-F]{6}")
+_FILENAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.bmp")
+
+
+def _integer(value, name, minimum, maximum):
+    if isinstance(value, bool) or not isinstance(value, int) or not minimum <= value <= maximum:
+        raise ValueError(f"{name} must be an integer from {minimum} to {maximum}.")
+    return value
+
+
+def _color(value, name):
+    if not isinstance(value, str) or not _COLOR.fullmatch(value):
+        raise ValueError(f"{name} must be a six-digit hexadecimal color.")
+    return value.upper()
+
+
+def _rgb(value):
+    return tuple(int(value[index:index + 2], 16) for index in (1, 3, 5))
+
+
+def validate_drawing_spec(arguments):
+    if not isinstance(arguments, dict) or set(arguments) != {
+        "filename", "width", "height", "background", "shapes"
+    }:
+        raise ValueError("workspace.draw_illustration requires filename, width, height, background and shapes.")
+    filename = arguments["filename"]
+    if not isinstance(filename, str) or not _FILENAME.fullmatch(filename):
+        raise ValueError("Illustration filename must be a simple .bmp filename.")
+    width = _integer(arguments["width"], "width", 320, MAX_WIDTH)
+    height = _integer(arguments["height"], "height", 240, MAX_HEIGHT)
+    if width * height > 750_000:
+        raise ValueError("Illustration canvas exceeds the safe pixel limit.")
+    background = _color(arguments["background"], "background")
+    shapes = arguments["shapes"]
+    if not isinstance(shapes, list) or not 1 <= len(shapes) <= MAX_SHAPES:
+        raise ValueError(f"Illustration must contain 1 to {MAX_SHAPES} shapes.")
+    normalized = []
+    for index, shape in enumerate(shapes):
+        if not isinstance(shape, dict) or not isinstance(shape.get("type"), str):
+            raise ValueError(f"Shape {index + 1} must have a type.")
+        kind = shape["type"]
+        if kind == "line":
+            if set(shape) - {"type", "x1", "y1", "x2", "y2", "color", "thickness"}:
+                raise ValueError("Line shape contains unsupported fields.")
+            item = {"type": kind}
+            for key, bound in (("x1", width - 1), ("x2", width - 1), ("y1", height - 1), ("y2", height - 1)):
+                item[key] = _integer(shape.get(key), key, 0, bound)
+            item["color"] = _color(shape.get("color"), "line color")
+            item["thickness"] = _integer(shape.get("thickness", 2), "line thickness", 1, 20)
+        elif kind == "rect":
+            if set(shape) - {"type", "x", "y", "width", "height", "fill", "stroke", "stroke_width"}:
+                raise ValueError("Rectangle shape contains unsupported fields.")
+            x = _integer(shape.get("x"), "rectangle x", 0, width - 1)
+            y = _integer(shape.get("y"), "rectangle y", 0, height - 1)
+            w = _integer(shape.get("width"), "rectangle width", 1, width)
+            h = _integer(shape.get("height"), "rectangle height", 1, height)
+            if x + w > width or y + h > height:
+                raise ValueError("Rectangle extends outside the canvas.")
+            if "fill" not in shape and "stroke" not in shape:
+                raise ValueError("Rectangle needs a fill or stroke color.")
+            item = {"type": kind, "x": x, "y": y, "width": w, "height": h}
+            if "fill" in shape:
+                item["fill"] = _color(shape["fill"], "rectangle fill")
+            if "stroke" in shape:
+                item["stroke"] = _color(shape["stroke"], "rectangle stroke")
+            item["stroke_width"] = _integer(shape.get("stroke_width", 2), "stroke width", 1, 20)
+        elif kind == "circle":
+            if set(shape) - {"type", "cx", "cy", "radius", "fill", "stroke", "stroke_width"}:
+                raise ValueError("Circle shape contains unsupported fields.")
+            cx = _integer(shape.get("cx"), "circle cx", 0, width - 1)
+            cy = _integer(shape.get("cy"), "circle cy", 0, height - 1)
+            radius = _integer(shape.get("radius"), "circle radius", 1, min(width, height) // 2)
+            if cx - radius < 0 or cy - radius < 0 or cx + radius >= width or cy + radius >= height:
+                raise ValueError("Circle extends outside the canvas.")
+            if "fill" not in shape and "stroke" not in shape:
+                raise ValueError("Circle needs a fill or stroke color.")
+            item = {"type": kind, "cx": cx, "cy": cy, "radius": radius}
+            if "fill" in shape:
+                item["fill"] = _color(shape["fill"], "circle fill")
+            if "stroke" in shape:
+                item["stroke"] = _color(shape["stroke"], "circle stroke")
+            item["stroke_width"] = _integer(shape.get("stroke_width", 2), "stroke width", 1, 20)
+        elif kind == "polygon":
+            if set(shape) - {"type", "points", "fill", "stroke", "stroke_width"}:
+                raise ValueError("Polygon shape contains unsupported fields.")
+            points = shape.get("points")
+            if not isinstance(points, list) or not 3 <= len(points) <= 12:
+                raise ValueError("Polygon requires 3 to 12 points.")
+            normalized_points = []
+            for point in points:
+                if not isinstance(point, list) or len(point) != 2:
+                    raise ValueError("Each polygon point must be an [x, y] pair.")
+                normalized_points.append([
+                    _integer(point[0], "polygon x", 0, width - 1),
+                    _integer(point[1], "polygon y", 0, height - 1),
+                ])
+            if "fill" not in shape and "stroke" not in shape:
+                raise ValueError("Polygon needs a fill or stroke color.")
+            item = {"type": kind, "points": normalized_points}
+            if "fill" in shape:
+                item["fill"] = _color(shape["fill"], "polygon fill")
+            if "stroke" in shape:
+                item["stroke"] = _color(shape["stroke"], "polygon stroke")
+            item["stroke_width"] = _integer(shape.get("stroke_width", 2), "stroke width", 1, 20)
+        else:
+            raise ValueError("Supported drawing shapes are line, rect, circle and polygon.")
+        normalized.append(item)
+    return {
+        "filename": filename, "width": width, "height": height,
+        "background": background, "shapes": normalized,
+    }
+
+
+def render_workspace_illustration(root: Path, arguments: dict) -> dict:
+    spec = validate_drawing_spec(arguments)
+    root = Path(root).resolve()
+    folder_candidate = root / "paint"
+    if folder_candidate.is_symlink():
+        raise ValueError("The Paint canvas folder cannot be a symbolic link.")
+    folder_candidate.mkdir(parents=True, exist_ok=True)
+    folder = folder_candidate.resolve()
+    try:
+        folder.relative_to(root)
+    except ValueError as exc:
+        raise ValueError("The Paint canvas folder escaped the active workspace.") from exc
+
+    width, height = spec["width"], spec["height"]
+    pixels = bytearray(width * height * 3)
+
+    def put(x, y, color):
+        if 0 <= x < width and 0 <= y < height:
+            offset = (y * width + x) * 3
+            pixels[offset:offset + 3] = bytes(color)
+
+    def line(x0, y0, x1, y1, color, thickness=1):
+        dx, dy = abs(x1 - x0), abs(y1 - y0)
+        sx = 1 if x0 < x1 else -1
+        sy = 1 if y0 < y1 else -1
+        error = dx - dy
+        radius = max(0, thickness // 2)
+        while True:
+            for oy in range(-radius, radius + 1):
+                for ox in range(-radius, radius + 1):
+                    put(x0 + ox, y0 + oy, color)
+            if x0 == x1 and y0 == y1:
+                break
+            twice = 2 * error
+            if twice > -dy:
+                error -= dy
+                x0 += sx
+            if twice < dx:
+                error += dx
+                y0 += sy
+
+    background = _rgb(spec["background"])
+    for y in range(height):
+        for x in range(width):
+            put(x, y, background)
+
+    for shape in spec["shapes"]:
+        kind = shape["type"]
+        if kind == "line":
+            line(shape["x1"], shape["y1"], shape["x2"], shape["y2"],
+                 _rgb(shape["color"]), shape["thickness"])
+        elif kind == "rect":
+            x, y = shape["x"], shape["y"]
+            x2, y2 = x + shape["width"] - 1, y + shape["height"] - 1
+            if "fill" in shape:
+                for py in range(y, y2 + 1):
+                    for px in range(x, x2 + 1):
+                        put(px, py, _rgb(shape["fill"]))
+            if "stroke" in shape:
+                for offset in range(shape["stroke_width"]):
+                    line(x + offset, y + offset, x2 - offset, y + offset, _rgb(shape["stroke"]))
+                    line(x + offset, y2 - offset, x2 - offset, y2 - offset, _rgb(shape["stroke"]))
+                    line(x + offset, y + offset, x + offset, y2 - offset, _rgb(shape["stroke"]))
+                    line(x2 - offset, y + offset, x2 - offset, y2 - offset, _rgb(shape["stroke"]))
+        elif kind == "circle":
+            cx, cy, radius = shape["cx"], shape["cy"], shape["radius"]
+            outer = radius * radius
+            inner = max(0, radius - shape["stroke_width"]) ** 2
+            for py in range(cy - radius, cy + radius + 1):
+                for px in range(cx - radius, cx + radius + 1):
+                    distance = (px - cx) ** 2 + (py - cy) ** 2
+                    if "fill" in shape and distance <= outer:
+                        put(px, py, _rgb(shape["fill"]))
+                    if "stroke" in shape and inner <= distance <= outer:
+                        put(px, py, _rgb(shape["stroke"]))
+        elif kind == "polygon":
+            points = shape["points"]
+            if "fill" in shape:
+                min_y = min(point[1] for point in points)
+                max_y = max(point[1] for point in points)
+                for py in range(min_y, max_y + 1):
+                    intersections = []
+                    for index, (x1, y1) in enumerate(points):
+                        x2, y2 = points[(index + 1) % len(points)]
+                        if y1 == y2 or py < min(y1, y2) or py >= max(y1, y2):
+                            continue
+                        intersections.append(int(x1 + (py - y1) * (x2 - x1) / (y2 - y1)))
+                    intersections.sort()
+                    for offset in range(0, len(intersections) - 1, 2):
+                        for px in range(intersections[offset], intersections[offset + 1] + 1):
+                            put(px, py, _rgb(shape["fill"]))
+            if "stroke" in shape:
+                for index, (x1, y1) in enumerate(points):
+                    x2, y2 = points[(index + 1) % len(points)]
+                    line(x1, y1, x2, y2, _rgb(shape["stroke"]), shape["stroke_width"])
+
+    row_stride = (width * 3 + 3) & ~3
+    bitmap = bytearray()
+    for y in range(height - 1, -1, -1):
+        row = bytearray()
+        start = y * width * 3
+        for x in range(width):
+            red, green, blue = pixels[start + x * 3:start + x * 3 + 3]
+            row.extend((blue, green, red))
+        row.extend(b"\x00" * (row_stride - width * 3))
+        bitmap.extend(row)
+    file_size = 14 + 40 + len(bitmap)
+    header = struct.pack("<2sIHHI", b"BM", file_size, 0, 0, 54)
+    info = struct.pack("<IIIHHIIIIII", 40, width, height, 1, 24, 0,
+                       len(bitmap), 2835, 2835, 0, 0)
+    data = header + info + bitmap
+
+    target = (folder / spec["filename"]).resolve()
+    try:
+        target.relative_to(folder)
+    except ValueError as exc:
+        raise ValueError("Illustration path escaped the active workspace.") from exc
+    if target.exists():
+        raise FileExistsError("That illustration already exists; choose a new filename to avoid overwriting.")
+    temporary = target.with_name("." + target.name + "." + uuid4().hex + ".tmp")
+    try:
+        with temporary.open("xb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, target)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return {
+        "tool": "workspace.draw_illustration",
+        "path": target.relative_to(root).as_posix(),
+        "width": width, "height": height, "bytes": len(data),
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "created": True, "format": "BMP",
+    }

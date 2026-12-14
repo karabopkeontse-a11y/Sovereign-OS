@@ -174,6 +174,31 @@ class AgentWorkspaceToolTests(unittest.TestCase):
             )
         self.assertEqual(outside.read_text(encoding="utf-8"), "outside")
 
+    def test_draw_illustration_creates_a_verified_bmp_in_workspace_paint_folder(self):
+        spec = {
+            "filename": "workspace-canvas.bmp",
+            "width": 320,
+            "height": 240,
+            "background": "#0B172A",
+            "shapes": [
+                {"type": "circle", "cx": 240, "cy": 60, "radius": 25,
+                 "fill": "#F4C078"},
+                {"type": "polygon", "points": [[0, 239], [130, 100], [270, 239]],
+                 "fill": "#23546E"},
+            ],
+        }
+        result = execute_workspace_tool(
+            "workspace.draw_illustration", spec, self.root
+        )
+        self.assertTrue(result["created"])
+        self.assertEqual(result["format"], "BMP")
+        self.assertTrue(verify_workspace_tool(
+            "workspace.draw_illustration", spec, result, self.root
+        )[0])
+        self.assertTrue((self.root / "paint" / "workspace-canvas.bmp").is_file())
+        listing = execute_workspace_tool("workspace.list_files", {}, self.root)
+        self.assertIn("paint/workspace-canvas.bmp", listing["files"])
+
     def test_unknown_tools_and_unsafe_note_names_are_rejected(self):
         with self.assertRaises(ValueError):
             validate_tool_input("shell.execute", {"command": "whoami"})

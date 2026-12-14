@@ -633,7 +633,7 @@ def create_paint_test_image(workspace_root: Path, *, launch: bool = True):
     if os.name != "nt":
         raise RuntimeError("Microsoft Paint can only be opened from the Windows desktop runtime.")
     candidates = [shutil.which("mspaint.exe"), shutil.which("mspaint")]
-    windows_dir = os.getenv("WINDIR", r"C:\\Windows")
+    windows_dir = os.getenv("WINDIR", r"C:\Windows")
     candidates.append(str(Path(windows_dir) / "System32" / "mspaint.exe"))
     executable = next(
         (item for item in candidates if item and Path(item).is_file()), None
@@ -652,6 +652,71 @@ def create_paint_test_image(workspace_root: Path, *, launch: bool = True):
         "file_name": target.name, "opened": True, "process_id": process.pid,
         "scope": "active workspace agent folder only",
     }
+
+
+
+def open_latest_paint_image(workspace_root: Path, *, launch: bool = True) -> dict:
+    """Open the newest verified BMP in the active workspace's Paint folder."""
+    root = Path(workspace_root).resolve()
+    folder_candidate = root / "paint"
+    if folder_candidate.is_symlink():
+        raise RuntimeError("The Paint canvas folder cannot be a symbolic link.")
+    if not folder_candidate.is_dir():
+        raise FileNotFoundError("No workspace Paint illustrations have been created yet.")
+    folder = folder_candidate.resolve()
+    try:
+        folder.relative_to(root)
+    except ValueError as exc:
+        raise RuntimeError("The Paint canvas folder escaped the active workspace.") from exc
+    images = []
+    for item in folder.iterdir():
+        if item.is_symlink() or not item.is_file() or item.suffix.casefold() != ".bmp":
+            continue
+        try:
+            item.resolve().relative_to(folder)
+        except ValueError:
+            continue
+        data = item.read_bytes()
+        if len(data) < 54 or data[:2] != b"BM":
+            continue
+        try:
+            declared_size = struct.unpack_from("<I", data, 2)[0]
+            width, height, planes, bits = struct.unpack_from("<iiHH", data, 18)
+        except struct.error:
+            continue
+        if declared_size == len(data) and width > 0 and height > 0 and planes == 1 and bits == 24:
+            images.append(item)
+    if not images:
+        raise FileNotFoundError("No verified BMP illustration exists in this workspace yet.")
+    target = max(images, key=lambda item: item.stat().st_mtime_ns).resolve()
+    if not launch:
+        return {
+            "file_name": target.name,
+            "path": target.relative_to(root).as_posix(),
+            "opened": False,
+            "scope": "active workspace paint folder only",
+        }
+    if os.name != "nt":
+        raise RuntimeError("Microsoft Paint can only be opened from the Windows desktop runtime.")
+    candidates = [shutil.which("mspaint.exe"), shutil.which("mspaint")]
+    windows_dir = os.getenv("WINDIR", r"C:\Windows")
+    candidates.append(str(Path(windows_dir) / "System32" / "mspaint.exe"))
+    executable = next((item for item in candidates if item and Path(item).is_file()), None)
+    if not executable:
+        raise FileNotFoundError("Microsoft Paint was not found on this Windows installation.")
+    process = subprocess.Popen(
+        [executable, str(target)],
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL, shell=False, close_fds=False,
+    )
+    return {
+        "file_name": target.name,
+        "path": target.relative_to(root).as_posix(),
+        "opened": True,
+        "process_id": process.pid,
+        "scope": "active workspace paint folder only",
+    }
+
 
 
 def _schedule_collaboration_run(background_tasks, state, workspace_id, run_id):
@@ -1023,6 +1088,23 @@ def create_app(
             raise HTTPException(503, str(exc))
         except Exception as exc:
             raise HTTPException(500, "Paint integration test failed: " + type(exc).__name__ + ": " + str(exc))
+
+    @app.post("/api/v1/workspaces/{workspace_id}/desktop/paint/open-latest",
+              dependencies=[Depends(authorize)])
+    def paint_open_latest(workspace_id: str):
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        try:
+            result = open_latest_paint_image(workspace_root(state.db_path, workspace.id))
+            return {"status": "opened" if result["opened"] else "created", **result}
+        except FileNotFoundError as exc:
+            raise HTTPException(404, str(exc))
+        except RuntimeError as exc:
+            raise HTTPException(503, str(exc))
+        except Exception as exc:
+            raise HTTPException(500, "Paint could not open the workspace illustration: " + type(exc).__name__)
 
     @app.get("/api/v1/workspaces", dependencies=[Depends(authorize)])
     def list_workspaces():
@@ -1488,7 +1570,9 @@ def create_app(
                 "(arguments: {\"path\":\"relative/path.md\"}), workspace.create_note "
                 "(arguments: {\"filename\":\"draft.md\",\"content\":\"draft text\"}), workspace.update_note "
                 "(arguments: {\"path\":\"draft.md\",\"content\":\"revised text\"}), and workspace.delete_note "
-                "(arguments: {\"path\":\"obsolete.md\"}). Update and delete only existing Markdown notes in this workspace, "
+                "(arguments: {\"path\":\"obsolete.md\"}), workspace.draw_illustration (arguments: {\"filename\":\"landscape.bmp\",\"width\":800,\"height\":600,\"background\":\"#0B172A\",\"shapes\":[{\"type\":\"circle\",\"cx\":400,\"cy\":150,\"radius\":60,\"fill\":\"#F4C078\"},{\"type\":\"polygon\",\"points\":[[0,600],[300,280],[600,600]],\"fill\":\"#24556F\"}]}). "
+                "Draw only with bounded line, rectangle, circle and polygon shapes; save the original BMP in the active workspace paint folder. Drawing requires human approval. "
+                "Update and delete only existing Markdown notes in this workspace, "
                 "require human approval, and use a server-captured file version so changed files are never overwritten. "
                 "Delete moves notes to a recoverable trash folder. Use list_files, "
                 "search_files or read_file only inside the selected workspace agent folder. search_files "

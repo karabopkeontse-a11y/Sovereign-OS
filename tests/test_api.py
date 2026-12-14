@@ -104,6 +104,28 @@ class FakeStructuredFallbackRouter(FakeRouter):
         return Reply(), Info(), index
 
 
+class FakePaintPlanningRouter(FakeRouter):
+    def invoke(self, messages, **kwargs):
+        class Reply:
+            content = (
+                '{"title":"Create a Paint illustration",'
+                '"description":"Draw an original local illustration for the active workspace.",'
+                '"steps":[{"action":"Draw an original mountain sunrise illustration",'
+                '"tool_name":"workspace.draw_illustration",'
+                '"arguments":{"filename":"mountain-sunrise.bmp","width":320,"height":240,'
+                '"background":"#10243A","shapes":['
+                '{"type":"circle","cx":250,"cy":65,"radius":28,"fill":"#F2C078"},'
+                '{"type":"polygon","points":[[0,239],[120,90],[250,239]],"fill":"#28617A"}]},'
+                '"verification_criterion":"A valid editable BMP is saved inside the active workspace paint folder."},'
+                '{"action":"Review the illustration in Paint"}]}'
+            )
+        class Info:
+            provider = "Test"
+            model = "paint-planner"
+            runtime = "local"
+        return Reply(), Info(), 0
+
+
 class FakeUpdatePlanningRouter(FakeRouter):
     def invoke(self, messages, **kwargs):
         class Reply:
@@ -491,6 +513,45 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(target.read_text(encoding="utf-8"), "Approved revised content.")
         backup = root / executed.json()["tool_result"]["backup_path"]
         self.assertEqual(backup.read_text(encoding="utf-8"), "Original approved source.")
+
+    def test_agent_planner_creates_approved_paint_illustration_in_workspace(self):
+        from sovereign_core.api import open_latest_paint_image
+
+        db_path = Path(self.temp.name)/"paint-plan.sqlite3"
+        app = create_app(db_path, router=FakePaintPlanningRouter(), token="test-secret")
+        client = TestClient(app)
+        workspaces = client.get(
+            "/api/v1/workspaces", headers=self.headers
+        ).json()["workspaces"]
+        workspace = next(w for w in workspaces if w["name"] == "SovereignOS")
+        created = client.post(
+            "/api/v1/workspaces/"+workspace["id"]+"/agent/plan",
+            headers=self.headers,
+            json={"goal":"Draw an original mountain sunrise illustration in Paint."},
+        )
+        self.assertEqual(created.status_code, 200, created.text)
+        step = created.json()["steps"][0]
+        self.assertEqual(step["status"], "awaiting_approval")
+        task_id = created.json()["task"]["id"]
+        decision = client.post(
+            "/api/v1/workspaces/"+workspace["id"]+"/agent/tasks/"+task_id+
+            "/steps/"+step["id"]+"/decision",
+            headers=self.headers,
+            json={"approved":True,"note":"Approved the new workspace illustration."},
+        )
+        self.assertEqual(decision.status_code, 200, decision.text)
+        executed = client.post(
+            "/api/v1/workspaces/"+workspace["id"]+"/agent/tasks/"+task_id+
+            "/execute-next",
+            headers=self.headers,
+            json={},
+        )
+        self.assertEqual(executed.status_code, 200, executed.text)
+        self.assertTrue(executed.json()["verified"])
+        root = Path(db_path).parent / "agent_workspace" / workspace["id"]
+        opened = open_latest_paint_image(root, launch=False)
+        self.assertEqual(opened["file_name"], "mountain-sunrise.bmp")
+        self.assertTrue((root / opened["path"]).is_file())
 
     def test_agent_plan_is_persisted_and_sensitive_steps_need_approval(self):
         client = TestClient(create_app(Path(self.temp.name)/"planner.sqlite3",
