@@ -92,6 +92,22 @@ class FakeToolPlanningRouter(FakeRouter):
         return Reply(), Info(), 0
 
 
+class FakeSearchToolPlanningRouter(FakeRouter):
+    def invoke(self, messages, **kwargs):
+        class Reply:
+            content = ('{"title":"Find workspace documents",'
+                       '"description":"Find matching document names in this workspace only.",'
+                       '"steps":[{"action":"Find annual report filenames",'
+                       '"tool_name":"workspace.search_files",'
+                       '"arguments":{"query":"annual","limit":5},'
+                       '"verification_criterion":"Only matching filenames from the active workspace are returned."}]}')
+        class Info:
+            provider = "Test"
+            model = "filename-planner"
+            runtime = "local"
+        return Reply(), Info(), 0
+
+
 class FakeSequencingRouter(FakeRouter):
     def invoke(self, messages, **kwargs):
         class Reply:
@@ -482,6 +498,42 @@ class SovereignAPITests(unittest.TestCase):
         self.assertTrue(created_file.is_file())
         self.assertIn("Created by the approved agent tool", created_file.read_text(encoding="utf-8"))
 
+
+    def test_agent_planner_can_search_filenames_without_reading_file_contents(self):
+        client = TestClient(create_app(Path(self.temp.name)/"filename-search.sqlite3",
+                                       router=FakeSearchToolPlanningRouter(), token="test-secret"))
+        workspaces = client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
+        workspace = next(w for w in workspaces if w["name"] == "SovereignOS")
+        root = Path(self.temp.name) / "agent_workspace" / workspace["id"]
+        (root / "Reports").mkdir(parents=True)
+        (root / "Reports" / "Annual-Report.md").write_text(
+            "sensitive body text must never be returned by filename search", encoding="utf-8"
+        )
+        other = Path(self.temp.name) / "agent_workspace" / next(
+            w["id"] for w in workspaces if w["id"] != workspace["id"]
+        )
+        other.mkdir(parents=True)
+        (other / "Annual-Report-private.md").write_text("private", encoding="utf-8")
+
+        created = client.post(
+            "/api/v1/workspaces/"+workspace["id"]+"/agent/plan",
+            headers=self.headers,
+            json={"goal":"Find annual report filenames in this workspace without reading contents."}
+        )
+        self.assertEqual(created.status_code, 200, created.text)
+        task_id = created.json()["task"]["id"]
+        result = client.post(
+            "/api/v1/workspaces/"+workspace["id"]+"/agent/tasks/"+task_id+"/run-safe",
+            headers=self.headers, json={}
+        )
+        self.assertEqual(result.status_code, 200, result.text)
+        self.assertEqual(result.json()["executed_count"], 1)
+        tool_result = result.json()["results"][0]["tool_result"]
+        self.assertEqual(tool_result["tool"], "workspace.search_files")
+        self.assertEqual(tool_result["matches"], ["Reports/Annual-Report.md"])
+        self.assertNotIn("sensitive body text", repr(tool_result))
+        self.assertNotIn("Annual-Report-private.md", repr(tool_result))
+        self.assertTrue(result.json()["verified"])
 
     def test_run_safe_does_not_skip_unregistered_step_ahead_of_registered_tool(self):
         client = TestClient(create_app(Path(self.temp.name)/"sequence.sqlite3",
