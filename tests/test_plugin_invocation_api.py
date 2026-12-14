@@ -7,7 +7,8 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from sovereign_core.api import create_app
-from sovereign_core.plugin_runtime import PluginAdapter
+from sovereign_core.plugin_runtime import PluginAdapter, plugin_runtime_invocation_executor
+from sovereign_core.worker import MissionWorkerSupervisor
 
 
 class EchoWorkspaceAdapter(PluginAdapter):
@@ -145,6 +146,52 @@ class WorkspacePluginInvocationAPITests(unittest.TestCase):
                 headers=self.headers,
             )
             self.assertEqual(foreign.status_code, 404)
+
+    def test_scheduled_plugin_rechecks_revoked_workspace_grant_at_dispatch(self):
+        with TestClient(self.app) as client:
+            state, workspace = self.configure_plugin(client, plugin_id="test.scheduled-revoked")
+            path = f"/api/v1/workspaces/{workspace.id}/plugins/test.scheduled-revoked/schedule"
+            response = client.post(
+                path, headers=self.headers,
+                json={
+                    "capability_id": "workspace.echo",
+                    "payload": {"note": "must not execute after revocation"},
+                    "run_at": "2030-01-15T10:30:00+02:00",
+                    "timezone_name": "Africa/Gaborone",
+                },
+            )
+            self.assertEqual(response.status_code, 201, response.text)
+            schedule_id = response.json()["schedule"]["id"]
+
+            promoted = state.workspaces.tasks.promote_due_mission_schedules(
+                workspace.id, now="2031-01-16T00:00:00+00:00"
+            )
+            self.assertEqual(len(promoted), 1)
+            mission_id = promoted[0]["id"]
+
+            # Permissions can be revoked after scheduling but before dispatch.
+            state.plugins.set_permission(
+                workspace.id, "test.scheduled-revoked", "workspace.echo", False
+            )
+            worker = MissionWorkerSupervisor(
+                state.workspaces.tasks,
+                plugin_runtime_invocation_executor(state.plugin_runtime),
+                worker_id="worker-scheduled-revoked",
+                payload_kind="plugin_runtime_invocation",
+                retry_base_seconds=0,
+                retry_max_seconds=0,
+            )
+            worker.run_once()
+
+            saved = state.workspaces.tasks.get_mission_job(workspace.id, mission_id)
+            self.assertEqual(saved["status"], "failed")
+            self.assertEqual(saved["attempts"], 1)
+            self.assertIn("PermissionError", saved["last_error"])
+            self.assertEqual(saved["result"], {})
+            self.assertEqual(
+                state.workspaces.tasks.get_mission_schedule(workspace.id, schedule_id)["status"],
+                "promoted",
+            )
 
     def test_elevated_risk_and_secret_plugin_schedules_are_rejected(self):
         with TestClient(self.app) as client:
