@@ -107,7 +107,7 @@ MORN-001 intentionally reports persisted records only. It does not infer opportu
 
 | Stable ID | Capability | User outcome | Permissions | Connectivity | Dependencies | Verification / tests | Status |
 |---|---|---|---|---|---|---|---|
-| DESKTOP-001 | Workspace-scoped Paint illustration canvas | Create a new original BMP illustration inside the active workspace and open it in Microsoft Paint for further editing | Explicit user confirmation; new file only; workspace agent-folder confinement; no existing personal files are read or changed | Offline-capable; Windows Paint required for launch | Authenticated desktop API; workspace_root confinement; Microsoft Paint | Tests validate BMP structure/dimensions and reject workspace symlink escape; Windows acceptance must confirm Paint opens the generated canvas and the user can edit/save it | TESTING |
+| DESKTOP-001 | Workspace-scoped AI Paint illustration canvas | Ask Sovereign to create an original illustration from a bounded set of vector primitives, save a new editable BMP inside the active workspace, and open the latest result in Microsoft Paint | Persisted human approval for agent-generated file creation; workspace agent-folder confinement; new file only; no existing personal files are read or changed | Offline-capable renderer; Windows Paint required for launch | Registered workspace agent tool; dependency-free BMP renderer; authenticated open-latest endpoint; workspace_root confinement; Microsoft Paint | Tests validate shape/input bounds, BMP structure and dimensions, workspace isolation, symlink escape rejection, no-overwrite behavior and latest-image selection; Windows acceptance must confirm Paint opens the generated image and user can edit/save it | TESTING |
 
 ## File intelligence
 
