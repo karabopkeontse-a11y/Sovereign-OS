@@ -452,6 +452,55 @@ async function runSpecialistGroup(){
   leader_synthesis:"Sovereign Lead · Final synthesis"
  };
  const stageSections=new Map(),checkpointCards=new Map();
+ const liveSection=section("LIVE AI GROUP CHAT");
+ const liveChatStatus=document.createElement("small");
+ liveChatStatus.className="agent-live-chat-status";
+ liveChatStatus.textContent="Live transcript · waiting for the first agent turn";
+ const liveChatFeed=document.createElement("div");
+ liveChatFeed.className="agent-live-chat";
+ liveSection.append(liveChatStatus,liveChatFeed);
+ const liveMessageCards=new Map();
+ const renderLiveMessages=(messages,identities)=>{
+  (messages||[]).forEach(message=>{
+   const key=message.id||[message.speaker_type,message.agent_id,message.created_at].join(":");
+   let view=liveMessageCards.get(key);
+   if(!view){
+    const turn=document.createElement("article");
+    const avatar=document.createElement("div");avatar.className="agent-chat-avatar";
+    const bubble=document.createElement("div");bubble.className="agent-chat-bubble";
+    const header=document.createElement("div");header.className="agent-chat-header";
+    const name=document.createElement("b"),role=document.createElement("span");
+    header.append(name,role);
+    const meta=document.createElement("small");meta.className="agent-chat-meta";
+    const body=document.createElement("div");body.className="agent-chat-body";
+    bubble.append(header,meta,body);turn.append(avatar,bubble);liveChatFeed.append(turn);
+    view={turn,avatar,name,role,meta,body};liveMessageCards.set(key,view);
+   }
+   const speaker=String(message.speaker_type||"agent");
+   const identity=identities[message.agent_id]||{};
+   const name=speaker==="user"?"You":speaker==="leader"?"Sovereign Lead":identity.name||"Specialist";
+   const role=speaker==="user"?"MISSION":speaker==="leader"?"LEADER":identity.role||"SPECIALIST";
+   const raw=String(message.content||"");
+   const label=raw.match(/^\[([^\]]+)\]\s*\n/);
+   const bodyText=label?raw.slice(label[0].length):raw;
+   const timestamp=message.created_at?new Date(message.created_at).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}):"";
+   const kind=speaker==="user"?"user":speaker==="leader"?"leader":"agent";
+   view.turn.className="agent-chat-turn agent-chat-turn--"+kind;
+   view.avatar.textContent=name.split(/\s+/).filter(Boolean).slice(0,2).map(part=>part[0]).join("").toUpperCase()||"AI";
+   if(kind==="agent"){
+    let hash=0;for(const char of String(message.agent_id||name))hash=(hash*31+char.charCodeAt(0))>>>0;
+    view.avatar.style.setProperty("--agent-hue",String(hash%360));
+   }else view.avatar.style.removeProperty("--agent-hue");
+   view.name.textContent=name;
+   view.role.textContent=role;
+   view.meta.textContent=[label?label[1]:"Mission brief",timestamp].filter(Boolean).join(" · ");
+   renderAssistantMarkdown(view.body,bodyText);
+  });
+  if(messages&&messages.length){
+   liveChatStatus.textContent="LIVE TRANSCRIPT · "+messages.length+" persisted turns · distinct agent identities";
+   liveChatFeed.scrollTop=liveChatFeed.scrollHeight;
+  }
+ };
  const renderCheckpointFeed=(checkpoints,identities)=>{
   (checkpoints||[]).forEach(item=>{
    const stage=item.stage||"other";
@@ -507,6 +556,12 @@ async function runSpecialistGroup(){
    const run=snapshot.run;
    status.textContent="Mission "+runId.slice(0,8)+" · "+(run.current_stage||run.status).replaceAll("_"," ")+" · attempt "+(run.attempts||0);
    renderCheckpointFeed(snapshot.checkpoints||[],identities);
+   if(run.discussion_id){
+    try{
+     const discussion=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent-discussions/"+encodeURIComponent(run.discussion_id)+"/messages",{timeoutMs:8000});
+     renderLiveMessages(discussion.messages||[],identities);
+    }catch(error){liveChatStatus.textContent="Live transcript reconnecting · saved mission checkpoints remain available";}
+   }
     if(run.status==="completed")break;
    if(run.status==="cancelled"){
     status.textContent="Mission was cancelled. Its saved checkpoints remain available for review.";
@@ -525,6 +580,13 @@ async function runSpecialistGroup(){
    return;
   }
   renderCheckpointFeed(snapshot.checkpoints||[],identities);
+  if(snapshot.run.discussion_id){
+   try{
+    const discussion=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent-discussions/"+encodeURIComponent(snapshot.run.discussion_id)+"/messages",{timeoutMs:8000});
+    renderLiveMessages(discussion.messages||[],identities);
+    liveChatStatus.textContent="COMPLETED · "+(discussion.messages||[]).length+" persisted speaker turns";
+   }catch(error){liveChatStatus.textContent="Mission completed · transcript can be reopened from discussion history";}
+  }
   collaborationConversation=snapshot.run.conversation_id||collaborationConversation;persistConversationContext("collaboration",collaborationConversation);
   sessionStorage.removeItem(pendingKey);
   notice("The Leader completed the mission. All four stages are persisted as workspace-scoped checkpoints.");loadCollaborationHistory();
