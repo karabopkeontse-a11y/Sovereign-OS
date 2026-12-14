@@ -851,8 +851,12 @@ class SovereignAPITests(unittest.TestCase):
 
         # Simulate a legacy database row from before terminal-task reconciliation.
         # Keep the approval pending while making its parent task terminal.
-        with sqlite3.connect(db_path) as db:
+        db = sqlite3.connect(db_path)
+        try:
             db.execute("UPDATE problems SET status='completed' WHERE id=?", (task_id,))
+            db.commit()
+        finally:
+            db.close()
 
         decision_path = (
             "/api/v1/workspaces/" + workspace["id"] + "/agent/tasks/" + task_id +
