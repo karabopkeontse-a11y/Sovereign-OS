@@ -945,12 +945,12 @@ function localDateTimeToOffsetIso(value){
  const date=new Date(value);
  if(Number.isNaN(date.getTime()))throw Error("Choose a valid local date and time.");
  const pad=number=>String(number).padStart(2,"0");
- const local=[date.getFullYear(),pad(date.getMonth()+1),pad(date.getDate()),pad(date.getHours()),pad(date.getMinutes())];
- if(local.join("-").replace(/-(?=\\d{2}$)/,"T")!==value.slice(0,16).replace("T","-").replace(":","-").replace(":","-")){
+ const localStamp=date.getFullYear()+"-"+pad(date.getMonth()+1)+"-"+pad(date.getDate())+"T"+pad(date.getHours())+":"+pad(date.getMinutes());
+ if(localStamp!==value.slice(0,16)){
   throw Error("That local time does not exist because of a daylight-saving clock change. Choose another time.");
  }
  const offset=-date.getTimezoneOffset(),sign=offset>=0?"+":"-",absolute=Math.abs(offset);
- return local[0]+"-"+local[1]+"-"+local[2]+"T"+local[3]+":"+local[4]+sign+pad(Math.floor(absolute/60))+":"+pad(absolute%60);
+ return localStamp+sign+pad(Math.floor(absolute/60))+":"+pad(absolute%60);
 }
 async function createScheduledAgentStep(task,step,timeInput,timezoneName,button){
  if(!active||!task?.id||!step?.id)return;
