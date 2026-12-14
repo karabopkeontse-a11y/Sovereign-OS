@@ -21,6 +21,9 @@ def _content(response):
 
 
 
+MIN_COLLABORATION_REPLY_CHARS = 80
+
+
 def resume_collaboration(
     store, router, workspace, run_id: str, discussion_id: str,
     task: str, conversation_id: str | None = None,
@@ -157,10 +160,10 @@ def resume_collaboration(
                 start_index=start_index,
             )
             reply = _content(response).strip()
-            if not reply:
-                # A provider can return successfully with an empty body. Treat
-                # that as an unusable completion and try one other configured
-                # candidate before persisting a failed checkpoint.
+            if len(reply) < MIN_COLLABORATION_REPLY_CHARS:
+                # A provider can return an empty or fragmentary body while
+                # reporting success. Do not let a token-limited reply complete
+                # a mission stage; try the remaining configured candidates.
                 candidates = getattr(router, "candidates", [])
                 fallback_failures = []
                 if candidates:
@@ -181,11 +184,11 @@ def resume_collaboration(
                                 f"{fallback_index}: {type(fallback_error).__name__}"
                             )
                             continue
-                        if fallback_reply:
+                        if len(fallback_reply) >= MIN_COLLABORATION_REPLY_CHARS:
                             reply, info = fallback_reply, fallback_info
                             break
                         fallback_failures.append(
-                            f"{fallback_index}: empty response from "
+                            f"{fallback_index}: unusable response ({len(fallback_reply)} chars) from "
                             f"{fallback_info.provider}/{fallback_info.model}"
                         )
                 if not reply:
@@ -194,8 +197,8 @@ def resume_collaboration(
                         if fallback_failures else ""
                     )
                     raise RuntimeError(
-                        f"Model returned an empty response for collaboration stage "
-                        f"'{stage}' (provider {info.provider}, model {info.model})."
+                        f"No model returned a usable response for collaboration stage "
+                        f"'{stage}' (minimum {MIN_COLLABORATION_REPLY_CHARS} characters)."
                         + attempted
                         + " No checkpoint was completed. All configured candidates "
                         "were tried for this stage; check provider health or resume "
