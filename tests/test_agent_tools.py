@@ -166,11 +166,10 @@ class AgentWorkspaceToolTests(unittest.TestCase):
             link.symlink_to(outside)
         except (OSError, NotImplementedError):
             self.skipTest("File symlinks are unavailable in this environment")
-        expected = capture_file_version(self.root, "linked.md")
         with self.assertRaisesRegex(ValueError, "Symbolic links"):
             execute_workspace_tool(
                 "workspace.delete_note",
-                {"path": "linked.md", "expected_sha256": expected},
+                {"path": "linked.md", "expected_sha256": "0" * 64},
                 self.root,
             )
         self.assertEqual(outside.read_text(encoding="utf-8"), "outside")
