@@ -395,7 +395,7 @@ class ModelRouter:
 
         order = [part.strip().casefold() for part in self.env.get(
             "SOVEREIGN_MODEL_ORDER",
-            "groq,openrouter,cloudflare,zai,sambanova,nvidia,ollama,llamacpp,localai,vllm"
+            "ollama,llamacpp,localai,vllm,groq,openrouter,cloudflare,zai,sambanova,nvidia"
         ).split(",") if part.strip()]
         result = []
         for provider in order:
