@@ -2113,6 +2113,14 @@ def create_app(
         if not state.plugin_runtime.has_adapter(plugin_id, payload.capability_id):
             raise HTTPException(409, "No trusted adapter is registered for this capability.")
         try:
+            requested_time = datetime.fromisoformat(payload.run_at.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise HTTPException(422, "run_at must be a valid timezone-aware timestamp.") from exc
+        if requested_time.tzinfo is None or requested_time.utcoffset() is None:
+            raise HTTPException(422, "run_at must include an explicit UTC offset.")
+        if requested_time.astimezone(timezone.utc) <= datetime.now(timezone.utc):
+            raise HTTPException(422, "Choose a future date and time.")
+        try:
             _reject_secret_fields(payload.payload, "scheduled invocation payload")
             encoded = json.dumps(payload.payload, sort_keys=True, allow_nan=False)
             if len(encoded.encode("utf-8")) > 65536:
