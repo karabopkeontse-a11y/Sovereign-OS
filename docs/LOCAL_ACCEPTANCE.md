@@ -1,7 +1,7 @@
 # SovereignOS consolidated Windows acceptance checklist
 
 **Candidate branch:** `feature/live-agent-discussion-chat`  
-**Candidate commit verified in GitHub Actions:** `70e7b71acea4f81c5cd13a1ec37c9035170a0e7f`  
+**Implementation revision reviewed while preparing this checklist:** `85fc56297a37ccf8695304ff0006631a10898079`  
 **Purpose:** One controlled SSD acceptance pass for the current cumulative product candidate. CI is necessary but does not replace this pass.
 
 ## 0. Protect the SSD before synchronizing
@@ -63,19 +63,19 @@ if ($LASTEXITCODE -ne 0) { throw "Candidate branch synchronization failed; do no
 git rev-parse HEAD
 ```
 
-Expected candidate SHA: `70e7b71acea4f81c5cd13a1ec37c9035170a0e7f`. If the branch has advanced, record the new SHA and verify its Actions runs before acceptance.
+Record the actual branch tip with `git rev-parse HEAD`. The implementation revision above is the reviewed baseline, not a permanent branch-head pin. If the branch has advanced, verify the Actions runs for the exact new SHA before acceptance.
 
 ## 1. Automated evidence already checked
 
-For candidate commit `70e7b71acea4f81c5cd13a1ec37c9035170a0e7f`, the following GitHub Actions runs completed successfully on 14 December 2026:
+For implementation revision `85fc56297a37ccf8695304ff0006631a10898079`, the following GitHub Actions checks completed successfully on 14 December 2026:
 
-- Offline SovereignOS tests.
-- API and workspace regression tests.
-- Windows desktop shell static validation.
-- Web/PWA production build.
-- Android debug APK workflow.
+- Offline SovereignOS suite: **280 tests passed**.
+- SovereignOS CI: Python and web jobs passed.
+- API/workspace platform validation passed.
+- Windows desktop shell static validation passed.
+- Web/PWA production build passed.
 
-The Android workflow produced artifact `sovereignos-android-debug-apk`. This is a debug APK, not a signed production release. Re-check the latest Actions run before relying on this evidence if the candidate SHA changes.
+A Windows desktop validation workflow was also running during checklist preparation; its result must be checked before treating the Windows CI gate as complete. A previous revision (`70e7b71`) produced an Android debug APK artifact named `sovereignos-android-debug-apk`; that artifact is not evidence of a signed production release or a build of every later revision. Re-check Actions for the exact branch tip.
 
 ## 2. Desktop launch and recovery
 
