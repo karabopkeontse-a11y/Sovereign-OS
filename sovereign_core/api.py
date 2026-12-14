@@ -1508,78 +1508,136 @@ def create_app(
                         403,
                         "No local planner is available. Explicit cloud-processing consent is required before a cloud model can receive this goal."
                     )
-            response, info, used_index = planner_router.invoke(
-                [SystemMessage(content=planning_prompt),
-                 HumanMessage(content="Workspace: " + workspace.name + "\nGoal: " + payload.goal)],
-                max_tokens=900,
-                candidate_indices=candidate_indices,
-            )
-            raw = response.content if hasattr(response, "content") else str(response)
-            if isinstance(raw, list):
-                raw = "\n".join(str(item.get("text", "")) if isinstance(item, dict) else str(item)
-                                 for item in raw)
-            raw = str(raw).strip()
-            if raw.startswith("```"):
-                raw = raw.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
-                if raw[:4].casefold() == "json":
-                    raw = raw[4:].strip()
-            plan = json.loads(raw)
-            if not isinstance(plan, dict):
-                raise ValueError("The planner response must be a JSON object.")
-            title_value = plan.get("title")
-            description_value = plan.get("description", payload.goal)
-            if not isinstance(title_value, str) or not isinstance(description_value, str):
-                raise ValueError("The planner returned invalid task metadata.")
-            title = title_value.strip()[:120]
-            description = description_value.strip()[:2000]
-            proposed = plan.get("steps")
-            if not title or not isinstance(proposed, list) or not 2 <= len(proposed) <= 8:
-                raise ValueError("The planner returned an incomplete plan.")
-            actions = []
-            for item in proposed:
-                if not isinstance(item, dict):
-                    raise ValueError("Every planned step must be a structured object.")
-                action_value = item.get("action")
-                if not isinstance(action_value, str):
-                    raise ValueError("The planner returned a step without a valid action.")
-                action = action_value.strip()
-                if not action or len(action) > 500:
-                    raise ValueError("The planner returned an invalid step.")
-                tool_name = item.get("tool_name")
-                arguments = item.get("arguments", {})
-                criterion = item.get("verification_criterion", "")
-                if not isinstance(criterion, str) or len(criterion) > 500:
-                    raise ValueError("The planner returned an invalid verification criterion.")
-                if tool_name is not None:
-                    if not isinstance(tool_name, str):
-                        raise ValueError("The planner returned an invalid tool name.")
-                    arguments = validate_tool_input(tool_name, arguments)
-                    permission = AGENT_TOOLS[tool_name]
-                    if not criterion.strip():
-                        criterion = "Verify the registered workspace tool completed within its scope."
-                else:
-                    if arguments not in ({}, None):
-                        raise ValueError("A step without a registered tool cannot contain tool arguments.")
-                    lowered = action.casefold()
-                    sensitive = (
-                        "delete", "remove", "publish", "send ", "share", "upload",
-                        "transfer", "pay ", "purchase", "buy ", "submit", "deploy",
-                        "execute", "unlock", "open valve", "control device", "email ",
-                        "post ", "external", "irreversible",
+            planning_messages = [
+                SystemMessage(content=planning_prompt),
+                HumanMessage(content="Workspace: " + workspace.name + "\nGoal: " + payload.goal),
+            ]
+
+            def validate_planner_response(response):
+                raw = response.content if hasattr(response, "content") else str(response)
+                if isinstance(raw, list):
+                    raw = "\n".join(
+                        str(item.get("text", "")) if isinstance(item, dict) else str(item)
+                        for item in raw
                     )
-                    read_only = (
-                        "research", "read ", "list ", "search", "summarize", "summarise",
-                        "analyze", "analyse", "inspect", "review", "compare", "check ",
-                        "verify", "calculate", "identify", "map ", "outline",
-                    )
-                    if any(term in lowered for term in sensitive):
-                        permission = "high_impact"
-                    elif lowered.startswith(read_only):
-                        permission = "read_only"
+                raw = str(raw).strip()
+                if raw.startswith("```"):
+                    raw = raw.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
+                    if raw[:4].casefold() == "json":
+                        raw = raw[4:].strip()
+                plan = json.loads(raw)
+                if not isinstance(plan, dict):
+                    raise ValueError("The planner response must be a JSON object.")
+                title_value = plan.get("title")
+                description_value = plan.get("description", payload.goal)
+                if not isinstance(title_value, str) or not isinstance(description_value, str):
+                    raise ValueError("The planner returned invalid task metadata.")
+                title = title_value.strip()[:120]
+                description = description_value.strip()[:2000]
+                proposed = plan.get("steps")
+                if not title or not isinstance(proposed, list) or not 2 <= len(proposed) <= 8:
+                    raise ValueError("The planner returned an incomplete plan.")
+                actions = []
+                for item in proposed:
+                    if not isinstance(item, dict):
+                        raise ValueError("Every planned step must be a structured object.")
+                    action_value = item.get("action")
+                    if not isinstance(action_value, str):
+                        raise ValueError("The planner returned a step without a valid action.")
+                    action = action_value.strip()
+                    if not action or len(action) > 500:
+                        raise ValueError("The planner returned an invalid step.")
+                    tool_name = item.get("tool_name")
+                    arguments = item.get("arguments", {})
+                    criterion = item.get("verification_criterion", "")
+                    if not isinstance(criterion, str) or len(criterion) > 500:
+                        raise ValueError("The planner returned an invalid verification criterion.")
+                    if tool_name is not None:
+                        if not isinstance(tool_name, str):
+                            raise ValueError("The planner returned an invalid tool name.")
+                        arguments = validate_tool_input(tool_name, arguments)
+                        permission = AGENT_TOOLS[tool_name]
+                        if not criterion.strip():
+                            criterion = "Verify the registered workspace tool completed within its scope."
                     else:
-                        permission = "external_effect"
-                    arguments = {}
-                actions.append((action, permission, tool_name, arguments, criterion))
+                        if arguments not in ({}, None):
+                            raise ValueError("A step without a registered tool cannot contain tool arguments.")
+                        lowered = action.casefold()
+                        sensitive = (
+                            "delete", "remove", "publish", "send ", "share", "upload",
+                            "transfer", "pay ", "purchase", "buy ", "submit", "deploy",
+                            "execute", "unlock", "open valve", "control device", "email ",
+                            "post ", "external", "irreversible",
+                        )
+                        read_only = (
+                            "research", "read ", "list ", "search", "summarize", "summarise",
+                            "analyze", "analyse", "inspect", "review", "compare", "check ",
+                            "verify", "calculate", "identify", "map ", "outline",
+                        )
+                        if any(term in lowered for term in sensitive):
+                            permission = "high_impact"
+                        elif lowered.startswith(read_only):
+                            permission = "read_only"
+                        else:
+                            permission = "external_effect"
+                        arguments = {}
+                    actions.append((action, permission, tool_name, arguments, criterion))
+                return title, description, actions
+
+            planner_candidates = getattr(planner_router, "candidates", None)
+            if isinstance(planner_candidates, list) and planner_candidates:
+                permitted = (
+                    list(candidate_indices) if candidate_indices is not None
+                    else list(range(len(planner_candidates)))
+                )
+                active_index = getattr(planner_router, "active_index", permitted[0])
+                if active_index in permitted:
+                    start = permitted.index(active_index)
+                    permitted = permitted[start:] + permitted[:start]
+                remaining = permitted[:]
+                validation_failures = []
+                selected_plan = None
+                while remaining:
+                    used_index = None
+                    try:
+                        response, info, used_index = planner_router.invoke(
+                            planning_messages,
+                            start_index=remaining[0],
+                            max_tokens=900,
+                            candidate_indices=remaining,
+                        )
+                    except Exception as exc:
+                        validation_failures.append(type(exc).__name__)
+                        break
+                    try:
+                        selected_plan = validate_planner_response(response)
+                        break
+                    except Exception as exc:
+                        validation_failures.append(type(exc).__name__)
+                        if used_index in remaining:
+                            remaining = remaining[remaining.index(used_index) + 1:]
+                        else:
+                            remaining = remaining[1:]
+                if selected_plan is None:
+                    raise HTTPException(
+                        503,
+                        "No permitted model could produce a valid structured plan. Your goal was not saved or executed. Check Model health and retry; Sovereign preserved your request.",
+                    )
+                title, description, actions = selected_plan
+            else:
+                try:
+                    response, info, used_index = planner_router.invoke(
+                        planning_messages, max_tokens=900,
+                        candidate_indices=candidate_indices,
+                    )
+                    title, description, actions = validate_planner_response(response)
+                except HTTPException:
+                    raise
+                except Exception as exc:
+                    raise HTTPException(
+                        503,
+                        "The configured planner could not produce a valid structured plan. Your goal was not saved or executed. Check Model health and retry.",
+                    ) from exc
             tasks = state.workspaces.tasks
             problem = tasks.create_problem(workspace.id, title, description)
             tasks.set_problem_status(problem.id, "diagnosing")
