@@ -12,7 +12,7 @@ Each capability must have a real user outcome, permission model, online/offline 
 |---|---:|
 | Verified / released | 21 |
 | In development | 1 |
-| In testing | 5 |
+| In testing | 6 |
 | Planned | 0 |
 | Minimum product target | 200 |
 
@@ -58,6 +58,7 @@ MISSION-012 is VERIFIED from the user's reported focused local acceptance result
 | SCHED-006 | Idempotent recurring occurrence promotion | Catch up due occurrences without duplicate queue jobs after restart or concurrent scheduler workers | Workspace-scoped scheduler/queue permission | Offline-capable | SCHED-004; mission queue | Missed-run catch-up, unique occurrence keys, concurrent promotion and audit tests | VERIFIED |
 
 | SCHED-007 | Independent mission scheduler supervisor | Promote due one-time and recurring schedules without relying on API requests or browser sessions | Workspace-scoped scheduler process; read/promote only | Offline-capable | SCHED-001 through SCHED-006; SQLite store | Multi-workspace promotion, repeated-cycle idempotency, failure isolation, health reporting, bounded loop and graceful stop; user-reported local acceptance: supervisor 5/5 and mission runtime 23/23 passed (2026-11-23) | VERIFIED |
+| SCHED-008 | Workspace-scoped registered-step scheduling | Schedule one eligible persisted Agent Collaboration task step for a chosen local date and time | Authenticated active-workspace scheduling; read-only steps or persisted approval for effects; registered tools only | Offline-capable local worker; local timezone conversion in client | SCHED-001 through SCHED-007; MISSION-012 and MISSION-014; Agent Collaboration UI | API tests for exact payload contract, workspace ownership, predecessor ordering, approval boundary, duplicate/queued-step rejection and idempotency; frontend tests for local-time controls; consolidated Windows desktop acceptance pending | TESTING |
 
 SCHED-007 is verified from the user's focused local acceptance results: scheduler supervisor 5/5 and mission runtime 23/23 passed (2026-11-23). This is not a full-repository test claim.
 
