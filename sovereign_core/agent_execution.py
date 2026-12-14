@@ -191,7 +191,7 @@ def execute_registered_step(
                 "tool_result": saved_result, "verified": True, "duration_ms": 0,
                 "task_status": store.get_problem(problem.id).status, "reconciled": True,
             }
-        elif spec["tool_name"] not in {"workspace.list_files", "workspace.read_file"}:
+        elif spec["tool_name"] not in {"workspace.list_files", "workspace.search_files", "workspace.read_file"}:
             raise AgentStepExecutionError(409, "This execution receipt requires manual reconciliation; the tool will not be repeated.")
 
     if problem.status in {"blocked", "failed", "completed", "cancelled"} and not receipt:
