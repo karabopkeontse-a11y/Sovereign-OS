@@ -536,6 +536,7 @@ class ModelRouter:
                         "compatibility layer is missing. The partial response remains visible."
                     ) from exc
             candidate_emitted = False
+            candidate_start_length = len(assembled_text)
             for attempt in range(1, self.max_attempts + 1):
                 if self._clock() >= deadline:
                     break
@@ -562,6 +563,14 @@ class ModelRouter:
                         elif isinstance(getattr(chunk, "text", None), str):
                             assembled_text += chunk.text
                         yield chunk, candidate.info, index
+                    if len(assembled_text) == candidate_start_length:
+                        failures.append(
+                            f"{candidate.info.label}: completed without returning response text"
+                        )
+                        self._candidate_cooldowns[self._cooldown_key(candidate)] = (
+                            self._clock() + 60.0, "empty streamed response"
+                        )
+                        break
                     provider = candidate.info.provider.casefold()
                     self._provider_successes[provider] = self._provider_successes.get(provider, 0) + 1
                     return
