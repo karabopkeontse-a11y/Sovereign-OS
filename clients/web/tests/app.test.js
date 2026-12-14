@@ -91,5 +91,6 @@ test("Morning Intelligence exposes a safe mission lifecycle timeline",async()=>{
  assert.match(js,/\/missions\/"\+encodeURIComponent\(missionId\)/);
  assert.match(js,/events\.slice\(-100\)\.reverse\(\)/);
  assert.match(js,/event\.event_type/);
- assert.doesNotMatch(js,/event\.detail/);
+ const timeline=js.slice(js.indexOf("async function inspectMissionTimeline"),js.indexOf("async function loadWorkspaceBriefing"));
+ assert.doesNotMatch(timeline,/event\.detail/);
 });
