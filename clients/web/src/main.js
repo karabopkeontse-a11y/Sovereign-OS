@@ -350,9 +350,9 @@ async function models(){
    :"No model provider configured";
   el("model-ready-detail").textContent=
    "READY = successful request in the last 5 minutes. CONFIGURED · UNTESTED = credentials and client are loaded, but no successful request has verified this model yet. STALE = its last successful request was more than 5 minutes ago; current connectivity is unknown. OFFLINE = a recent request confirmed a connection failure. COOLDOWN = temporarily unavailable or quota-limited. Startup does not make billable probe requests.";
-  const hasCandidates=ready+configuredCount+stale>0;
   const routeStatus=activeModel?.status==="ready"?"SELECTED MODEL VERIFIED":
    ready>0?"VERIFIED FALLBACK AVAILABLE":
+   activeModel?.status==="stale"?"SELECTED MODEL STALE · FALLBACK UNVERIFIED":
    configuredCount>0?"CONFIGURED · NOT YET VERIFIED":
    stale>0?"STALE · CURRENT HEALTH UNKNOWN":"FALLBACKS DEGRADED";
   el("router-state").textContent=!configured.length?"AWAITING MODEL":routeStatus;
