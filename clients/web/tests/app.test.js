@@ -94,3 +94,14 @@ test("Morning Intelligence exposes a safe mission lifecycle timeline",async()=>{
  const timeline=js.slice(js.indexOf("async function inspectMissionTimeline"),js.indexOf("async function loadWorkspaceBriefing"));
  assert.doesNotMatch(timeline,/event\.detail/);
 });
+
+test("Morning Intelligence lists and safely cancels pending mission schedules",async()=>{
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(html,/id="briefing-schedules"/);
+ assert.match(js,/\/mission-schedules\?limit=20/);
+ assert.match(js,/Cancel schedule/);
+ assert.match(js,/async function cancelMissionSchedule/);
+ assert.match(js,/mission-schedules\/"\+encodeURIComponent\(scheduleId\)\+"\/cancel/);
+ assert.match(js,/This cancels the pending schedule in the active workspace/);
+});
