@@ -15,6 +15,15 @@ test("Intelligence, Call Your Agent and voice retain separate conversation conte
  assert.match(js,/persistConversationContext\("collaboration",collaborationConversation\)/);
  assert.match(js,/el\("call-replay"\)\.onclick=\(\)=>\{if\(lastSpokenText\)speak\(lastSpokenText,callSession,true,true\);\}/);
 });
+test("Agent Collaboration can create approved Paint artwork and open the latest workspace BMP",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ const html=await readFile(new URL("index.html",root),"utf8");
+ assert.match(js,/workspace\.draw_illustration/);
+ assert.match(js,/desktop\/paint\/open-latest/);
+ assert.match(js,/open-latest-paint/);
+ assert.match(html,/id="open-latest-paint"/);
+ assert.match(html,/Ask Sovereign in Agent Collaboration to draw an illustration/);
+});
 test("chat messages are editable, copyable and shareable with rich markdown previews",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
  const css=await readFile(new URL("src/style.css",root),"utf8");
