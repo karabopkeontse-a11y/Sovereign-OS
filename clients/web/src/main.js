@@ -531,12 +531,13 @@ async function schedulePluginCapability(plugin,cap,pathInput,whenInput,zoneInput
  if(Date.parse(runAt)<=Date.now()){notice("Choose a future date and time.","warning");whenInput?.focus();return;}
  setBusy(button,true,"Scheduling…");
  try{
-  const key=crypto.randomUUID?crypto.randomUUID():String(Date.now())+"-"+Math.random().toString(36).slice(2);
+  const key=button.dataset.scheduleKey||(button.dataset.scheduleKey=(crypto.randomUUID?crypto.randomUUID():String(Date.now())+"-"+Math.random().toString(36).slice(2)));
   await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins/"+encodeURIComponent(plugin.plugin_id)+"/schedule",{
    method:"POST",headers:{"Idempotency-Key":key},
    body:JSON.stringify({capability_id:cap.capability_id,payload,run_at:runAt,timezone_name:zone,priority:0})
   });
   notice("Scheduled "+plugin.plugin_id+" · "+cap.capability_id+". The worker rechecks workspace permission at dispatch; no automatic retry is allowed.");
+  delete button.dataset.scheduleKey;
   await loadWorkspaceBriefing();
  }catch(error){notice("Plugin action could not be scheduled: "+error.message,"error");}
  finally{setBusy(button,false);}
