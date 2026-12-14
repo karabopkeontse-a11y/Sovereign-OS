@@ -2020,8 +2020,8 @@ el("run-paint-test").onclick=async()=>{
  setBusy(button,true,"Drawing canvas…");status.textContent="Drawing a new workspace illustration and locating Microsoft Paint…";
  try{
   const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/desktop/paint/test",{method:"POST",body:JSON.stringify({})});
-  status.textContent="Created "+result.file_name+" and opened Microsoft Paint. Saved only in the active workspace agent folder.";
-  notice("Paint illustration created and opened.");
+  status.textContent="Paint integration sample "+result.file_name+" created and opened. Saved only in the active workspace agent folder.";
+  notice("Paint integration sample created and opened.");
  }catch(error){status.textContent=error.message;notice("Paint integration could not complete: "+error.message,"error");}
  finally{setBusy(button,false);}
 };
