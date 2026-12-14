@@ -217,7 +217,7 @@ async function loadWorkspaceBriefing(){
  finally{setBusy(button,false);}
 }
 el("refresh-briefing")?.addEventListener("click",loadWorkspaceBriefing);
-function view(name){document.querySelectorAll(".view").forEach(x=>x.classList.add("hidden"));el("view-"+name).classList.remove("hidden");document.querySelectorAll(".nav").forEach(x=>x.classList.toggle("active",x.dataset.view===name));el("title").textContent=titles[name][0];el("header-sub").textContent=titles[name][1];if(name==="call")updateCallSupport();if(name==="agent"){loadAgentTasks();loadAgentCouncil();if(!el("specialist-list").querySelector("input"))loadSpecialists();}if(name==="briefing")loadWorkspaceBriefing();if(name==="plugins")loadPlugins().catch(error=>notice("Plugin catalogue unavailable: "+error.message,"error"));if(name==="approvals")approvals().catch(error=>notice(error.message,"error"));if(name==="settings")bindPreferences();}
+function view(name){document.querySelectorAll(".view").forEach(x=>x.classList.add("hidden"));el("view-"+name).classList.remove("hidden");document.querySelectorAll(".nav").forEach(x=>x.classList.toggle("active",x.dataset.view===name));el("title").textContent=titles[name][0];el("header-sub").textContent=titles[name][1];if(name==="call")updateCallSupport();if(name==="agent"){loadAgentTasks();loadCollaborationHistory();loadAgentCouncil();if(!el("specialist-list").querySelector("input"))loadSpecialists();}if(name==="briefing")loadWorkspaceBriefing();if(name==="plugins")loadPlugins().catch(error=>notice("Plugin catalogue unavailable: "+error.message,"error"));if(name==="approvals")approvals().catch(error=>notice(error.message,"error"));if(name==="settings")bindPreferences();}
 document.querySelectorAll(".nav").forEach(b=>b.onclick=()=>view(b.dataset.view));
 document.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>view(b.dataset.go));
 function renderWorkspaces(){const s=el("workspace");s.replaceChildren();workspaces.forEach(w=>{const o=document.createElement("option");o.value=w.id;o.textContent=w.name;s.append(o)});s.value=active;const w=workspaces.find(x=>x.id===active);el("active").textContent=w?.name||"Not connected";el("chat-title").textContent=w?.name==="SmartFlow BW"?"Thothi · SmartFlow BW":"SovereignOS · "+(w?.name||"Workspace");if(el("intel-presence"))el("intel-presence").textContent=w?w.purpose:"No active workspace selected";el("workspace-list").replaceChildren(...workspaces.map(w=>{const d=document.createElement("div");d.className="workspace-row";const b=document.createElement("b");b.textContent=w.name;const p=document.createElement("small");p.textContent=w.purpose;d.append(b,p);return d;}));}
@@ -402,7 +402,7 @@ async function runSpecialistGroup(){
   if(leader)card(report,"Final report","Discussion status: completed",leader.result);
   conversation=snapshot.run.conversation_id||conversation;
   sessionStorage.removeItem(pendingKey);
-  notice("The Leader completed the mission. All four stages are persisted as workspace-scoped checkpoints.");
+  notice("The Leader completed the mission. All four stages are persisted as workspace-scoped checkpoints.");loadCollaborationHistory();
  }catch(error){
   status.textContent="Mission submission or status check was interrupted: "+error.message+". The same idempotency key is retained so you can safely retry without creating a duplicate mission.";
   notice(error.message,"error");
@@ -691,6 +691,69 @@ async function refreshMissionWorkerHealth(){
   indicator.title="Could not read mission worker health: "+error.message;
  }
 }
+async function openSavedLeaderReport(runId,button){
+ const panel=el("agent-run-report");if(!panel||!active||!runId)return;
+ panel.classList.remove("hidden");panel.replaceChildren();
+ const loading=document.createElement("p");loading.className="muted";loading.textContent="Loading saved collaboration checkpoints…";panel.append(loading);
+ setBusy(button,true,"Opening…");
+ try{
+  const data=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent-collaboration-runs/"+encodeURIComponent(runId));
+  const run=data.run||{},checkpoints=data.checkpoints||[];
+  panel.replaceChildren();
+  const heading=document.createElement("h3");heading.textContent="Sovereign Lead · Saved mission report";
+  const meta=document.createElement("p");meta.className="muted";
+  meta.textContent=(run.task||"Saved mission")+" · "+String(run.status||"unknown").replaceAll("_"," ")+
+   " · Updated "+String(run.updated_at||"time unavailable");
+  panel.append(heading,meta);
+  const leader=checkpoints.find(item=>item.stage==="leader_synthesis"&&item.status==="completed");
+  if(leader){
+   const report=document.createElement("div");report.className="leader-report-content";
+   report.textContent=leader.result||"The Leader checkpoint completed without a report body.";
+   panel.append(report);
+  }else{
+   const note=document.createElement("p");note.className="muted";
+   note.textContent="A completed Leader synthesis is not saved for this mission yet. Check the mission status and its specialist checkpoints.";
+   panel.append(note);
+  }
+  const evidence=document.createElement("p");evidence.className="muted";
+  evidence.textContent=checkpoints.filter(item=>item.status==="completed").length+" completed checkpoints saved · "+
+   checkpoints.filter(item=>item.stage==="proposals"&&item.status==="completed").length+" proposals · "+
+   checkpoints.filter(item=>item.stage==="reviews"&&item.status==="completed").length+" peer reviews · "+
+   checkpoints.filter(item=>item.stage==="responses"&&item.status==="completed").length+" direct responses.";
+  panel.append(evidence);
+ }catch(error){
+  panel.replaceChildren();const note=document.createElement("p");note.textContent="Saved report could not be opened: "+error.message;panel.append(note);
+ }finally{setBusy(button,false);}
+}
+async function loadCollaborationHistory(){
+ const host=el("agent-run-history");if(!host||!active)return;
+ try{
+  const data=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent-collaboration-runs?limit=20");
+  host.replaceChildren();
+  const runs=data.runs||[];
+  if(!runs.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="No saved collaboration missions in this workspace yet.";host.append(empty);return;}
+  runs.forEach(run=>{
+   const card=document.createElement("article");card.className="agent-task-card";
+   const heading=document.createElement("h3");heading.textContent=run.task||"Untitled collaboration mission";
+   const status=document.createElement("span");status.className="status-tag "+(run.status==="completed"?"status-safe":["failed","retryable"].includes(run.status)?"status-warn":"status-idle");
+   status.textContent=String(run.status||"unknown").replaceAll("_"," ").toUpperCase();
+   const meta=document.createElement("p");meta.className="muted";
+   meta.textContent=String(run.current_stage||"stage unavailable").replaceAll("_"," ")+" · "+String(run.attempts||0)+" attempts · "+String(run.updated_at||"time unavailable");
+   card.append(heading,status,meta);
+   if(run.status==="completed"){
+    const button=document.createElement("button");button.type="button";button.className="secondary";button.textContent="Open Leader report";
+    button.dataset.runId=String(run.id||"");button.disabled=!run.id;
+    card.append(button);
+   }
+   host.append(card);
+  });
+ }catch(error){host.textContent="Saved collaboration history unavailable: "+error.message;}
+}
+el("refresh-agent-history")?.addEventListener("click",loadCollaborationHistory);
+el("agent-run-history")?.addEventListener("click",event=>{
+ const button=event.target.closest("button[data-run-id]");if(!button)return;
+ openSavedLeaderReport(button.dataset.runId,button);
+});
 async function loadAgentTasks(){
  const list=el("agent-task-list");if(!list||!active||agentTasksLoading)return;
  agentTasksLoading=true;
