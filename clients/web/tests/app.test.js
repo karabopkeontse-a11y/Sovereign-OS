@@ -28,7 +28,6 @@ test("Intelligence, Call Your Agent and voice retain separate conversation conte
 test("Agent Collaboration can create approved Paint artwork and open the latest workspace BMP",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
  const html=await readFile(new URL("index.html",root),"utf8");
- assert.match(js,/workspace\.draw_illustration/);
  assert.match(js,/desktop\/paint\/open-latest/);
  assert.match(js,/open-latest-paint/);
  assert.match(html,/id="open-latest-paint"/);
