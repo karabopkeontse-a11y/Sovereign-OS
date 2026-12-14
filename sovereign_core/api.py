@@ -1633,6 +1633,10 @@ def create_app(
         except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
             raise HTTPException(422, "Registered tool input is invalid: " + str(exc)) from exc
 
+        queued_key = "registered-agent-step:" + problem.id + ":" + step.id
+        if tasks.get_mission_job_by_idempotency_key(workspace.id, queued_key):
+            raise HTTPException(409, "This task step is already queued for execution.")
+        schedule_key = "registered-agent-step-schedule:" + problem.id + ":" + step.id
         try:
             schedule = tasks.create_mission_schedule(
                 workspace.id,
@@ -1645,10 +1649,11 @@ def create_app(
                 payload.run_at,
                 timezone_name=payload.timezone_name,
                 priority=payload.priority,
-                # A scheduled step is a single intentional dispatch. The durable
-                # execution receipt handles safe recovery without blind retries.
+                # One persisted step gets one schedule. The stable key prevents
+                # duplicate schedules even when a client retries with a new key.
+                # The durable execution receipt handles recovery without blind retries.
                 max_attempts=1,
-                idempotency_key=payload.idempotency_key,
+                idempotency_key=schedule_key,
             )
             return {
                 "schedule": _public_mission_schedule(schedule),
