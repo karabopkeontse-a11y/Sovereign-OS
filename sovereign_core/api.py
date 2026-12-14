@@ -1586,14 +1586,74 @@ def create_app(
             raise HTTPException(404, "Workspace not found")
         if workspace is None:
             raise HTTPException(404, "Workspace not found")
+
+        # Mission schedules are deliberately limited to a persisted registered
+        # agent step. Never accept arbitrary worker payloads from this endpoint.
+        mission_payload = payload.payload
+        if (
+            not isinstance(mission_payload, dict)
+            or set(mission_payload) != {"kind", "problem_id", "step_id"}
+            or mission_payload.get("kind") != "registered_agent_step"
+            or not isinstance(mission_payload.get("problem_id"), str)
+            or not isinstance(mission_payload.get("step_id"), str)
+            or not mission_payload["problem_id"].strip()
+            or not mission_payload["step_id"].strip()
+        ):
+            raise HTTPException(
+                422,
+                "A scheduled mission must reference one persisted registered-agent task step.",
+            )
+
+        tasks = state.workspaces.tasks
+        problem = tasks.get_problem(mission_payload["problem_id"].strip())
+        if not problem or problem.workspace_id != workspace.id:
+            raise HTTPException(404, "Task not found in this workspace")
+        ordered_steps = tasks.list_steps(problem.id)
+        step_index = next(
+            (index for index, item in enumerate(ordered_steps)
+             if item.id == mission_payload["step_id"].strip()),
+            None,
+        )
+        if step_index is None:
+            raise HTTPException(404, "Plan step not found in this task")
+        step = ordered_steps[step_index]
+        if any(item.status != "verified" for item in ordered_steps[:step_index]):
+            raise HTTPException(409, "Earlier plan steps must be verified before this step can be scheduled.")
+        if problem.status in {"blocked", "failed", "completed", "cancelled"}:
+            raise HTTPException(409, "This task is closed to further execution.")
+        if step.permission_level != "read_only" and step.status != "approved":
+            raise HTTPException(403, "This step requires persisted human approval before it can be scheduled.")
+        if step.status not in {"planned", "approved"}:
+            raise HTTPException(409, "Only planned or approved steps can be scheduled.")
+        spec = tasks.get_step_spec(step.id)
+        if not spec or spec.get("tool_name") not in AGENT_TOOLS:
+            raise HTTPException(403, "Only registered workspace-tool steps can be scheduled.")
         try:
-            schedule = state.workspaces.tasks.create_mission_schedule(
-                workspace.id, payload.title, payload.payload, payload.run_at,
-                timezone_name=payload.timezone_name, priority=payload.priority,
-                max_attempts=payload.max_attempts,
+            validate_tool_input(spec["tool_name"], json.loads(spec["input_json"]))
+        except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+            raise HTTPException(422, "Registered tool input is invalid: " + str(exc)) from exc
+
+        try:
+            schedule = tasks.create_mission_schedule(
+                workspace.id,
+                (problem.title + ": " + step.action)[:240],
+                {
+                    "kind": "registered_agent_step",
+                    "problem_id": problem.id,
+                    "step_id": step.id,
+                },
+                payload.run_at,
+                timezone_name=payload.timezone_name,
+                priority=payload.priority,
+                # A scheduled step is a single intentional dispatch. The durable
+                # execution receipt handles safe recovery without blind retries.
+                max_attempts=1,
                 idempotency_key=payload.idempotency_key,
             )
-            return {"schedule": _public_mission_schedule(schedule)}
+            return {
+                "schedule": _public_mission_schedule(schedule),
+                "note": "One registered task step is scheduled. Workspace, approval and tool checks run again when the worker dispatches it.",
+            }
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from exc
 
