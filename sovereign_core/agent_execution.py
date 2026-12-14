@@ -57,12 +57,25 @@ def execute_registered_step(
     selected = None
     spec = None
     if step_id:
-        selected = next((item for item in steps if item.id == step_id), None)
-        if selected is None:
+        selected_index = next(
+            (index for index, item in enumerate(steps) if item.id == step_id),
+            None,
+        )
+        if selected_index is None:
             raise AgentStepExecutionError(404, "Plan step not found in this task")
+        selected = steps[selected_index]
+        if any(item.status != "verified" for item in steps[:selected_index]):
+            raise AgentStepExecutionError(
+                409, "Earlier plan steps must be verified before this step can execute."
+            )
         spec = store.get_step_spec(selected.id)
     else:
+        # The first unverified plan step is the only eligible candidate. A
+        # missing tool, pending approval, or failed state is a hard boundary:
+        # never skip forward to a later step.
         for candidate in steps:
+            if candidate.status == "verified":
+                continue
             candidate_spec = store.get_step_spec(candidate.id)
             candidate_receipt = (
                 store.get_step_execution_receipt(workspace.id, candidate.id)
@@ -74,7 +87,7 @@ def execute_registered_step(
             }
             if candidate_spec and (ready or recoverable):
                 selected, spec = candidate, candidate_spec
-                break
+            break
 
     if selected is None or spec is None:
         raise AgentStepExecutionError(
