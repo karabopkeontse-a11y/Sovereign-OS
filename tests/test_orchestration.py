@@ -93,9 +93,6 @@ class FakeRouter:
             SimpleNamespace(info=SimpleNamespace(
                 provider="openrouter", model="deepseek-reasoner", runtime="cloud"
             )),
-            SimpleNamespace(info=SimpleNamespace(
-                provider="cloudflare", model="llama-3.1", runtime="cloud"
-            )),
         ]
         self.calls = 0
         self.invocations = []
@@ -352,6 +349,9 @@ class DurableOrchestrationRecoveryTests(unittest.TestCase):
                 max_agents=2, request_key="multi-empty-fallback-test",
             )
             router = FakeRouter()
+            router.candidates.append(SimpleNamespace(info=SimpleNamespace(
+                provider="cloudflare", model="llama-3.1", runtime="cloud"
+            )))
             router.empty_calls = {1, 2}
 
             result = run_collaboration(
@@ -407,7 +407,7 @@ class DurableOrchestrationRecoveryTests(unittest.TestCase):
             saved_run = store.get_agent_collaboration_run(workspace.id, run["id"])
             self.assertEqual(saved_run["status"], "retryable")
             self.assertIn("Model returned an empty response", saved_run["last_error"])
-            self.assertEqual(router.calls, 3)
+            self.assertEqual(router.calls, 2)
 
 
 if __name__ == "__main__":
