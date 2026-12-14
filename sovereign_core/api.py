@@ -62,6 +62,24 @@ class VoiceInput(BaseModel):
     language: str = Field(default="en-GB", min_length=2, max_length=16)
 
 
+def voice_recognition_fallbacks(language: str) -> list[str]:
+    """Return safe locale attempts for Southern African and Mandarin speech."""
+    locale = (language or "en-ZA").strip().replace("_", "-")
+    locales = {
+        "en-ZA": ["en-ZA", "en-GB", "en-US"],
+        "en-GB": ["en-GB", "en-ZA", "en-US"],
+        "en-US": ["en-US", "en-ZA", "en-GB"],
+        "zh-CN": ["zh-CN", "en-US", "en-GB"],
+        # Google recognition does not provide dependable Setswana coverage;
+        # route this explicit preference through the closest regional English
+        # locales rather than claiming that Setswana itself is being decoded.
+        "tn-BW": ["en-ZA", "en-GB"],
+    }
+    if locale not in locales:
+        raise ValueError("Unsupported voice recognition language.")
+    return locales[locale]
+
+
 def edge_tts_voice_for_language(language: str) -> str:
     """Choose an Edge voice matching the selected language locale."""
     locale = (language or "en-GB").strip().replace("_", "-").casefold()
@@ -69,6 +87,7 @@ def edge_tts_voice_for_language(language: str) -> str:
         "en-gb": "en-GB-SoniaNeural",
         "en-us": "en-US-AriaNeural",
         "en-za": "en-ZA-LeahNeural",
+        "zh-cn": "zh-CN-XiaoxiaoNeural",
         # Edge TTS has no Setswana voice; use a regional English voice rather
         # than misrepresenting the output as spoken Setswana.
         "tn-bw": "en-ZA-LeahNeural",
@@ -1029,33 +1048,48 @@ def create_app(
         except Exception:
             raise HTTPException(422, "The converted audio could not be read.")
 
-        language = request.headers.get("x-sovereign-language", "en-GB").strip()
-        allowed_languages = {"en-GB", "en-US", "en-ZA", "tn-BW"}
-        if language not in allowed_languages:
-            raise HTTPException(400, "Unsupported voice recognition language.")
+        language = request.headers.get("x-sovereign-language", "en-ZA").strip()
         try:
-            transcript = await asyncio.wait_for(
-                asyncio.to_thread(
-                    recognizer.recognize_google,
-                    audio_data,
-                    language=language,
-                ),
-                timeout=15,
-            )
-        except sr.UnknownValueError:
-            raise HTTPException(422, "Speech could not be understood. Please try again.")
-        except sr.RequestError:
-            raise HTTPException(502, "The speech recognition service is unavailable.")
-        except asyncio.TimeoutError:
-            raise HTTPException(504, "Speech recognition timed out.")
+            recognition_languages = voice_recognition_fallbacks(language)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        transcript = ""
+        language_used = ""
+        for candidate_language in recognition_languages:
+            try:
+                candidate_transcript = await asyncio.wait_for(
+                    asyncio.to_thread(
+                        recognizer.recognize_google,
+                        audio_data,
+                        language=candidate_language,
+                    ),
+                    timeout=8,
+                )
+            except sr.UnknownValueError:
+                continue
+            except sr.RequestError:
+                raise HTTPException(502, "The speech recognition service is unavailable.")
+            except asyncio.TimeoutError:
+                raise HTTPException(504, "Speech recognition timed out.")
+            candidate_transcript = (candidate_transcript or "").strip()
+            if candidate_transcript:
+                transcript = candidate_transcript
+                language_used = candidate_language
+                break
 
-        transcript = transcript.strip()
         if not transcript:
-            raise HTTPException(422, "No speech was detected.")
+            raise HTTPException(
+                422,
+                "Speech was not understood in the selected locale or its supported fallbacks. "
+                "Try another recognition language or speak a little more slowly.",
+            )
 
         return {
             "transcript": transcript,
             "provider": "Google Speech Recognition",
+            "language_selected": language,
+            "language_used": language_used,
+            "fallback_used": language_used != language,
             "processing_ms": round((time.perf_counter() - started) * 1000),
         }
 
