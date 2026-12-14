@@ -487,7 +487,7 @@ class ModelRouter:
     def stream(self, messages, max_tokens: int | None = None,
                start_index: int | None = None,
                candidate_indices: list[int] | None = None):
-        """Yield stream chunks; retry only before the first visible chunk."""
+        """Stream with context-preserving fallback, including after partial output."""
         if start_index is None:
             start_index = self.active_index
         failures: list[str] = []
@@ -506,6 +506,7 @@ class ModelRouter:
             if not order:
                 raise ModelRoutingError("No permitted model candidate is available for this request.")
         deadline = self._clock() + self.total_deadline_seconds
+        assembled_text = ""
         for index in order:
             if self._clock() >= deadline:
                 break
@@ -514,7 +515,27 @@ class ModelRouter:
             if not eligible:
                 failures.append(f"{candidate.info.label}: skipped: {reason}")
                 continue
-            emitted = False
+            request_messages = messages
+            if assembled_text:
+                # Continue from the exact text already shown to the user. The
+                # next provider must not restart or discard the partial answer.
+                try:
+                    from langchain_core.messages import AIMessage, HumanMessage
+                    request_messages = list(messages) + [
+                        AIMessage(content=assembled_text),
+                        HumanMessage(content=(
+                            "The assistant response above was interrupted by a provider failure. "
+                            "Continue it from its final words without repeating or summarizing "
+                            "the text already written. Preserve the requested format and finish "
+                            "the original task."
+                        )),
+                    ]
+                except ImportError as exc:
+                    raise ModelRoutingError(
+                        "Context-preserving model fallback is unavailable because the message "
+                        "compatibility layer is missing. The partial response remains visible."
+                    ) from exc
+            candidate_emitted = False
             for attempt in range(1, self.max_attempts + 1):
                 if self._clock() >= deadline:
                     break
@@ -525,8 +546,19 @@ class ModelRouter:
                     stream_method = getattr(model, "stream", None)
                     if not callable(stream_method):
                         raise TypeError(f"{candidate.info.label} does not support streaming.")
-                    for chunk in stream_method(messages):
-                        emitted = True
+                    for chunk in stream_method(request_messages):
+                        candidate_emitted = True
+                        content = getattr(chunk, "content", None)
+                        if isinstance(content, str):
+                            assembled_text += content
+                        elif isinstance(content, list):
+                            for part in content:
+                                if isinstance(part, str):
+                                    assembled_text += part
+                                elif isinstance(part, dict) and isinstance(part.get("text"), str):
+                                    assembled_text += part["text"]
+                        elif isinstance(getattr(chunk, "text", None), str):
+                            assembled_text += chunk.text
                         yield chunk, candidate.info, index
                     provider = candidate.info.provider.casefold()
                     self._provider_successes[provider] = self._provider_successes.get(provider, 0) + 1
@@ -534,12 +566,18 @@ class ModelRouter:
                 except GeneratorExit:
                     raise
                 except Exception as exc:
-                    if emitted or not is_capacity_error(exc):
+                    if not is_capacity_error(exc):
                         raise
                     failures.append(
                         f"{candidate.info.label} attempt {attempt}/{self.max_attempts}: "
                         f"{type(exc).__name__}: {exc}"
                     )
+                    # Once text has reached the user, retrying this same model
+                    # can duplicate content. Move to the next eligible candidate
+                    # and continue from the accumulated assistant text instead.
+                    if candidate_emitted and assembled_text:
+                        self._record_failure(candidate, exc)
+                        break
                     if (attempt < self.max_attempts
                             and self._is_retryable_error(exc)
                             and self._retry_wait(exc, attempt, deadline)):
@@ -550,9 +588,9 @@ class ModelRouter:
                     break
         detail = "\\n".join(failures[-10:])
         raise ModelRoutingError(
-            "All configured model options are currently unavailable, cooling down, "
-            "or out of quota. Sovereign did not make a paid request. "
-            "Paid providers remain disabled unless explicitly opted in.\\nProvider details:\\n" + detail,
+            "Sovereign could not complete this response with the configured model options. "
+            "Any partial text remains visible. Check Model health or retry after a provider "
+            "recovers. No unapproved paid-provider upgrade was made.\\nProvider diagnostics:\\n" + detail,
             failures=failures, checkout_url=self.checkout_url,
         )
 
