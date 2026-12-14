@@ -223,7 +223,7 @@ class SovereignAPI:
     def get_router(self):
         if self.router is None:
             from .model_router import ModelRouter
-            self.router = ModelRouter(max_tokens=int(os.getenv("SOVEREIGN_MAX_OUTPUT_TOKENS", "800")))
+            self.router = ModelRouter(max_tokens=int(os.getenv("SOVEREIGN_MAX_OUTPUT_TOKENS", "4096")))
         return self.router
 
     def chat(self, workspace_id, payload):
