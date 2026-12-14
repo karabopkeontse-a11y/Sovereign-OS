@@ -190,6 +190,7 @@ Mission Control issue: https://github.com/karabopkeontse-a11y/Sovereign-OS/issue
 - Agent Collaboration must display attributable, distinct agent-to-agent discussion with clear identities, roles, turn order and live state. A normal assistant answer is not a substitute for group chat.
 - Approved missions must enter execution and expose observable progress, receipts and artifacts. Provider failures trigger bounded, context-preserving fallback/replanning; if blocked, show the exact blocker and safe alternatives.
 - Workspace context must remain visible. Permissioned local tools should support file CRUD, application discovery/launch and controlled UI operations, beginning with reversible file operations and LibreOffice/Paint workflows. Destructive and consequential actions remain explicitly approved and auditable.
+- Workspace defaults are seed data for a fresh database only. Once a user has a workspace set, startup must never recreate missing defaults or placeholders; workspace create/rename/archive/delete lifecycle remains user-controlled and auditable.
 - Complex tasks should deliver a useful first draft from known context, then offer low-friction interactive refinement. The product should teach and empower users, not create unnecessary dependence or ask repetitive questions.
 - Expand local/open model and plugin choices based on measured quality, context capacity, hardware fit, reliability, latency, resource use and sustainability. Preserve Qwen as a supported and tested option; never silently use paid services.
 
