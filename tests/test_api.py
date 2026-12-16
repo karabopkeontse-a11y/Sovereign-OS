@@ -281,6 +281,9 @@ class SovereignAPITests(unittest.TestCase):
         self.assertFalse(inventory["policy"]["loaded_plugin_code"])
         self.assertFalse(inventory["policy"]["unknown_tools_enabled"])
         self.assertEqual(inventory["count"], len(inventory["tools"]))
+        refreshed = self.client.post("/api/v1/local-tools/scan", headers=self.headers, json={})
+        self.assertEqual(refreshed.status_code, 200, refreshed.text)
+        self.assertEqual(refreshed.json()["status"], "inventory_only")
 
     def test_local_desktop_apps_open_only_selected_workspace_artifacts(self):
         from sovereign_core.agent_tools import execute_workspace_tool, workspace_root
