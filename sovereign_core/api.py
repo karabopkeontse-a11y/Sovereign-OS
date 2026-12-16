@@ -582,6 +582,8 @@ def open_workspace_paint_image(workspace_root: Path, relative_path: str) -> dict
     if not target.is_file():
         raise FileNotFoundError("The selected workspace illustration does not exist.")
     data = target.read_bytes()
+    if len(data) > 64 * 1024 * 1024:
+        raise ValueError("The selected BMP exceeds the 64 MB Paint handoff limit.")
     if len(data) < 54 or data[:2] != b"BM":
         raise ValueError("The selected file is not a valid BMP image.")
     try:
