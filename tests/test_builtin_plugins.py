@@ -383,3 +383,99 @@ class BuiltinDocumentsPluginTests(unittest.TestCase):
                 {"path": "agent_workspace/brief.odt"},
             )
         self.assertTrue(raised.exception.approval_id)
+
+
+
+class BuiltinImageEditorPluginTests(unittest.TestCase):
+    def setUp(self):
+        from sovereign_core.builtin_plugins import (
+            register_builtin_gimp_plugin, register_builtin_krita_plugin,
+        )
+        self.temp = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.temp.name) / "image-editors.sqlite3"
+        self.workspaces = WorkspaceService(self.db_path)
+        self.workspaces.ensure_default_workspaces()
+        self.tasks = TaskStore(self.db_path)
+        self.lifecycle = PluginLifecycleStore(self.db_path)
+        self.runtime = PluginRuntime(self.lifecycle, approval_store=self.tasks)
+        self.workspace = next(item for item in self.workspaces.list_workspaces()
+                              if item.name == "Nikolai Creative Studio")
+        self.assertTrue(register_builtin_gimp_plugin(
+            self.lifecycle, self.runtime, self.db_path
+        ))
+        self.assertTrue(register_builtin_krita_plugin(
+            self.lifecycle, self.runtime, self.db_path
+        ))
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_image_editors_are_fixed_first_party_medium_risk_and_not_auto_installed(self):
+        for plugin_id, capability_id in (
+            ("sovereign.gimp", "gimp.open_workspace_image"),
+            ("sovereign.krita", "krita.open_workspace_image"),
+        ):
+            with self.subTest(plugin_id=plugin_id):
+                metadata = self.lifecycle.get_registry_plugin(plugin_id)
+                self.assertEqual(metadata["source_type"], "builtin")
+                self.assertEqual(metadata["capabilities"][0]["capability_id"], capability_id)
+                self.assertEqual(metadata["capabilities"][0]["risk_level"], "medium")
+                self.assertIsNone(self.lifecycle.get_workspace_plugin(
+                    self.workspace.id, plugin_id
+                ))
+
+    def test_gimp_adapter_opens_only_verified_workspace_copy_and_preserves_original(self):
+        from unittest.mock import patch
+        from sovereign_core.builtin_plugins import WorkspaceImageEditorAdapter
+        from sovereign_core.plugin_runtime import PluginExecutionContext
+        context = PluginExecutionContext(
+            workspace_id=self.workspace.id, plugin_id="sovereign.gimp",
+            capability_id="gimp.open_workspace_image", actor="test",
+            request_id="test", version="1", execution_target="local",
+            risk_level="medium", contract={},
+        )
+        from sovereign_core.agent_tools import workspace_root
+        root = workspace_root(self.db_path, self.workspace.id)
+        folder = root / "paint"
+        folder.mkdir(parents=True, exist_ok=True)
+        original = folder / "sample.bmp"
+        original.write_bytes(b"BM" + b"verified-fixture")
+        fake_process = type("Process", (), {"pid": 321})()
+        with patch.object(WorkspaceImageEditorAdapter, "_executable",
+                          return_value="C:/Program Files/GIMP/bin/gimp.exe"):
+            with patch("subprocess.Popen", return_value=fake_process) as launch:
+                result = WorkspaceImageEditorAdapter(
+                    self.db_path, "gimp"
+                ).execute(context, {"path": "paint/sample.bmp"})
+        self.assertEqual(result["status"], "opened")
+        self.assertEqual(result["application"], "GIMP")
+        self.assertTrue(result["original_preserved"])
+        self.assertEqual(original.read_bytes(), b"BM" + b"verified-fixture")
+        self.assertTrue((root / result["editable_copy_path"]).is_file())
+        launch.assert_called_once()
+        self.assertFalse(launch.call_args.kwargs["shell"])
+        with self.assertRaises(ValueError):
+            WorkspaceImageEditorAdapter(self.db_path, "gimp").execute(
+                context, {"path": "../outside.bmp"}
+            )
+
+    def test_image_editor_requires_workspace_install_permission_and_action_approval(self):
+        from sovereign_core.plugin_runtime import PluginApprovalRequired
+        plugin_id = "sovereign.krita"
+        capability_id = "krita.open_workspace_image"
+        with self.assertRaisesRegex(ValueError, "not installed"):
+            self.runtime.invoke(
+                self.workspace.id, plugin_id, capability_id,
+                {"path": "paint/example.bmp"},
+            )
+        self.lifecycle.install(self.workspace.id, plugin_id)
+        self.lifecycle.set_permission(
+            self.workspace.id, plugin_id, capability_id, True,
+            note="Workspace owner approved single-image editing",
+        )
+        self.lifecycle.set_enabled(self.workspace.id, plugin_id, True)
+        with self.assertRaises(PluginApprovalRequired):
+            self.runtime.invoke(
+                self.workspace.id, plugin_id, capability_id,
+                {"path": "paint/example.bmp"},
+            )

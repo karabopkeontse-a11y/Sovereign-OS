@@ -19,7 +19,7 @@ from .specialists import specialist_for, specialist_prompt
 from .agent_tools import TOOLS as AGENT_TOOLS, capture_file_version, execute_workspace_tool, validate_tool_input, verify_workspace_tool, workspace_root
 from .plugin_lifecycle import PluginLifecycleStore, _reject_secret_fields
 from .plugin_runtime import PluginRuntime, PluginApprovalRequired
-from .builtin_plugins import register_builtin_workspace_plugin, register_builtin_local_tool_plugin, register_builtin_browser_plugin, register_builtin_paint_plugin, register_builtin_documents_plugin
+from .builtin_plugins import register_builtin_workspace_plugin, register_builtin_local_tool_plugin, register_builtin_browser_plugin, register_builtin_paint_plugin, register_builtin_documents_plugin, register_builtin_gimp_plugin, register_builtin_krita_plugin
 from .local_tool_discovery import discover_local_tools
 from .local_tool_requests import LocalToolIntegrationRequests
 
@@ -234,6 +234,8 @@ class SovereignAPI:
         register_builtin_browser_plugin(self.plugins, self.plugin_runtime)
         register_builtin_paint_plugin(self.plugins, self.plugin_runtime, self.db_path)
         register_builtin_documents_plugin(self.plugins, self.plugin_runtime, self.db_path)
+        register_builtin_gimp_plugin(self.plugins, self.plugin_runtime, self.db_path)
+        register_builtin_krita_plugin(self.plugins, self.plugin_runtime, self.db_path)
         self.router = router
         with sqlite3.connect(self.db_path) as db:
             db.executescript("""
@@ -2674,6 +2676,26 @@ def create_app(
                 "name": "LibreOffice Writer",
                 "supported_app_names": {"libreoffice", "soffice", "libreoffice writer"},
                 "description": "Open one integrity-checked ODT from the active workspace in Writer. The original is opened directly; no broader file access is granted.",
+                "risk_level": "medium",
+                "human_approval_required": True,
+                "workspace_confined": True,
+            },
+            {
+                "plugin_id": "sovereign.gimp",
+                "capability_id": "gimp.open_workspace_image",
+                "name": "GIMP",
+                "supported_app_names": {"gimp"},
+                "description": "Open one verified workspace BMP in GIMP using an editable copy; the original is preserved.",
+                "risk_level": "medium",
+                "human_approval_required": True,
+                "workspace_confined": True,
+            },
+            {
+                "plugin_id": "sovereign.krita",
+                "capability_id": "krita.open_workspace_image",
+                "name": "Krita",
+                "supported_app_names": {"krita"},
+                "description": "Open one verified workspace BMP in Krita using an editable copy; the original is preserved.",
                 "risk_level": "medium",
                 "human_approval_required": True,
                 "workspace_confined": True,

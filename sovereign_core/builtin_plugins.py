@@ -442,3 +442,160 @@ def register_builtin_documents_plugin(
         DOCUMENTS_PLUGIN_ID, capability_id, OpenWorkspaceOdtAdapter(db_path)
     )
     return True
+
+
+IMAGE_EDITOR_SPECS = {
+    "gimp": {
+        "plugin_id": "sovereign.gimp",
+        "plugin_name": "Sovereign GIMP",
+        "capability_id": "gimp.open_workspace_image",
+        "application": "GIMP",
+        "executables": ("gimp", "gimp-3.0", "gimp-2.10", "gimp.exe", "gimp-3.0.exe", "gimp-2.10.exe"),
+        "relative_paths": (
+            "GIMP 3/bin/gimp-3.0.exe",
+            "GIMP 2/bin/gimp-2.10.exe",
+            "GIMP 2/bin/gimp.exe",
+        ),
+    },
+    "krita": {
+        "plugin_id": "sovereign.krita",
+        "plugin_name": "Sovereign Krita",
+        "capability_id": "krita.open_workspace_image",
+        "application": "Krita",
+        "executables": ("krita", "krita.exe"),
+        "relative_paths": (
+            "Krita (x64)/bin/krita.exe",
+            "Krita/bin/krita.exe",
+        ),
+    },
+}
+
+
+class WorkspaceImageEditorAdapter(PluginAdapter):
+    """Open one validated workspace BMP in a fixed, allow-listed editor."""
+
+    execution_targets = frozenset({"local"})
+
+    def __init__(self, db_path: str | Path, editor_id: str):
+        if editor_id not in IMAGE_EDITOR_SPECS:
+            raise ValueError("Unsupported built-in image editor.")
+        self.db_path = Path(db_path)
+        self.editor_id = editor_id
+        self.spec = IMAGE_EDITOR_SPECS[editor_id]
+
+    def _executable(self):
+        import os
+        import shutil
+
+        for name in self.spec["executables"]:
+            located = shutil.which(name)
+            if located and Path(located).is_file():
+                return str(Path(located).resolve())
+        roots = [
+            Path(os.environ.get("ProgramFiles", r"C:\Program Files")),
+            Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")),
+            Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData/Local"))) / "Programs",
+        ]
+        for root in roots:
+            for relative in self.spec["relative_paths"]:
+                candidate = root / relative
+                if candidate.is_file() and candidate.name.casefold() in {
+                    name.casefold() for name in self.spec["executables"]
+                }:
+                    return str(candidate.resolve())
+        raise FileNotFoundError(
+            f"{self.spec['application']} was detected or requested, but its supported executable "
+            "could not be resolved. Add its executable to PATH or install it in a supported location."
+        )
+
+    def execute(self, context: PluginExecutionContext, payload) -> dict:
+        if not isinstance(payload, dict) or set(payload) != {"path"}:
+            raise ValueError(f"{self.spec['capability_id']} requires exactly one path field.")
+        relative_path = payload.get("path")
+        if not isinstance(relative_path, str) or not relative_path:
+            raise ValueError("Choose a workspace-relative BMP image path.")
+        context.check_cancelled()
+        from .api import open_latest_paint_image
+        root = workspace_root(self.db_path, context.workspace_id)
+        source = open_latest_paint_image(root, launch=False, relative_path=relative_path)
+        source_path = root / source["path"]
+        if source_path.is_symlink() or not source_path.is_file():
+            raise ValueError("The selected workspace image changed during validation.")
+        executable = self._executable()
+        editable_path = source_path.with_name(
+            source_path.stem + "-" + self.editor_id + "-edit-" + uuid4().hex[:10] + ".bmp"
+        )
+        with editable_path.open("xb") as output:
+            output.write(source_path.read_bytes())
+        context.check_cancelled()
+        import subprocess
+        process = subprocess.Popen(
+            [executable, str(editable_path)],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            shell=False,
+            close_fds=False,
+        )
+        return {
+            "status": "opened",
+            "application": self.spec["application"],
+            "source_path": source["path"],
+            "editable_copy_path": editable_path.relative_to(root).as_posix(),
+            "process_id": process.pid,
+            "original_preserved": True,
+            "scope": "one verified BMP in the active workspace paint folder",
+            "workspace_file_access_granted": False,
+        }
+
+
+def _register_image_editor_plugin(lifecycle, runtime, db_path, editor_id):
+    spec = IMAGE_EDITOR_SPECS[editor_id]
+    capability = [{
+        "capability_id": spec["capability_id"],
+        "version": "1",
+        "execution_target": "local",
+        "risk_level": "medium",
+        "contract": {
+            "input": "object",
+            "required": ["path"],
+            "description": f"Open one verified workspace BMP in {spec['application']} using an editable copy; preserve the original.",
+            "human_approval_required": True,
+            "workspace_confined": True,
+        },
+    }]
+    existing = lifecycle.get_registry_plugin(spec["plugin_id"])
+    if existing is None:
+        existing = lifecycle.register(
+            plugin_id=spec["plugin_id"],
+            name=spec["plugin_name"],
+            version="1.0.0",
+            source_type="builtin",
+            capabilities=capability,
+            manifest={"publisher": "SovereignOS", "trust": "first_party",
+                      "execution": "approved_single_workspace_image"},
+        )
+    actual = {item["capability_id"]: item for item in existing.get("capabilities", [])}
+    expected = capability[0]
+    if (
+        existing.get("source_type") != "builtin"
+        or existing.get("version") != "1.0.0"
+        or set(actual) != {spec["capability_id"]}
+        or actual[spec["capability_id"]].get("execution_target") != "local"
+        or actual[spec["capability_id"]].get("risk_level") != "medium"
+        or actual[spec["capability_id"]].get("version") != expected["version"]
+    ):
+        return False
+    runtime.register_builtin(
+        spec["plugin_id"], spec["capability_id"],
+        WorkspaceImageEditorAdapter(db_path, editor_id),
+    )
+    return True
+
+
+def register_builtin_gimp_plugin(lifecycle, runtime, db_path):
+    return _register_image_editor_plugin(lifecycle, runtime, db_path, "gimp")
+
+
+def register_builtin_krita_plugin(lifecycle, runtime, db_path):
+    return _register_image_editor_plugin(lifecycle, runtime, db_path, "krita")
