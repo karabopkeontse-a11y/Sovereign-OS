@@ -395,13 +395,6 @@ def resume_collaboration(
         deliverable = _save_collaboration_deliverable(
             store, workspace_id, run_id, workspace_name, task, report
         )
-        if deliverable:
-            store.append_agent_message(
-                workspace_id, discussion_id, "leader",
-                "Saved mission deliverable to workspace: " + deliverable["path"],
-                leader_id,
-            )
-
         for proposal in proposals:
             agent_id = proposal["agent_id"]
             review = next(x["reply"] for x in reviews if x["agent_id"] == agent_id)
