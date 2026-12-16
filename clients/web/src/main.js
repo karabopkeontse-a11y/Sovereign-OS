@@ -332,7 +332,8 @@ async function loadWorkspaceFiles(){
  try{
   const data=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/files");
   workspaceFilesCache=data.files||[];
-  if(count)count.textContent=workspaceFilesCache.length+" files · "+(workspaces.find(w=>w.id===active)?.name||"Active workspace");
+  if(count)count.textContent=workspaceFilesCache.length+" files · "+(workspaces.find(w=>w.id===active)?.name||"Active workspace")+" · "+(data.root_path||"local workspace");
+
   renderWorkspaceFileList();
   if(preview&&!preview.dataset.path)preview.innerHTML='<p class="muted">Select a file to preview it.</p>';
  }catch(error){
@@ -1594,6 +1595,12 @@ el("mission-intake-assume").onclick=()=>{
  el("mission-intake").classList.add("hidden");runSpecialistGroup(mission);
 };
 el("refresh-workspace-files").onclick=loadWorkspaceFiles;
+el("open-workspace-folder").onclick=async()=>{
+ const button=el("open-workspace-folder");setBusy(button,true,"Opening folder…");
+ try{const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/files/open-folder",{method:"POST",body:"{}"});notice("Opened the local workspace folder: "+result.root_path);}
+ catch(error){notice("Could not open the workspace folder: "+error.message,"error");}
+ finally{setBusy(button,false);}
+};
 el("workspace-file-search").addEventListener("input",renderWorkspaceFileList);
 el("workspace-file-create-form").addEventListener("submit",createWorkspaceFile);
 el("refresh-models").onclick=async()=>{setBusy(el("refresh-models"),true,"Refreshing…");try{await models();notice("Model health refreshed.");}finally{setBusy(el("refresh-models"),false);}};
