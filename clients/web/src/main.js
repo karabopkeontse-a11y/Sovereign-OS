@@ -343,7 +343,36 @@ el("refresh-local-tools")?.addEventListener("click",()=>loadLocalTools());
 function view(name){document.querySelectorAll(".view").forEach(x=>x.classList.add("hidden"));el("view-"+name).classList.remove("hidden");document.querySelectorAll(".nav").forEach(x=>x.classList.toggle("active",x.dataset.view===name));el("title").textContent=titles[name][0];el("header-sub").textContent=titles[name][1];if(name==="call")updateCallSupport();if(name==="files")loadWorkspaceFiles();if(name==="agent"){loadAgentTasks();loadCollaborationHistory();loadAgentCouncil();if(!el("specialist-list").querySelector("input"))loadSpecialists();}if(name==="briefing")loadWorkspaceBriefing();if(name==="plugins")loadPlugins().catch(error=>notice("Plugin catalogue unavailable: "+error.message,"error"));if(name==="security")loadLocalTools();if(name==="approvals")approvals().catch(error=>notice(error.message,"error"));if(name==="settings")bindPreferences();}
 document.querySelectorAll(".nav").forEach(b=>b.onclick=()=>view(b.dataset.view));
 document.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>view(b.dataset.go));
-function renderWorkspaces(){const s=el("workspace");s.replaceChildren();workspaces.forEach(w=>{const o=document.createElement("option");o.value=w.id;o.textContent=w.name;s.append(o)});s.value=active;const w=workspaces.find(x=>x.id===active);el("active").textContent=w?.name||"Not connected";el("chat-title").textContent=w?.name==="SmartFlow BW"?"Thothi · SmartFlow BW":"SovereignOS · "+(w?.name||"Workspace");if(el("intel-presence"))el("intel-presence").textContent=w?w.purpose:"No active workspace selected";el("workspace-list").replaceChildren(...workspaces.map(w=>{const d=document.createElement("div");d.className="workspace-row";const b=document.createElement("b");b.textContent=w.name;const p=document.createElement("small");p.textContent=w.purpose;d.append(b,p);return d;}));}
+const workspaceProfiles={
+ "Opportunity Finder":{subtitle:"Opportunity intelligence · evidence, qualification and decisions",summary:"Find and assess business opportunities with traceable evidence.",items:["Opportunity discovery and research","Evidence corroboration and confidence","Market and feasibility assessment","Human-reviewed opportunity shortlist"]},
+ "Social Lead Hunter":{subtitle:"Lead intelligence · prospecting, qualification and pipeline",summary:"Discover, qualify and organise prospects without unauthorised outreach.",items:["Prospect and company discovery","Lead qualification and prioritisation","CRM-ready lead records","Outreach drafts for human review"]},
+ "SmartFlow BW":{subtitle:"Thothi · customer experience and workflow intelligence",summary:"Thothi helps coordinate customer conversations and practical business workflows.",items:["Customer question understanding","Support response drafting","Workflow and task coordination","Escalation and follow-up tracking"]},
+ "Nikolai Creative Studio":{subtitle:"Creative studio · brand systems and production",summary:"Turn creative briefs into organised, reviewable production deliverables.",items:["Creative briefs and concepts","Brand-consistent copy and assets","Image and document production","Review-ready campaign packages"]},
+ "Yard Truths":{subtitle:"Editorial workspace · research, stories and publishing",summary:"Develop evidence-aware editorial work and publication-ready drafts.",items:["Story and topic research","Source checking and fact separation","Editorial drafting","Human-approved publishing packages"]},
+ "Hustle Pack BW":{subtitle:"Business operations · practical execution and growth",summary:"Organise business-building work into concrete outputs and next actions.",items:["Business planning and validation","Offer and campaign development","Operational checklists","Trackable execution deliverables"]},
+ "SovereignOS":{subtitle:"Platform command · agents, integrations and system control",summary:"Manage the intelligence platform, its workspaces, tools and execution.",items:["Agent Collaboration and mission delivery","Local tools and trusted plugins","System health and model routing","Security, approvals and audit history"]}
+};
+function renderWorkspaceProfile(workspace){
+ const host=el("workspace-focus");if(!host)return;host.replaceChildren();
+ const profile=workspaceProfiles[workspace?.name]||{subtitle:"General intelligence · research, planning and creation",summary:workspace?.purpose||"A private workspace for your work.",items:["Research and analysis","Plans and deliverables","Workspace files and memory","Approved tools and integrations"]};
+ if(el("header-sub"))el("header-sub").textContent=profile.subtitle;
+ const intro=document.createElement("article");intro.className="panel";
+ const heading=document.createElement("h3");heading.textContent=workspace?.name||"Choose a workspace";
+ const summary=document.createElement("p");summary.textContent=profile.summary;
+ intro.append(heading,summary);host.append(intro);
+ const outputs=document.createElement("article");outputs.className="panel";
+ const title=document.createElement("h3");title.textContent="Specialist capabilities & deliverables";
+ const list=document.createElement("ul");list.className="settings-list";
+ profile.items.forEach(item=>{const li=document.createElement("li");li.textContent=item;list.append(li);});
+ outputs.append(title,list);host.append(outputs);
+ const controls=document.createElement("article");controls.className="panel";
+ const capTitle=document.createElement("h3");capTitle.textContent="Workspace controls";
+ const links=[["Intelligence","chat"],["Agent Collaboration","agent"],["Plugins","plugins"],["Security Centre","security"]];
+ controls.append(capTitle);
+ links.forEach(([label,target])=>{const button=document.createElement("button");button.type="button";button.className="secondary";button.textContent=label;button.addEventListener("click",()=>view(target));controls.append(button);});
+ host.append(controls);
+}
+function renderWorkspaces(){const s=el("workspace");s.replaceChildren();workspaces.forEach(w=>{const o=document.createElement("option");o.value=w.id;o.textContent=w.name;s.append(o)});s.value=active;const w=workspaces.find(x=>x.id===active);renderWorkspaceProfile(w);el("active").textContent=w?.name||"Not connected";el("chat-title").textContent=w?.name==="SmartFlow BW"?"Thothi · SmartFlow BW":"SovereignOS · "+(w?.name||"Workspace");if(el("intel-presence"))el("intel-presence").textContent=w?w.purpose:"No active workspace selected";el("workspace-list").replaceChildren(...workspaces.map(w=>{const d=document.createElement("div");d.className="workspace-row";const b=document.createElement("b");b.textContent=w.name;const p=document.createElement("small");p.textContent=w.purpose;d.append(b,p);return d;}));}
 async function autoConnectLocal(){
  const feedback=el("settings-feedback");
  const preferred=Number(new URLSearchParams(location.search).get("apiPort"))||8765;
