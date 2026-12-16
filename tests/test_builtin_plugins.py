@@ -356,6 +356,69 @@ class BuiltinPaintPluginTests(unittest.TestCase):
 
 
 
+class BuiltinEmailPluginTests(unittest.TestCase):
+    def setUp(self):
+        from sovereign_core.builtin_plugins import EMAIL_PLUGIN_ID, register_builtin_email_plugin
+        self.temp = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.temp.name) / "email.sqlite3"
+        self.workspaces = WorkspaceService(self.db_path)
+        self.workspaces.ensure_default_workspaces()
+        self.tasks = TaskStore(self.db_path)
+        self.lifecycle = PluginLifecycleStore(self.db_path)
+        self.runtime = PluginRuntime(self.lifecycle, approval_store=self.tasks)
+        self.workspace = self.workspaces.list_workspaces()[0]
+        self.plugin_id = EMAIL_PLUGIN_ID
+        self.assertTrue(register_builtin_email_plugin(self.lifecycle, self.runtime))
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_email_plugin_is_draft_only_and_requires_approval(self):
+        from sovereign_core.plugin_runtime import PluginApprovalRequired
+        self.lifecycle.install(self.workspace.id, self.plugin_id)
+        self.lifecycle.set_permission(self.workspace.id, self.plugin_id, "email.compose_draft", True)
+        self.lifecycle.set_enabled(self.workspace.id, self.plugin_id, True)
+        with self.assertRaises(PluginApprovalRequired):
+            self.runtime.invoke(self.workspace.id, self.plugin_id, "email.compose_draft", {
+                "to": "person@example.com", "subject": "Hello", "body": "Draft only"
+            })
+
+    def test_email_adapter_opens_draft_without_sending(self):
+        from unittest.mock import patch
+        from sovereign_core.builtin_plugins import EmailComposeDraftAdapter
+        from sovereign_core.plugin_runtime import PluginExecutionContext
+        context = PluginExecutionContext(
+            workspace_id=self.workspace.id, plugin_id=self.plugin_id,
+            capability_id="email.compose_draft", actor="test", request_id="test",
+            version="1", execution_target="local", risk_level="medium", contract={},
+        )
+        with patch("webbrowser.open", return_value=True) as opened:
+            result = EmailComposeDraftAdapter().execute(context, {
+                "to": "Person <person@example.com>", "subject": "Hello", "body": "A draft"
+            })
+        self.assertEqual(result["status"], "draft_opened")
+        self.assertFalse(result["message_sent"])
+        self.assertFalse(result["inbox_accessed"])
+        self.assertFalse(result["credentials_accessed"])
+        self.assertIn("mailto:person@example.com", opened.call_args.args[0])
+
+    def test_email_adapter_rejects_invalid_and_oversized_payloads(self):
+        from sovereign_core.builtin_plugins import EmailComposeDraftAdapter
+        from sovereign_core.plugin_runtime import PluginExecutionContext
+        context = PluginExecutionContext(
+            workspace_id=self.workspace.id, plugin_id=self.plugin_id,
+            capability_id="email.compose_draft", actor="test", request_id="test",
+            version="1", execution_target="local", risk_level="medium", contract={},
+        )
+        for payload in (
+            {"to": "not-an-email", "subject": "Hi", "body": "Body"},
+            {"to": "person@example.com", "subject": "Hi", "body": "x" * 4001},
+            {"to": "person@example.com\\r\\nBcc:evil@example.com", "subject": "Hi", "body": "Body"},
+        ):
+            with self.subTest(payload=payload), self.assertRaises(ValueError):
+                EmailComposeDraftAdapter().execute(context, payload)
+
+
 class BuiltinDocumentsPluginTests(unittest.TestCase):
     def setUp(self):
         from sovereign_core.builtin_plugins import (

@@ -19,7 +19,7 @@ from .specialists import specialist_for, specialist_prompt
 from .agent_tools import TOOLS as AGENT_TOOLS, capture_file_version, execute_workspace_tool, validate_tool_input, verify_workspace_tool, workspace_root
 from .plugin_lifecycle import PluginLifecycleStore, _reject_secret_fields
 from .plugin_runtime import PluginRuntime, PluginApprovalRequired
-from .builtin_plugins import register_builtin_workspace_plugin, register_builtin_local_tool_plugin, register_builtin_browser_plugin, register_builtin_paint_plugin, register_builtin_documents_plugin, register_builtin_gimp_plugin, register_builtin_krita_plugin, _verified_workspace_editor_image
+from .builtin_plugins import register_builtin_workspace_plugin, register_builtin_local_tool_plugin, register_builtin_browser_plugin, register_builtin_paint_plugin, register_builtin_documents_plugin, register_builtin_gimp_plugin, register_builtin_krita_plugin, register_builtin_email_plugin, _verified_workspace_editor_image
 from .local_tool_discovery import discover_local_tools
 from .local_tool_requests import LocalToolIntegrationRequests
 
@@ -236,6 +236,7 @@ class SovereignAPI:
         register_builtin_documents_plugin(self.plugins, self.plugin_runtime, self.db_path)
         register_builtin_gimp_plugin(self.plugins, self.plugin_runtime, self.db_path)
         register_builtin_krita_plugin(self.plugins, self.plugin_runtime, self.db_path)
+        register_builtin_email_plugin(self.plugins, self.plugin_runtime)
         self.router = router
         with sqlite3.connect(self.db_path) as db:
             db.executescript("""

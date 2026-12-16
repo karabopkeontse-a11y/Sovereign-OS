@@ -957,10 +957,20 @@ function renderPluginCapabilities(container,plugin,installed,allowRun=true){
    const runnable=installed.status==="enabled"&&granted&&cap.enabled!==false&&cap.runtime_available&&["low","medium"].includes(cap.risk_level);
    if(runnable&&allowRun){
     let pathInput=null;
-    if(cap.capability_id==="workspace.read_file"){
+    if(cap.capability_id==="email.compose_draft"){
+  const to=pathInput?.emailTo?.value.trim(),subject=pathInput?.emailSubject?.value.trim(),body=pathInput?.emailBody?.value;
+  if(!to||!subject||!body?.trim()){notice("Enter the recipient, subject and draft message first.","warning");return;}
+  payload.to=to;payload.subject=subject;payload.body=body;
+ }else if(cap.capability_id==="workspace.read_file"){
      pathInput=pluginElement("input","plugin-path-input");
      pathInput.type="text";pathInput.placeholder="Workspace-relative file path";pathInput.setAttribute("aria-label","Workspace-relative file path");
      row.append(pathInput);
+    }else if(cap.capability_id==="email.compose_draft"){
+     const toInput=pluginElement("input","plugin-path-input");toInput.type="text";toInput.placeholder="Recipient email address";toInput.setAttribute("aria-label","Email recipient");
+     const subjectInput=pluginElement("input","plugin-path-input");subjectInput.type="text";subjectInput.placeholder="Email subject";subjectInput.setAttribute("aria-label","Email subject");
+     const bodyInput=pluginElement("textarea","plugin-path-input");bodyInput.rows=3;bodyInput.placeholder="Draft message (will not be sent automatically)";bodyInput.setAttribute("aria-label","Email draft body");
+     pathInput={emailTo:toInput,emailSubject:subjectInput,emailBody:bodyInput};
+     row.append(toInput,subjectInput,bodyInput);
     }else if(cap.capability_id==="browser.open_url"){
      pathInput=pluginElement("input","plugin-path-input");
      pathInput.type="url";pathInput.placeholder="https://example.com";pathInput.setAttribute("aria-label","Approved website URL");
@@ -978,7 +988,7 @@ function renderPluginCapabilities(container,plugin,installed,allowRun=true){
      pathInput.type="text";pathInput.placeholder="documents/report.odt · .docx/.xlsx/.pptx also supported";pathInput.setAttribute("aria-label","Workspace ODT document path");
      row.append(pathInput);
     }
-    const actionLabel=cap.risk_level==="medium"?(cap.capability_id==="browser.open_url"?(pathInput?.browserModeSelect?.value==="read_only"?"Request approval & read page":"Request approval & open"):cap.capability_id==="paint.open_workspace_image"?"Request approval & edit copy":cap.capability_id==="documents.open_workspace_odt"?"Request approval & open document":"Request approval & run"):"Run";
+    const actionLabel=cap.risk_level==="medium"?(cap.capability_id==="email.compose_draft"?"Request approval & create draft":cap.capability_id==="browser.open_url"?(pathInput?.browserModeSelect?.value==="read_only"?"Request approval & read page":"Request approval & open"):cap.capability_id==="paint.open_workspace_image"?"Request approval & edit copy":cap.capability_id==="documents.open_workspace_odt"?"Request approval & open document":"Request approval & run"):"Run";
     row.append(pluginAction(actionLabel,button=>queuePluginCapability(plugin,cap,pathInput,button),{className:"primary plugin-run-action"}));
     if(cap.risk_level==="low"){
      const scheduleFields=pluginElement("div","plugin-schedule-fields");

@@ -37,8 +37,14 @@ KNOWN_TOOLS = {
         "capabilities": ["open_document_for_manual_editing"],
         "risk": "medium",
     },
+    "email": {
+        "names": {"outlook", "thunderbird"},
+        "category": "communication",
+        "capabilities": ["compose_email_draft_in_default_mail_client"],
+        "risk": "medium",
+    },
     "communication": {
-        "names": {"outlook", "thunderbird", "whatsapp", "telegram"},
+        "names": {"whatsapp", "telegram"},
         "category": "communication",
         "capabilities": ["open_application"],
         "risk": "high",

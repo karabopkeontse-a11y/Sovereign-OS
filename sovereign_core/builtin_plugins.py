@@ -255,6 +255,98 @@ class BrowserOpenUrlAdapter(PluginAdapter):
         }
 
 
+EMAIL_PLUGIN_ID = "sovereign.email"
+EMAIL_CAPABILITIES = [{
+    "capability_id": "email.compose_draft",
+    "version": "1",
+    "execution_target": "local",
+    "risk_level": "medium",
+    "contract": {
+        "input": "object",
+        "required": ["to", "subject", "body"],
+        "description": "Open a draft in the operating system's default mail client. Does not read inboxes, access credentials or send messages.",
+        "human_approval_required": True,
+        "send_enabled": False,
+        "max_recipients": 10,
+        "max_body_characters": 4000,
+    },
+}]
+
+
+class EmailComposeDraftAdapter(PluginAdapter):
+    """Compose a draft in the default mail application; never sends it."""
+
+    execution_targets = frozenset({"local"})
+
+    def execute(self, context: PluginExecutionContext, payload) -> dict:
+        import webbrowser
+        from email.utils import getaddresses
+        from urllib.parse import quote, urlencode
+
+        if not isinstance(payload, dict) or set(payload) != {"to", "subject", "body"}:
+            raise ValueError("email.compose_draft requires exactly to, subject and body.")
+        recipients, subject, body = payload.get("to"), payload.get("subject"), payload.get("body")
+        if not all(isinstance(value, str) for value in (recipients, subject, body)):
+            raise ValueError("Email recipients, subject and body must be text.")
+        if not recipients.strip() or len(recipients) > 512 or len(subject) > 200 or len(body) > 4000:
+            raise ValueError("Email draft fields exceed their safe limits.")
+        if any(ord(char) < 32 and char not in "\\t" for char in recipients + subject + body):
+            raise ValueError("Email draft fields cannot contain control characters.")
+        parsed = getaddresses([recipients])
+        addresses = [address for _name, address in parsed if address]
+        if not addresses or len(addresses) > 10 or len(addresses) != len(parsed):
+            raise ValueError("Provide between one and ten valid email recipients.")
+        if any("@" not in address or address.startswith("@") or address.endswith("@") for address in addresses):
+            raise ValueError("One or more email recipients are invalid.")
+        context.check_cancelled()
+        query = urlencode({"subject": subject, "body": body}, quote_via=quote)
+        uri = "mailto:" + ",".join(quote(address, safe="@.+-_") for address in addresses) + "?" + query
+        if len(uri) > 16000:
+            raise ValueError("The email draft is too large for the default mail client.")
+        opened = bool(webbrowser.open(uri))
+        if not opened:
+            raise RuntimeError("The operating system did not confirm that the default mail client opened.")
+        return {
+            "status": "draft_opened",
+            "application": "system_default_mail_client",
+            "recipient_count": len(addresses),
+            "subject": subject,
+            "message_sent": False,
+            "inbox_accessed": False,
+            "credentials_accessed": False,
+            "scope": "one compose draft; user must review and send manually",
+        }
+
+
+def register_builtin_email_plugin(lifecycle, runtime):
+    """Register the approval-gated draft-only email adapter."""
+    existing = lifecycle.get_registry_plugin(EMAIL_PLUGIN_ID)
+    if existing is None:
+        existing = lifecycle.register(
+            plugin_id=EMAIL_PLUGIN_ID,
+            name="Sovereign Email Drafts",
+            version="1.0.0",
+            source_type="builtin",
+            capabilities=EMAIL_CAPABILITIES,
+            manifest={"publisher": "SovereignOS", "trust": "first_party",
+                      "execution": "approved_draft_only"},
+        )
+    capability_id = "email.compose_draft"
+    actual = {item["capability_id"]: item for item in existing.get("capabilities", [])}
+    expected = EMAIL_CAPABILITIES[0]
+    if (
+        existing.get("source_type") != "builtin"
+        or existing.get("version") != "1.0.0"
+        or set(actual) != {capability_id}
+        or actual[capability_id].get("execution_target") != "local"
+        or actual[capability_id].get("risk_level") != "medium"
+        or actual[capability_id].get("version") != expected["version"]
+    ):
+        return False
+    runtime.register_builtin(EMAIL_PLUGIN_ID, capability_id, EmailComposeDraftAdapter())
+    return True
+
+
 PAINT_PLUGIN_ID = "sovereign.paint"
 PAINT_CAPABILITIES = [{
     "capability_id": "paint.open_workspace_image",
