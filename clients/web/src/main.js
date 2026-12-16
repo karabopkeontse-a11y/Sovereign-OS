@@ -1008,6 +1008,7 @@ async function queuePluginCapability(plugin,cap,pathInput,button){
   const url=pathInput?.value.trim();
   if(!url){notice("Enter the website URL you want Sovereign to open.","warning");pathInput?.focus();return;}
   payload.url=url;
+  const mode=pathInput?.browserModeSelect?.value;if(mode==="read_only")payload.mode="read_only";
  }else if(cap.capability_id==="paint.open_workspace_image"||cap.capability_id==="documents.open_workspace_odt"){
   const path=pathInput?.value.trim();
   if(!path){notice(cap.capability_id==="documents.open_workspace_odt"?"Enter a workspace-relative ODT document path first.":"Enter an image path from this workspace's paint folder first.","warning");pathInput?.focus();return;}

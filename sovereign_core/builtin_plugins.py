@@ -434,7 +434,7 @@ class OpenWorkspaceOdtAdapter(PluginAdapter):
         return {
             **result,
             "status": "opened",
-            "application": "LibreOffice",
+            "application": {".odt": "LibreOffice Writer", ".docx": "LibreOffice Writer", ".xlsx": "LibreOffice Calc", ".pptx": "LibreOffice Impress"}[Path(relative_path).suffix.casefold()],
             "scope": "one integrity-checked office document in the active workspace",
             "workspace_file_access_granted": False,
         }
