@@ -981,7 +981,9 @@ def _execute_collaboration_run(state, workspace_id: str, run_id: str) -> None:
                     if isinstance(item, str) and item.startswith("specialist-")
                     and item.removeprefix("specialist-").isdigit()
                 ]
-                if not local_indices or any(index not in local_indices for index in selected_indices):
+                if (not local_indices
+                        or len(selected_indices) != len(selected_ids)
+                        or any(index not in local_indices for index in selected_indices)):
                     tasks.update_agent_collaboration_run(
                         workspace_id, run_id, status="retryable",
                         last_error=(
