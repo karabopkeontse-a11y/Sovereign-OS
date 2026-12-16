@@ -675,7 +675,7 @@ def export_workspace_text_to_odt(workspace_root: Path, relative_path: str) -> di
     try:
         opened = open_workspace_document(root, result["path"])
         result.update({"opened": True, "process_id": opened["process_id"]})
-    except FileNotFoundError as exc:
+    except (FileNotFoundError, RuntimeError) as exc:
         result["warning"] = str(exc)
     return result
 
