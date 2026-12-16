@@ -1145,6 +1145,45 @@ def create_app(
         return {"workspaces": [{"id": w.id, "name": w.name, "purpose": w.purpose}
                                 for w in state.workspaces.list_workspaces()]}
 
+    @app.get("/api/v1/workspaces/{workspace_id}/files",
+             dependencies=[Depends(authorize)])
+    def list_workspace_files(workspace_id: str):
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        try:
+            result = execute_workspace_tool(
+                "workspace.list_files", {}, workspace_root(state.db_path, workspace.id)
+            )
+            return {
+                "workspace_id": workspace.id,
+                "files": result["files"],
+                "count": result["count"],
+                "root_label": "Workspace-owned files",
+            }
+        except (OSError, ValueError) as exc:
+            raise HTTPException(400, "Workspace files could not be listed: " + str(exc))
+
+    @app.get("/api/v1/workspaces/{workspace_id}/files/{relative_path:path}",
+             dependencies=[Depends(authorize)])
+    def read_workspace_file(workspace_id: str, relative_path: str):
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        try:
+            result = execute_workspace_tool(
+                "workspace.read_file",
+                {"path": relative_path},
+                workspace_root(state.db_path, workspace.id),
+            )
+            return {"workspace_id": workspace.id, "file": result}
+        except FileNotFoundError as exc:
+            raise HTTPException(404, str(exc))
+        except (OSError, ValueError) as exc:
+            raise HTTPException(400, "Workspace file could not be read: " + str(exc))
+
     @app.get("/api/v1/workspaces/{workspace_id}/agents",
              dependencies=[Depends(authorize)])
     def list_workspace_agents(workspace_id: str):
