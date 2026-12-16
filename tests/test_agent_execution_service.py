@@ -232,9 +232,8 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
         self.assertTrue(outputs[0]["verified"])
         self.assertTrue(outputs[0]["verification_evidence"])
         self.assertNotIn("content", outputs[0])
-        self.assertEqual(
-            self.store.list_task_deliverables(self.other_workspace.id, problem.id), []
-        )
+        with self.assertRaises(ValueError):
+            self.store.list_task_deliverables(self.other_workspace.id, problem.id)
 
     def test_concurrent_execution_claims_step_only_once(self):
         problem, step = self.create_task()
