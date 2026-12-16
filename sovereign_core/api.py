@@ -1829,7 +1829,7 @@ def create_app(
                 "(arguments: {\"filename\":\"landscape.bmp\",\"width\":800,\"height\":600,\"background\":\"#0B172A\","
                 "\"shapes\":[{\"type\":\"circle\",\"cx\":400,\"cy\":150,\"radius\":60,\"fill\":\"#F4C078\"},"
                 "{\"type\":\"polygon\",\"points\":[[0,600],[300,280],[600,600]],\"fill\":\"#24556F\"}]}). "
-                "workspace.pencil_sketch (arguments: {\"path\":\"paint/source.bmp\",\"filename\":\"source-sketch.bmp\"}). "
+                "and workspace.pencil_sketch (arguments: {\"path\":\"paint/source.bmp\",\"filename\":\"source-sketch.bmp\"}). "
                 "Pencil sketch accepts only a bounded, uncompressed 24-bit BMP in the active workspace paint folder; "
                 "it creates a separate monochrome edge-sketch BMP, verifies its checksum and never overwrites the source. "
                 "Create documents as complete, copy-ready ODT work products in the active workspace documents folder; "
