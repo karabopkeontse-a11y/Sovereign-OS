@@ -164,7 +164,10 @@ class FakePencilSketchPlanningRouter(FakeRouter):
                 '"steps":[{"action":"Create a pencil sketch from the approved workspace BMP",'
                 '"tool_name":"workspace.pencil_sketch",'
                 '"arguments":{"path":"paint/source.bmp","filename":"source-sketch.bmp"},'
-                '"verification_criterion":"A separate BMP sketch is saved and checksum-verified; the source remains unchanged."}]}'
+                '"verification_criterion":"A separate BMP sketch is saved and checksum-verified; the source remains unchanged."},'
+                '"action":"Confirm the generated sketch is present in the workspace",'
+                '"tool_name":"workspace.list_files","arguments":{},'
+                '"verification_criterion":"The active workspace file inventory includes the generated sketch."}]}'
             )
         class Info:
             provider = "Test"
