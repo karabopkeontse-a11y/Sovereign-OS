@@ -1304,14 +1304,32 @@ async function loadAgentTasks(){
     item.append(action,meta);steps.append(item);
    });
    card.append(heading,status,description,progress,steps);
+   const taskDeliverables=entry.deliverables||[];
    if(verifiedCount>0){
     const deliverables=document.createElement("section");deliverables.className="agent-deliverables";
-    const deliverableTitle=document.createElement("strong");deliverableTitle.textContent="Verified work · workspace deliverables";
-    const deliverableNote=document.createElement("p");deliverableNote.className="muted";
-    deliverableNote.textContent="This task has verified steps. Files created by its tools are saved inside this workspace and can be opened from the file browser.";
-    const openFiles=document.createElement("button");openFiles.type="button";openFiles.className="secondary";openFiles.textContent="Open workspace deliverables ↗";
+    const deliverableTitle=document.createElement("strong");deliverableTitle.textContent="Verified work · task outputs";
+    deliverables.append(deliverableTitle);
+    if(taskDeliverables.length){
+     const outputList=document.createElement("ul");outputList.className="agent-deliverable-list";
+     taskDeliverables.forEach(output=>{
+      const outputItem=document.createElement("li");
+      const outputName=document.createElement("strong");outputName.textContent=output.path;
+      const outputMeta=document.createElement("small");outputMeta.textContent=(output.bytes==null?"File output":"File output · "+output.bytes+" bytes")+" · "+(output.verified?"read-back verified":"verification needs review");
+      outputItem.append(outputName,outputMeta);
+      if(output.verification_evidence){
+       const evidence=document.createElement("small");evidence.textContent="Evidence: "+output.verification_evidence;outputItem.append(evidence);
+      }
+      outputList.append(outputItem);
+     });
+     deliverables.append(outputList);
+    }else{
+     const deliverableNote=document.createElement("p");deliverableNote.className="muted";
+     deliverableNote.textContent="Verified steps exist, but this task has no verified file-producing output.";
+     deliverables.append(deliverableNote);
+    }
+    const openFiles=document.createElement("button");openFiles.type="button";openFiles.className="secondary";openFiles.textContent="Open workspace files ↗";
     openFiles.onclick=()=>view("files");
-    deliverables.append(deliverableTitle,deliverableNote,openFiles);card.append(deliverables);
+    deliverables.append(openFiles);card.append(deliverables);
    }
    const activity=entry.activity||[];
    if(activity.length){

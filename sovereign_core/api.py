@@ -2070,7 +2070,8 @@ def create_app(
                            "steps": [step.__dict__ for step in tasks.list_steps(problem.id)],
                            "tool_specs": tasks.list_step_specs(problem.id),
                            "approval_events": tasks.list_approval_events(workspace.id, problem.id),
-                           "activity": tasks.list_task_activity(workspace.id, problem.id)})
+                           "activity": tasks.list_task_activity(workspace.id, problem.id),
+                           "deliverables": tasks.list_task_deliverables(workspace.id, problem.id)})
         return {"tasks": result}
 
     @app.get("/api/v1/workspaces/{workspace_id}/agent/tasks/{problem_id}", dependencies=[Depends(authorize)])
