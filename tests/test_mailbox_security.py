@@ -81,6 +81,25 @@ class MailboxSecurityTests(unittest.TestCase):
         self.assertTrue(query["code_challenge"][0])
         self.assertEqual(start["token_storage"], "operating_system_credential_vault")
         with patch.dict(os.environ, {"SOVEREIGN_GMAIL_CLIENT_ID": "public-client-id"}):
+            with patch.object(self.manager, "_request_json", side_effect=[
+                {"access_token": "access", "refresh_token": "refresh", "expires_in": 3600,
+                 "scope": "openid email https://www.googleapis.com/auth/gmail.readonly"},
+                {"email": "owner@example.com", "name": "Mailbox Owner", "verified_email": True},
+            ]) as request:
+                connected = self.manager.complete("authorization-code", query["state"][0])
+        self.assertTrue(connected["connected"])
+        self.assertEqual(connected["account_email"], "owner@example.com")
+        self.assertEqual(request.call_count, 2)
+        self.assertTrue(self.manager.status("workspace-a")[0]["connected"])
+        self.assertFalse(self.manager.status("workspace-b")[0]["connected"])
+        with self.assertRaisesRegex(MailboxSecurityError, "already used"):
+            self.manager.complete("authorization-code", query["state"][0])
+
+    def test_oauth_fails_closed_when_provider_does_not_confirm_scopes(self):
+        with patch.dict(os.environ, {"SOVEREIGN_GMAIL_CLIENT_ID": "public-client-id"}):
+            start = self.manager.start("workspace-a", "gmail")
+        state = parse_qs(urlsplit(start["authorization_url"]).query)["state"][0]
+        with patch.dict(os.environ, {"SOVEREIGN_GMAIL_CLIENT_ID": "public-client-id"}):
             with patch.object(self.manager, "_request_json", return_value={
                 "access_token": "access", "refresh_token": "refresh", "expires_in": 3600,
             }):
