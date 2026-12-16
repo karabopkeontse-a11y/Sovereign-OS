@@ -7,7 +7,7 @@ from pathlib import Path
 try:
     import httpx  # noqa: F401
     from fastapi.testclient import TestClient
-    from sovereign_core.api import create_app
+    from sovereign_core.api import create_app, open_workspace_document, open_latest_paint_image
 except ImportError:
     TestClient = None
     create_app = None
@@ -258,6 +258,42 @@ class SovereignAPITests(unittest.TestCase):
             client.close()
         self.client.close()
         self.temp.cleanup()
+    def test_local_desktop_apps_open_only_selected_workspace_artifacts(self):
+        from sovereign_core.agent_tools import execute_workspace_tool, workspace_root
+
+        database = Path(self.temp.name) / "desktop-artifacts.sqlite3"
+        root = workspace_root(database, "workspace-desktop")
+        document_args = {
+            "filename": "selected-launch-kit.odt",
+            "content": "Launch kit\nPrepared inside the active workspace.",
+        }
+        document = execute_workspace_tool("workspace.create_document", document_args, root)
+        opened_document = open_workspace_document(
+            root, document["path"], launch=False
+        )
+        self.assertFalse(opened_document["opened"])
+        self.assertEqual(opened_document["path"], "documents/selected-launch-kit.odt")
+        with self.assertRaises(ValueError):
+            open_workspace_document(root, "../outside.odt", launch=False)
+
+        drawing = {
+            "filename": "selected-canvas.bmp",
+            "width": 160,
+            "height": 120,
+            "background": "#10243A",
+            "shapes": [{"type": "circle", "cx": 80, "cy": 60, "radius": 25, "fill": "#F2C078"}],
+        }
+        image_result = execute_workspace_tool("workspace.draw_illustration", drawing, root)
+        opened_image = open_latest_paint_image(
+            root, launch=False, relative_path=image_result["path"]
+        )
+        self.assertFalse(opened_image["opened"])
+        self.assertEqual(opened_image["path"], image_result["path"])
+        with self.assertRaises(ValueError):
+            open_latest_paint_image(
+                root, launch=False, relative_path="../outside.bmp"
+            )
+
     def test_workspace_files_api_lists_reads_and_scopes_workspace_documents(self):
         workspaces = self.client.get(
             "/api/v1/workspaces", headers=self.headers
