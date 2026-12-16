@@ -214,3 +214,7 @@ A successful debug APK build is not a signed release. A green CI run is not proo
 - Repeat in Agent Collaboration with long specialist proposals, peer reviews, direct replies and Leader synthesis. Confirm each saved checkpoint contains the complete response.
 - Inspect the UI at desktop and narrow widths. Confirm spacing, readable line length, no overlapping controls, no clipped mission messages, no hidden file actions and no unnecessary card clutter.
 - Confirm that a provider ending at its output-token limit is continued where supported; if completion cannot be recovered, the interface must say so rather than imply the answer is complete.
+
+- Select a local-only Specialist team and confirm collaboration stays within the selected local models, including fallback; no cloud provider is silently substituted.
+- Select a cloud Specialist and confirm the interface identifies the provider/runtime and asks for explicit cloud-processing consent before queuing the mission. Declining must queue nothing.
+- Confirm the Agent Council transcript refreshes its identity roster after the asynchronous worker creates specialist identities, so every proposal, review and reply displays the correct agent name and role.
