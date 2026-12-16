@@ -885,7 +885,7 @@ function renderPluginCapabilities(container,plugin,installed,allowRun=true){
      pathInput.type="text";pathInput.placeholder="paint/image-name.bmp";pathInput.setAttribute("aria-label","Workspace Paint image path");
      row.append(pathInput);
     }
-    const actionLabel=cap.risk_level==="medium"?"Request approval & run":"Run";
+    const actionLabel=cap.risk_level==="medium"?(cap.capability_id==="browser.open_url"?"Request approval & open":cap.capability_id==="paint.open_workspace_image"?"Request approval & edit copy":"Request approval & run"):"Run";
     row.append(pluginAction(actionLabel,button=>queuePluginCapability(plugin,cap,pathInput,button),{className:"primary plugin-run-action"}));
     if(cap.risk_level==="low"){
      const scheduleFields=pluginElement("div","plugin-schedule-fields");
