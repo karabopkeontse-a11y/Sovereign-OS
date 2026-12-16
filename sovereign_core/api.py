@@ -19,7 +19,7 @@ from .specialists import specialist_for, specialist_prompt
 from .agent_tools import TOOLS as AGENT_TOOLS, capture_file_version, execute_workspace_tool, validate_tool_input, verify_workspace_tool, workspace_root
 from .plugin_lifecycle import PluginLifecycleStore, _reject_secret_fields
 from .plugin_runtime import PluginRuntime, PluginApprovalRequired
-from .builtin_plugins import register_builtin_workspace_plugin, register_builtin_local_tool_plugin, register_builtin_browser_plugin, register_builtin_paint_plugin, register_builtin_documents_plugin, register_builtin_gimp_plugin, register_builtin_krita_plugin
+from .builtin_plugins import register_builtin_workspace_plugin, register_builtin_local_tool_plugin, register_builtin_browser_plugin, register_builtin_paint_plugin, register_builtin_documents_plugin, register_builtin_gimp_plugin, register_builtin_krita_plugin, _verified_workspace_editor_image
 from .local_tool_discovery import discover_local_tools
 from .local_tool_requests import LocalToolIntegrationRequests
 
@@ -1288,6 +1288,71 @@ def create_app(
     def list_workspaces():
         return {"workspaces": [{"id": w.id, "name": w.name, "purpose": w.purpose}
                                 for w in state.workspaces.list_workspaces()]}
+
+    @app.post(
+        "/api/v1/workspaces/{workspace_id}/images",
+        status_code=201, dependencies=[Depends(authorize)],
+    )
+    async def upload_workspace_image(
+        workspace_id: str, request: Request,
+        filename: str = Header(..., alias="X-File-Name"),
+    ):
+        import re
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.(?:png|jpe?g)", filename, re.IGNORECASE):
+            raise HTTPException(422, "Use a simple PNG or JPEG filename.")
+        content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+        expected_type = "image/png" if filename.lower().endswith(".png") else "image/jpeg"
+        if content_type != expected_type:
+            raise HTTPException(415, "The image content type must match its PNG or JPEG filename.")
+        declared = request.headers.get("content-length")
+        if declared:
+            try:
+                if int(declared) < 1 or int(declared) > 25 * 1024 * 1024:
+                    raise HTTPException(413, "Workspace images must be no larger than 25 MB.")
+            except ValueError as exc:
+                raise HTTPException(400, "Invalid Content-Length header.") from exc
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        data = bytearray()
+        async for chunk in request.stream():
+            data.extend(chunk)
+            if len(data) > 25 * 1024 * 1024:
+                raise HTTPException(413, "Workspace images must be no larger than 25 MB.")
+        if not data:
+            raise HTTPException(422, "No image data was received.")
+        root = workspace_root(state.db_path, workspace.id)
+        folder = root / "paint"
+        if folder.is_symlink():
+            raise HTTPException(400, "The workspace paint folder cannot be a symbolic link.")
+        folder.mkdir(parents=True, exist_ok=True)
+        destination = folder / filename
+        try:
+            with destination.open("xb") as output:
+                output.write(data)
+        except FileExistsError as exc:
+            raise HTTPException(409, "A workspace image with that filename already exists.") from exc
+        try:
+            verified = _verified_workspace_editor_image(
+                state.db_path, workspace.id, "paint/" + filename
+            )
+        except (OSError, ValueError) as exc:
+            try:
+                destination.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise HTTPException(422, "The uploaded image failed format or integrity validation: " + str(exc)) from exc
+        return {
+            "status": "stored",
+            "workspace_id": workspace.id,
+            "path": verified["path"],
+            "file_name": verified["file_name"],
+            "bytes": len(data),
+            "format": verified["format"],
+            "dimensions": {"width": verified["width"], "height": verified["height"]},
+            "note": "Stored in this workspace only. Opening it in an editor still requires an installed, permitted adapter and individual approval.",
+        }
 
     @app.get("/api/v1/workspaces/{workspace_id}/files",
              dependencies=[Depends(authorize)])

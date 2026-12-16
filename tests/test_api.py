@@ -291,6 +291,43 @@ class SovereignAPITests(unittest.TestCase):
             client.close()
         self.client.__exit__(None, None, None)
         self.temp.cleanup()
+    def test_workspace_image_upload_is_authenticated_validated_and_workspace_scoped(self):
+        import struct
+        import zlib
+        workspaces = self.client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
+        workspace_id = workspaces[0]["id"]
+        denied = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/images",
+            headers={"X-File-Name": "upload.png", "Content-Type": "image/png"},
+            content=b"not authenticated",
+        )
+        self.assertEqual(denied.status_code, 401)
+        header = (
+            b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR"
+            + struct.pack(">II", 2, 3) + bytes([8, 2, 0, 0, 0])
+        )
+        png = header + struct.pack(">I", zlib.crc32(header[12:]) & 0xFFFFFFFF)
+        response = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/images",
+            headers={**self.headers, "X-File-Name": "upload.png", "Content-Type": "image/png"},
+            content=png,
+        )
+        self.assertEqual(response.status_code, 201, response.text)
+        self.assertEqual(response.json()["path"], "paint/upload.png")
+        self.assertEqual(response.json()["dimensions"], {"width": 2, "height": 3})
+        other = self.client.get(
+            f"/api/v1/workspaces/{workspaces[-1]['id']}/files",
+            headers=self.headers,
+        )
+        self.assertNotIn("upload.png", str(other.json()))
+        invalid = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/images",
+            headers={**self.headers, "X-File-Name": "bad.png", "Content-Type": "image/png"},
+            content=b"not a png",
+        )
+        self.assertEqual(invalid.status_code, 422)
+        self.assertFalse((Path(self.temp.name) / "agent_workspace" / workspace_id / "paint" / "bad.png").exists())
+
     def test_local_tool_inventory_is_authenticated_and_inventory_only(self):
         denied = self.client.get("/api/v1/local-tools")
         self.assertEqual(denied.status_code, 401)
