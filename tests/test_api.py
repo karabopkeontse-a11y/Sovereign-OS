@@ -322,7 +322,7 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(body["status"], "awaiting_approval")
         self.assertTrue(body["approval_id"])
         approvals = self.client.get(
-            f"/api/v1/workspaces/{workspace_id}/plugins/approvals",
+            f"/api/v1/approvals?workspace_id={workspace_id}",
             headers=self.headers,
         )
         self.assertEqual(approvals.status_code, 200, approvals.text)
