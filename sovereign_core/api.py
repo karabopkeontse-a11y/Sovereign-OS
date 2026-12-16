@@ -18,7 +18,7 @@ from .workspaces import WorkspaceService
 from .specialists import specialist_for, specialist_prompt
 from .agent_tools import TOOLS as AGENT_TOOLS, capture_file_version, execute_workspace_tool, validate_tool_input, verify_workspace_tool, workspace_root
 from .plugin_lifecycle import PluginLifecycleStore, _reject_secret_fields
-from .plugin_runtime import PluginRuntime
+from .plugin_runtime import PluginRuntime, PluginApprovalRequired
 from .builtin_plugins import register_builtin_workspace_plugin, register_builtin_local_tool_plugin, register_builtin_browser_plugin
 from .local_tool_discovery import discover_local_tools
 
@@ -2681,6 +2681,45 @@ def create_app(
         except ValueError as exc:
             status = 404 if "Workspace" in str(exc) else 409
             raise HTTPException(status, str(exc))
+
+    @app.post(
+        "/api/v1/workspaces/{workspace_id}/plugins/{plugin_id}/request-approval",
+        status_code=202, dependencies=[Depends(authorize)],
+    )
+    def request_elevated_plugin_approval(
+        workspace_id: str, plugin_id: str, payload: PluginInvokeInput,
+    ):
+        """Create a durable approval request without executing an elevated action."""
+        try:
+            state.workspaces.get_workspace(workspace_id)
+            policy = state.plugins.authorize_capability(
+                workspace_id, plugin_id, payload.capability_id
+            )
+        except ValueError as exc:
+            raise HTTPException(404 if "not installed" in str(exc).lower() else 409, str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from exc
+        if policy["risk_level"] == "low":
+            raise HTTPException(400, "Low-risk capabilities should use the normal plugin run action.")
+        if not state.plugin_runtime.has_adapter(plugin_id, payload.capability_id):
+            raise HTTPException(409, "No trusted adapter is registered for this capability.")
+        try:
+            state.plugin_runtime.invoke(
+                workspace_id, plugin_id, payload.capability_id, payload.payload,
+                actor="authenticated_api_client",
+            )
+        except PluginApprovalRequired as exc:
+            return {
+                "status": "awaiting_approval",
+                "approval_id": exc.approval_id,
+                "workspace_id": workspace_id,
+                "plugin_id": plugin_id,
+                "capability_id": payload.capability_id,
+                "note": "No browser action has been executed. Review this request in the Approval Centre.",
+            }
+        except (ValueError, PermissionError) as exc:
+            raise HTTPException(403, str(exc)) from exc
+        raise HTTPException(500, "The elevated capability did not enter the approval flow safely.")
 
     @app.post(
         "/api/v1/workspaces/{workspace_id}/plugins/{plugin_id}/invoke",
