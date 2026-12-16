@@ -1136,6 +1136,52 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(response.status_code, 422)
         self.assertIn("persisted registered-agent task step", response.json()["detail"])
 
+    def test_workspace_file_browser_is_scoped_and_creation_is_verified(self):
+        workspaces = self.client.get(
+            "/api/v1/workspaces", headers=self.headers
+        ).json()["workspaces"]
+        workspace_id = next(item["id"] for item in workspaces if item["name"] == "General")
+        other_id = next(item["id"] for item in workspaces if item["id"] != workspace_id)
+
+        denied = self.client.get(f"/api/v1/workspaces/{workspace_id}/files")
+        self.assertEqual(denied.status_code, 401)
+
+        created = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/files",
+            headers=self.headers,
+            json={"filename": "acceptance-note.md", "content": "# Workspace note\n\nCreated and verified locally."},
+        )
+        self.assertEqual(created.status_code, 201, created.text)
+        self.assertTrue(created.json()["verified"])
+        self.assertEqual(created.json()["path"], "acceptance-note.md")
+
+        listing = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/files", headers=self.headers
+        )
+        self.assertEqual(listing.status_code, 200)
+        self.assertIn("acceptance-note.md", listing.json()["files"])
+
+        read = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/files/read",
+            params={"path": "acceptance-note.md"}, headers=self.headers,
+        )
+        self.assertEqual(read.status_code, 200)
+        self.assertIn("Created and verified locally.", read.json()["content"])
+
+        foreign = self.client.get(
+            f"/api/v1/workspaces/{other_id}/files/read",
+            params={"path": "acceptance-note.md"}, headers=self.headers,
+        )
+        self.assertEqual(foreign.status_code, 404)
+
+        duplicate = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/files",
+            headers=self.headers,
+            json={"filename": "acceptance-note.md", "content": "Do not overwrite."},
+        )
+        self.assertEqual(duplicate.status_code, 409)
+
+
 if __name__ == "__main__":
     unittest.main()
 
