@@ -778,8 +778,19 @@ def run_collaboration(
         "evidence permits; otherwise disclose them. Check that the response "
         "addresses the user's task, separates facts from assumptions, identifies "
         "unverified claims and lists any required human approvals. Never claim "
-        "that tools were run or external actions completed unless evidence proves it."
+        "that tools were run or external actions completed unless evidence proves it. "
+        "When the user asks to create, build, draft, design, develop, prepare or "
+        "produce something, include the actual copy-ready work product rather than "
+        "only a briefing or plan. For business-building work, include a recommended "
+        "concept, target customer, offer, revenue model, assumptions, validation "
+        "steps, first 30 days, launch copy and an operational checklist."
     )
+    if "hustle pack" in (workspace_name + " " + workspace_purpose).casefold():
+        leader_system += (
+            " This is the Hustle Pack BW business-building workspace. Prioritise "
+            "practical, low-capital and locally testable Botswana opportunities; "
+            "mark unverified local market details as assumptions."
+        )
     store.update_agent_assignment(
         workspace_id, leader_assignment_id, "in_progress"
     )
