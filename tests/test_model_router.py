@@ -74,9 +74,11 @@ class SequenceInvokeBound:
     def __init__(self, outcomes):
         self.outcomes = list(outcomes)
         self.calls = 0
+        self.received_messages = []
 
     def invoke(self, messages):
         self.calls += 1
+        self.received_messages.append(messages)
         outcome = self.outcomes.pop(0)
         if isinstance(outcome, Exception):
             raise outcome
@@ -117,6 +119,36 @@ class ModelRouterTests(unittest.TestCase):
     def test_default_output_budget_allows_substantially_longer_answers(self):
         router = ModelRouter(environ={})
         self.assertEqual(router.max_tokens, 4096)
+
+    def test_invoke_continues_response_when_provider_reports_output_length_limit(self):
+        from types import SimpleNamespace
+
+        first = SimpleNamespace(
+            content="The first section is complete.",
+            response_metadata={"finish_reason": "length"},
+        )
+        second = SimpleNamespace(
+            content=" The remaining section is complete.",
+            response_metadata={"finish_reason": "stop"},
+        )
+        client = SequenceInvokeClient([first, second])
+        router = ModelRouter(environ={})
+        router.candidates = [
+            ModelCandidate(ModelInfo("Provider A", "model-a", "cloud"), client)
+        ]
+
+        result, info, index = router.invoke([], tools=[])
+
+        self.assertEqual(info.provider, "Provider A")
+        self.assertEqual(index, 0)
+        self.assertEqual(
+            result.content,
+            "The first section is complete. The remaining section is complete.",
+        )
+        self.assertEqual(client.bound.calls, 2)
+        continuation = client.bound.received_messages[1]
+        self.assertIn("The first section is complete.", continuation[-2].content)
+        self.assertIn("Do not repeat", continuation[-1].content)
 
     def test_invoke_retries_transient_failure_with_injected_backoff(self):
         clock = FakeClock()
