@@ -313,9 +313,9 @@ el("open-workspace-file-paint")?.addEventListener("click",async()=>{
  const button=el("open-workspace-file-paint");setBusy(button,true,"Opening…");
  try{
   await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/desktop/paint/open-latest",{
-   method:"POST",body:"{}"
+   method:"POST",body:JSON.stringify({path:selectedWorkspaceFile.path})
   });
-  notice("Opened the latest workspace illustration in Paint.");
+  notice("Opened "+selectedWorkspaceFile.path+" in Paint.");
  }catch(error){notice("Paint could not open the workspace illustration: "+error.message,"error");}
  finally{setBusy(button,false);}
 });
