@@ -733,7 +733,7 @@ def create_paint_test_image(workspace_root: Path, *, launch: bool = True):
 
 
 
-def open_latest_paint_image(workspace_root: Path, *, launch: bool = True) -> dict:
+def open_latest_paint_image(workspace_root: Path, *, launch: bool = True, relative_path: str | None = None) -> dict:
     """Open the newest verified BMP in the active workspace's Paint folder."""
     root = Path(workspace_root).resolve()
     folder_candidate = root / "paint"
@@ -746,8 +746,33 @@ def open_latest_paint_image(workspace_root: Path, *, launch: bool = True) -> dic
         folder.relative_to(root)
     except ValueError as exc:
         raise RuntimeError("The Paint canvas folder escaped the active workspace.") from exc
+    if relative_path is not None:
+        if (
+            not isinstance(relative_path, str) or not relative_path
+            or "\x00" in relative_path or "\\" in relative_path
+        ):
+            raise ValueError("Choose a valid workspace-relative Paint image path.")
+        relative = Path(relative_path)
+        if (
+            relative.is_absolute() or len(relative.parts) != 2
+            or relative.parts[0] != "paint"
+            or any(part in {"", ".", ".."} for part in relative.parts)
+        ):
+            raise ValueError("Paint can open only an image inside the active workspace paint folder.")
+        selected = root / relative
+        if selected.is_symlink():
+            raise ValueError("Symbolic links cannot be opened from the workspace Paint folder.")
+        selected = selected.resolve()
+        try:
+            selected.relative_to(folder)
+        except ValueError as exc:
+            raise ValueError("The selected Paint image resolves outside the active workspace.") from exc
+        candidates = [selected]
+    else:
+        candidates = list(folder.iterdir())
+
     images = []
-    for item in folder.iterdir():
+    for item in candidates:
         if item.is_symlink() or not item.is_file() or item.suffix.casefold() != ".bmp":
             continue
         try:
@@ -1204,13 +1229,20 @@ def create_app(
 
     @app.post("/api/v1/workspaces/{workspace_id}/desktop/paint/open-latest",
               dependencies=[Depends(authorize)])
-    def paint_open_latest(workspace_id: str):
+    def paint_open_latest(workspace_id: str, payload: dict | None = None):
         try:
             workspace = state.workspaces.get_workspace(workspace_id)
         except ValueError:
             raise HTTPException(404, "Workspace not found")
+        if payload is not None and (
+            not isinstance(payload, dict) or set(payload) != {"path"}
+        ):
+            raise HTTPException(422, "Provide only the selected workspace image path.")
         try:
-            result = open_latest_paint_image(workspace_root(state.db_path, workspace.id))
+            result = open_latest_paint_image(
+                workspace_root(state.db_path, workspace.id),
+                relative_path=payload.get("path") if payload else None,
+            )
             return {"status": "opened" if result["opened"] else "created", **result}
         except FileNotFoundError as exc:
             raise HTTPException(404, str(exc))
