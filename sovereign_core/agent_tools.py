@@ -132,26 +132,6 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
         if expected is not None:
             result["expected_sha256"] = expected
         return result
-    if tool_name == "workspace.pencil_sketch":
-        target = root / result.get("path", "")
-        source = root / arguments["path"]
-        try:
-            target.resolve().relative_to((root / "paint").resolve())
-            source.resolve().relative_to((root / "paint").resolve())
-        except ValueError:
-            return False, "The sketch or source escaped the workspace Paint folder.", ""
-        try:
-            data = target.read_bytes()
-            valid = (
-                target.is_file() and not target.is_symlink()
-                and data[:2] == b"BM" and len(data) == result.get("bytes")
-                and hashlib.sha256(data).hexdigest() == result.get("sha256")
-                and source.is_file() and result.get("original_preserved") is True
-                and result.get("created") is True
-            )
-        except OSError:
-            valid = False
-        return valid, "The pencil sketch was read back and verified; the source image was preserved.", result.get("path", "")
     if tool_name == "workspace.draw_illustration":
         return validate_drawing_spec(arguments)
     if tool_name == "workspace.pencil_sketch":
@@ -463,6 +443,26 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
             and result.get("recoverable") is True
         )
         return passed, "The approved note was moved to the workspace recovery folder.", result.get("trash_path", "")
+    if tool_name == "workspace.pencil_sketch":
+        target = root / result.get("path", "")
+        source = root / arguments["path"]
+        try:
+            target.resolve().relative_to((root / "paint").resolve())
+            source.resolve().relative_to((root / "paint").resolve())
+        except ValueError:
+            return False, "The sketch or source escaped the workspace Paint folder.", ""
+        try:
+            data = target.read_bytes()
+            valid = (
+                target.is_file() and not target.is_symlink()
+                and data[:2] == b"BM" and len(data) == result.get("bytes")
+                and hashlib.sha256(data).hexdigest() == result.get("sha256")
+                and source.is_file() and result.get("original_preserved") is True
+                and result.get("created") is True
+            )
+        except OSError:
+            valid = False
+        return valid, "The pencil sketch was read back and verified; the source image was preserved.", result.get("path", "")
     if tool_name == "workspace.draw_illustration":
         target = (root / result.get("path", "")).resolve()
         try:
