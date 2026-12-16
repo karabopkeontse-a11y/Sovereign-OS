@@ -173,6 +173,7 @@ class PluginScheduleInput(BaseModel):
 class AgentPlanInput(BaseModel):
     goal: str = Field(min_length=10, max_length=4000)
     allow_cloud_processing: bool = False
+    intake_only: bool = False
 
 
 class AgentDecisionInput(BaseModel):
@@ -1980,6 +1981,15 @@ def create_app(
                         503,
                         "The configured planner could not produce a valid structured plan. Your goal was not saved or executed. Check Model health and retry.",
                     ) from exc
+            if payload.intake_only:
+                return {
+                    "status": "ready",
+                    "title": title,
+                    "description": description,
+                    "questions": [],
+                    "execution_started": False,
+                    "note": "Outcome intake is complete. No task or tool steps were saved.",
+                }
             tasks = state.workspaces.tasks
             problem = tasks.create_problem(workspace.id, title, description)
             tasks.set_problem_status(problem.id, "diagnosing")
