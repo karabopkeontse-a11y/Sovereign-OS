@@ -1114,3 +1114,14 @@ body:has(#view-chat:not(.hidden)) header {
 .agent-chat-turn--leader .agent-chat-bubble{border-color:#92733f;background:#201e1a}
 .agent-chat-turn--leader .agent-chat-avatar{background:#6d552b;border-color:#c9a15c}
 @media(max-width:640px){.agent-chat-bubble{max-width:calc(100% - 44px);padding:9px 10px}.agent-live-chat{max-height:560px}}
+
+
+/* Workspace file browser: compact list, readable preview, adaptive 2050 layout. */
+.workspace-files-layout{display:grid;grid-template-columns:minmax(240px,.8fr) minmax(0,1.7fr);gap:clamp(14px,2vw,24px);align-items:stretch}
+.workspace-file-list-panel,.workspace-file-preview-panel{min-width:0}
+.workspace-files-list{display:flex;flex-direction:column;gap:7px;max-height:62vh;overflow:auto}
+.workspace-file-entry{width:100%;min-width:0;text-align:left;padding:11px 13px;border:1px solid var(--line,rgba(150,190,230,.14));border-radius:12px;background:rgba(12,28,52,.42);color:inherit;overflow-wrap:anywhere;cursor:pointer}
+.workspace-file-entry:hover,.workspace-file-entry.active{border-color:var(--cyan,#54d8e8);background:rgba(36,105,135,.18)}
+.workspace-file-preview{white-space:pre-wrap;overflow-wrap:anywhere;max-height:62vh;overflow:auto;padding:16px;border-radius:12px;background:rgba(1,8,20,.62);border:1px solid var(--line,rgba(150,190,230,.14));font:13px/1.65 ui-monospace,SFMono-Regular,Consolas,monospace;color:inherit}
+.workspace-file-preview-panel .panelhead{gap:12px;flex-wrap:wrap}
+@media(max-width:820px){.workspace-files-layout{grid-template-columns:1fr}.workspace-files-list{max-height:32vh}.workspace-file-preview{max-height:48vh}}
