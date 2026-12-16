@@ -235,6 +235,84 @@ class BrowserOpenUrlAdapter(PluginAdapter):
         }
 
 
+PAINT_PLUGIN_ID = "sovereign.paint"
+PAINT_CAPABILITIES = [{
+    "capability_id": "paint.open_workspace_image",
+    "version": "1",
+    "execution_target": "local",
+    "risk_level": "medium",
+    "contract": {
+        "input": "object",
+        "required": ["path"],
+        "description": "Open one verified BMP image inside the active workspace paint folder in Microsoft Paint. Does not overwrite or modify the original image.",
+        "human_approval_required": True,
+        "workspace_confined": True,
+    },
+}]
+
+
+class PaintOpenWorkspaceImageAdapter(PluginAdapter):
+    """Launch Microsoft Paint with one verified, workspace-owned BMP image."""
+
+    execution_targets = frozenset({"local"})
+
+    def __init__(self, db_path: str | Path):
+        self.db_path = Path(db_path)
+
+    def execute(self, context: PluginExecutionContext, payload) -> dict:
+        if not isinstance(payload, dict) or set(payload) != {"path"}:
+            raise ValueError("paint.open_workspace_image requires exactly one path field.")
+        relative_path = payload.get("path")
+        if not isinstance(relative_path, str) or not relative_path:
+            raise ValueError("Choose a workspace-relative image path.")
+        context.check_cancelled()
+        from .api import open_latest_paint_image
+        root = workspace_root(self.db_path, context.workspace_id)
+        result = open_latest_paint_image(root, launch=True, relative_path=relative_path)
+        return {
+            **result,
+            "status": "opened",
+            "application": "Microsoft Paint",
+            "original_preserved": True,
+            "scope": "active workspace paint folder only",
+        }
+
+
+def register_builtin_paint_plugin(
+    lifecycle: PluginLifecycleStore,
+    runtime: PluginRuntime,
+    db_path: str | Path,
+) -> bool:
+    """Register the fixed Paint adapter; each desktop launch requires approval."""
+    existing = lifecycle.get_registry_plugin(PAINT_PLUGIN_ID)
+    if existing is None:
+        existing = lifecycle.register(
+            plugin_id=PAINT_PLUGIN_ID,
+            name="Sovereign Paint",
+            version="1.0.0",
+            source_type="builtin",
+            capabilities=PAINT_CAPABILITIES,
+            manifest={"publisher": "SovereignOS", "trust": "first_party",
+                      "execution": "approved_workspace_image_open"},
+        )
+    capability_id = "paint.open_workspace_image"
+    actual = {item["capability_id"]: item for item in existing.get("capabilities", [])}
+    expected = PAINT_CAPABILITIES[0]
+    if (
+        existing.get("source_type") != "builtin"
+        or existing.get("version") != "1.0.0"
+        or set(actual) != {capability_id}
+        or actual[capability_id].get("execution_target") != "local"
+        or actual[capability_id].get("risk_level") != "medium"
+        or actual[capability_id].get("version") != expected["version"]
+    ):
+        return False
+    runtime.register_builtin(
+        PAINT_PLUGIN_ID, capability_id, PaintOpenWorkspaceImageAdapter(db_path)
+    )
+    return True
+
+
 def register_builtin_browser_plugin(
     lifecycle: PluginLifecycleStore,
     runtime: PluginRuntime,
