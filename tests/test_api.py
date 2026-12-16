@@ -220,6 +220,42 @@ class SovereignAPITests(unittest.TestCase):
             client.close()
         self.client.close()
         self.temp.cleanup()
+    def test_workspace_files_api_lists_reads_and_scopes_workspace_documents(self):
+        workspaces = self.client.get(
+            "/api/v1/workspaces", headers=self.headers
+        ).json()["workspaces"]
+        first = next(item for item in workspaces if item["name"] == "Nikolai Creative Studio")
+        second = next(item for item in workspaces if item["name"] == "Yard Truths")
+        first_root = Path(self.temp.name) / "agent_workspace" / first["id"]
+        second_root = Path(self.temp.name) / "agent_workspace" / second["id"]
+        first_root.mkdir(parents=True, exist_ok=True)
+        second_root.mkdir(parents=True, exist_ok=True)
+        (first_root / "launch-brief.md").write_text(
+            "# Private launch brief\nWorkspace-only content.", encoding="utf-8"
+        )
+        (second_root / "other.md").write_text(
+            "# Other workspace\nSeparate content.", encoding="utf-8"
+        )
+
+        listing = self.client.get(
+            f"/api/v1/workspaces/{first['id']}/files", headers=self.headers
+        )
+        self.assertEqual(listing.status_code, 200)
+        self.assertEqual(listing.json()["files"], ["launch-brief.md"])
+
+        opened = self.client.get(
+            f"/api/v1/workspaces/{first['id']}/files/launch-brief.md",
+            headers=self.headers,
+        )
+        self.assertEqual(opened.status_code, 200)
+        self.assertIn("Private launch brief", opened.json()["file"]["content"])
+
+        cross_workspace = self.client.get(
+            f"/api/v1/workspaces/{second['id']}/files/launch-brief.md",
+            headers=self.headers,
+        )
+        self.assertEqual(cross_workspace.status_code, 404)
+
     def test_orchestration_returns_durable_run_and_idempotent_replay(self):
         client = TestClient(create_app(
             Path(self.temp.name) / "collaboration.sqlite3",
