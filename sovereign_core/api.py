@@ -1524,10 +1524,10 @@ def create_app(
 
         router_instance = state.get_router()
         configured_candidates = getattr(router_instance, "candidates", [])
-        requested_ids = payload.specialist_ids or [
+        requested_ids = list(dict.fromkeys(payload.specialist_ids or [
             specialist_for(index, candidate)["id"]
             for index, candidate in enumerate(configured_candidates)
-        ]
+        ]))
         specialist_by_id = {
             specialist_for(index, candidate)["id"]: candidate
             for index, candidate in enumerate(configured_candidates)
