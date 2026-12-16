@@ -98,6 +98,24 @@ class AgentWorkspaceToolTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             execute_workspace_tool("workspace.create_note", args, self.root)
 
+    def test_create_document_builds_verified_odt_inside_workspace(self):
+        args = {
+            "filename": "business-launch-kit.odt",
+            "content": "Business launch kit\nTarget customer: local households.\nOffer: weekly delivery.",
+        }
+        result = execute_workspace_tool("workspace.create_document", args, self.root)
+        self.assertTrue(result["created"])
+        self.assertEqual(result["format"], "ODT")
+        self.assertTrue(verify_workspace_tool(
+            "workspace.create_document", args, result, self.root
+        )[0])
+        target = self.root / "documents" / "business-launch-kit.odt"
+        self.assertTrue(target.is_file())
+        listing = execute_workspace_tool("workspace.list_files", {}, self.root)
+        self.assertIn("documents/business-launch-kit.odt", listing["files"])
+        with self.assertRaises(FileExistsError):
+            execute_workspace_tool("workspace.create_document", args, self.root)
+
     def test_update_note_is_version_checked_and_preserves_a_recovery_copy(self):
         target = self.root / "brief.md"
         target.write_text("original content", encoding="utf-8")
