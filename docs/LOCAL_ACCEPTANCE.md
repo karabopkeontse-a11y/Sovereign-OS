@@ -207,7 +207,8 @@ A successful debug APK build is not a signed release. A green CI run is not proo
 - [ ] Confirm the final business deliverable covers customer problem, target market, offer, operating model, BWP assumptions, startup cost categories, pricing, validation, risks, launch sequence and success measures. Unverified local market facts must be labelled, not invented.
 - [ ] Confirm local-only missions use only local candidates even during provider fallback and after worker restart; cloud specialists require explicit per-mission consent stored with the run.
 - [ ] Confirm every completed collaboration mission produces both a verified Markdown deliverable and a matching ODT Writer document in the active workspace; open the ODT in LibreOffice Writer when installed.
-- [ ] Open a selected workspace BMP in Microsoft Paint; verify it opens the selected file, not an unrelated latest image.
+- [ ] Ask the optional registered-tool planner for a visual asset; confirm it creates a bounded `workspace.draw_illustration` step rather than merely recommending Paint.
+- [ ] Approve the illustration step, verify the BMP is created inside the active workspace, then open that exact selected image in Microsoft Paint.
 - [ ] Send a long Intelligence request and a long Agent Collaboration mission. Confirm responses continue when the provider reports an output-token limit, preserve earlier text, and are not marked complete while still truncated.
 - [ ] If every available model returns incomplete output, confirm the mission reports a retryable failure rather than marking a fragment as completed.
 - [ ] Review spacing at desktop and mobile widths: no clipped content, hidden controls, overlapping panels or unscrollable long messages.
