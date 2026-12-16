@@ -376,7 +376,13 @@ async function previewWorkspaceFile(path){
   panel.append(content);
   const actions=document.createElement("div");actions.className="workspace-file-actions";
   const copy=document.createElement("button");copy.type="button";copy.textContent="Copy contents";copy.onclick=()=>copyMessageText(data.content||"");
-  actions.append(copy);panel.append(actions);
+  actions.append(copy);
+  if([".md",".txt",".csv"].includes(path.slice(path.lastIndexOf(".")).toLowerCase())){
+   const writer=document.createElement("button");writer.type="button";writer.className="primary";writer.textContent="Export & open in LibreOffice";
+   writer.onclick=async()=>{setBusy(writer,true,"Creating ODT…");try{const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/desktop/libreoffice/export",{method:"POST",body:JSON.stringify({path})});await loadWorkspaceFiles();notice(result.opened?"Exported and opened "+result.path+" in LibreOffice.":"Exported "+result.path+". "+(result.warning||"LibreOffice was not opened."),result.opened?"info":"warning");}catch(error){notice("LibreOffice export failed: "+error.message,"error");}finally{setBusy(writer,false);}};
+   actions.append(writer);
+  }
+  panel.append(actions);
  }catch(error){const note=document.createElement("p");note.textContent="File preview unavailable: "+error.message;panel.append(note);}
 }
 async function createWorkspaceFile(event){
