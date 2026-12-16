@@ -14,10 +14,21 @@ def _get(item, key, default=None):
 
 
 def _content(response):
+    metadata = getattr(response, "response_metadata", {}) or {}
+    if metadata.get("sovereign_incomplete"):
+        return ""
     value = getattr(response, "content", response)
     if value is None:
         return ""
-    return value if isinstance(value, str) else str(value)
+    if isinstance(value, str):
+        return value
+    if isinstance(value, list):
+        return "".join(
+            item if isinstance(item, str) else item.get("text", "")
+            for item in value
+            if isinstance(item, str) or (isinstance(item, dict) and isinstance(item.get("text"), str))
+        )
+    return str(value)
 
 
 
