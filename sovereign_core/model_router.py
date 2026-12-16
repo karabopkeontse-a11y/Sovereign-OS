@@ -166,6 +166,12 @@ class ModelRouter:
         except (TypeError, ValueError):
             self.max_attempts = 2
         try:
+            self.max_output_continuations = max(0, min(3, int(
+                self.env.get("SOVEREIGN_MODEL_MAX_OUTPUT_CONTINUATIONS", "2")
+            )))
+        except (TypeError, ValueError):
+            self.max_output_continuations = 2
+        try:
             self.retry_base_seconds = max(0.05, float(
                 self.env.get("SOVEREIGN_MODEL_RETRY_BASE_SECONDS", "0.5")
             ))
@@ -563,6 +569,38 @@ class ModelRouter:
             })
         return rows
 
+    @staticmethod
+    def _finish_reason(message):
+        metadata = getattr(message, "response_metadata", None) or {}
+        if not isinstance(metadata, dict):
+            metadata = {}
+        generation = getattr(message, "generation_info", None) or {}
+        if not isinstance(generation, dict):
+            generation = {}
+        reason = (
+            metadata.get("finish_reason") or metadata.get("stop_reason")
+            or generation.get("finish_reason") or generation.get("stop_reason")
+        )
+        return str(reason or "").casefold()
+
+    @classmethod
+    def _was_output_limited(cls, message):
+        return cls._finish_reason(message) in {
+            "length", "max_tokens", "max_output_tokens", "token_limit",
+        }
+
+    @staticmethod
+    def _message_text(message):
+        value = getattr(message, "content", message)
+        if isinstance(value, str):
+            return value
+        if isinstance(value, list):
+            return "".join(
+                part.get("text", "") for part in value
+                if isinstance(part, dict) and isinstance(part.get("text"), str)
+            )
+        return str(value or "")
+
     def stream(self, messages, max_tokens: int | None = None,
                start_index: int | None = None,
                candidate_indices: list[int] | None = None):
@@ -626,29 +664,56 @@ class ModelRouter:
                     stream_method = getattr(model, "stream", None)
                     if not callable(stream_method):
                         raise TypeError(f"{candidate.info.label} does not support streaming.")
-                    for chunk in stream_method(request_messages):
-                        candidate_emitted = True
-                        if isinstance(chunk, str):
-                            assembled_text += chunk
-                        content = getattr(chunk, "content", None)
-                        if isinstance(content, str):
-                            assembled_text += content
-                        elif isinstance(content, list):
-                            for part in content:
-                                if isinstance(part, str):
-                                    assembled_text += part
-                                elif isinstance(part, dict) and isinstance(part.get("text"), str):
-                                    assembled_text += part["text"]
-                        elif isinstance(getattr(chunk, "text", None), str):
-                            assembled_text += chunk.text
-                        yield chunk, candidate.info, index
+                    continuation_count = 0
+                    while True:
+                        candidate_start_length = len(assembled_text)
+                        finish_reason = ""
+                        for chunk in stream_method(request_messages):
+                            candidate_emitted = True
+                            if isinstance(chunk, str):
+                                assembled_text += chunk
+                            content = getattr(chunk, "content", None)
+                            if isinstance(content, str):
+                                assembled_text += content
+                            elif isinstance(content, list):
+                                for part in content:
+                                    if isinstance(part, str):
+                                        assembled_text += part
+                                    elif isinstance(part, dict) and isinstance(part.get("text"), str):
+                                        assembled_text += part["text"]
+                            elif isinstance(getattr(chunk, "text", None), str):
+                                assembled_text += chunk.text
+                            finish_reason = self._finish_reason(chunk) or finish_reason
+                            yield chunk, candidate.info, index
+                        if len(assembled_text) == candidate_start_length:
+                            failures.append(
+                                f"{candidate.info.label}: completed without returning response text"
+                            )
+                            self._candidate_cooldowns[self._cooldown_key(candidate)] = (
+                                self._clock() + 60.0, "empty streamed response"
+                            )
+                            break
+                        if finish_reason not in {
+                            "length", "max_tokens", "max_output_tokens", "token_limit",
+                        }:
+                            break
+                        if (continuation_count >= self.max_output_continuations
+                                or self._clock() >= deadline):
+                            raise ModelRoutingError(
+                                "The model repeatedly reached its output limit. The partial response "
+                                "remains visible; increase the output budget or ask for a smaller section."
+                            )
+                        from langchain_core.messages import AIMessage, HumanMessage
+                        continuation_count += 1
+                        request_messages = list(messages) + [
+                            AIMessage(content=assembled_text),
+                            HumanMessage(content=(
+                                "Continue the unfinished response from its exact endpoint. "
+                                "Do not repeat or summarize any text already present. Complete "
+                                "the remaining requested sections and preserve the original format."
+                            )),
+                        ]
                     if len(assembled_text) == candidate_start_length:
-                        failures.append(
-                            f"{candidate.info.label}: completed without returning response text"
-                        )
-                        self._candidate_cooldowns[self._cooldown_key(candidate)] = (
-                            self._clock() + 60.0, "empty streamed response"
-                        )
                         break
                     provider = candidate.info.provider.casefold()
                     self._provider_successes[provider] = self._provider_successes.get(provider, 0) + 1
@@ -738,6 +803,28 @@ class ModelRouter:
                     if max_tokens is not None:
                         model = model.bind(max_tokens=int(max_tokens))
                     result = model.invoke(messages)
+                    if tools is None and (max_tokens is None or int(max_tokens) >= 1024):
+                        continuation_count = 0
+                        while self._was_output_limited(result):
+                            if continuation_count >= self.max_output_continuations:
+                                raise ModelRoutingError(
+                                    "The model repeatedly reached its output limit. The response "
+                                    "is incomplete; increase the output budget or request a smaller section."
+                                )
+                            from langchain_core.messages import AIMessage, HumanMessage
+                            assembled = self._message_text(result)
+                            if not assembled:
+                                break
+                            messages = list(messages) + [
+                                AIMessage(content=assembled),
+                                HumanMessage(content=(
+                                    "Continue the unfinished response from its exact endpoint. "
+                                    "Do not repeat or summarize any text already present. Complete "
+                                    "the remaining requested sections and preserve the original format."
+                                )),
+                            ]
+                            continuation_count += 1
+                            result = model.invoke(messages)
                     provider = candidate.info.provider.casefold()
                     self._provider_successes[provider] = self._provider_successes.get(provider, 0) + 1
                     candidate_key = self._cooldown_key(candidate)
