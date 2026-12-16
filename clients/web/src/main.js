@@ -234,7 +234,7 @@ async function loadWorkspaceBriefing(){
 }
 el("refresh-briefing")?.addEventListener("click",loadWorkspaceBriefing);
 let selectedWorkspaceFile=null;
-async function loadWorkspaceFiles(){
+async function loadWorkspaceFiles(focusPath=null){
  const host=el("workspace-files-list"),count=el("workspace-file-count");
  if(!host)return;
  host.replaceChildren();
@@ -252,10 +252,14 @@ async function loadWorkspaceFiles(){
   if(!files.length){host.innerHTML="";const empty=document.createElement("p");empty.className="muted";empty.textContent="No saved workspace files yet. Completed missions can place their deliverables here.";host.append(empty);return;}
   files.forEach(path=>{
    const button=document.createElement("button");button.type="button";button.className="workspace-file-entry";
-   button.textContent=path;button.title="Open "+path;
+   button.textContent=path;button.title="Open "+path;button.dataset.path=path;
    button.onclick=()=>openWorkspaceFile(path,button);
    host.append(button);
   });
+  if(focusPath){
+   const target=[...host.querySelectorAll(".workspace-file-entry")].find(item=>item.dataset.path===focusPath);
+   if(target)await openWorkspaceFile(focusPath,target);
+  }
  }catch(error){
   const message=document.createElement("p");message.className="muted";message.textContent="Workspace files unavailable: "+error.message;host.append(message);
  }
@@ -1315,7 +1319,9 @@ async function loadAgentTasks(){
       const outputItem=document.createElement("li");
       const outputName=document.createElement("strong");outputName.textContent=output.path;
       const outputMeta=document.createElement("small");outputMeta.textContent=(output.bytes==null?"File output":"File output · "+output.bytes+" bytes")+" · "+(output.verified?"read-back verified":"verification needs review");
-      outputItem.append(outputName,outputMeta);
+      const openOutput=document.createElement("button");openOutput.type="button";openOutput.className="secondary";openOutput.textContent="Open this output";
+      openOutput.onclick=()=>{view("files");loadWorkspaceFiles(output.path);};
+      outputItem.append(outputName,outputMeta,openOutput);
       if(output.verification_evidence){
        const evidence=document.createElement("small");evidence.textContent="Evidence: "+output.verification_evidence;outputItem.append(evidence);
       }
