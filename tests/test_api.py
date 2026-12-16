@@ -163,7 +163,7 @@ class FakePencilSketchPlanningRouter(FakeRouter):
                 '"description":"Create and verify a separate pencil-style image in the active workspace.",'
                 '"steps":[{"action":"Create a pencil sketch from the approved workspace BMP",'
                 '"tool_name":"workspace.pencil_sketch",'
-                '"arguments":{"path":"paint/source-image.bmp","filename":"source-pencil-sketch.bmp"},'
+                '"arguments":{"path":"paint/source.bmp","filename":"source-sketch.bmp"},'
                 '"verification_criterion":"A separate BMP sketch is saved and checksum-verified; the source remains unchanged."}]}'
             )
         class Info:
@@ -901,7 +901,7 @@ class SovereignAPITests(unittest.TestCase):
         workspace = next(w for w in workspaces if w["name"] == "SovereignOS")
         root = Path(db_path).parent / "agent_workspace" / workspace["id"]
         source = render_workspace_illustration(root, {
-            "filename": "source-image.bmp", "width": 320, "height": 240,
+            "filename": "source.bmp", "width": 320, "height": 240,
             "background": "#FFFFFF",
             "shapes": [{"type": "line", "x1": 20, "y1": 20, "x2": 280,
                         "y2": 220, "color": "#202020", "thickness": 5}],
@@ -912,7 +912,7 @@ class SovereignAPITests(unittest.TestCase):
         created = client.post(
             "/api/v1/workspaces/" + workspace["id"] + "/agent/plan",
             headers=self.headers,
-            json={"goal": "Create a pencil sketch from paint/source-image.bmp."},
+            json={"goal": "Create a pencil sketch from paint/source.bmp."},
         )
         self.assertEqual(created.status_code, 200, created.text)
         step = created.json()["steps"][0]
@@ -935,7 +935,7 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(executed.status_code, 200, executed.text)
         self.assertTrue(executed.json()["verified"])
         self.assertEqual(source_path.read_bytes(), original_bytes)
-        sketch_path = root / "paint" / "source-pencil-sketch.bmp"
+        sketch_path = root / "paint" / "source-sketch.bmp"
         self.assertTrue(sketch_path.is_file())
         self.assertNotEqual(sketch_path.read_bytes(), original_bytes)
 
