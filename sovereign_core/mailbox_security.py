@@ -19,7 +19,7 @@ import time
 from email.header import decode_header, make_header
 from html.parser import HTMLParser
 from urllib.parse import urlencode
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 from urllib.error import HTTPError, URLError
 
 
@@ -43,6 +43,13 @@ _SERVICE = "SovereignOS.Mailbox.v1"
 _MAX_MESSAGES = 25
 _MAX_BODY_CHARS = 12000
 _QUERY = re.compile(r"^[^\x00-\x1f\x7f]{1,500}$")
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    """Provider requests must never forward credentials to redirect targets."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
 
 
 class MailboxSecurityError(RuntimeError):
@@ -260,7 +267,9 @@ class MailboxConnectionManager:
             request_headers["Content-Type"] = "application/x-www-form-urlencoded"
         request = Request(url, data=body, headers=request_headers, method=method)
         try:
-            with urlopen(request, timeout=15) as response:
+            # OAuth token and provider API calls are pinned to the configured HTTPS
+            # endpoints. Refuse redirects rather than risk forwarding bearer tokens.
+            with build_opener(_NoRedirect()).open(request, timeout=15) as response:
                 raw = response.read(2_000_001)
                 if len(raw) > 2_000_000:
                     raise MailboxSecurityError("The mailbox provider returned an oversized response.")
