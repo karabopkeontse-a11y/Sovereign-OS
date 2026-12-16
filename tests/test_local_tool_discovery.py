@@ -26,3 +26,28 @@ def test_discovery_is_inventory_only_and_never_auto_grants():
         assert tool["integration_state"] == "not_connected"
         if tool["trust_state"] == "unknown_unverified":
             assert tool["capabilities"] == []
+
+
+def test_discovery_plugin_executes_only_after_workspace_grant(tmp_path):
+    from sovereign_core.builtin_plugins import register_builtin_local_tool_plugin, LOCAL_TOOLS_PLUGIN_ID
+    from sovereign_core.plugin_lifecycle import PluginLifecycleStore
+    from sovereign_core.plugin_runtime import PluginRuntime
+    from sovereign_core.workspaces import WorkspaceService
+
+    db_path = tmp_path / "plugins.sqlite3"
+    workspaces = WorkspaceService(db_path).ensure_default_workspaces()
+    workspace = next(item for item in workspaces if item.name == "SovereignOS")
+    lifecycle = PluginLifecycleStore(db_path)
+    runtime = PluginRuntime(lifecycle)
+    assert register_builtin_local_tool_plugin(lifecycle, runtime)
+    lifecycle.install(workspace.id, LOCAL_TOOLS_PLUGIN_ID)
+    lifecycle.set_permission(
+        workspace.id, LOCAL_TOOLS_PLUGIN_ID, "local_tools.inventory", True,
+        note="User-approved local inventory access",
+    )
+    lifecycle.set_enabled(workspace.id, LOCAL_TOOLS_PLUGIN_ID, True)
+    result = runtime.invoke(
+        workspace.id, LOCAL_TOOLS_PLUGIN_ID, "local_tools.inventory", {}
+    )
+    assert result["status"] == "inventory_only"
+    assert result["policy"]["launched_anything"] is False
