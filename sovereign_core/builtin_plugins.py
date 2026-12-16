@@ -471,8 +471,110 @@ IMAGE_EDITOR_SPECS = {
 }
 
 
+
+
+def _verified_workspace_editor_image(db_path: str | Path, workspace_id: str, relative_path: str):
+    """Read one bounded, structurally checked BMP/PNG/JPEG from this workspace."""
+    import struct
+    import zlib
+
+    if (
+        not isinstance(relative_path, str) or not relative_path
+        or "\x00" in relative_path or "\\" in relative_path
+    ):
+        raise ValueError("Choose a valid workspace-relative image path.")
+    relative = Path(relative_path)
+    if (
+        relative.is_absolute() or len(relative.parts) != 2
+        or relative.parts[0] != "paint"
+        or any(part in {"", ".", ".."} for part in relative.parts)
+        or relative.suffix.casefold() not in {".bmp", ".png", ".jpg", ".jpeg"}
+    ):
+        raise ValueError("Image editors can open only BMP, PNG or JPEG files in the active workspace paint folder.")
+    root = workspace_root(db_path, workspace_id)
+    folder = root / "paint"
+    if folder.is_symlink() or not folder.is_dir():
+        raise FileNotFoundError("The active workspace paint folder does not exist.")
+    source = root / relative
+    if source.is_symlink() or not source.is_file():
+        raise ValueError("The selected workspace image is not a regular file.")
+    resolved = source.resolve()
+    try:
+        resolved.relative_to(folder.resolve())
+    except ValueError as exc:
+        raise ValueError("The selected image resolves outside the active workspace paint folder.") from exc
+    data = resolved.read_bytes()
+    if not data or len(data) > 25 * 1024 * 1024:
+        raise ValueError("Workspace images must be between 1 byte and 25 MB.")
+    suffix = resolved.suffix.casefold()
+    width = height = 0
+    if suffix == ".bmp":
+        if len(data) < 54 or data[:2] != b"BM":
+            raise ValueError("The selected BMP file is malformed.")
+        declared = struct.unpack_from("<I", data, 2)[0]
+        pixel_offset = struct.unpack_from("<I", data, 10)[0]
+        width, raw_height, planes, bits = struct.unpack_from("<iiHH", data, 18)
+        height = abs(raw_height)
+        if (
+            declared != len(data) or pixel_offset < 54 or pixel_offset >= len(data)
+            or width <= 0 or raw_height == 0 or planes != 1 or bits not in {24, 32}
+        ):
+            raise ValueError("The selected BMP file is not a supported bounded bitmap.")
+    elif suffix == ".png":
+        if len(data) < 33 or data[:8] != b"\x89PNG\r\n\x1a\n":
+            raise ValueError("The selected PNG file is malformed.")
+        length = struct.unpack_from(">I", data, 8)[0]
+        if length != 13 or data[12:16] != b"IHDR":
+            raise ValueError("The selected PNG has no valid image header.")
+        width, height = struct.unpack_from(">II", data, 16)
+        expected_crc = struct.unpack_from(">I", data, 29)[0]
+        if zlib.crc32(data[12:29]) & 0xFFFFFFFF != expected_crc:
+            raise ValueError("The selected PNG image header failed its integrity check.")
+    else:
+        if len(data) < 12 or data[:2] != b"\xff\xd8":
+            raise ValueError("The selected JPEG file is malformed.")
+        cursor = 2
+        sof = {0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF}
+        while cursor < len(data):
+            if data[cursor] != 0xFF:
+                raise ValueError("The selected JPEG marker stream is malformed.")
+            while cursor < len(data) and data[cursor] == 0xFF:
+                cursor += 1
+            if cursor >= len(data):
+                break
+            marker = data[cursor]
+            cursor += 1
+            if marker in {0xD8, 0xD9, 0x01} or 0xD0 <= marker <= 0xD7:
+                if marker == 0xD9:
+                    break
+                continue
+            if cursor + 2 > len(data):
+                break
+            segment_length = struct.unpack_from(">H", data, cursor)[0]
+            if segment_length < 2 or cursor + segment_length > len(data):
+                raise ValueError("The selected JPEG segment is truncated.")
+            if marker in sof:
+                if segment_length < 8:
+                    raise ValueError("The selected JPEG frame header is malformed.")
+                height, width = struct.unpack_from(">HH", data, cursor + 3)
+                break
+            cursor += segment_length
+        if not width or not height:
+            raise ValueError("The selected JPEG has no supported frame header.")
+    if width < 1 or height < 1 or width > 20000 or height > 20000 or width * height > 100_000_000:
+        raise ValueError("The selected image dimensions exceed the supported safety limit.")
+    return {
+        "path": resolved.relative_to(root).as_posix(),
+        "file_name": resolved.name,
+        "data": data,
+        "format": suffix.lstrip(".").upper(),
+        "width": width,
+        "height": height,
+    }
+
+
 class WorkspaceImageEditorAdapter(PluginAdapter):
-    """Open one validated workspace BMP in a fixed, allow-listed editor."""
+    """Open one verified workspace BMP, PNG or JPEG in a fixed editor."""
 
     execution_targets = frozenset({"local"})
 
@@ -511,22 +613,18 @@ class WorkspaceImageEditorAdapter(PluginAdapter):
     def execute(self, context: PluginExecutionContext, payload) -> dict:
         if not isinstance(payload, dict) or set(payload) != {"path"}:
             raise ValueError(f"{self.spec['capability_id']} requires exactly one path field.")
-        relative_path = payload.get("path")
-        if not isinstance(relative_path, str) or not relative_path:
-            raise ValueError("Choose a workspace-relative BMP image path.")
         context.check_cancelled()
-        from .api import open_latest_paint_image
-        root = workspace_root(self.db_path, context.workspace_id)
-        source = open_latest_paint_image(root, launch=False, relative_path=relative_path)
-        source_path = root / source["path"]
-        if source_path.is_symlink() or not source_path.is_file():
-            raise ValueError("The selected workspace image changed during validation.")
+        source = _verified_workspace_editor_image(
+            self.db_path, context.workspace_id, payload.get("path")
+        )
         executable = self._executable()
+        root = workspace_root(self.db_path, context.workspace_id)
+        source_path = root / source["path"]
         editable_path = source_path.with_name(
-            source_path.stem + "-" + self.editor_id + "-edit-" + uuid4().hex[:10] + ".bmp"
+            source_path.stem + "-" + self.editor_id + "-edit-" + uuid4().hex[:10] + source_path.suffix
         )
         with editable_path.open("xb") as output:
-            output.write(source_path.read_bytes())
+            output.write(source["data"])
         context.check_cancelled()
         import subprocess
         process = subprocess.Popen(
@@ -542,11 +640,14 @@ class WorkspaceImageEditorAdapter(PluginAdapter):
             "application": self.spec["application"],
             "source_path": source["path"],
             "editable_copy_path": editable_path.relative_to(root).as_posix(),
+            "image_format": source["format"],
+            "image_dimensions": {"width": source["width"], "height": source["height"]},
             "process_id": process.pid,
             "original_preserved": True,
-            "scope": "one verified BMP in the active workspace paint folder",
+            "scope": "one verified BMP, PNG or JPEG in the active workspace paint folder",
             "workspace_file_access_granted": False,
         }
+
 
 
 def _register_image_editor_plugin(lifecycle, runtime, db_path, editor_id):
@@ -559,7 +660,7 @@ def _register_image_editor_plugin(lifecycle, runtime, db_path, editor_id):
         "contract": {
             "input": "object",
             "required": ["path"],
-            "description": f"Open one verified workspace BMP in {spec['application']} using an editable copy; preserve the original.",
+            "description": f"Open one verified workspace BMP, PNG or JPEG in {spec['application']} using an editable copy; preserve the original.",
             "human_approval_required": True,
             "workspace_confined": True,
         },

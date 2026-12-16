@@ -465,6 +465,78 @@ class BuiltinImageEditorPluginTests(unittest.TestCase):
                 context, {"path": "../outside.bmp"}
             )
 
+
+    def test_gimp_adapter_accepts_png_and_jpeg_and_preserves_exact_original_bytes(self):
+        from unittest.mock import patch
+        from sovereign_core.builtin_plugins import WorkspaceImageEditorAdapter
+        from sovereign_core.plugin_runtime import PluginExecutionContext
+        from sovereign_core.agent_tools import workspace_root
+        context = PluginExecutionContext(
+            workspace_id=self.workspace.id, plugin_id="sovereign.gimp",
+            capability_id="gimp.open_workspace_image", actor="test",
+            request_id="test", version="1", execution_target="local",
+            risk_level="medium", contract={},
+        )
+        root = workspace_root(self.db_path, self.workspace.id)
+        folder = root / "paint"
+        folder.mkdir(parents=True, exist_ok=True)
+        import struct
+        import zlib
+        png_header = (
+            b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR"
+            + struct.pack(">II", 2, 3) + bytes([8, 2, 0, 0, 0])
+        )
+        png_bytes = png_header + struct.pack(">I", zlib.crc32(png_header[12:]) & 0xFFFFFFFF)
+        jpeg_bytes = (
+            b"\xff\xd8\xff\xc0" + struct.pack(">H", 17)
+            + bytes([8]) + struct.pack(">HH", 3, 2) + bytes([3, 1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0])
+            + b"\xff\xd9"
+        )
+        with patch.object(WorkspaceImageEditorAdapter, "_executable",
+                          return_value="C:/Program Files/GIMP/bin/gimp.exe"):
+            with patch("subprocess.Popen", return_value=type("Process", (), {"pid": 321})()):
+                for filename, payload_bytes, expected_format in (
+                    ("photo.png", png_bytes, "PNG"),
+                    ("photo.jpg", jpeg_bytes, "JPG"),
+                ):
+                    with self.subTest(filename=filename):
+                        original = folder / filename
+                        original.write_bytes(payload_bytes)
+                        result = WorkspaceImageEditorAdapter(
+                            self.db_path, "gimp"
+                        ).execute(context, {"path": "paint/" + filename})
+                        self.assertEqual(result["image_format"], expected_format)
+                        self.assertTrue(result["original_preserved"])
+                        self.assertEqual(original.read_bytes(), payload_bytes)
+                        self.assertEqual(
+                            (root / result["editable_copy_path"]).read_bytes(),
+                            payload_bytes,
+                        )
+
+    def test_image_editor_rejects_mismatched_extension_and_oversized_dimensions(self):
+        from sovereign_core.builtin_plugins import _verified_workspace_editor_image
+        from sovereign_core.agent_tools import workspace_root
+        import struct
+        import zlib
+        root = workspace_root(self.db_path, self.workspace.id)
+        folder = root / "paint"
+        folder.mkdir(parents=True, exist_ok=True)
+        fake_png = folder / "fake.png"
+        fake_png.write_bytes(b"not a png file")
+        with self.assertRaises(ValueError):
+            _verified_workspace_editor_image(self.db_path, self.workspace.id, "paint/fake.png")
+        png_header = (
+            b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR"
+            + struct.pack(">II", 20001, 1) + bytes([8, 2, 0, 0, 0])
+        )
+        oversized = png_header + struct.pack(">I", zlib.crc32(png_header[12:]) & 0xFFFFFFFF)
+        (folder / "oversized.png").write_bytes(oversized)
+        with self.assertRaises(ValueError):
+            _verified_workspace_editor_image(
+                self.db_path, self.workspace.id, "paint/oversized.png"
+            )
+
+
     def test_image_editor_requires_workspace_install_permission_and_action_approval(self):
         from sovereign_core.plugin_runtime import PluginApprovalRequired
         plugin_id = "sovereign.krita"
