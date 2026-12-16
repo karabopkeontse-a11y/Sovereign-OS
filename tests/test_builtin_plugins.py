@@ -211,3 +211,71 @@ class BuiltinBrowserPluginTests(unittest.TestCase):
                 {"url": "https://example.com"},
             )
         self.assertTrue(raised.exception.approval_id)
+
+
+
+class BuiltinPaintPluginTests(unittest.TestCase):
+    def setUp(self):
+        from sovereign_core.builtin_plugins import PAINT_PLUGIN_ID, register_builtin_paint_plugin
+        self.temp = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.temp.name) / "paint.sqlite3"
+        self.workspaces = WorkspaceService(self.db_path)
+        self.workspaces.ensure_default_workspaces()
+        self.tasks = TaskStore(self.db_path)
+        self.lifecycle = PluginLifecycleStore(self.db_path)
+        self.runtime = PluginRuntime(self.lifecycle, approval_store=self.tasks)
+        self.workspace = next(item for item in self.workspaces.list_workspaces()
+                              if item.name == "Nikolai Creative Studio")
+        self.plugin_id = PAINT_PLUGIN_ID
+        self.assertTrue(register_builtin_paint_plugin(self.lifecycle, self.runtime, self.db_path))
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_paint_plugin_is_first_party_medium_risk_and_not_auto_installed(self):
+        metadata = self.lifecycle.get_registry_plugin(self.plugin_id)
+        self.assertEqual(metadata["source_type"], "builtin")
+        self.assertEqual(metadata["capabilities"][0]["capability_id"], "paint.open_workspace_image")
+        self.assertEqual(metadata["capabilities"][0]["risk_level"], "medium")
+        self.assertIsNone(self.lifecycle.get_workspace_plugin(self.workspace.id, self.plugin_id))
+
+    def test_paint_adapter_reuses_confined_workspace_helper_and_preserves_original(self):
+        from unittest.mock import patch
+        from sovereign_core.builtin_plugins import PaintOpenWorkspaceImageAdapter
+        from sovereign_core.plugin_runtime import PluginExecutionContext
+        context = PluginExecutionContext(
+            workspace_id=self.workspace.id, plugin_id=self.plugin_id,
+            capability_id="paint.open_workspace_image", actor="test",
+            request_id="test", version="1", execution_target="local",
+            risk_level="medium", contract={},
+        )
+        expected = {"file_name": "source.bmp", "path": "paint/source.bmp",
+                    "opened": True, "process_id": 123}
+        with patch("sovereign_core.api.open_latest_paint_image", return_value=expected) as opener:
+            result = PaintOpenWorkspaceImageAdapter(self.db_path).execute(
+                context, {"path": "paint/source.bmp"})
+        self.assertEqual(result["status"], "opened")
+        self.assertEqual(result["application"], "Microsoft Paint")
+        self.assertTrue(result["original_preserved"])
+        self.assertEqual(result["path"], "paint/source.bmp")
+        opener.assert_called_once()
+        self.assertEqual(opener.call_args.kwargs,
+                         {"launch": True, "relative_path": "paint/source.bmp"})
+        with self.assertRaises(ValueError):
+            PaintOpenWorkspaceImageAdapter(self.db_path).execute(
+                context, {"path": "../outside.bmp"})
+
+    def test_paint_open_requires_workspace_grant_and_durable_approval(self):
+        from sovereign_core.plugin_runtime import PluginApprovalRequired, PluginExecutionDenied
+        with self.assertRaises(PluginExecutionDenied):
+            self.runtime.invoke(self.workspace.id, self.plugin_id,
+                                "paint.open_workspace_image", {"path": "paint/source.bmp"})
+        self.lifecycle.install(self.workspace.id, self.plugin_id)
+        self.lifecycle.set_permission(self.workspace.id, self.plugin_id,
+                                      "paint.open_workspace_image", True,
+                                      note="Workspace owner approved Paint integration")
+        self.lifecycle.set_enabled(self.workspace.id, self.plugin_id, True)
+        with self.assertRaises(PluginApprovalRequired) as raised:
+            self.runtime.invoke(self.workspace.id, self.plugin_id,
+                                "paint.open_workspace_image", {"path": "paint/source.bmp"})
+        self.assertTrue(raised.exception.approval_id)
