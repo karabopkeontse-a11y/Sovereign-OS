@@ -284,11 +284,12 @@ class SovereignAPITests(unittest.TestCase):
         self._extra_clients = []
         self.client = TestClient(create_app(Path(self.temp.name)/"api.sqlite3",
                                              router=FakeRouter(), token="test-secret"))
+        self.client.__enter__()
         self.headers = {"Authorization":"Bearer test-secret"}
     def tearDown(self):
         for client in self._extra_clients:
             client.close()
-        self.client.close()
+        self.client.__exit__(None, None, None)
         self.temp.cleanup()
     def test_local_tool_inventory_is_authenticated_and_inventory_only(self):
         denied = self.client.get("/api/v1/local-tools")

@@ -340,28 +340,7 @@ async function loadLocalTools(){
    const path=document.createElement("small");path.className="muted";path.textContent=item.path||"Path unavailable";
    const caps=document.createElement("p");caps.textContent=(item.capabilities||[]).length?"Candidate capabilities: "+item.capabilities.join(", "):"No capabilities assigned.";
    const footer=document.createElement("small");footer.className="muted";footer.textContent="Not connected · Review and trusted adapter required";
-   card.append(heading,status,category,path,caps,footer);
-   if(item.trust_state==="unknown_unverified"){
-    const requestButton=document.createElement("button");
-    requestButton.type="button";
-    requestButton.className="secondary-button";
-    requestButton.textContent="Request integration";
-    requestButton.addEventListener("click",async()=>{
-     const workflow=window.prompt("Describe what SovereignOS should be able to do with "+(item.name||"this application")+". No access or execution is granted by this request:");
-     if(!workflow||workflow.trim().length<10){if(workflow!==null)notice("Please describe the requested workflow in at least 10 characters.","warning");return;}
-     requestButton.disabled=true;
-     try{
-      const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/local-tool-requests",{
-       method:"POST",body:JSON.stringify({candidate_id:item.id,requested_workflow:workflow.trim()})
-      });
-      footer.textContent="Integration request saved · pending trusted adapter review · no permissions granted";
-      requestButton.textContent="Request submitted";
-      notice("Integration request saved for this workspace. The application remains disabled.");
-     }catch(error){notice("Could not save integration request: "+error.message,"error");requestButton.disabled=false;}
-    });
-    card.append(requestButton);
-   }
-   host.append(card);
+   card.append(heading,status,category,path,caps,footer);host.append(card);
   });
  }catch(error){summary.textContent="Local tool inventory unavailable: "+error.message;const note=document.createElement("p");note.className="muted";note.textContent="Reconnect the local engine and try again.";host.append(note);}
 }
