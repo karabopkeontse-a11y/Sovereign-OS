@@ -214,11 +214,6 @@ class ModelRouter:
                     content=assembled,
                     response_metadata=getattr(latest, "response_metadata", {}) or {},
                 )
-            except TypeError:
-                return SimpleNamespace(
-                    content=assembled,
-                    response_metadata=getattr(latest, "response_metadata", {}) or {},
-                )
         return response
 
     def __init__(self, max_tokens: int = 4096, temperature: float = 0.7,
