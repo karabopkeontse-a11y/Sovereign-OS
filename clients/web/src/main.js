@@ -395,10 +395,17 @@ async function loadMailboxConnections(){
    host.append(card);
   });
   if(!connections.length){const p=document.createElement("p");p.className="muted";p.textContent="No mailbox providers are available.";host.append(p);}
-  if(enable)enable.disabled=!connected;
+  if(enable){
+   enable.disabled=!connected;
+   const granted=result.agent_access_enabled===true;
+   enable.dataset.enabled=granted?"true":"false";
+   enable.textContent=granted?"Pause agent access":"Enable read-only access";
+   enable.classList.toggle("danger",granted);
+   enable.classList.toggle("primary",!granted);
+  }
  }catch(error){
   const p=document.createElement("p");p.className="muted";p.textContent="Mailbox connection status unavailable: "+error.message;host.append(p);
-  if(enable)enable.disabled=true;
+  if(enable){enable.disabled=true;enable.dataset.enabled="false";enable.textContent="Access status unavailable";}
  }
 }
 async function connectMailboxProvider(provider,buttonId){
@@ -423,6 +430,21 @@ async function enableMailboxAgentAccess(){
  try{
   await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/mailbox/enable-agent-access",{method:"POST",body:JSON.stringify({confirmed:true})});
   notice("Read-only inbox access is enabled for this workspace. The permission changes are recorded in the audit trail.");
+  await loadMailboxConnections();await loadSecurityOverview();
+ }catch(error){notice(error.message,"error");}
+ finally{setBusy(button,false);}
+}
+async function disableMailboxAgentAccess(){
+ const approved=await inAppConfirm({
+  title:"Pause inbox access for workspace agents?",
+  message:"This immediately revokes both inbox capabilities for "+(workspaces.find(w=>w.id===active)?.name||"this workspace")+" agents will no longer be able to search or read messages. Your provider account remains connected in the operating-system credential vault, so you can re-enable access later.",
+  confirmLabel:"Pause agent access"
+ });
+ if(!approved)return;
+ const button=el("enable-mailbox-agent-access");setBusy(button,true,"Revoking workspace grants…");
+ try{
+  await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/mailbox/disable-agent-access",{method:"POST",body:JSON.stringify({confirmed:true})});
+  notice("Inbox access paused. Credentials remain connected; agent capabilities are disabled and audited.");
   await loadMailboxConnections();await loadSecurityOverview();
  }catch(error){notice(error.message,"error");}
  finally{setBusy(button,false);}
@@ -483,7 +505,7 @@ async function loadSecurityOverview(){
 el("connect-gmail")?.addEventListener("click",()=>connectMailboxProvider("gmail","connect-gmail"));
 el("connect-microsoft")?.addEventListener("click",()=>connectMailboxProvider("microsoft","connect-microsoft"));
 el("refresh-mailbox-connections")?.addEventListener("click",()=>{loadMailboxConnections();loadSecurityOverview();});
-el("enable-mailbox-agent-access")?.addEventListener("click",enableMailboxAgentAccess);
+el("enable-mailbox-agent-access")?.addEventListener("click",()=>el("enable-mailbox-agent-access")?.dataset.enabled==="true"?disableMailboxAgentAccess():enableMailboxAgentAccess());
 async function loadTrustedLocalAdapters(){
  const host=el("trusted-local-adapters");if(!host||!active)return;
  host.replaceChildren();

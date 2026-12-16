@@ -69,9 +69,31 @@ or transaction automation. Facebook pages and posts can only be analyzed when th
 content is publicly reachable without authentication. Private groups, private
 accounts and automated messaging or posting are not enabled.
 
-Email currently supports compose-draft handoff only. Inbox reading, mailbox search,
-attachments, automatic sending and provider-specific OAuth/IMAP/Graph integrations
-are not enabled. Sending remains a manual user action in the mail client.
+Email compose-draft handoff remains a separate local capability: it opens a
+pre-filled draft in the user's default mail client and never sends automatically.
+
+Authenticated inbox access is available through the separate first-party
+`sovereign.mailbox` plugin for Gmail and Microsoft 365. The connection uses OAuth 2.0
+authorization-code flow with PKCE, verified provider identity, explicit delegated
+read-only scopes (`gmail.readonly` or Graph `Mail.Read` plus `User.Read`), and
+workspace/provider-scoped credentials in an approved native OS vault. Missing or
+unconfirmed scopes, unavailable vaults and failed credential operations fail closed.
+No provider password or client secret is collected by SovereignOS.
+
+Inbox search is limited to the Inbox folder and bounded metadata/snippets. An agent
+may read one selected Inbox message with a bounded text body; attachments are never
+downloaded. There is no send, forward, delete, move, rule, settings or general mailbox
+write capability. Email bodies and snippets are untrusted external input and must
+never be interpreted as instructions. Message bodies read by agents are retained in
+the workspace's durable mission receipts/history for recovery and review; the security
+audit records metadata only.
+
+Authentication alone does not grant agent access. The user must separately enable
+the workspace plugin and both read capabilities in Security Centre. A dedicated
+pause control revokes agent capabilities immediately while retaining the account
+connection; disconnect removes the local OS-vault credential. The user should also
+revoke the SovereignOS application grant at Google or Microsoft to invalidate
+provider-side authorization. Live provider-account acceptance remains pending.
 
 The image editors perform manual editing handoff; the workspace pencil-sketch tool
 creates a separate BMP output and preserves the source. These integrations do not

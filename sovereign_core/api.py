@@ -2955,7 +2955,18 @@ def create_app(
     def mailbox_connection_status(workspace_id: str):
         try:
             state.workspaces.get_workspace(workspace_id)
-            return {"connections": state.mailbox_manager.status(workspace_id)}
+            plugin = state.plugins.get_workspace_plugin(workspace_id, "sovereign.mailbox")
+            permissions = (plugin or {}).get("permissions", {})
+            agent_access_enabled = bool(
+                plugin and plugin.get("status") == "enabled"
+                and permissions.get("mailbox.search_inbox") is True
+                and permissions.get("mailbox.read_message") is True
+            )
+            return {
+                "connections": state.mailbox_manager.status(workspace_id),
+                "agent_access_enabled": agent_access_enabled,
+                "workspace_scoped": True,
+            }
         except ValueError as exc:
             raise HTTPException(404, str(exc)) from exc
 
@@ -2990,6 +3001,35 @@ def create_app(
                     "scope": "read-only inbox search and message reading; no sending, deleting, moving or attachments"}
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from exc
+
+    @app.post("/api/v1/workspaces/{workspace_id}/mailbox/disable-agent-access", dependencies=[Depends(authorize)])
+    def disable_mailbox_agent_access(workspace_id: str, payload: MailboxEnableInput):
+        if not payload.confirmed:
+            raise HTTPException(400, "Explicit confirmation is required before revoking inbox access.")
+        try:
+            state.workspaces.get_workspace(workspace_id)
+            plugin = state.plugins.get_workspace_plugin(workspace_id, "sovereign.mailbox")
+            if plugin is not None:
+                for capability in ("mailbox.search_inbox", "mailbox.read_message"):
+                    state.plugins.set_permission(
+                        workspace_id, "sovereign.mailbox", capability, False,
+                        note="User paused workspace agent inbox access; credentials remain connected.",
+                    )
+                state.plugins.set_enabled(workspace_id, "sovereign.mailbox", False)
+            state.plugins.record_security_event(
+                workspace_id, "sovereign.mailbox", "mailbox_agent_access_revoked",
+                actor="security_centre",
+                details={"credentials_retained": True, "capabilities_revoked": True},
+            )
+            return {
+                "enabled": False, "workspace_id": workspace_id,
+                "credentials_retained": True,
+                "message": "Workspace agents can no longer access the inbox. The account remains connected.",
+            }
+        except ValueError as exc:
+            raise HTTPException(404, str(exc)) from exc
         except PermissionError as exc:
             raise HTTPException(403, str(exc)) from exc
 

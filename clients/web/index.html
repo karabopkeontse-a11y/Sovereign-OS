@@ -102,6 +102,13 @@
  <article class="security-metric"><span class="security-kicker">AUDIT CONTENT</span><strong>METADATA ONLY</strong><small>Security events record identity and permission metadata, never tokens or email bodies.</small></article>
  <article class="security-metric"><span class="security-kicker">ACTIVE SCOPE</span><strong id="security-active-workspace">WORKSPACE</strong><small>Permissions and connected identities remain workspace-local.</small></article>
 </div>
+<div class="security-domain-grid" aria-label="Security architecture and trust boundaries">
+ <article class="security-domain-card"><small>01 / IDENTITY &amp; CREDENTIALS</small><strong>Native vault custody</strong><p>OAuth 2.0 authorization code with PKCE. Mailbox tokens stay in the operating-system credential vault.</p><span>OS-BOUND · NO PLAINTEXT FALLBACK</span></article>
+ <article class="security-domain-card"><small>02 / AUTHORIZATION</small><strong>Workspace least privilege</strong><p>Explicit capability grants, deny-by-default installation and permission checks again at dispatch.</p><span>SCOPED · REVOCABLE</span></article>
+ <article class="security-domain-card"><small>03 / EXECUTION INTEGRITY</small><strong>Trusted adapter boundary</strong><p>Plugin metadata cannot execute code. Only registered adapters run; elevated actions use durable approval.</p><span>ALLOWLIST · HUMAN CONTROL</span></article>
+ <article class="security-domain-card"><small>04 / DATA &amp; TELEMETRY</small><strong>Untrusted input isolation</strong><p>External messages remain untrusted evidence. Security events retain metadata, not credentials or message bodies.</p><span>REDACTED · WORKSPACE-LOCAL</span></article>
+</div>
+<div class="security-trust-path"><span>TRUST BOUNDARY</span><b>USER CONSENT</b><i>→</i><b>WORKSPACE GRANT</b><i>→</i><b>RUNTIME POLICY</b><i>→</i><b>TRUSTED ADAPTER</b><i>→</i><b>EXTERNAL SERVICE</b></div>
 <article class="panel mailbox-security-panel">
  <div class="security-panel-head"><div><span class="security-kicker">IDENTITY INTEGRATION / MAIL</span><h3>Authenticated inbox access</h3><p>Connect an account using provider sign-in. OAuth tokens stay in the operating-system credential vault, never in plugin settings or agent prompts.</p></div><span class="security-chip">OAUTH 2.0 · PKCE</span></div>
  <div id="mailbox-connection-list" class="mailbox-connections"><p class="muted">Checking secure credential storage…</p></div>

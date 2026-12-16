@@ -253,6 +253,32 @@ class MailboxAPITests(unittest.TestCase):
                 self.assertEqual(installed["status"], "enabled")
                 self.assertTrue(installed["permissions"]["mailbox.search_inbox"])
                 self.assertTrue(installed["permissions"]["mailbox.read_message"])
+                enabled_status = client.get(
+                    f"/api/v1/workspaces/{workspace.id}/mailbox/status", headers=headers
+                )
+                self.assertTrue(enabled_status.json()["agent_access_enabled"])
+
+                paused = client.post(
+                    f"/api/v1/workspaces/{workspace.id}/mailbox/disable-agent-access",
+                    headers=headers, json={"confirmed": True},
+                )
+                self.assertEqual(paused.status_code, 200)
+                self.assertTrue(paused.json()["credentials_retained"])
+                paused_status = client.get(
+                    f"/api/v1/workspaces/{workspace.id}/mailbox/status", headers=headers
+                )
+                self.assertFalse(paused_status.json()["agent_access_enabled"])
+                self.assertTrue(paused_status.json()["connections"][0]["connected"])
+                installed = state.plugins.get_workspace_plugin(workspace.id, MAILBOX_PLUGIN_ID)
+                self.assertEqual(installed["status"], "disabled")
+                self.assertFalse(installed["permissions"]["mailbox.search_inbox"])
+                self.assertFalse(installed["permissions"]["mailbox.read_message"])
+
+                enabled_again = client.post(
+                    f"/api/v1/workspaces/{workspace.id}/mailbox/enable-agent-access",
+                    headers=headers, json={"confirmed": True},
+                )
+                self.assertEqual(enabled_again.status_code, 200)
 
                 overview = client.get(
                     f"/api/v1/workspaces/{workspace.id}/security/overview", headers=headers
