@@ -41,6 +41,8 @@ def _write_odt(target: Path, markdown: str) -> dict:
         '<manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/>'
         "</manifest:manifest>"
     )
+    if target.is_symlink():
+        raise ValueError("A symbolic link cannot be used as a mission document.")
     temporary = target.with_name("." + target.name + ".tmp")
     try:
         with zipfile.ZipFile(temporary, "x") as archive:
@@ -53,17 +55,21 @@ def _write_odt(target: Path, markdown: str) -> dict:
         with zipfile.ZipFile(temporary, "r") as archive:
             if archive.testzip() is not None or "content.xml" not in archive.namelist():
                 raise OSError("The generated ODT failed archive verification.")
+        expected = hashlib.sha256(temporary.read_bytes()).hexdigest()
         try:
             os.link(temporary, target)
         except FileExistsError:
-            pass
+            if target.is_symlink() or not target.is_file() or hashlib.sha256(target.read_bytes()).hexdigest() != expected:
+                raise FileExistsError("A different document already exists at this mission's ODT path.")
     finally:
         temporary.unlink(missing_ok=True)
     data = target.read_bytes()
+    if hashlib.sha256(data).hexdigest() != expected:
+        raise OSError("The saved ODT failed read-back verification.")
     with zipfile.ZipFile(target, "r") as archive:
         if archive.testzip() is not None:
-            raise OSError("The saved ODT failed read-back verification.")
-    return {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+            raise OSError("The saved ODT failed archive verification.")
+    return {"bytes": len(data), "sha256": expected}
 
 
 def save_collaboration_deliverable(
