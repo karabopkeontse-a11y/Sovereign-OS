@@ -1371,6 +1371,61 @@ def create_app(
         except Exception as exc:
             raise HTTPException(503, "LibreOffice could not open the workspace document: " + type(exc).__name__)
 
+    @app.post("/api/v1/workspaces/{workspace_id}/desktop/libreoffice/export",
+              dependencies=[Depends(authorize)])
+    def libreoffice_export_workspace_file(workspace_id: str, payload: dict):
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+            if not isinstance(payload, dict) or set(payload) != {"path"}:
+                raise HTTPException(422, "A workspace-relative text path is required.")
+            return export_workspace_text_to_odt(
+                workspace_root(state.db_path, workspace.id), payload["path"]
+            )
+        except HTTPException:
+            raise
+        except FileNotFoundError as exc:
+            raise HTTPException(404, str(exc))
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
+        except Exception as exc:
+            raise HTTPException(500, "ODT export failed: " + type(exc).__name__)
+
+    @app.post("/api/v1/workspaces/{workspace_id}/desktop/paint/open",
+              dependencies=[Depends(authorize)])
+    def paint_open_selected_workspace_file(workspace_id: str, payload: dict):
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+            if not isinstance(payload, dict) or set(payload) != {"path"}:
+                raise HTTPException(422, "A workspace-relative BMP path is required.")
+            return open_workspace_paint_image(
+                workspace_root(state.db_path, workspace.id), payload["path"]
+            )
+        except HTTPException:
+            raise
+        except FileNotFoundError as exc:
+            raise HTTPException(404, str(exc))
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
+        except RuntimeError as exc:
+            raise HTTPException(503, str(exc))
+
+    @app.post("/api/v1/workspaces/{workspace_id}/desktop/files/open-folder",
+              dependencies=[Depends(authorize)])
+    def open_workspace_folder(workspace_id: str):
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+            root = workspace_root(state.db_path, workspace.id)
+            if os.name != "nt" or not hasattr(os, "startfile"):
+                raise HTTPException(503, "Opening the workspace folder requires the Windows desktop runtime.")
+            os.startfile(str(root))
+            return {"opened": True, "path": str(root), "scope": "active workspace only"}
+        except HTTPException:
+            raise
+        except ValueError as exc:
+            raise HTTPException(404, str(exc))
+        except OSError as exc:
+            raise HTTPException(503, "Windows Explorer could not open the workspace folder: " + type(exc).__name__)
+
     @app.post("/api/v1/workspaces/{workspace_id}/desktop/paint/test", dependencies=[Depends(authorize)])
     def paint_test(workspace_id: str):
         try:
@@ -1426,6 +1481,7 @@ def create_app(
                 "files": result["files"],
                 "count": result["count"],
                 "root_label": "Workspace-owned files",
+                "root_path": str(workspace_root(state.db_path, workspace.id)),
             }
         except (OSError, ValueError) as exc:
             raise HTTPException(400, "Workspace files could not be listed: " + str(exc))
