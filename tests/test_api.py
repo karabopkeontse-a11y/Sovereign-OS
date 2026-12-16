@@ -289,8 +289,8 @@ class SovereignAPITests(unittest.TestCase):
 
         drawing = {
             "filename": "selected-canvas.bmp",
-            "width": 160,
-            "height": 120,
+            "width": 320,
+            "height": 240,
             "background": "#10243A",
             "shapes": [{"type": "circle", "cx": 80, "cy": 60, "radius": 25, "fill": "#F2C078"}],
         }
