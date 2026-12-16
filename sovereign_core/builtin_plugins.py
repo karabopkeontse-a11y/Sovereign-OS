@@ -6,6 +6,7 @@ Python modules or imports third-party packages.
 from __future__ import annotations
 
 from pathlib import Path
+from uuid import uuid4
 
 from .agent_tools import execute_workspace_tool, validate_tool_input, workspace_root
 from .plugin_lifecycle import PluginLifecycleStore
@@ -268,11 +269,31 @@ class PaintOpenWorkspaceImageAdapter(PluginAdapter):
         context.check_cancelled()
         from .api import open_latest_paint_image
         root = workspace_root(self.db_path, context.workspace_id)
-        result = open_latest_paint_image(root, launch=True, relative_path=relative_path)
+        source = open_latest_paint_image(
+            root, launch=False, relative_path=relative_path
+        )
+        source_path = root / source["path"]
+        if source_path.is_symlink() or not source_path.is_file():
+            raise ValueError("The selected workspace image changed during validation.")
+        image_bytes = source_path.read_bytes()
+        editable_name = (
+            source_path.stem + "-edit-" + uuid4().hex[:10] + ".bmp"
+        )
+        editable_path = source_path.parent / editable_name
+        # Exclusive creation prevents overwriting an existing file or following
+        # a pre-existing symlink. The validated source is never opened for write.
+        with editable_path.open("xb") as output:
+            output.write(image_bytes)
+        editable_relative = editable_path.relative_to(root).as_posix()
+        result = open_latest_paint_image(
+            root, launch=True, relative_path=editable_relative
+        )
         return {
             **result,
             "status": "opened",
             "application": "Microsoft Paint",
+            "source_path": source["path"],
+            "editable_copy_path": editable_relative,
             "original_preserved": True,
             "scope": "active workspace paint folder only",
         }
