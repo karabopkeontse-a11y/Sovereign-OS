@@ -289,3 +289,97 @@ class BuiltinPaintPluginTests(unittest.TestCase):
             self.runtime.invoke(self.workspace.id, self.plugin_id,
                                 "paint.open_workspace_image", {"path": "paint/source.bmp"})
         self.assertTrue(raised.exception.approval_id)
+
+
+
+class BuiltinDocumentsPluginTests(unittest.TestCase):
+    def setUp(self):
+        from sovereign_core.builtin_plugins import (
+            DOCUMENTS_PLUGIN_ID, register_builtin_documents_plugin,
+        )
+        self.temp = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.temp.name) / "documents.sqlite3"
+        self.workspaces = WorkspaceService(self.db_path)
+        self.workspaces.ensure_default_workspaces()
+        self.tasks = TaskStore(self.db_path)
+        self.lifecycle = PluginLifecycleStore(self.db_path)
+        self.runtime = PluginRuntime(self.lifecycle, approval_store=self.tasks)
+        self.workspace = next(item for item in self.workspaces.list_workspaces()
+                              if item.name == "Nikolai Creative Studio")
+        self.plugin_id = DOCUMENTS_PLUGIN_ID
+        self.assertTrue(register_builtin_documents_plugin(
+            self.lifecycle, self.runtime, self.db_path
+        ))
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_documents_plugin_is_first_party_medium_risk_and_not_auto_installed(self):
+        metadata = self.lifecycle.get_registry_plugin(self.plugin_id)
+        self.assertEqual(metadata["source_type"], "builtin")
+        self.assertEqual(
+            metadata["capabilities"][0]["capability_id"],
+            "documents.open_workspace_odt",
+        )
+        self.assertEqual(metadata["capabilities"][0]["risk_level"], "medium")
+        self.assertIsNone(self.lifecycle.get_workspace_plugin(
+            self.workspace.id, self.plugin_id
+        ))
+
+    def test_document_adapter_uses_workspace_confined_integrity_checked_helper(self):
+        from unittest.mock import patch
+        from sovereign_core.builtin_plugins import OpenWorkspaceOdtAdapter
+        from sovereign_core.plugin_runtime import PluginExecutionContext
+        context = PluginExecutionContext(
+            workspace_id=self.workspace.id, plugin_id=self.plugin_id,
+            capability_id="documents.open_workspace_odt", actor="test",
+            request_id="test", version="1", execution_target="local",
+            risk_level="medium", contract={},
+        )
+        expected = {"opened": True, "file_name": "brief.odt",
+                    "path": "agent_workspace/brief.odt", "process_id": 123}
+        with patch("sovereign_core.api.open_workspace_document",
+                   return_value=expected) as opener:
+            result = OpenWorkspaceOdtAdapter(self.db_path).execute(
+                context, {"path": "agent_workspace/brief.odt"}
+            )
+        self.assertEqual(result["status"], "opened")
+        self.assertEqual(result["application"], "LibreOffice Writer")
+        self.assertFalse(result["workspace_file_access_granted"])
+        opener.assert_called_once()
+        self.assertEqual(opener.call_args.args[1], "agent_workspace/brief.odt")
+        for payload in (
+            {"path": "../outside.odt"},
+            {"path": "agent_workspace/secret.docx"},
+            {"path": "agent_workspace/brief.odt", "extra": True},
+        ):
+            with self.subTest(payload=payload):
+                with patch("sovereign_core.api.open_workspace_document",
+                           side_effect=ValueError("invalid path")):
+                    with self.assertRaises(ValueError):
+                        OpenWorkspaceOdtAdapter(self.db_path).execute(
+                            context, payload
+                        )
+
+    def test_document_open_requires_workspace_grant_and_durable_approval(self):
+        from sovereign_core.plugin_runtime import PluginApprovalRequired
+        with self.assertRaisesRegex(ValueError, "not installed"):
+            self.runtime.invoke(
+                self.workspace.id, self.plugin_id,
+                "documents.open_workspace_odt",
+                {"path": "agent_workspace/brief.odt"},
+            )
+        self.lifecycle.install(self.workspace.id, self.plugin_id)
+        self.lifecycle.set_permission(
+            self.workspace.id, self.plugin_id,
+            "documents.open_workspace_odt", True,
+            note="Workspace owner approved single ODT opening",
+        )
+        self.lifecycle.set_enabled(self.workspace.id, self.plugin_id, True)
+        with self.assertRaises(PluginApprovalRequired) as raised:
+            self.runtime.invoke(
+                self.workspace.id, self.plugin_id,
+                "documents.open_workspace_odt",
+                {"path": "agent_workspace/brief.odt"},
+            )
+        self.assertTrue(raised.exception.approval_id)

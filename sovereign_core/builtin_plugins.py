@@ -364,3 +364,81 @@ def register_builtin_browser_plugin(
         return False
     runtime.register_builtin(BROWSER_PLUGIN_ID, capability_id, BrowserOpenUrlAdapter())
     return True
+
+
+DOCUMENTS_PLUGIN_ID = "sovereign.documents"
+DOCUMENTS_CAPABILITIES = [{
+    "capability_id": "documents.open_workspace_odt",
+    "version": "1",
+    "execution_target": "local",
+    "risk_level": "medium",
+    "contract": {
+        "input": "object",
+        "required": ["path"],
+        "description": "Open one integrity-checked ODT document inside the active workspace in LibreOffice. Does not grant the editor access to other workspace files.",
+        "human_approval_required": True,
+        "workspace_confined": True,
+    },
+}]
+
+
+class OpenWorkspaceOdtAdapter(PluginAdapter):
+    """Open one verified workspace-owned ODT in LibreOffice."""
+
+    execution_targets = frozenset({"local"})
+
+    def __init__(self, db_path: str | Path):
+        self.db_path = Path(db_path)
+
+    def execute(self, context: PluginExecutionContext, payload) -> dict:
+        if not isinstance(payload, dict) or set(payload) != {"path"}:
+            raise ValueError("documents.open_workspace_odt requires exactly one path field.")
+        relative_path = payload.get("path")
+        if not isinstance(relative_path, str) or not relative_path:
+            raise ValueError("Choose a workspace-relative ODT document path.")
+        context.check_cancelled()
+        from .api import open_workspace_document
+        root = workspace_root(self.db_path, context.workspace_id)
+        result = open_workspace_document(root, relative_path, launch=True)
+        return {
+            **result,
+            "status": "opened",
+            "application": "LibreOffice Writer",
+            "scope": "one integrity-checked ODT in the active workspace",
+            "workspace_file_access_granted": False,
+        }
+
+
+def register_builtin_documents_plugin(
+    lifecycle: PluginLifecycleStore,
+    runtime: PluginRuntime,
+    db_path: str | Path,
+) -> bool:
+    """Register the fixed ODT opener; every document launch requires approval."""
+    existing = lifecycle.get_registry_plugin(DOCUMENTS_PLUGIN_ID)
+    if existing is None:
+        existing = lifecycle.register(
+            plugin_id=DOCUMENTS_PLUGIN_ID,
+            name="Sovereign Documents",
+            version="1.0.0",
+            source_type="builtin",
+            capabilities=DOCUMENTS_CAPABILITIES,
+            manifest={"publisher": "SovereignOS", "trust": "first_party",
+                      "execution": "approved_single_odt_open"},
+        )
+    capability_id = "documents.open_workspace_odt"
+    actual = {item["capability_id"]: item for item in existing.get("capabilities", [])}
+    expected = DOCUMENTS_CAPABILITIES[0]
+    if (
+        existing.get("source_type") != "builtin"
+        or existing.get("version") != "1.0.0"
+        or set(actual) != {capability_id}
+        or actual[capability_id].get("execution_target") != "local"
+        or actual[capability_id].get("risk_level") != "medium"
+        or actual[capability_id].get("version") != expected["version"]
+    ):
+        return False
+    runtime.register_builtin(
+        DOCUMENTS_PLUGIN_ID, capability_id, OpenWorkspaceOdtAdapter(db_path)
+    )
+    return True
