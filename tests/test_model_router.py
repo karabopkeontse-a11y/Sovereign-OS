@@ -114,6 +114,21 @@ class SequenceStreamClient:
             yield item
 
 
+class StreamAndInvokeClient:
+    def __init__(self, stream_chunks, continuation):
+        self.stream_chunks = list(stream_chunks)
+        self.continuation = continuation
+        self.received_messages = []
+
+    def stream(self, messages):
+        for chunk in self.stream_chunks:
+            yield chunk
+
+    def invoke(self, messages):
+        self.received_messages.append(messages)
+        return self.continuation
+
+
 class ModelRouterTests(unittest.TestCase):
 
     def test_default_output_budget_allows_substantially_longer_answers(self):
@@ -149,6 +164,34 @@ class ModelRouterTests(unittest.TestCase):
         continuation = client.bound.received_messages[1]
         self.assertIn("The first section is complete.", continuation[-2].content)
         self.assertIn("Do not repeat", continuation[-1].content)
+
+    def test_stream_continues_when_provider_reports_output_length_limit(self):
+        from types import SimpleNamespace
+
+        client = StreamAndInvokeClient(
+            [SimpleNamespace(
+                content="First streamed section.",
+                response_metadata={"finish_reason": "length"},
+            )],
+            SimpleNamespace(
+                content=" Second streamed section.",
+                response_metadata={"finish_reason": "stop"},
+            ),
+        )
+        router = ModelRouter(environ={})
+        router.candidates = [
+            ModelCandidate(ModelInfo("Provider A", "model-a", "cloud"), client)
+        ]
+
+        chunks = list(router.stream([]))
+        text = "".join(
+            item if isinstance(item, str) else getattr(item, "content", "")
+            for item, _, _ in chunks
+        )
+
+        self.assertEqual(text, "First streamed section. Second streamed section.")
+        self.assertEqual(len(client.received_messages), 1)
+        self.assertIn("First streamed section.", client.received_messages[0][-2].content)
 
     def test_invoke_retries_transient_failure_with_injected_backoff(self):
         clock = FakeClock()
