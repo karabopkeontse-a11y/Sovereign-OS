@@ -174,6 +174,10 @@ class AgentPlanInput(BaseModel):
     goal: str = Field(min_length=10, max_length=4000)
     allow_cloud_processing: bool = False
 
+class WorkspaceFileCreateInput(BaseModel):
+    filename: str = Field(min_length=1, max_length=80)
+    content: str = Field(min_length=1, max_length=50000)
+
 
 class AgentDecisionInput(BaseModel):
     approved: bool
@@ -1144,6 +1148,60 @@ def create_app(
     def list_workspaces():
         return {"workspaces": [{"id": w.id, "name": w.name, "purpose": w.purpose}
                                 for w in state.workspaces.list_workspaces()]}
+
+    @app.get("/api/v1/workspaces/{workspace_id}/files",
+             dependencies=[Depends(authorize)])
+    def list_workspace_files(workspace_id: str):
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+            root = workspace_root(state.db_path, workspace.id)
+            result = execute_workspace_tool("workspace.list_files", {}, root)
+            return {"workspace_id": workspace.id, **result}
+        except ValueError as exc:
+            if "Workspace" in str(exc):
+                raise HTTPException(404, "Workspace not found")
+            raise HTTPException(400, str(exc))
+
+    @app.get("/api/v1/workspaces/{workspace_id}/files/read",
+             dependencies=[Depends(authorize)])
+    def read_workspace_file(workspace_id: str, path: str):
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+            root = workspace_root(state.db_path, workspace.id)
+            result = execute_workspace_tool("workspace.read_file", {"path": path}, root)
+            return {"workspace_id": workspace.id, **result}
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
+        except FileNotFoundError as exc:
+            raise HTTPException(404, str(exc))
+
+    @app.post("/api/v1/workspaces/{workspace_id}/files",
+              status_code=201, dependencies=[Depends(authorize)])
+    def create_workspace_file(workspace_id: str, payload: WorkspaceFileCreateInput):
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+            root = workspace_root(state.db_path, workspace.id)
+            result = execute_workspace_tool(
+                "workspace.create_note",
+                {"filename": payload.filename, "content": payload.content},
+                root,
+            )
+            passed, criterion, evidence = verify_workspace_tool(
+                "workspace.create_note",
+                {"filename": payload.filename, "content": payload.content},
+                result, root,
+            )
+            if not passed:
+                raise HTTPException(500, "The new workspace file failed read-back verification.")
+            return {"workspace_id": workspace.id, **result,
+                    "verified": True, "verification": criterion,
+                    "evidence": evidence}
+        except HTTPException:
+            raise
+        except FileExistsError as exc:
+            raise HTTPException(409, str(exc))
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
 
     @app.get("/api/v1/workspaces/{workspace_id}/agents",
              dependencies=[Depends(authorize)])
