@@ -113,7 +113,7 @@ class FakeRouter:
             str(getattr(message, "content", message))
             for message in messages
         )
-        self.invocations.append({"index": index, "prompt": prompt})
+        self.invocations.append({"index": index, "prompt": prompt, "candidate_indices": kwargs.get("candidate_indices")})
         response = SimpleNamespace(
             content=(
                 "" if self.empty_all or self.empty_at == self.calls or self.calls in self.empty_calls
@@ -197,6 +197,22 @@ class OrchestrationTests(unittest.TestCase):
         self.assertTrue(all(
             item["status"] == "completed"
             for item in result["assignments"]
+        ))
+
+    def test_collaboration_routes_only_through_selected_specialist_models(self):
+        self.router.candidates.append(SimpleNamespace(info=SimpleNamespace(
+            provider="local", model="third-specialist", runtime="local"
+        )))
+        result = run_collaboration(
+            self.store, self.router, self.workspace,
+            "Develop a practical project plan.",
+            specialist_ids=["specialist-0", "specialist-2"],
+        )
+        self.assertEqual(len(result["proposals"]), 2)
+        self.assertTrue(self.router.invocations)
+        self.assertTrue(all(
+            invocation["candidate_indices"] == [0, 2]
+            for invocation in self.router.invocations
         ))
 
     def test_unknown_specialist_is_rejected_before_creating_records(self):
