@@ -13,6 +13,7 @@ from sovereign_core.api import create_app
 from sovereign_core.mailbox_security import (
     MAILBOX_CAPABILITIES, MAILBOX_PLUGIN_ID, MailboxConnectionManager,
     MailboxSecurityError, MailboxTokenVault, register_builtin_mailbox_plugin,
+    _NoRedirect,
 )
 from sovereign_core.plugin_lifecycle import PluginLifecycleStore
 from sovereign_core.plugin_runtime import PluginRuntime
@@ -58,6 +59,11 @@ class MailboxSecurityTests(unittest.TestCase):
         self.keyring = FakeKeyring()
         self.vault = MailboxTokenVault(self.keyring)
         self.manager = MailboxConnectionManager(vault=self.vault)
+
+    def test_provider_http_redirects_are_rejected(self):
+        handler = _NoRedirect()
+        # A 302 to another host must be surfaced as an HTTP error, never followed.
+        self.assertIsNone(handler.redirect_request(None, None, 302, "Found", {}, "https://attacker.example/collect"))
 
     def test_only_native_os_vault_backends_are_accepted(self):
         insecure = FakeKeyring()
