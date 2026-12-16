@@ -10,7 +10,7 @@ remain unclassified with no capabilities. A detected path is not proof of publis
 identity or safety; integration requires a separate review and trusted adapter.
 
 ## Initial capability catalogue
-- Browsers: the first-party `sovereign.browser` plugin can open one user-approved HTTP/HTTPS URL in the system default browser. It is medium risk and requires the workspace grant plus a durable human approval for each launch. It cannot read page contents, click controls, submit forms or access browser credentials.\n- Microsoft Paint: the first-party `sovereign.paint` plugin can open one verified BMP from the active workspace's `paint/` folder. It reuses the existing path-confinement and BMP-integrity checks, requires a workspace grant and a durable approval per launch, and never overwrites the original image.
+- Browsers: the first-party `sovereign.browser` plugin can open one user-approved HTTP/HTTPS URL in the system default browser. It is medium risk and requires the workspace grant plus a durable human approval for each launch. It cannot read page contents, click controls, submit forms or access browser credentials.\n- Microsoft Paint: the first-party `sovereign.paint` plugin can open one verified BMP from the active workspace's `paint/` folder. It reuses the existing path-confinement and BMP-integrity checks, requires a workspace grant and a durable approval per launch, and opens a uniquely named editable copy so the source image remains intact.
 - Paint and image editors: open a workspace-owned image for manual editing.
 - Office applications: open a workspace-owned document for manual editing.
 - Communication applications: application presence only until a provider-specific,
