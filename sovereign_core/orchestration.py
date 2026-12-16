@@ -310,17 +310,49 @@ def resume_collaboration(
         )
         leader_system = (
             f"You are the SovereignOS Leader for the {workspace_name} workspace. "
-            "Compare proposals, peer reviews and direct responses. Identify "
-            "answered and unanswered criticisms, resolve disagreements only where "
-            "evidence permits, disclose unresolved issues, separate facts from "
-            "assumptions, identify unverified claims and required human approvals. "
-            "Never claim external actions were completed without evidence."
+            "Your job is to deliver the outcome the user requested, not merely a mission "
+            "briefing, plan or summary. Compare proposals, peer reviews and direct responses; "
+            "resolve disagreements only where evidence permits; disclose unresolved issues; "
+            "separate verified facts, estimates and assumptions; and identify missing evidence. "
+            "Make the final response a complete, useful, ready-to-use deliverable. "
+            "For a business idea or Hustle Pack BW mission, include: opportunity and problem, "
+            "target customer, customer evidence and validation gaps, value proposition, product "
+            "or service, operating model, pricing, explicit unit-economics assumptions, startup "
+            "cost categories, sales and distribution channels, competitor/substitute analysis, "
+            "risks and mitigations, a practical 30-day launch sequence, success measures, and "
+            "the next concrete actions. Adapt the sections to the actual request rather than "
+            "forcing a business template onto unrelated work. If important context is missing, "
+            "state the assumptions clearly and list the specific questions the user should answer "
+            "before money is committed or an irreversible action is taken. "
+            "Never invent research, customer interviews, market prices, revenue, completed actions "
+            "or external evidence. Never claim an external action was executed without a verified receipt."
         )
         set_assignment(leader_id, "in_progress")
         report, provider, model = checkpoint_reply(
             "leader_synthesis", leader_id, "leader", leader_system,
             context + "\n\nAgent discussion:\n" + team_record, 0,
         )
+
+        # A completed collaboration must leave a usable artifact in the same
+        # isolated workspace, not only a status record or transient chat panel.
+        from .deliverables import save_collaboration_deliverable
+        deliverable = save_collaboration_deliverable(
+            store.db_path, workspace_id, run_id, task[:120], report
+        )
+        saved_messages = store.list_agent_messages(workspace_id, discussion_id)
+        receipt_line = (
+            f"Mission deliverable saved and read-back verified: {deliverable['path']} "
+            f"({deliverable['bytes']} bytes)."
+        )
+        if not any(
+            item.get("speaker_type") == "leader"
+            and item.get("agent_id") == leader_id
+            and receipt_line in item.get("content", "")
+            for item in saved_messages
+        ):
+            store.append_agent_message(
+                workspace_id, discussion_id, "leader", receipt_line, leader_id
+            )
 
         for proposal in proposals:
             agent_id = proposal["agent_id"]
@@ -353,7 +385,7 @@ def resume_collaboration(
             "proposals": proposals, "peer_reviews": reviews,
             "agent_responses": responses,
             "assignments": store.list_agent_assignments(workspace_id, discussion_id),
-            "report": report, "status": "completed",
+            "report": report, "deliverable": deliverable, "status": "completed",
         }
     except Exception as exc:
         store.update_agent_collaboration_run(
