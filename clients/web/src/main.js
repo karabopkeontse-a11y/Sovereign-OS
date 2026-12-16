@@ -781,7 +781,7 @@ async function runSpecialistGroup(){
   notice(snapshot.run.deliverable
    ?"The Leader completed the mission and saved a deliverable inside this workspace."
    :"The Leader completed the mission. Its discussion and checkpoints are persisted in this workspace.");
-  loadCollaborationHistory();
+  loadCollaborationHistory();loadAgentCouncil();
  }catch(error){
   status.textContent="Mission submission or status check was interrupted: "+error.message+". The same idempotency key is retained so you can safely retry without creating a duplicate mission.";
   notice(error.message,"error");
