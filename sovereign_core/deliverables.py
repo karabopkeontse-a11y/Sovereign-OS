@@ -4,7 +4,9 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import zipfile
 from pathlib import Path
+from xml.sax.saxutils import escape as xml_escape
 
 from .agent_tools import workspace_root
 
@@ -12,6 +14,56 @@ from .agent_tools import workspace_root
 def _slug(value: str) -> str:
     value = re.sub(r"[^a-zA-Z0-9]+", "-", (value or "").strip().casefold())
     return value.strip("-")[:48] or "mission"
+
+
+def _write_odt(target: Path, markdown: str) -> dict:
+    paragraphs = []
+    for line in markdown.splitlines() or [""]:
+        if line.startswith("# "):
+            paragraphs.append('<text:h text:outline-level="1">' + xml_escape(line[2:].strip()) + "</text:h>")
+        elif line.startswith("## "):
+            paragraphs.append('<text:h text:outline-level="2">' + xml_escape(line[3:].strip()) + "</text:h>")
+        else:
+            paragraphs.append("<text:p>" + xml_escape(line) + "</text:p>")
+    document = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
+        'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:version="1.2">'
+        "<office:body><office:text>" + "".join(paragraphs) +
+        "</office:text></office:body></office:document-content>"
+    )
+    manifest = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" '
+        'manifest:version="1.2">'
+        '<manifest:file-entry manifest:full-path="/" '
+        'manifest:media-type="application/vnd.oasis.opendocument.text"/>'
+        '<manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/>'
+        "</manifest:manifest>"
+    )
+    temporary = target.with_name("." + target.name + ".tmp")
+    try:
+        with zipfile.ZipFile(temporary, "x") as archive:
+            archive.writestr(
+                "mimetype", "application/vnd.oasis.opendocument.text",
+                compress_type=zipfile.ZIP_STORED,
+            )
+            archive.writestr("content.xml", document, compress_type=zipfile.ZIP_DEFLATED)
+            archive.writestr("META-INF/manifest.xml", manifest, compress_type=zipfile.ZIP_DEFLATED)
+        with zipfile.ZipFile(temporary, "r") as archive:
+            if archive.testzip() is not None or "content.xml" not in archive.namelist():
+                raise OSError("The generated ODT failed archive verification.")
+        try:
+            os.link(temporary, target)
+        except FileExistsError:
+            pass
+    finally:
+        temporary.unlink(missing_ok=True)
+    data = target.read_bytes()
+    with zipfile.ZipFile(target, "r") as archive:
+        if archive.testzip() is not None:
+            raise OSError("The saved ODT failed read-back verification.")
+    return {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
 
 
 def save_collaboration_deliverable(
@@ -49,36 +101,38 @@ def save_collaboration_deliverable(
     data = body.encode("utf-8")
     digest = hashlib.sha256(data).hexdigest()
 
+    created = False
     if target.exists():
         if not target.is_file() or hashlib.sha256(target.read_bytes()).hexdigest() != digest:
             raise FileExistsError(
                 "A different file already exists at this mission's deliverable path; it was not overwritten."
             )
-        return {
-            "path": relative_path, "bytes": len(data), "sha256": digest,
-            "created": False, "reconciled": True,
-        }
-
-    temporary = target.with_name("." + target.name + ".tmp")
-    try:
-        with temporary.open("xb") as handle:
-            handle.write(data)
-            handle.flush()
-            os.fsync(handle.fileno())
+    else:
+        temporary = target.with_name("." + target.name + ".tmp")
         try:
-            os.link(temporary, target)
-        except FileExistsError:
-            if hashlib.sha256(target.read_bytes()).hexdigest() != digest:
-                raise
+            with temporary.open("xb") as handle:
+                handle.write(data)
+                handle.flush()
+                os.fsync(handle.fileno())
+            try:
+                os.link(temporary, target)
+                created = True
+            except FileExistsError:
+                if hashlib.sha256(target.read_bytes()).hexdigest() != digest:
+                    raise
         finally:
             temporary.unlink(missing_ok=True)
-    finally:
-        temporary.unlink(missing_ok=True)
 
     saved = target.read_bytes()
     if hashlib.sha256(saved).hexdigest() != digest:
         raise OSError("Deliverable read-back verification failed.")
+
+    document_target = target.with_suffix(".odt")
+    document_data = _write_odt(document_target, body)
+    document_path = document_target.relative_to(root).as_posix()
     return {
         "path": relative_path, "bytes": len(saved), "sha256": digest,
-        "created": True, "reconciled": False,
+        "created": created, "reconciled": not created,
+        "document_path": document_path, "document_bytes": document_data["bytes"],
+        "document_sha256": document_data["sha256"],
     }
