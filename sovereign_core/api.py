@@ -1757,7 +1757,7 @@ def create_app(
                         or run.get("specialist_ids", []) != (payload.specialist_ids or [])
                         or run.get("max_agents") != payload.max_agents
                         or (
-                            "SOVEREIGNOS_CLOUD_PROCESSING=approved" in run.get("memory_context", "")
+                            "SOVEREIGNOS_CLOUD_PROCESSING=approved" in (run.get("memory_context") or "")
                         ) != payload.allow_cloud_processing
                     ):
                         raise HTTPException(
@@ -1797,8 +1797,10 @@ def create_app(
                         f"specialist-{index}"
                         for index in (range(len(candidates)) if payload.allow_cloud_processing else local_indices)
                     ][:payload.max_agents]
-                    if len(selected_specialist_ids) < 2:
+                    if payload.max_agents < 2 or len(selected_specialist_ids) < 2:
                         raise HTTPException(422, "At least two configured specialists are required.")
+                    if len(selected_specialist_ids) > payload.max_agents:
+                        raise HTTPException(422, "max_agents cannot be lower than the selected specialist count.")
                     identities = tasks.list_agent_identities(workspace.id)
                     leader = next((
                         item for item in identities
