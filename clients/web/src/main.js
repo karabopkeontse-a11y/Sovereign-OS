@@ -364,6 +364,12 @@ async function previewWorkspaceFile(path){
  const title=document.createElement("h3");title.textContent=path.split("/").pop();
  const meta=document.createElement("small");meta.className="muted";meta.textContent=path;
  heading.append(title,meta);panel.append(heading);
+ if(path.toLowerCase().endsWith(".odt")){
+  const note=document.createElement("p");note.className="muted";note.textContent="LibreOffice Writer document · saved in this workspace.";
+  const open=document.createElement("button");open.type="button";open.className="primary";open.textContent="Open this document in LibreOffice";
+  open.onclick=async()=>{setBusy(open,true,"Opening Writer…");try{const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/desktop/libreoffice/open",{method:"POST",body:JSON.stringify({path})});notice("Opened "+result.file_name+" in LibreOffice.");}catch(error){notice(error.message,"error");}finally{setBusy(open,false);}};
+  panel.append(note,open);return;
+ }
  if(path.toLowerCase().endsWith(".bmp")){
   const note=document.createElement("p");note.className="muted";note.textContent="Paint illustration · saved in this workspace.";
   const open=document.createElement("button");open.type="button";open.className="primary";open.textContent="Open this illustration in Paint";
