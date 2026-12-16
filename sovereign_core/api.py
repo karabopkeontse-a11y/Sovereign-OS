@@ -507,6 +507,12 @@ def create_libreoffice_test_document(workspace_root: Path):
         archive.writestr("content.xml", content, compress_type=zipfile.ZIP_DEFLATED)
         archive.writestr("META-INF/manifest.xml", manifest, compress_type=zipfile.ZIP_DEFLATED)
 
+    if not launch:
+        return {
+            "opened": False, "file_name": target.name,
+            "path": relative.as_posix(),
+            "scope": "Active SovereignOS workspace only",
+        }
     candidates = [shutil.which("soffice"), shutil.which("libreoffice")]
     if os.name == "nt":
         for variable in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"):
@@ -531,7 +537,7 @@ def create_libreoffice_test_document(workspace_root: Path):
             "scope": "SovereignOS agent workspace only"}
 
 
-def open_workspace_document(workspace_root: Path, relative_path: str):
+def open_workspace_document(workspace_root: Path, relative_path: str, *, launch: bool = True):
     """Open one verified ODT document from the active workspace in LibreOffice."""
     root = Path(workspace_root).resolve()
     if (
