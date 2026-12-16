@@ -163,6 +163,27 @@ class FakeUpdatePlanningRouter(FakeRouter):
         return Reply(), Info(), 0
 
 
+class FakeDocumentPlanningRouter(FakeRouter):
+    def invoke(self, messages, **kwargs):
+        class Reply:
+            content = (
+                '{"title":"Create a business launch document",'
+                '"description":"Create a complete ODT launch document in the active workspace.",'
+                '"steps":[{"action":"Create the approved business launch document",'
+                '"tool_name":"workspace.create_document",'
+                '"arguments":{"filename":"business-launch-kit.odt",'
+                '"content":"Business launch kit\\nTarget customer: local households.\\nOffer: weekly delivery."},'
+                '"verification_criterion":"The ODT package is valid and saved in the active workspace documents folder."},'
+                '{"action":"Verify the created document and report its workspace path",'
+                '"verification_criterion":"The saved document is present and readable."}]}'
+            )
+        class Info:
+            provider = "Test"
+            model = "odt-planner"
+            runtime = "local"
+        return Reply(), Info(), 0
+
+
 class FakeToolPlanningRouter(FakeRouter):
     def invoke(self, messages, **kwargs):
         class Reply:
@@ -731,6 +752,50 @@ class SovereignAPITests(unittest.TestCase):
         self.assertIn("available", allowed.json())
         self.assertIn("ffmpeg_available", allowed.json())
 
+
+    def test_agent_can_create_an_approved_odt_document_for_libreoffice(self):
+        client = TestClient(create_app(
+            Path(self.temp.name) / "odt-tools.sqlite3",
+            router=FakeDocumentPlanningRouter(), token="test-secret",
+        ))
+        workspaces = client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
+        workspace = next(w for w in workspaces if w["name"] == "Hustle Pack BW")
+        created = client.post(
+            f"/api/v1/workspaces/{workspace['id']}/agent/plan",
+            headers=self.headers,
+            json={"goal": "Create a business launch kit as an editable LibreOffice document."},
+        )
+        self.assertEqual(created.status_code, 200, created.text)
+        task_id = created.json()["task"]["id"]
+        pending = client.get(
+            "/api/v1/approvals?workspace_id=" + workspace["id"],
+            headers=self.headers,
+        ).json()["approvals"]
+        self.assertEqual(len(pending), 1)
+        self.assertEqual(pending[0]["tool_name"], "workspace.create_document")
+        target = Path(self.temp.name) / "agent_workspace" / workspace["id"] / "documents" / "business-launch-kit.odt"
+        self.assertFalse(target.exists())
+
+        decision = client.post(
+            f"/api/v1/workspaces/{workspace['id']}/agent/tasks/{task_id}/steps/{pending[0]['step_id']}/decision",
+            headers=self.headers,
+            json={"approved": True, "note": "Approve this new workspace document."},
+        )
+        self.assertEqual(decision.status_code, 200, decision.text)
+        executed = client.post(
+            f"/api/v1/workspaces/{workspace['id']}/agent/tasks/{task_id}/execute-next",
+            headers=self.headers,
+            json={},
+        )
+        self.assertEqual(executed.status_code, 200, executed.text)
+        self.assertTrue(executed.json()["verified"])
+        self.assertTrue(target.is_file())
+        import zipfile
+        with zipfile.ZipFile(target) as archive:
+            self.assertEqual(
+                archive.read("mimetype"),
+                b"application/vnd.oasis.opendocument.text",
+            )
 
     def test_agent_tools_run_only_in_workspace_and_writes_require_approval(self):
         client = TestClient(create_app(Path(self.temp.name)/"tools.sqlite3",
