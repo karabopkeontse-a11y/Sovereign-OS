@@ -276,8 +276,8 @@ class MailboxConnectionManager:
             "redirect_uri": self.redirect_uri,
             "grant_type": "authorization_code",
         })
-        if not token.get("access_token"):
-            raise MailboxSecurityError("The provider did not issue an access token.")
+        if not token.get("access_token") or not token.get("refresh_token"):
+            raise MailboxSecurityError("The provider did not issue persistent offline mailbox access. Reconnect and grant offline access.")
         granted_scopes = set(str(token.get("scope", config["scope"])).split())
         required_scope = (
             "https://www.googleapis.com/auth/gmail.readonly"
@@ -289,12 +289,16 @@ class MailboxConnectionManager:
             profile = self._request_json(
                 config["profile"], headers={"Authorization": "Bearer " + token["access_token"]}
             )
+            if profile.get("verified_email") is not True:
+                raise MailboxSecurityError("The provider did not verify the Gmail account identity.")
             address = profile.get("email", "")
             account_name = profile.get("name", "")
         else:
             profile = self._request_json(
                 config["profile"], headers={"Authorization": "Bearer " + token["access_token"]}
             )
+            if not profile.get("id"):
+                raise MailboxSecurityError("The Microsoft account identity could not be verified.")
             address = profile.get("mail") or profile.get("userPrincipalName", "")
             account_name = profile.get("displayName", "")
         if not isinstance(address, str) or "@" not in address:

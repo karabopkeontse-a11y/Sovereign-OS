@@ -83,7 +83,7 @@ class MailboxSecurityTests(unittest.TestCase):
         with patch.dict(os.environ, {"SOVEREIGN_GMAIL_CLIENT_ID": "public-client-id"}), \
              patch.object(self.manager, "_request_json", side_effect=[
                  {"access_token": "access", "refresh_token": "refresh", "expires_in": 3600},
-                 {"email": "owner@example.com", "name": "Mailbox Owner"},
+                 {"email": "owner@example.com", "name": "Mailbox Owner", "verified_email": True},
              ]) as request:
             connected = self.manager.complete("authorization-code", query["state"][0])
         self.assertTrue(connected["connected"])
