@@ -513,11 +513,21 @@ async function loadSpecialists(){
   if(saved?.mission)notice("An unfinished collaboration was restored. Select Run Specialists to reconnect to its saved run without creating a duplicate.");
  }catch(error){list.textContent="Specialist roster unavailable: "+error.message;run.disabled=true;}
 }
-async function runSpecialistGroup(){
- const mission=el("group-mission").value.trim();
+async function runSpecialistGroup(missionOverride=null){
+ const mission=String(missionOverride||el("agent-goal").value||"").trim();
  const selected=[...el("specialist-list").querySelectorAll("input:checked")].map(x=>x.value);
  const button=el("run-group-chat"),output=el("group-chat-output");
  if(!mission||selected.length<2)return;
+ const workspaceName=workspaces.find(item=>item.id===active)?.name||"";
+ const businessMission=/business idea|start a business|business model|side hustle|hustle|small business|startup|microbusiness/i.test(mission)||workspaceName==="Hustle Pack BW";
+ const capitalSpecified=/\b(?:capital|budget|funding|investment|bootstrapped|no money|zero capital|low capital|P\s?\d|BWP\s?\d|\d+\s?(?:pula|rand|dollars?))\b/i.test(mission);
+ if(!missionOverride&&businessMission&&!capitalSpecified){
+  el("mission-intake-question").textContent="What starting capital should the team work within? A rough range is enough; if you are unsure, Sovereign can build a conservative low-capital option.";
+  el("mission-intake").classList.remove("hidden");
+  el("mission-intake-answer").focus();
+  return;
+ }
+ el("mission-intake").classList.add("hidden");
  setBusy(button,true,"Queueing mission...");
  output.replaceChildren();
  const status=document.createElement("p");
@@ -1572,7 +1582,17 @@ window.setInterval(()=>{const panel=el('view-agent');if(apiConnected&&active&&pa
  bindPreferences();if(window.speechSynthesis)window.speechSynthesis.onvoiceschanged=populateVoiceOptions;
 document.querySelectorAll("[data-prompt]").forEach(b=>b.onclick=()=>{const field=el("message");field.value=b.dataset.prompt;field.dispatchEvent(new Event("input",{bubbles:true}));field.focus();});
 el("model-activate").onclick=activateModel;el("agent-plan-button").onclick=createAgentPlan;
-el("run-group-chat").onclick=runSpecialistGroup;
+el("run-group-chat").onclick=()=>runSpecialistGroup();
+el("mission-intake-continue").onclick=()=>{
+ const answer=el("mission-intake-answer").value.trim();
+ if(!answer){notice("Add a short answer or choose conservative assumptions.","warning");return;}
+ const mission=el("agent-goal").value.trim()+"\n\nUser outcome clarification — starting capital: "+answer+". Treat this as a constraint, not a verified market fact.";
+ el("mission-intake").classList.add("hidden");runSpecialistGroup(mission);
+};
+el("mission-intake-assume").onclick=()=>{
+ const mission=el("agent-goal").value.trim()+"\n\nOutcome assumption: design a conservative, low-capital launch that avoids debt, clearly labels all cost and revenue estimates, and identifies validation steps before spending.";
+ el("mission-intake").classList.add("hidden");runSpecialistGroup(mission);
+};
 el("refresh-workspace-files").onclick=loadWorkspaceFiles;
 el("workspace-file-search").addEventListener("input",renderWorkspaceFileList);
 el("workspace-file-create-form").addEventListener("submit",createWorkspaceFile);
