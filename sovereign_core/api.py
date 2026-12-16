@@ -1535,7 +1535,7 @@ def create_app(
         workspace_id: str, run_id: str, background_tasks: BackgroundTasks
     ):
         try:
-            state.workspaces.get_workspace(workspace_id)
+            workspace = state.workspaces.get_workspace(workspace_id)
             tasks = state.workspaces.tasks
             run = tasks.get_agent_collaboration_run(workspace_id, run_id)
             if not run:
@@ -1558,6 +1558,21 @@ def create_app(
                 key: value for key, value in run.items()
                 if key != "memory_context"
             }
+            deliverable_path = (
+                Path(workspace_root(state.db_path, workspace.id))
+                / "deliverables" / ("mission-" + run_id + ".md")
+            )
+            if (
+                deliverable_path.is_file()
+                and not deliverable_path.is_symlink()
+                and deliverable_path.resolve().is_relative_to(
+                    workspace_root(state.db_path, workspace.id).resolve()
+                )
+            ):
+                public_run["deliverable"] = {
+                    "path": "deliverables/" + deliverable_path.name,
+                    "bytes": deliverable_path.stat().st_size,
+                }
             return {"run": public_run, "checkpoints": checkpoints}
         except HTTPException:
             raise
