@@ -327,6 +327,7 @@ let workspaceFilesCache=[];
 async function loadWorkspaceFiles(){
  const list=el("workspace-file-list"),count=el("workspace-file-count"),preview=el("workspace-file-preview");
  if(!list||!active)return;
+ if(preview){delete preview.dataset.path;preview.replaceChildren();const note=document.createElement("p");note.className="muted";note.textContent="Select a file to preview it.";preview.append(note);}
  list.replaceChildren();
  try{
   const data=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/files");
