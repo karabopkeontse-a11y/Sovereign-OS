@@ -665,6 +665,7 @@ class ModelRouter:
                     if not callable(stream_method):
                         raise TypeError(f"{candidate.info.label} does not support streaming.")
                     continuation_count = 0
+                    output_limit_exhausted = False
                     while True:
                         candidate_start_length = len(assembled_text)
                         finish_reason = ""
@@ -699,10 +700,12 @@ class ModelRouter:
                             break
                         if (continuation_count >= self.max_output_continuations
                                 or self._clock() >= deadline):
-                            raise ModelRoutingError(
-                                "The model repeatedly reached its output limit. The partial response "
-                                "remains visible; increase the output budget or ask for a smaller section."
+                            failures.append(
+                                f"{candidate.info.label}: output remained incomplete after "
+                                f"{continuation_count} continuation attempts"
                             )
+                            output_limit_exhausted = True
+                            break
                         from langchain_core.messages import AIMessage, HumanMessage
                         continuation_count += 1
                         request_messages = list(messages) + [
@@ -713,7 +716,7 @@ class ModelRouter:
                                 "the remaining requested sections and preserve the original format."
                             )),
                         ]
-                    if len(assembled_text) == candidate_start_length:
+                    if output_limit_exhausted or len(assembled_text) == candidate_start_length:
                         break
                     provider = candidate.info.provider.casefold()
                     self._provider_successes[provider] = self._provider_successes.get(provider, 0) + 1
@@ -804,18 +807,29 @@ class ModelRouter:
                         model = model.bind(max_tokens=int(max_tokens))
                     result = model.invoke(messages)
                     if tools is None and (max_tokens is None or int(max_tokens) >= 1024):
+                        from langchain_core.messages import AIMessage, HumanMessage
+                        base_messages = list(messages)
+                        assembled = self._message_text(result)
                         continuation_count = 0
+                        output_limit_exhausted = False
                         while self._was_output_limited(result):
                             if continuation_count >= self.max_output_continuations:
-                                raise ModelRoutingError(
-                                    "The model repeatedly reached its output limit. The response "
-                                    "is incomplete; increase the output budget or request a smaller section."
+                                failures.append(
+                                    f"{candidate.info.label}: output remained incomplete after "
+                                    f"{continuation_count} continuation attempts"
                                 )
-                            from langchain_core.messages import AIMessage, HumanMessage
-                            assembled = self._message_text(result)
+                                messages = base_messages + [
+                                    AIMessage(content=assembled),
+                                    HumanMessage(content=(
+                                        "Continue the unfinished response from its exact endpoint. "
+                                        "Do not repeat or summarize text already present."
+                                    )),
+                                ]
+                                output_limit_exhausted = True
+                                break
                             if not assembled:
                                 break
-                            messages = list(messages) + [
+                            continuation_messages = base_messages + [
                                 AIMessage(content=assembled),
                                 HumanMessage(content=(
                                     "Continue the unfinished response from its exact endpoint. "
@@ -824,7 +838,15 @@ class ModelRouter:
                                 )),
                             ]
                             continuation_count += 1
-                            result = model.invoke(messages)
+                            result = model.invoke(continuation_messages)
+                            assembled += self._message_text(result)
+                        if output_limit_exhausted:
+                            break
+                        if continuation_count:
+                            result = AIMessage(
+                                content=assembled,
+                                response_metadata=getattr(result, "response_metadata", {}) or {},
+                            )
                     provider = candidate.info.provider.casefold()
                     self._provider_successes[provider] = self._provider_successes.get(provider, 0) + 1
                     candidate_key = self._cooldown_key(candidate)
