@@ -161,7 +161,7 @@ def resume_collaboration(
     leader = identity_for(
         "leader", "Sovereign Lead",
         "Coordinate agents, resolve disagreements and verify the final report.",
-        candidates[0].info,
+        roster[0][1].info,
     )
     leader_id = _get(leader, "id")
     specialists = [
@@ -170,6 +170,7 @@ def resume_collaboration(
         ))
         for spec, candidate in roster
     ]
+    selected_candidate_indices = [spec["index"] for spec, _ in specialists]
     assignments = {
         item["agent_id"]: item
         for item in store.list_agent_assignments(workspace_id, discussion_id)
@@ -229,20 +230,25 @@ def resume_collaboration(
             response, info, selected_index = router.invoke(
                 [SystemMessage(content=system), HumanMessage(content=prompt)],
                 start_index=start_index,
+                candidate_indices=selected_candidate_indices,
             )
             reply = _content(response).strip()
             if len(reply) < MIN_COLLABORATION_REPLY_CHARS:
                 # A provider can return an empty or fragmentary body while
                 # reporting success. Do not let a token-limited reply complete
                 # a mission stage; try the remaining configured candidates.
-                candidates = getattr(router, "candidates", [])
                 fallback_failures = []
-                if candidates:
-                    origin_index = int(selected_index)
-                    # Try every remaining configured candidate once, in router
-                    # order, while preserving this exact stage prompt and context.
-                    for offset in range(1, len(candidates)):
-                        fallback_index = (origin_index + offset) % len(candidates)
+                if selected_candidate_indices:
+                    origin_index = (
+                        int(selected_index) if int(selected_index) in selected_candidate_indices
+                        else selected_candidate_indices[0]
+                    )
+                    origin_position = selected_candidate_indices.index(origin_index)
+                    # Retry only other models selected for this collaboration.
+                    for offset in range(1, len(selected_candidate_indices)):
+                        fallback_index = selected_candidate_indices[
+                            (origin_position + offset) % len(selected_candidate_indices)
+                        ]
                         try:
                             fallback_response, fallback_info, _ = router.invoke(
                                 [SystemMessage(content=system), HumanMessage(content=prompt)],
