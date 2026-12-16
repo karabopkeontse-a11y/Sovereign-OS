@@ -51,6 +51,48 @@ class FakeCollaborationRouter(FakeRouter):
     ]
 
 
+class FakeCloudCollaborationRouter(FakeCollaborationRouter):
+    candidates = [
+        type("Candidate", (), {"info": type("Info", (), {
+            "provider": "Cloud Test", "model": "cloud-specialist-one", "runtime": "cloud"
+        })()})(),
+        type("Candidate", (), {"info": type("Info", (), {
+            "provider": "Cloud Test", "model": "cloud-specialist-two", "runtime": "cloud"
+        })()})(),
+    ]
+
+
+class FakeMixedCollaborationRouter(FakeCollaborationRouter):
+    candidates = [
+        type("Candidate", (), {"info": type("Info", (), {
+            "provider": "Local Test", "model": "local-one", "runtime": "local"
+        })()})(),
+        type("Candidate", (), {"info": type("Info", (), {
+            "provider": "Cloud Test", "model": "cloud-middle", "runtime": "cloud"
+        })()})(),
+        type("Candidate", (), {"info": type("Info", (), {
+            "provider": "Local Test", "model": "local-two", "runtime": "local"
+        })()})(),
+    ]
+
+    def __init__(self):
+        super().__init__()
+        self.candidate_scopes = []
+
+    def invoke(self, messages, **kwargs):
+        self.candidate_scopes.append(kwargs.get("candidate_indices"))
+        index = kwargs.get("start_index", 0) or 0
+
+        class Reply:
+            content = (
+                "The specialist completed a substantive local review. "
+                "The output includes evidence limits, operational risks, "
+                "recommended actions and the checks required before execution."
+            )
+
+        return Reply(), self.candidates[index].info, index
+
+
 class FakeQwenOnlyRouter(FakeRouter):
     candidates = [type("Candidate", (), {
         "info": type("Info", (), {"provider": "Groq", "model": "qwen/qwen3.8-27b", "runtime": "local"})()
@@ -1171,6 +1213,73 @@ class SovereignAPITests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 422)
         self.assertIn("persisted registered-agent task step", response.json()["detail"])
+
+    def test_agent_collaboration_requires_explicit_cloud_consent(self):
+        client = TestClient(create_app(
+            Path(self.temp.name) / "cloud-collaboration.sqlite3",
+            router=FakeCloudCollaborationRouter(), token="test-secret",
+        ))
+        try:
+            workspaces = client.get(
+                "/api/v1/workspaces", headers=self.headers
+            ).json()["workspaces"]
+            workspace_id = next(item["id"] for item in workspaces if item["name"] == "General")
+            payload = {
+                "message": "Prepare a substantive business launch review",
+                "specialist_ids": ["specialist-0", "specialist-1"],
+                "max_agents": 2,
+            }
+            denied = client.post(
+                f"/api/v1/workspaces/{workspace_id}/orchestrate",
+                headers=self.headers, json=payload,
+            )
+            self.assertEqual(denied.status_code, 403)
+            approved = client.post(
+                f"/api/v1/workspaces/{workspace_id}/orchestrate",
+                headers={**self.headers, "Idempotency-Key": "cloud-consent-test"},
+                json={**payload, "allow_cloud_processing": True},
+            )
+            self.assertEqual(approved.status_code, 202, approved.text)
+            status = client.get(
+                f"/api/v1/workspaces/{workspace_id}/agent-collaboration-runs/{approved.json()['run_id']}",
+                headers=self.headers,
+            )
+            self.assertEqual(status.status_code, 200)
+            self.assertEqual(status.json()["run"]["status"], "completed")
+        finally:
+            client.close()
+
+    def test_local_only_collaboration_restricts_fallback_to_local_candidates(self):
+        router = FakeMixedCollaborationRouter()
+        client = TestClient(create_app(
+            Path(self.temp.name) / "mixed-collaboration.sqlite3",
+            router=router, token="test-secret",
+        ))
+        try:
+            workspaces = client.get(
+                "/api/v1/workspaces", headers=self.headers
+            ).json()["workspaces"]
+            workspace_id = next(item["id"] for item in workspaces if item["name"] == "General")
+            response = client.post(
+                f"/api/v1/workspaces/{workspace_id}/orchestrate",
+                headers={**self.headers, "Idempotency-Key": "local-only-mixed-models"},
+                json={
+                    "message": "Prepare a safe local project review",
+                    "specialist_ids": ["specialist-0", "specialist-2"],
+                    "max_agents": 2,
+                },
+            )
+            self.assertEqual(response.status_code, 202, response.text)
+            status = client.get(
+                f"/api/v1/workspaces/{workspace_id}/agent-collaboration-runs/{response.json()['run_id']}",
+                headers=self.headers,
+            )
+            self.assertEqual(status.json()["run"]["status"], "completed")
+            self.assertTrue(router.candidate_scopes)
+            self.assertTrue(all(scope == [0, 2] for scope in router.candidate_scopes))
+        finally:
+            client.close()
+
 
 if __name__ == "__main__":
     unittest.main()
