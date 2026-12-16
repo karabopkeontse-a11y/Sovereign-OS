@@ -385,8 +385,9 @@ async function previewWorkspaceFile(path){
   const copy=document.createElement("button");copy.type="button";copy.textContent="Copy contents";copy.onclick=()=>copyMessageText(data.content||"");
   actions.append(copy);
   if([".md",".txt",".csv"].includes(path.slice(path.lastIndexOf(".")).toLowerCase())){
-   const writer=document.createElement("button");writer.type="button";writer.className="primary";writer.textContent="Export & open in LibreOffice";
-   writer.onclick=async()=>{setBusy(writer,true,"Creating ODT…");try{const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/desktop/libreoffice/export",{method:"POST",body:JSON.stringify({path})});await loadWorkspaceFiles();notice(result.opened?"Exported and opened "+result.path+" in LibreOffice.":"Exported "+result.path+". "+(result.warning||"LibreOffice was not opened."),result.opened?"info":"warning");}catch(error){notice("LibreOffice export failed: "+error.message,"error");}finally{setBusy(writer,false);}};
+   const odtPath=path.replace(/\.md$/i,".odt"),hasOdt=path.toLowerCase().endsWith(".md")&&workspaceFilesCache.includes(odtPath);
+   const writer=document.createElement("button");writer.type="button";writer.className="primary";writer.textContent=hasOdt?"Open Writer document":"Export & open in LibreOffice";
+   writer.onclick=async()=>{setBusy(writer,true,hasOdt?"Opening Writer…":"Creating ODT…");try{const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/desktop/libreoffice/"+(hasOdt?"open":"export"),{method:"POST",body:JSON.stringify({path:hasOdt?odtPath:path})});if(!hasOdt)await loadWorkspaceFiles();notice(hasOdt?"Opened "+result.path+" in LibreOffice.":result.opened?"Exported and opened "+result.path+" in LibreOffice.":"Exported "+result.path+". "+(result.warning||"LibreOffice was not opened."),result.opened?"info":"warning");}catch(error){notice("LibreOffice action failed: "+error.message,"error");}finally{setBusy(writer,false);}};
    actions.append(writer);
   }
   panel.append(actions);
