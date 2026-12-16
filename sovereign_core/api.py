@@ -602,12 +602,22 @@ def open_workspace_document(workspace_root: Path, relative_path: str, *, launch:
                 if (item.external_attr >> 16) & 0o170000 == 0o120000:
                     raise ValueError("Symbolic links are not accepted inside office documents.")
             names = {item.filename for item in members}
+            lowered_names = {name.casefold() for name in names}
             if required_member not in names:
                 raise ValueError("The selected file is not a valid supported office document.")
             if expected_mime is not None and archive.read("mimetype") != expected_mime.encode("ascii"):
                 raise ValueError("The selected file is not a valid ODT document.")
+            if extension == ".odt" and any(
+                name.startswith(("basic/", "scripts/")) for name in lowered_names
+            ):
+                raise ValueError("Macro-bearing ODT documents are not accepted.")
             if extension != ".odt" and "[Content_Types].xml" not in names:
                 raise ValueError("The selected OOXML document is missing its content type manifest.")
+            if extension != ".odt" and any(
+                "vbaproject" in name or name.startswith(("word/activex/", "xl/activex/", "ppt/activex/"))
+                for name in lowered_names
+            ):
+                raise ValueError("Macro-bearing or ActiveX office documents are not accepted.")
             if archive.testzip() is not None:
                 raise ValueError("The selected office document failed its integrity check.")
     except (OSError, KeyError, zipfile.BadZipFile) as exc:

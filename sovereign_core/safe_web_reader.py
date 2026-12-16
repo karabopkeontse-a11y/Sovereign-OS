@@ -62,7 +62,8 @@ def _validated_target(url: str):
         host = parsed.hostname.encode("idna").decode("ascii")
     except (ValueError, UnicodeError) as exc:
         raise ValueError("The page URL is malformed.") from exc
-    if port not in {80, 443}:
+    expected_port = 443 if parsed.scheme.casefold() == "https" else 80
+    if port != expected_port:
         raise ValueError("Only standard HTTP and HTTPS ports are permitted.")
     try:
         literal = ipaddress.ip_address(host)
@@ -78,6 +79,8 @@ def _validated_target(url: str):
     parsed_ips = [ipaddress.ip_address(address.split("%", 1)[0]) for address in addresses]
     if any(not address.is_global for address in parsed_ips):
         raise ValueError("Private, local, reserved and link-local network destinations are blocked.")
+    if len(addresses) > 8:
+        raise ValueError("The hostname returned too many network addresses to validate safely.")
     path = parsed.path or "/"
     if parsed.query:
         path += "?" + parsed.query
@@ -115,7 +118,7 @@ def _request(parsed, host, port, addresses, path):
             connection.request(
                 "GET", path,
                 headers={
-                    "Host": host if port in {80, 443} else f"{host}:{port}",
+                    "Host": (f"[{host}]" if ":" in host else host),
                     "User-Agent": "SovereignOS-ReadOnly/1.0",
                     "Accept": "text/html,text/plain;q=0.9",
                     "Accept-Encoding": "identity",
