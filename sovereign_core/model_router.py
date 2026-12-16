@@ -832,6 +832,9 @@ class ModelRouter:
                     "text-only models will not receive image data."
                 )
         deadline = self._clock() + self.total_deadline_seconds
+        base_messages = list(messages)
+        fallback_messages = base_messages
+        carry_forward = ""
         for index in order:
             if self._clock() >= deadline:
                 break
@@ -849,10 +852,48 @@ class ModelRouter:
                         model = model.bind_tools(tools)
                     if max_tokens is not None:
                         model = model.bind(max_tokens=int(max_tokens))
-                    result = model.invoke(messages)
+                    result = model.invoke(fallback_messages)
                     result = self._complete_token_limited_response(
-                        model, messages, result, deadline
+                        model, fallback_messages, result, deadline
                     )
+                    result_text = self._response_text(result)
+                    if self._response_was_token_limited(result):
+                        if not result_text.strip():
+                            failures.append(
+                                f"{candidate.info.label}: output limit returned no usable response text"
+                            )
+                            break
+                        if carry_forward and not result_text.startswith(carry_forward):
+                            carry_forward = carry_forward.rstrip() + "\n\n" + result_text.lstrip()
+                        elif result_text:
+                            carry_forward = result_text
+                        from langchain_core.messages import AIMessage, HumanMessage
+                        fallback_messages = base_messages + [
+                            AIMessage(content=carry_forward),
+                            HumanMessage(content=(
+                                "The previous model stopped at its output-token limit. "
+                                "Continue from the exact point shown. Do not repeat or "
+                                "summarize earlier content. Finish every remaining section."
+                            )),
+                        ]
+                        failures.append(
+                            f"{candidate.info.label}: response remained token-limited after continuation; "
+                            "continuing with the next eligible model."
+                        )
+                        break
+                    if not result_text.strip():
+                        failures.append(f"{candidate.info.label}: returned an empty response.")
+                        break
+                    if carry_forward:
+                        from langchain_core.messages import AIMessage
+                        combined = (
+                            result_text if result_text.startswith(carry_forward)
+                            else carry_forward.rstrip() + "\n\n" + result_text.lstrip()
+                        )
+                        result = AIMessage(
+                            content=combined,
+                            response_metadata=getattr(result, "response_metadata", {}) or {},
+                        )
                     provider = candidate.info.provider.casefold()
                     self._provider_successes[provider] = self._provider_successes.get(provider, 0) + 1
                     candidate_key = self._cooldown_key(candidate)
