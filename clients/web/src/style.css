@@ -1142,3 +1142,10 @@ body:has(#view-chat:not(.hidden)) header {
 .workspace-file-create form input,.workspace-file-create form textarea{width:100%;min-width:0}
 .workspace-file-create form button{justify-self:start}
 @media(max-width:760px){.workspace-files-layout{grid-template-columns:1fr}.workspace-file-list{max-height:250px}.workspace-file-create{grid-template-columns:1fr}.workspace-file-toolbar{align-items:stretch;flex-direction:column}}
+
+
+.mission-intake{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin-top:16px;padding:18px 20px;border:1px solid #25628b;border-radius:16px;background:linear-gradient(120deg,rgba(12,45,70,.78),rgba(8,21,42,.94))}
+.mission-intake h3{margin:5px 0;font-size:16px}
+.mission-intake p{margin:4px 0}
+.mission-intake textarea{width:100%;min-height:68px}
+.mission-intake-actions{display:flex;flex-wrap:wrap;gap:9px}
