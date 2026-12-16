@@ -1224,6 +1224,7 @@ async function refreshWorkspaceImageEditors(){
   const installed=data.plugins||[];
   const detectedNames=(inventory.tools||[]).map(item=>String(item.name||"").toLowerCase()+" "+String(item.path||"").toLowerCase());
   const editors=[
+   {id:"sovereign.paint",name:"Microsoft Paint",match:/microsoft paint|mspaint|paint\.exe/,cap:"paint.open_workspace_image"},
    {id:"sovereign.gimp",name:"GIMP",match:/gimp/,cap:"gimp.open_workspace_image"},
    {id:"sovereign.krita",name:"Krita",match:/krita/,cap:"krita.open_workspace_image"}
   ];
@@ -1385,7 +1386,7 @@ async function decideApproval(item,approved,button){
    const result=await api("/api/v1/workspaces/"+encodeURIComponent(item.workspace_id)+"/plugins/approvals/"+encodeURIComponent(item.approval_id)+"/decision",{method:"POST",body:JSON.stringify({approved,note:"Decision made in SovereignOS Approval Centre."})});
    const mission=result.mission;
    notice(approved?(mission?.id?"Plugin request approved. Mission "+mission.id.slice(0,8)+" was queued for execution.":"Plugin request approved; no mission was returned."):"Plugin request rejected. No action was executed.");
-   if(approved&&mission?.id&&active===item.workspace_id&&["gimp.open_workspace_image","krita.open_workspace_image"].includes(item.capability_id)){
+   if(approved&&mission?.id&&active===item.workspace_id&&["paint.open_workspace_image","gimp.open_workspace_image","krita.open_workspace_image"].includes(item.capability_id)){
     const path=item.requested_details?.path;
     if(path){workspaceImageWorkspace=active;workspaceImageMeta={path};if(result.worker_enabled){const status=el("workspace-image-status");if(status)status.textContent="Approved · editor mission queued. Waiting for the local worker…";watchWorkspaceEditorMission(mission.id,active);}else{const status=el("workspace-image-status");if(status)status.textContent="Approval saved · mission "+mission.id.slice(0,8)+" is queued. The mission worker is disabled; no editor has been launched.";}}
    }

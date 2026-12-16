@@ -238,42 +238,83 @@ class BuiltinPaintPluginTests(unittest.TestCase):
         self.assertEqual(metadata["capabilities"][0]["risk_level"], "medium")
         self.assertIsNone(self.lifecycle.get_workspace_plugin(self.workspace.id, self.plugin_id))
 
-    def test_paint_adapter_reuses_confined_workspace_helper_and_preserves_original(self):
+    def test_paint_adapter_creates_safe_editable_copy_and_preserves_original(self):
         from unittest.mock import patch
         from sovereign_core.builtin_plugins import PaintOpenWorkspaceImageAdapter
         from sovereign_core.plugin_runtime import PluginExecutionContext
+        from sovereign_core.agent_tools import workspace_root
+        import struct
         context = PluginExecutionContext(
             workspace_id=self.workspace.id, plugin_id=self.plugin_id,
             capability_id="paint.open_workspace_image", actor="test",
             request_id="test", version="1", execution_target="local",
             risk_level="medium", contract={},
         )
-        from sovereign_core.agent_tools import workspace_root
         root = workspace_root(self.db_path, self.workspace.id)
         paint_dir = root / "paint"
         paint_dir.mkdir(parents=True, exist_ok=True)
         source_file = paint_dir / "source.bmp"
-        source_file.write_bytes(b"validated BMP fixture")
-        expected = {"file_name": "source.bmp", "path": "paint/source.bmp",
-                    "opened": False}
-        launched = {"file_name": "source-edit-copy.bmp",
-                    "path": "paint/source-edit-copy.bmp", "opened": True,
-                    "process_id": 123}
-        with patch("sovereign_core.api.open_latest_paint_image",
-                   side_effect=[expected, launched]) as opener:
-            result = PaintOpenWorkspaceImageAdapter(self.db_path).execute(
-                context, {"path": "paint/source.bmp"})
+        original = (
+            struct.pack("<2sIHHI", b"BM", 58, 0, 0, 54)
+            + struct.pack("<IiiHHIIiiII", 40, 1, 1, 1, 24, 0, 4, 2835, 2835, 0, 0)
+            + bytes(4)
+        )
+        source_file.write_bytes(original)
+        with patch("shutil.which", return_value="C:/Windows/System32/mspaint.exe"):
+            with patch("subprocess.Popen", return_value=type("Process", (), {"pid": 123})()) as launch:
+                result = PaintOpenWorkspaceImageAdapter(self.db_path).execute(
+                    context, {"path": "paint/source.bmp"})
         self.assertEqual(result["status"], "opened")
         self.assertEqual(result["application"], "Microsoft Paint")
         self.assertTrue(result["original_preserved"])
-        self.assertEqual(source_file.read_bytes(), b"validated BMP fixture")
-        self.assertTrue((root / result["editable_copy_path"]).is_file())
-        self.assertEqual(opener.call_count, 2)
-        self.assertEqual(opener.call_args.kwargs["launch"], True)
-        self.assertTrue(opener.call_args.kwargs["relative_path"].startswith("paint/source-edit-"))
+        self.assertEqual(source_file.read_bytes(), original)
+        self.assertEqual((root / result["editable_copy_path"]).read_bytes(), original)
+        self.assertTrue(result["editable_copy_path"].startswith("paint/source-paint-edit-"))
+        self.assertFalse(launch.call_args.kwargs["shell"])
         with self.assertRaises(ValueError):
             PaintOpenWorkspaceImageAdapter(self.db_path).execute(
                 context, {"path": "../outside.bmp"})
+
+    def test_paint_adapter_accepts_png_and_jpeg_without_modifying_originals(self):
+        from unittest.mock import patch
+        from sovereign_core.builtin_plugins import PaintOpenWorkspaceImageAdapter
+        from sovereign_core.plugin_runtime import PluginExecutionContext
+        from sovereign_core.agent_tools import workspace_root
+        import struct
+        import zlib
+        context = PluginExecutionContext(
+            workspace_id=self.workspace.id, plugin_id=self.plugin_id,
+            capability_id="paint.open_workspace_image", actor="test",
+            request_id="test", version="1", execution_target="local",
+            risk_level="medium", contract={},
+        )
+        root = workspace_root(self.db_path, self.workspace.id)
+        folder = root / "paint"
+        folder.mkdir(parents=True, exist_ok=True)
+        png_header = (
+            b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR"
+            + struct.pack(">II", 2, 3) + bytes([8, 2, 0, 0, 0])
+        )
+        png_bytes = png_header + struct.pack(">I", zlib.crc32(png_header[12:]) & 0xFFFFFFFF)
+        jpeg_bytes = (
+            b"\xff\xd8\xff\xc0" + struct.pack(">H", 17)
+            + bytes([8]) + struct.pack(">HH", 3, 2) + bytes([3, 1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0])
+            + b"\xff\xd9"
+        )
+        with patch("shutil.which", return_value="C:/Windows/System32/mspaint.exe"):
+            with patch("subprocess.Popen", return_value=type("Process", (), {"pid": 123})()):
+                for name, content, image_format in (
+                    ("photo.png", png_bytes, "PNG"), ("photo.jpg", jpeg_bytes, "JPG")
+                ):
+                    with self.subTest(name=name):
+                        source = folder / name
+                        source.write_bytes(content)
+                        result = PaintOpenWorkspaceImageAdapter(self.db_path).execute(
+                            context, {"path": "paint/" + name}
+                        )
+                        self.assertEqual(result["image_format"], image_format)
+                        self.assertEqual(source.read_bytes(), content)
+                        self.assertEqual((root / result["editable_copy_path"]).read_bytes(), content)
 
     def test_paint_open_requires_workspace_grant_and_durable_approval(self):
         from sovereign_core.plugin_runtime import PluginApprovalRequired
