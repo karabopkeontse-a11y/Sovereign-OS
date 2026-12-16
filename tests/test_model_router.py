@@ -205,7 +205,7 @@ class ModelRouterTests(unittest.TestCase):
         )
         self.assertEqual(chunks[-1][1].provider, "Provider B")
         self.assertEqual(fallback.received_messages[0][-2].content, "Primary partial.")
-        self.assertIn("Continue from the exact point", fallback.received_messages[0][-1].content)
+        self.assertIn("Continue it from its final words", fallback.received_messages[0][-1].content)
 
     def test_invoke_retries_transient_failure_with_injected_backoff(self):
         clock = FakeClock()
