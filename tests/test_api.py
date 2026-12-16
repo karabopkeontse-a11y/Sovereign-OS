@@ -50,6 +50,18 @@ class FakeCollaborationRouter(FakeRouter):
         })()})(),
     ]
 
+    def invoke(self, messages, **kwargs):
+        index = kwargs.get("start_index", 0) or 0
+
+        class Reply:
+            content = (
+                "The specialist completed a substantive review with clear findings, "
+                "supporting reasoning, practical recommendations, risks and next steps. "
+                "This response is complete enough to persist as a mission checkpoint."
+            )
+
+        return Reply(), self.candidates[index].info, index
+
 
 class FakeCloudCollaborationRouter(FakeCollaborationRouter):
     candidates = [
