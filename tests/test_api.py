@@ -315,6 +315,23 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(response.status_code, 201, response.text)
         self.assertEqual(response.json()["path"], "paint/upload.png")
         self.assertEqual(response.json()["dimensions"], {"width": 2, "height": 3})
+        preview = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/images/paint/upload.png",
+            headers=self.headers,
+        )
+        self.assertEqual(preview.status_code, 200, preview.text)
+        self.assertEqual(preview.headers["content-type"], "image/png")
+        self.assertEqual(preview.content, png)
+        self.assertEqual(preview.headers["cache-control"], "private, no-store")
+        cross_workspace_preview = self.client.get(
+            f"/api/v1/workspaces/{workspaces[-1]['id']}/images/paint/upload.png",
+            headers=self.headers,
+        )
+        self.assertEqual(cross_workspace_preview.status_code, 404)
+        denied_preview = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/images/paint/upload.png",
+        )
+        self.assertEqual(denied_preview.status_code, 401)
         other = self.client.get(
             f"/api/v1/workspaces/{workspaces[-1]['id']}/files",
             headers=self.headers,

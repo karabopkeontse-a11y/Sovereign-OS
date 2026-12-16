@@ -1284,6 +1284,42 @@ def create_app(
         except Exception as exc:
             raise HTTPException(500, "Paint could not open the workspace illustration: " + type(exc).__name__)
 
+    @app.get(
+        "/api/v1/workspaces/{workspace_id}/images/{relative_path:path}",
+        dependencies=[Depends(authorize)],
+    )
+    def preview_workspace_image(workspace_id: str, relative_path: str):
+        """Serve one verified workspace image for authenticated in-app preview."""
+        try:
+            state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        try:
+            image = _verified_workspace_editor_image(
+                state.db_path, workspace_id, relative_path
+            )
+        except FileNotFoundError as exc:
+            raise HTTPException(404, "Workspace image not found") from exc
+        except (OSError, ValueError) as exc:
+            raise HTTPException(404, "A verified workspace image was not found.") from exc
+        media_type = {
+            "PNG": "image/png",
+            "JPEG": "image/jpeg",
+            "JPG": "image/jpeg",
+            "BMP": "image/bmp",
+        }.get(image["format"])
+        if not media_type:
+            raise HTTPException(415, "Unsupported workspace image format.")
+        return Response(
+            content=image["data"],
+            media_type=media_type,
+            headers={
+                "Cache-Control": "private, no-store",
+                "X-Content-Type-Options": "nosniff",
+                "Content-Disposition": "inline",
+            },
+        )
+
     @app.get("/api/v1/workspaces", dependencies=[Depends(authorize)])
     def list_workspaces():
         return {"workspaces": [{"id": w.id, "name": w.name, "purpose": w.purpose}

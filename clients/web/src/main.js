@@ -234,9 +234,11 @@ async function loadWorkspaceBriefing(){
  finally{setBusy(button,false);}
 }
 el("refresh-briefing")?.addEventListener("click",loadWorkspaceBriefing);
-let selectedWorkspaceFile=null;
+let selectedWorkspaceFile=null,workspaceImagePreviewUrl=null;
+function clearWorkspaceImagePreview(){if(workspaceImagePreviewUrl){URL.revokeObjectURL(workspaceImagePreviewUrl);workspaceImagePreviewUrl=null;}const image=el("workspace-image-file-preview");if(image){image.hidden=true;image.removeAttribute("src");}}
 async function loadWorkspaceFiles(focusPath=null,launchNative=false){
  const host=el("workspace-files-list"),count=el("workspace-file-count");
+ clearWorkspaceImagePreview();
  if(!host)return;
  host.replaceChildren();
  selectedWorkspaceFile=null;
@@ -266,8 +268,30 @@ async function loadWorkspaceFiles(focusPath=null,launchNative=false){
  }
 }
 async function openWorkspaceFile(path,button){
- const preview=el("workspace-file-preview"),title=el("workspace-file-title"),meta=el("workspace-file-meta");
+ const preview=el("workspace-file-preview"),title=el("workspace-file-title"),meta=el("workspace-file-meta"),imagePreview=el("workspace-image-file-preview");
+ clearWorkspaceImagePreview();preview.hidden=false;
  document.querySelectorAll(".workspace-file-entry").forEach(item=>item.classList.toggle("active",item===button));
+ if(/\.(?:png|jpe?g|bmp)$/i.test(path)){
+  title.textContent=path;meta.textContent="Verified image asset · private to the active workspace.";
+  preview.hidden=true;preview.textContent="";
+  selectedWorkspaceFile={path,binary:true};
+  el("download-workspace-file").disabled=true;
+  el("open-workspace-file-libreoffice").disabled=true;
+  el("open-workspace-file-paint").disabled=!/\.bmp$/i.test(path);
+  try{
+   const encoded=path.split("/").map(encodeURIComponent).join("/");
+   const response=await fetch(base.replace(/\/$/,"")+"/api/v1/workspaces/"+encodeURIComponent(active)+"/images/"+encoded,{
+    headers:{"Authorization":"Bearer "+token},signal:AbortSignal.timeout(30000)
+   });
+   if(!response.ok)throw Error("Image preview unavailable (HTTP "+response.status+").");
+   const blob=await response.blob();
+   if(!blob.type.startsWith("image/"))throw Error("The server did not return an image.");
+   workspaceImagePreviewUrl=URL.createObjectURL(blob);
+   imagePreview.src=workspaceImagePreviewUrl;imagePreview.hidden=false;
+   meta.textContent=blob.size+" bytes · verified workspace image";
+  }catch(error){preview.hidden=false;preview.textContent=error.message;meta.textContent="Image preview unavailable";}
+  return;
+ }
  if(/\.bmp$/i.test(path)){
   title.textContent=path;meta.textContent="Image asset · saved in the active workspace.";preview.textContent="This image is saved in the active workspace. Open it in Paint to inspect or edit it.";
   selectedWorkspaceFile={path,binary:true};el("download-workspace-file").disabled=true;
@@ -1958,7 +1982,7 @@ async function sendMessage(msg,{voice=false,voiceSession=callSession,images=[],o
   setCoreState("error");throw error;
  }finally{if(voice&&voiceStreamController===streamController)voiceStreamController=null;}
 }
-el("workspace").onchange=async e=>{active=e.target.value;clearWorkspaceImageEditor();restoreConversationContexts();renderWorkspaces();updateCallSupport();try{await Promise.all([conversations(),approvals(),loadAgentTasks(),loadCollaborationHistory(),loadAgentCouncil(),loadSpecialists(),el("view-plugins").classList.contains("hidden")?Promise.resolve():loadPlugins(),el("view-briefing").classList.contains("hidden")?Promise.resolve():loadWorkspaceBriefing(),el("view-files").classList.contains("hidden")?Promise.resolve():loadWorkspaceFiles()]);}catch(err){notice(err.message,"error");}};
+el("workspace").onchange=async e=>{active=e.target.value;clearWorkspaceImagePreview();clearWorkspaceImageEditor();restoreConversationContexts();renderWorkspaces();updateCallSupport();try{await Promise.all([conversations(),approvals(),loadAgentTasks(),loadCollaborationHistory(),loadAgentCouncil(),loadSpecialists(),el("view-plugins").classList.contains("hidden")?Promise.resolve():loadPlugins(),el("view-briefing").classList.contains("hidden")?Promise.resolve():loadWorkspaceBriefing(),el("view-files").classList.contains("hidden")?Promise.resolve():loadWorkspaceFiles()]);}catch(err){notice(err.message,"error");}};
 el("connect").onclick=()=>{if(base&&token)connect();else view("settings");};
 el("save").onclick=autoConnectLocal;
 function populateVoiceOptions(){const select=el("voice-choice");if(!select||!window.speechSynthesis)return;const current=prefs.voiceName;select.replaceChildren();const automatic=document.createElement("option");automatic.value="";automatic.textContent="Automatic · recommended";select.append(automatic);window.speechSynthesis.getVoices().forEach(v=>{const o=document.createElement("option");o.value=v.name;o.textContent=v.name+" · "+v.lang;select.append(o);});select.value=current;}
