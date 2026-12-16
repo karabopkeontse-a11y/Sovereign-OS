@@ -939,6 +939,18 @@ body:has(#view-chat:not(.hidden)) header {
 .agent-step-list li { padding-left: 4px; }
 .agent-step-list li span, .agent-step-list li small { display: block; }
 .agent-step-list li small { margin-top: 4px; text-transform: capitalize; }
+.agent-deliverables {
+    display: grid;
+    gap: 8px;
+    margin-top: 14px;
+    padding: 14px;
+    border: 1px solid #35516f;
+    border-radius: 12px;
+    background: #0b1627;
+}
+.agent-deliverables > strong { color: #d9e8fb; }
+.agent-deliverables p { margin: 0; }
+.agent-deliverables button { justify-self: start; }
 .agent-schedule-form {
     display: grid;
     gap: 10px;
