@@ -290,14 +290,22 @@ class EmailComposeDraftAdapter(PluginAdapter):
             raise ValueError("Email recipients, subject and body must be text.")
         if not recipients.strip() or len(recipients) > 512 or len(subject) > 200 or len(body) > 4000:
             raise ValueError("Email draft fields exceed their safe limits.")
-        if any(ord(char) < 32 and char not in "\\t" for char in recipients + subject + body):
-            raise ValueError("Email draft fields cannot contain control characters.")
+        if any(ord(char) < 32 or ord(char) == 127 for char in recipients + subject):
+            raise ValueError("Email recipients and subject cannot contain control characters.")
+        if any((ord(char) < 32 and char not in "\\t\\r\\n") or ord(char) == 127 for char in body):
+            raise ValueError("Email body contains unsupported control characters.")
         parsed = getaddresses([recipients])
         addresses = [address for _name, address in parsed if address]
         if not addresses or len(addresses) > 10 or len(addresses) != len(parsed):
             raise ValueError("Provide between one and ten valid email recipients.")
-        if any("@" not in address or address.startswith("@") or address.endswith("@") for address in addresses):
-            raise ValueError("One or more email recipients are invalid.")
+        for address in addresses:
+            local, separator, domain = address.rpartition("@")
+            if (
+                not separator or not local or not domain or "." not in domain
+                or domain.startswith(".") or domain.endswith(".")
+                or any(char.isspace() for char in address)
+            ):
+                raise ValueError("One or more email recipients are invalid.")
         context.check_cancelled()
         query = urlencode({"subject": subject, "body": body}, quote_via=quote)
         uri = "mailto:" + ",".join(quote(address, safe="@.+-_") for address in addresses) + "?" + query
