@@ -292,7 +292,7 @@ async function openWorkspaceFile(path,button){
 el("refresh-workspace-files")?.addEventListener("click",loadWorkspaceFiles);
 el("open-workspace-folder")?.addEventListener("click",async()=>{
  const button=el("open-workspace-folder");setBusy(button,true,"Opening folder…");
- try{const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/desktop/files/open-folder",{method:"POST",body:JSON.stringify({})});notice("Opened workspace folder: "+result.path,"info");}
+ try{const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/desktop/files/open-folder",{method:"POST"});notice("Opened workspace folder: "+result.path,"info");}
  catch(error){notice("Could not open workspace folder: "+error.message,"error");}
  finally{setBusy(button,false);}
 });
