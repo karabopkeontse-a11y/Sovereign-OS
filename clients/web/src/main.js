@@ -1530,7 +1530,7 @@ async function sendMessage(msg,{voice=false,voiceSession=callSession,images=[],o
  try{response=await fetch(base.replace(/\/$/,"")+"/api/v1/workspaces/"+encodeURIComponent(active)+"/chat/stream",{
   method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token,"Accept":"text/event-stream"},
   body:JSON.stringify({message:msg,conversation_id:requestConversation,voice_mode:voice,images:[]}),
-  signal:voice?AbortSignal.any([streamController.signal,AbortSignal.timeout(120000)]):AbortSignal.timeout(120000)
+  signal:voice?AbortSignal.any([streamController.signal,AbortSignal.timeout(120000)]):AbortSignal.timeout(300000)
  });}catch(error){if(voice&&voiceStreamController===streamController)voiceStreamController=null;if(!(voice&&bargeInTriggered))setCoreState("error");throw error;}
  if(!response.ok){let detail="HTTP "+response.status;try{const data=await response.json();detail=data.detail||detail;}catch(error){}setCoreState("error");throw new Error(detail);}
  if(!response.body){setCoreState("error");throw new Error("This browser does not support streamed responses.");}
