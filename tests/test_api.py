@@ -155,6 +155,24 @@ class FakePaintPlanningRouter(FakeRouter):
         return Reply(), Info(), 0
 
 
+class FakePencilSketchPlanningRouter(FakeRouter):
+    def invoke(self, messages, **kwargs):
+        class Reply:
+            content = (
+                '{"title":"Create a pencil sketch",'
+                '"description":"Create and verify a separate pencil-style image in the active workspace.",'
+                '"steps":[{"action":"Create a pencil sketch from the approved workspace BMP",'
+                '"tool_name":"workspace.pencil_sketch",'
+                '"arguments":{"path":"paint/source-image.bmp","filename":"source-pencil-sketch.bmp"},'
+                '"verification_criterion":"A separate BMP sketch is saved and checksum-verified; the source remains unchanged."}]}'
+            )
+        class Info:
+            provider = "Test"
+            model = "pencil-sketch-planner"
+            runtime = "local"
+        return Reply(), Info(), 0
+
+
 class FakeUpdatePlanningRouter(FakeRouter):
     def invoke(self, messages, **kwargs):
         class Reply:
@@ -870,6 +888,56 @@ class SovereignAPITests(unittest.TestCase):
         opened = open_latest_paint_image(root, launch=False)
         self.assertEqual(opened["file_name"], "mountain-sunrise.bmp")
         self.assertTrue((root / opened["path"]).is_file())
+
+    def test_agent_planner_executes_and_verifies_approved_pencil_sketch(self):
+        from sovereign_core.paint_canvas import render_workspace_illustration
+
+        db_path = Path(self.temp.name) / "pencil-plan.sqlite3"
+        app = create_app(db_path, router=FakePencilSketchPlanningRouter(), token="test-secret")
+        client = TestClient(app)
+        workspaces = client.get(
+            "/api/v1/workspaces", headers=self.headers
+        ).json()["workspaces"]
+        workspace = next(w for w in workspaces if w["name"] == "SovereignOS")
+        root = Path(db_path).parent / "agent_workspace" / workspace["id"]
+        source = render_workspace_illustration(root, {
+            "filename": "source-image.bmp", "width": 320, "height": 240,
+            "background": "#FFFFFF",
+            "shapes": [{"type": "line", "x1": 20, "y1": 20, "x2": 280,
+                        "y2": 220, "color": "#202020", "thickness": 5}],
+        })
+        source_path = root / source["path"]
+        original_bytes = source_path.read_bytes()
+
+        created = client.post(
+            "/api/v1/workspaces/" + workspace["id"] + "/agent/plan",
+            headers=self.headers,
+            json={"goal": "Create a pencil sketch from paint/source-image.bmp."},
+        )
+        self.assertEqual(created.status_code, 200, created.text)
+        step = created.json()["steps"][0]
+        self.assertEqual(step["tool_name"], "workspace.pencil_sketch")
+        self.assertEqual(step["status"], "awaiting_approval")
+        task_id = created.json()["task"]["id"]
+        decision = client.post(
+            "/api/v1/workspaces/" + workspace["id"] + "/agent/tasks/" + task_id +
+            "/steps/" + step["id"] + "/decision",
+            headers=self.headers,
+            json={"approved": True, "note": "Approved the separate pencil sketch."},
+        )
+        self.assertEqual(decision.status_code, 200, decision.text)
+        executed = client.post(
+            "/api/v1/workspaces/" + workspace["id"] + "/agent/tasks/" + task_id +
+            "/execute-next",
+            headers=self.headers,
+            json={},
+        )
+        self.assertEqual(executed.status_code, 200, executed.text)
+        self.assertTrue(executed.json()["verified"])
+        self.assertEqual(source_path.read_bytes(), original_bytes)
+        sketch_path = root / "paint" / "source-pencil-sketch.bmp"
+        self.assertTrue(sketch_path.is_file())
+        self.assertNotEqual(sketch_path.read_bytes(), original_bytes)
 
     def test_agent_plan_is_persisted_and_sensitive_steps_need_approval(self):
         client = TestClient(create_app(Path(self.temp.name)/"planner.sqlite3",
