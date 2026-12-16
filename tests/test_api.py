@@ -59,6 +59,23 @@ class FakeQwenOnlyRouter(FakeRouter):
         return FakePlanningRouter().invoke(messages, **kwargs)
 
 
+class FakeOutcomeInterviewRouter(FakeRouter):
+    def invoke(self, messages, **kwargs):
+        class Reply:
+            content = (
+                '{"title":"Choose a business direction",'
+                '"description":"Discover the outcome and constraints before recommending a business.",'
+                '"steps":[],"clarifying_questions":['
+                '"What startup capital range can you realistically commit?",'
+                '"What skills, equipment or customer access can you already use?"]}'
+            )
+        class Info:
+            provider = "Test"
+            model = "outcome-interviewer"
+            runtime = "local"
+        return Reply(), Info(), 0
+
+
 class FakePlanningRouter(FakeRouter):
     def invoke(self, messages, **kwargs):
         class Reply:
@@ -504,6 +521,29 @@ class SovereignAPITests(unittest.TestCase):
                                 json={"command":"open_valve"})
         self.assertEqual(result.status_code,403)
 
+
+    def test_agent_planner_interviews_before_saving_an_underspecified_business_mission(self):
+        client = TestClient(create_app(
+            Path(self.temp.name) / "interview.sqlite3",
+            router=FakeOutcomeInterviewRouter(), token="test-secret",
+        ))
+        workspaces = client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
+        workspace = next(item for item in workspaces if item["name"] == "Hustle Pack BW")
+        response = client.post(
+            f"/api/v1/workspaces/{workspace['id']}/agent/plan",
+            headers=self.headers,
+            json={"goal": "Come up with a business idea", "allow_cloud_processing": False},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["status"], "needs_clarification")
+        self.assertEqual(len(response.json()["questions"]), 2)
+        self.assertFalse(response.json()["execution_started"])
+        tasks = client.get(
+            f"/api/v1/workspaces/{workspace['id']}/agent/tasks",
+            headers=self.headers,
+        )
+        self.assertEqual(tasks.status_code, 200)
+        self.assertEqual(tasks.json()["tasks"], [])
 
     def test_agent_planner_falls_back_when_primary_returns_invalid_json(self):
         router = FakeStructuredFallbackRouter()
