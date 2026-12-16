@@ -159,11 +159,11 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
             raise ValueError("workspace.pencil_sketch requires path and filename.")
         path, filename = arguments["path"], arguments["filename"]
         if not isinstance(path, str) or not re.fullmatch(
-            r"paint/[A-Za-z0-9][A-Za-z0-9._-]{0,79}\\.bmp", path
+            r"paint/[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.bmp", path
         ):
             raise ValueError("Source must be a BMP directly inside the workspace paint folder.")
         if not isinstance(filename, str) or not re.fullmatch(
-            r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\\.bmp", filename
+            r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.bmp", filename
         ):
             raise ValueError("Sketch filename must be a simple .bmp filename.")
         return {"path": path, "filename": filename}
