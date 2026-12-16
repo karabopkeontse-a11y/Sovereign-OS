@@ -293,7 +293,12 @@ class DurableOrchestrationRecoveryTests(unittest.TestCase):
             self.assertEqual(result["status"], "completed")
             self.assertEqual(len(checkpoints), 7)
             self.assertTrue(all(item["status"] == "completed" for item in checkpoints))
-            self.assertEqual(len(messages), 8)
+            self.assertEqual(len(messages), 9)
+            self.assertTrue(result["deliverable"]["path"].startswith("deliverables/"))
+            self.assertTrue(any(
+                "Mission deliverable saved and read-back verified" in item["content"]
+                for item in messages if item["speaker_type"] == "leader"
+            ))
             self.assertEqual(sum(m["speaker_type"] == "user" for m in messages), 1)
             self.assertEqual(router.calls, 8)
 
@@ -333,7 +338,7 @@ class DurableOrchestrationRecoveryTests(unittest.TestCase):
             self.assertEqual(checkpoints[0]["provider"], "openrouter")
             self.assertEqual(len(store.list_agent_messages(
                 workspace.id, discussion["id"]
-            )), 8)
+            )), 9)
             self.assertEqual(router.calls, 8)
 
 
