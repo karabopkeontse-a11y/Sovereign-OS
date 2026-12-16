@@ -112,11 +112,60 @@ class SequenceStreamClient:
             yield item
 
 
+class SequencedFinishClient:
+    def __init__(self, responses):
+        self.responses = list(responses)
+        self.received_messages = []
+
+    def invoke(self, messages):
+        self.received_messages.append(messages)
+        return self.responses.pop(0)
+
+    def stream(self, messages):
+        self.received_messages.append(messages)
+        for chunk in self.responses.pop(0):
+            yield chunk
+
+
 class ModelRouterTests(unittest.TestCase):
 
     def test_default_output_budget_allows_substantially_longer_answers(self):
         router = ModelRouter(environ={})
         self.assertEqual(router.max_tokens, 4096)
+
+    def test_invoke_continues_when_provider_reports_output_limit(self):
+        from types import SimpleNamespace
+        client = SequencedFinishClient([
+            SimpleNamespace(content="First half.", response_metadata={"finish_reason": "length"}),
+            SimpleNamespace(content="Second half.", response_metadata={"finish_reason": "stop"}),
+        ])
+        router = ModelRouter(environ={})
+        router.candidates = [ModelCandidate(
+            ModelInfo("Provider A", "model-a", "cloud"), client
+        )]
+        result, _, _ = router.invoke([{"role": "user", "content": "Write a full report"}])
+        self.assertEqual(result.content, "Second half.")
+        self.assertEqual(len(client.received_messages), 2)
+        self.assertIn("First half.", str(client.received_messages[1]))
+        self.assertIn("Continue the unfinished response", str(client.received_messages[1]))
+
+    def test_stream_continues_when_provider_reports_output_limit(self):
+        from types import SimpleNamespace
+        client = SequencedFinishClient([
+            [SimpleNamespace(content="First half.", response_metadata={"finish_reason": "length"})],
+            [SimpleNamespace(content="Second half.", response_metadata={"finish_reason": "stop"})],
+        ])
+        router = ModelRouter(environ={})
+        router.candidates = [ModelCandidate(
+            ModelInfo("Provider A", "model-a", "cloud"), client
+        )]
+        chunks = list(router.stream([{"role": "user", "content": "Write a full report"}]))
+        self.assertEqual(
+            "".join(chunk.content for chunk, _, _ in chunks),
+            "First half.Second half.",
+        )
+        self.assertEqual(len(client.received_messages), 2)
+        self.assertIn("First half.", str(client.received_messages[1]))
 
     def test_invoke_retries_transient_failure_with_injected_backoff(self):
         clock = FakeClock()
