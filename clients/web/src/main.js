@@ -1145,14 +1145,19 @@ async function refreshWorkspaceImageEditors(){
  host.replaceChildren();
  status.textContent="Saved in this workspace: "+workspaceImageMeta.path+" · "+workspaceImageMeta.width+" × "+workspaceImageMeta.height;
  try{
-  const data=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins");
+  const [data,inventory]=await Promise.all([
+   api("/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins"),
+   api("/api/v1/local-tools/scan",{method:"POST",body:JSON.stringify({})})
+  ]);
   const installed=data.plugins||[];
+  const detectedNames=(inventory.tools||[]).map(item=>String(item.name||"").toLowerCase()+" "+String(item.path||"").toLowerCase());
   const editors=[
-   {id:"sovereign.gimp",name:"GIMP",cap:"gimp.open_workspace_image"},
-   {id:"sovereign.krita",name:"Krita",cap:"krita.open_workspace_image"}
+   {id:"sovereign.gimp",name:"GIMP",match:/gimp/,cap:"gimp.open_workspace_image"},
+   {id:"sovereign.krita",name:"Krita",match:/krita/,cap:"krita.open_workspace_image"}
   ];
   let readyCount=0;
   for(const editor of editors){
+   const present=detectedNames.some(value=>editor.match.test(value));
    const plugin=installed.find(item=>item.plugin_id===editor.id);
    const cap=plugin?.capabilities?.find(item=>item.capability_id===editor.cap);
    const isEnabled=plugin?.status==="enabled";
@@ -1160,8 +1165,8 @@ async function refreshWorkspaceImageEditors(){
    const trusted=!!cap?.runtime_available;
    const card=pluginElement("article","panel");
    card.append(pluginElement("h3","",editor.name));
-   card.append(pluginElement("p","muted",!plugin?"Not installed in this workspace":!isEnabled?"Installed but disabled":!trusted?"No trusted adapter available":!granted?"Permission not granted":"Installed · enabled · permission granted"));
-   if(plugin&&isEnabled&&trusted&&granted){
+   card.append(pluginElement("p","muted",!present?"Not detected on this device":!plugin?"Detected · not installed in this workspace":!isEnabled?"Installed but disabled":!trusted?"No trusted adapter available":!granted?"Permission not granted":"Detected · installed · enabled · permission granted"));
+   if(present&&plugin&&isEnabled&&trusted&&granted){
     readyCount++;
     card.append(pluginAction("Request approval to open editable copy",async button=>{
      if(workspaceImageWorkspace!==active||!workspaceImageMeta)return;
@@ -1175,7 +1180,7 @@ async function refreshWorkspaceImageEditors(){
      }catch(error){notice("Editor approval request failed: "+error.message,"error");}
      finally{setBusy(button,false);}
     },{className:"primary"}));
-   }else{
+   }else if(present){
     card.append(pluginAction(plugin?"Set up editor":"Install trusted editor",async button=>{
      if(!await inAppConfirm({title:"Set up "+editor.name,message:"Install "+editor.name+" as a workspace plugin, grant its image-opening capability and enable it? This does not launch the editor. Each launch still requires a separate approval.",confirmLabel:"Install and enable"}))return;
      setBusy(button,true,"Setting up…");
