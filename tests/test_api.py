@@ -285,6 +285,49 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(refreshed.status_code, 200, refreshed.text)
         self.assertEqual(refreshed.json()["status"], "inventory_only")
 
+    def test_elevated_browser_plugin_uses_approval_centre_before_launch(self):
+        workspaces = self.client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
+        workspace_id = workspaces[0]["id"]
+        plugin_id = "sovereign.browser"
+        capability_id = "browser.open_url"
+        installed = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/plugins/{plugin_id}/install",
+            headers=self.headers, json={},
+        )
+        self.assertEqual(installed.status_code, 200, installed.text)
+        denied = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/plugins/{plugin_id}/request-approval",
+            headers=self.headers,
+            json={"capability_id": capability_id, "payload": {"url": "https://example.com"}},
+        )
+        self.assertEqual(denied.status_code, 403, denied.text)
+        granted = self.client.put(
+            f"/api/v1/workspaces/{workspace_id}/plugins/{plugin_id}/permissions/{capability_id}",
+            headers=self.headers,
+            json={"granted": True, "note": "API regression test"},
+        )
+        self.assertEqual(granted.status_code, 200, granted.text)
+        enabled = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/plugins/{plugin_id}/enable",
+            headers=self.headers,
+        )
+        self.assertEqual(enabled.status_code, 200, enabled.text)
+        request = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/plugins/{plugin_id}/request-approval",
+            headers=self.headers,
+            json={"capability_id": capability_id, "payload": {"url": "https://example.com"}},
+        )
+        self.assertEqual(request.status_code, 202, request.text)
+        body = request.json()
+        self.assertEqual(body["status"], "awaiting_approval")
+        self.assertTrue(body["approval_id"])
+        approvals = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/plugins/approvals",
+            headers=self.headers,
+        )
+        self.assertEqual(approvals.status_code, 200, approvals.text)
+        self.assertTrue(any(item["approval_id"] == body["approval_id"] for item in approvals.json()["approvals"]))
+
     def test_local_desktop_apps_open_only_selected_workspace_artifacts(self):
         from sovereign_core.agent_tools import execute_workspace_tool, workspace_root
 
