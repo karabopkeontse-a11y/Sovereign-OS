@@ -328,6 +328,49 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(approvals.status_code, 200, approvals.text)
         self.assertTrue(any(item["approval_id"] == body["approval_id"] for item in approvals.json()["approvals"]))
 
+    def test_paint_plugin_requires_workspace_grant_and_approval_centre(self):
+        workspaces = self.client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
+        workspace = next(item for item in workspaces if item["name"] == "Nikolai Creative Studio")
+        workspace_id = workspace["id"]
+        plugin_id = "sovereign.paint"
+        capability_id = "paint.open_workspace_image"
+        installed = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/plugins/{plugin_id}/install",
+            headers=self.headers, json={},
+        )
+        self.assertEqual(installed.status_code, 200, installed.text)
+        payload = {"capability_id": capability_id, "payload": {"path": "paint/source.bmp"}}
+        denied = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/plugins/{plugin_id}/request-approval",
+            headers=self.headers, json=payload,
+        )
+        self.assertEqual(denied.status_code, 403, denied.text)
+        granted = self.client.put(
+            f"/api/v1/workspaces/{workspace_id}/plugins/{plugin_id}/permissions/{capability_id}",
+            headers=self.headers,
+            json={"granted": True, "note": "Paint integration regression test"},
+        )
+        self.assertEqual(granted.status_code, 200, granted.text)
+        enabled = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/plugins/{plugin_id}/enable",
+            headers=self.headers,
+        )
+        self.assertEqual(enabled.status_code, 200, enabled.text)
+        request = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/plugins/{plugin_id}/request-approval",
+            headers=self.headers, json=payload,
+        )
+        self.assertEqual(request.status_code, 202, request.text)
+        approval_id = request.json()["approval_id"]
+        approvals = self.client.get(
+            f"/api/v1/approvals?workspace_id={workspace_id}", headers=self.headers,
+        )
+        self.assertEqual(approvals.status_code, 200, approvals.text)
+        approval = next(item for item in approvals.json()["approvals"]
+                        if item["approval_id"] == approval_id)
+        self.assertEqual(approval["capability_id"], capability_id)
+        self.assertEqual(approval["requested_details"]["path"], "paint/source.bmp")
+
     def test_local_desktop_apps_open_only_selected_workspace_artifacts(self):
         from sovereign_core.agent_tools import execute_workspace_tool, workspace_root
 
