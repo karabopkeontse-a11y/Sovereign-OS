@@ -1296,6 +1296,31 @@ async function cancelAgentTask(taskId,button){
   notice("Agent task cancelled. No further steps can run.");
  }catch(error){notice("Task could not be cancelled: "+error.message,"error");setBusy(button,false);}
 }
+function showAgentOutcomeQuestions(goal,questions){
+ const host=el("agent-intake-questions");if(!host)return;
+ host.replaceChildren();host.classList.remove("hidden");
+ const heading=document.createElement("h3");heading.textContent="A little more context";
+ const intro=document.createElement("p");intro.textContent="Sovereign needs these details to recommend the right outcome. No mission or tool steps have been saved yet.";
+ host.append(heading,intro);
+ const fields=[];
+ questions.forEach((question,index)=>{
+  const label=document.createElement("label");label.className="agent-intake-question";
+  const title=document.createElement("span");title.textContent=question;
+  const input=document.createElement("textarea");input.rows=2;input.maxLength=800;input.placeholder="Your answer…";
+  label.append(title,input);host.append(label);fields.push(input);
+ });
+ const actions=document.createElement("div");actions.className="agent-intake-actions";
+ const submit=document.createElement("button");submit.type="button";submit.className="primary";submit.textContent="Continue planning ↗";
+ submit.onclick=()=>{
+  const answers=fields.map((field,index)=>({question:questions[index],answer:field.value.trim()}));
+  if(answers.some(item=>!item.answer)){el("agent-plan-feedback").textContent="Please answer each essential question, or refine the goal to remove the missing requirement.";return;}
+  const additions=answers.map(item=>"Sovereign asked: "+item.question+"\nMy answer: "+item.answer).join("\n\n");
+  el("agent-goal").value=goal+"\n\nOutcome interview:\n"+additions;
+  host.classList.add("hidden");createAgentPlan();
+ };
+ actions.append(submit);host.append(actions);
+ host.scrollIntoView({behavior:"smooth",block:"nearest"});
+}
 async function createAgentPlan(){
  const field=el("agent-goal"),button=el("agent-plan-button"),feedback=el("agent-plan-feedback"),goal=field.value.trim();
  if(goal.length<10){feedback.textContent="Describe the goal in at least 10 characters.";return;}
@@ -1311,6 +1336,11 @@ async function createAgentPlan(){
  try{
   const allowCloudProcessing=eligibleCloud.length>0&&cloudSessionApproval===approvalKey;
   const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent/plan",{method:"POST",body:JSON.stringify({goal,allow_cloud_processing:allowCloudProcessing}),timeoutMs:90000});
+  if(result.status==="needs_clarification"){
+   feedback.textContent="Sovereign needs a little more context before it can make a sound plan. No task or tool steps were saved.";
+   showAgentOutcomeQuestions(goal,result.questions||[]);return;
+  }
+  el("agent-intake-questions")?.classList.add("hidden");
   field.value="";feedback.textContent="Plan saved. "+result.steps.length+" steps created. No tools or external actions were executed.";
   await loadAgentTasks();await approvals();
   notice("Agent plan saved to "+(workspaces.find(w=>w.id===active)?.name||"the active workspace")+".");
