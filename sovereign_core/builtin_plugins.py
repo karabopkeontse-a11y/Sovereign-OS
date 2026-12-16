@@ -112,3 +112,65 @@ def register_builtin_workspace_plugin(
             WorkspaceFilesAdapter(db_path, capability_id),
         )
     return True
+
+
+LOCAL_TOOLS_PLUGIN_ID = "sovereign.local-tool-discovery"
+LOCAL_TOOLS_CAPABILITIES = [{
+    "capability_id": "local_tools.inventory",
+    "version": "1",
+    "execution_target": "local",
+    "risk_level": "low",
+    "contract": {
+        "input": "empty_object",
+        "description": "Discover installed local application candidates without launching or enabling them.",
+        "read_only": True,
+        "max_results": 250,
+    },
+}]
+
+
+class LocalToolDiscoveryAdapter(PluginAdapter):
+    """Trusted read-only adapter exposing the local inventory to approved agents."""
+
+    execution_targets = frozenset({"local"})
+
+    def execute(self, context: PluginExecutionContext, payload) -> dict:
+        if dict(payload):
+            raise ValueError("local_tools.inventory accepts an empty object only.")
+        context.check_cancelled()
+        from .local_tool_discovery import discover_local_tools
+        return discover_local_tools()
+
+
+def register_builtin_local_tool_plugin(
+    lifecycle: PluginLifecycleStore,
+    runtime: PluginRuntime,
+) -> bool:
+    """Register the discovery plugin and its fixed, first-party adapter."""
+    existing = lifecycle.get_registry_plugin(LOCAL_TOOLS_PLUGIN_ID)
+    if existing is None:
+        existing = lifecycle.register(
+            plugin_id=LOCAL_TOOLS_PLUGIN_ID,
+            name="Sovereign Local Tool Discovery",
+            version="1.0.0",
+            source_type="builtin",
+            capabilities=LOCAL_TOOLS_CAPABILITIES,
+            manifest={"publisher": "SovereignOS", "trust": "first_party",
+                      "execution": "inventory_only"},
+        )
+    capability_id = "local_tools.inventory"
+    actual = {item["capability_id"]: item for item in existing.get("capabilities", [])}
+    expected = LOCAL_TOOLS_CAPABILITIES[0]
+    if (
+        existing.get("source_type") != "builtin"
+        or existing.get("version") != "1.0.0"
+        or set(actual) != {capability_id}
+        or actual[capability_id].get("execution_target") != "local"
+        or actual[capability_id].get("risk_level") != "low"
+        or actual[capability_id].get("version") != expected["version"]
+    ):
+        return False
+    runtime.register_builtin(
+        LOCAL_TOOLS_PLUGIN_ID, capability_id, LocalToolDiscoveryAdapter()
+    )
+    return True
