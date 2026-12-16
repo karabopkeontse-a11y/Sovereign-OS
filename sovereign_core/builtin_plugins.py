@@ -174,3 +174,94 @@ def register_builtin_local_tool_plugin(
         LOCAL_TOOLS_PLUGIN_ID, capability_id, LocalToolDiscoveryAdapter()
     )
     return True
+
+
+BROWSER_PLUGIN_ID = "sovereign.browser"
+BROWSER_CAPABILITIES = [{
+    "capability_id": "browser.open_url",
+    "version": "1",
+    "execution_target": "local",
+    "risk_level": "medium",
+    "contract": {
+        "input": "object",
+        "required": ["url"],
+        "description": "Open one user-approved HTTP or HTTPS URL in the local default browser. Does not read pages, click controls, submit forms or access browser credentials.",
+        "max_url_length": 2048,
+        "human_approval_required": True,
+    },
+}]
+
+
+class BrowserOpenUrlAdapter(PluginAdapter):
+    """Open a validated web URL in the user's local default browser."""
+
+    execution_targets = frozenset({"local"})
+
+    def execute(self, context: PluginExecutionContext, payload) -> dict:
+        import webbrowser
+        from urllib.parse import urlsplit
+
+        if not isinstance(payload, dict) or set(payload) != {"url"}:
+            raise ValueError("browser.open_url requires exactly one url field.")
+        url = payload.get("url")
+        if not isinstance(url, str) or not url or len(url) > 2048:
+            raise ValueError("URL must be a non-empty string no longer than 2048 characters.")
+        if url != url.strip() or any(ord(char) < 32 or ord(char) == 127 for char in url):
+            raise ValueError("URL contains whitespace padding or control characters.")
+        try:
+            parsed = urlsplit(url)
+            hostname = parsed.hostname
+            # Accessing port also validates malformed port syntax.
+            _ = parsed.port
+        except ValueError as exc:
+            raise ValueError("URL is malformed.") from exc
+        if (
+            parsed.scheme.casefold() not in {"http", "https"}
+            or not hostname
+            or parsed.username is not None
+            or parsed.password is not None
+        ):
+            raise ValueError("Only credential-free HTTP and HTTPS URLs are permitted.")
+        context.check_cancelled()
+        opened = bool(webbrowser.open_new_tab(url))
+        if not opened:
+            raise RuntimeError("The operating system did not confirm that a browser opened the URL.")
+        return {
+            "status": "opened",
+            "url": url,
+            "browser": "system_default",
+            "scope": "one user-approved URL",
+            "page_access": False,
+        }
+
+
+def register_builtin_browser_plugin(
+    lifecycle: PluginLifecycleStore,
+    runtime: PluginRuntime,
+) -> bool:
+    """Register the fixed browser URL opener; every launch requires approval."""
+    existing = lifecycle.get_registry_plugin(BROWSER_PLUGIN_ID)
+    if existing is None:
+        existing = lifecycle.register(
+            plugin_id=BROWSER_PLUGIN_ID,
+            name="Sovereign Browser",
+            version="1.0.0",
+            source_type="builtin",
+            capabilities=BROWSER_CAPABILITIES,
+            manifest={"publisher": "SovereignOS", "trust": "first_party",
+                      "execution": "approved_url_opening"},
+        )
+    capability_id = "browser.open_url"
+    actual = {item["capability_id"]: item for item in existing.get("capabilities", [])}
+    expected = BROWSER_CAPABILITIES[0]
+    if (
+        existing.get("source_type") != "builtin"
+        or existing.get("version") != "1.0.0"
+        or set(actual) != {capability_id}
+        or actual[capability_id].get("execution_target") != "local"
+        or actual[capability_id].get("risk_level") != "medium"
+        or actual[capability_id].get("version") != expected["version"]
+    ):
+        return False
+    runtime.register_builtin(BROWSER_PLUGIN_ID, capability_id, BrowserOpenUrlAdapter())
+    return True
