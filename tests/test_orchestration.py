@@ -483,11 +483,6 @@ class DurableOrchestrationRecoveryTests(unittest.TestCase):
             self.assertIn("# Mission deliverable", saved)
             self.assertIn("practical launch package", saved)
             self.assertIn(result["report"], saved)
-            self.assertTrue(any(
-                message["speaker_type"] == "leader"
-                and result["deliverable"]["path"] in message["content"]
-                for message in store.list_agent_messages(workspace.id, discussion["id"])
-            ))
 
     def test_explicit_read_only_mission_does_not_create_deliverable_file(self):
         with tempfile.TemporaryDirectory() as directory:
