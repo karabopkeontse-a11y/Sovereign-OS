@@ -516,7 +516,7 @@ async function loadSpecialists(){
   let saved=null;
   try{saved=JSON.parse(sessionStorage.getItem("so-collab-pending:"+active)||"null");}catch(error){}
   if(saved?.mission)el("agent-goal").value=saved.mission;
-  data.specialists.forEach((sp,index)=>{const label=document.createElement("label");label.className="specialist-option";const input=document.createElement("input");input.type="checkbox";input.value=sp.id;input.checked=saved?.selected?.length?saved.selected.includes(sp.id):index<Math.min(2,data.specialists.length);const copy=document.createElement("span");const name=document.createElement("b");name.textContent=sp.title;const detail=document.createElement("small");detail.textContent=sp.provider+" · "+sp.model+" · "+sp.status;copy.append(name,detail);label.append(input,copy);list.append(label);input.onchange=()=>{const checked=list.querySelectorAll("input:checked");if(checked.length>4){input.checked=false;notice("A group can include up to four Specialists.","warning");}run.disabled=list.querySelectorAll("input:checked").length<2;};});
+  data.specialists.forEach((sp,index)=>{const label=document.createElement("label");label.className="specialist-option";const input=document.createElement("input");input.type="checkbox";input.value=sp.id;input.dataset.runtime=sp.runtime||"unknown";input.checked=saved?.selected?.length?saved.selected.includes(sp.id):index<Math.min(2,data.specialists.length);const copy=document.createElement("span");const name=document.createElement("b");name.textContent=sp.title;const detail=document.createElement("small");detail.textContent=sp.provider+" · "+sp.model+" · "+sp.status;copy.append(name,detail);label.append(input,copy);list.append(label);input.onchange=()=>{const checked=list.querySelectorAll("input:checked");if(checked.length>4){input.checked=false;notice("A group can include up to four Specialists.","warning");}run.disabled=list.querySelectorAll("input:checked").length<2;};});
   run.disabled=list.querySelectorAll("input:checked").length<2;
   if(saved?.mission)notice("An unfinished collaboration was restored. Select Run Specialists to reconnect to its saved run without creating a duplicate.");
  }catch(error){list.textContent="Specialist roster unavailable: "+error.message;run.disabled=true;}
@@ -561,6 +561,17 @@ async function runSpecialistGroup(missionOverride=null){
   if(!missionHasCapital(mission)){beginMissionIntake("capital",mission);return;}
  }
 el("mission-intake").classList.add("hidden");
+ const selectedCloud=[...el("specialist-list").querySelectorAll("input:checked")].some(input=>input.dataset.runtime==="cloud");
+ let allowCloudProcessing=false;
+ if(selectedCloud){
+  const approved=await inAppConfirm({
+   title:"Approve cloud processing for this mission?",
+   message:"At least one selected specialist uses a cloud model. Mission content, workspace context and specialist discussion may be sent to the configured cloud providers. If you decline, choose at least two local specialists instead. No paid-provider upgrade is implied.",
+   confirmLabel:"Allow cloud models for this mission"
+  });
+  if(!approved)return;
+  allowCloudProcessing=true;
+ }
  setBusy(button,true,"Queueing mission...");
  output.replaceChildren();
  const status=document.createElement("p");
@@ -667,7 +678,7 @@ el("mission-intake").classList.add("hidden");
   const queued=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/orchestrate",{
    method:"POST",
    headers:{"Idempotency-Key":pending.key},
-   body:JSON.stringify({message:mission,conversation_id:collaborationConversation,specialist_ids:selected,max_agents:selected.length}),
+   body:JSON.stringify({message:mission,conversation_id:collaborationConversation,specialist_ids:selected,max_agents:selected.length,allow_cloud_processing:allowCloudProcessing}),
    timeoutMs:20000
   });
   runId=queued.run_id;
