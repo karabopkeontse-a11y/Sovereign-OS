@@ -19,7 +19,7 @@ from .specialists import specialist_for, specialist_prompt
 from .agent_tools import TOOLS as AGENT_TOOLS, capture_file_version, execute_workspace_tool, validate_tool_input, verify_workspace_tool, workspace_root
 from .plugin_lifecycle import PluginLifecycleStore, _reject_secret_fields
 from .plugin_runtime import PluginRuntime
-from .builtin_plugins import register_builtin_workspace_plugin, register_builtin_local_tool_plugin
+from .builtin_plugins import register_builtin_workspace_plugin, register_builtin_local_tool_plugin, register_builtin_browser_plugin
 from .local_tool_discovery import discover_local_tools
 
 # Load local provider credentials from the project root without overriding
@@ -224,6 +224,7 @@ class SovereignAPI:
         self.local_tool_inventory = discover_local_tools()
         register_builtin_workspace_plugin(self.plugins, self.plugin_runtime, self.db_path)
         register_builtin_local_tool_plugin(self.plugins, self.plugin_runtime)
+        register_builtin_browser_plugin(self.plugins, self.plugin_runtime)
         self.router = router
         with sqlite3.connect(self.db_path) as db:
             db.executescript("""
