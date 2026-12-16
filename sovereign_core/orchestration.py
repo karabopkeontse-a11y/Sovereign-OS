@@ -44,16 +44,20 @@ def _task_requests_workspace_deliverable(task: str) -> bool:
 
 
 def _save_collaboration_deliverable(store, workspace_id: str, run_id: str,
-                                    workspace_name: str, task: str, report: str):
-    """Save a requested, reversible Markdown deliverable inside its owning workspace."""
+                                     workspace_name: str, task: str, report: str):
+    """Save verified Markdown and Writer deliverables without overwriting user edits."""
     if not _task_requests_workspace_deliverable(task):
         return None
     if not getattr(store, "db_path", None):
         return None
+    import hashlib
     import os
     import re
+    import zipfile
+    from io import BytesIO
     from pathlib import Path
     from uuid import uuid4
+    from xml.sax.saxutils import escape as xml_escape
     from .agent_tools import workspace_root
 
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", str(run_id or "")):
@@ -66,8 +70,6 @@ def _save_collaboration_deliverable(store, workspace_id: str, run_id: str,
     resolved_folder = folder.resolve()
     resolved_folder.relative_to(root.resolve())
     target = resolved_folder / ("mission-" + run_id + ".md")
-    if target.is_symlink():
-        raise ValueError("A deliverable path cannot be a symbolic link.")
     content = (
         "# Mission deliverable\n\n"
         f"- Mission ID: {run_id}\n"
@@ -76,22 +78,88 @@ def _save_collaboration_deliverable(store, workspace_id: str, run_id: str,
         "---\n\n"
         + report.strip() + "\n"
     )
-    temporary = resolved_folder / ("." + target.name + "." + uuid4().hex + ".tmp")
-    try:
-        with temporary.open("x", encoding="utf-8", newline="\n") as handle:
-            handle.write(content)
-            handle.flush()
-            os.fsync(handle.fileno())
-        # A retry may refresh this same mission's generated artifact, but never
-        # follows a symlink or writes outside the workspace root.
-        os.replace(temporary, target)
-    finally:
-        temporary.unlink(missing_ok=True)
+
+    def save_new_verified(path: Path, data: bytes) -> dict:
+        if path.is_symlink():
+            raise ValueError("A workspace deliverable path cannot be a symbolic link.")
+        expected = hashlib.sha256(data).hexdigest()
+        if path.exists():
+            if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != expected:
+                raise FileExistsError(
+                    f"A different user-edited document already exists at {path.name}; it was not overwritten."
+                )
+            return {"bytes": path.stat().st_size, "sha256": expected, "created": False}
+        temporary = resolved_folder / ("." + path.name + "." + uuid4().hex + ".tmp")
+        try:
+            with temporary.open("xb") as handle:
+                handle.write(data)
+                handle.flush()
+                os.fsync(handle.fileno())
+            try:
+                os.link(temporary, path)
+            except FileExistsError:
+                if path.is_symlink() or not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != expected:
+                    raise FileExistsError(
+                        f"A different user-edited document already exists at {path.name}; it was not overwritten."
+                    )
+        finally:
+            temporary.unlink(missing_ok=True)
+        saved = path.read_bytes()
+        if hashlib.sha256(saved).hexdigest() != expected:
+            raise OSError("The workspace deliverable failed read-back verification.")
+        return {"bytes": len(saved), "sha256": expected, "created": True}
+
+    markdown = save_new_verified(target, content.encode("utf-8"))
+    paragraphs = []
+    for line in content.splitlines() or [""]:
+        if line.startswith("# "):
+            paragraphs.append(
+                '<text:h text:outline-level="1">' + xml_escape(line[2:].strip()) + "</text:h>"
+            )
+        elif line.startswith("## "):
+            paragraphs.append(
+                '<text:h text:outline-level="2">' + xml_escape(line[3:].strip()) + "</text:h>"
+            )
+        else:
+            paragraphs.append("<text:p>" + xml_escape(line) + "</text:p>")
+    document = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
+        'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:version="1.2">'
+        "<office:body><office:text>" + "".join(paragraphs) +
+        "</office:text></office:body></office:document-content>"
+    )
+    manifest = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" '
+        'manifest:version="1.2">'
+        '<manifest:file-entry manifest:full-path="/" '
+        'manifest:media-type="application/vnd.oasis.opendocument.text"/>'
+        '<manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/>'
+        "</manifest:manifest>"
+    )
+    package = BytesIO()
+    with zipfile.ZipFile(package, "w") as archive:
+        archive.writestr(
+            "mimetype", "application/vnd.oasis.opendocument.text",
+            compress_type=zipfile.ZIP_STORED,
+        )
+        archive.writestr("content.xml", document, compress_type=zipfile.ZIP_DEFLATED)
+        archive.writestr("META-INF/manifest.xml", manifest, compress_type=zipfile.ZIP_DEFLATED)
+    document_target = target.with_suffix(".odt")
+    odt = save_new_verified(document_target, package.getvalue())
+    with zipfile.ZipFile(document_target, "r") as archive:
+        if archive.testzip() is not None or "content.xml" not in archive.namelist():
+            raise OSError("The saved Writer document failed archive verification.")
     return {
         "path": target.relative_to(root.resolve()).as_posix(),
-        "bytes": target.stat().st_size,
-        "sha256": __import__("hashlib").sha256(target.read_bytes()).hexdigest(),
-        "created": True,
+        "bytes": markdown["bytes"],
+        "sha256": markdown["sha256"],
+        "created": markdown["created"],
+        "document_path": document_target.relative_to(root.resolve()).as_posix(),
+        "document_bytes": odt["bytes"],
+        "document_sha256": odt["sha256"],
+        "document_created": odt["created"],
     }
 
 
@@ -404,8 +472,14 @@ def resume_collaboration(
                 " This is the Hustle Pack BW business-building workspace. Prioritise "
                 "practical, low-capital and locally testable Botswana opportunities. "
                 "Consider local customer access, mobile-first selling, realistic "
-                "operations and affordability, but mark any Botswana market details "
-                "that have not been independently verified as assumptions."
+                "operations and affordability. Use BWP for costs, prices and revenue "
+                "unless the user specifies another currency. Separate one-off startup "
+                "costs from recurring costs; show pricing, unit economics, cash-flow "
+                "risks and a break-even estimate where the evidence permits. Include "
+                "a practical first-30-days validation plan aimed at first paying "
+                "customers. Never invent Botswana market sizes, supplier prices, "
+                "customer demand, legal requirements or guaranteed revenue; clearly "
+                "label assumptions and state what must be verified locally."
             )
         set_assignment(leader_id, "in_progress")
         report, provider, model = checkpoint_reply(
