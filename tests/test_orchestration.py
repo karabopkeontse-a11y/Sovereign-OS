@@ -3,7 +3,7 @@ import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 
-from sovereign_core.orchestration import run_collaboration
+from sovereign_core.orchestration import run_collaboration, _content
 from sovereign_core.store import TaskStore
 
 
@@ -136,6 +136,13 @@ class OrchestrationTests(unittest.TestCase):
             name="Nikolai Creative Studio",
             purpose="Creative work",
         )
+
+    def test_token_limited_response_is_not_treated_as_completed_agent_content(self):
+        response = SimpleNamespace(
+            content="A partial response that looks long enough to pass.",
+            response_metadata={"sovereign_incomplete": True},
+        )
+        self.assertEqual(_content(response), "")
 
     def test_agents_propose_review_and_leader_reports(self):
         result = run_collaboration(
