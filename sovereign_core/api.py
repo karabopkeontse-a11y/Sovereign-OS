@@ -1246,6 +1246,8 @@ def create_app(
             return {"status": "opened" if result["opened"] else "created", **result}
         except FileNotFoundError as exc:
             raise HTTPException(404, str(exc))
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
         except RuntimeError as exc:
             raise HTTPException(503, str(exc))
         except Exception as exc:
