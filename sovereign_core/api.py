@@ -564,6 +564,13 @@ def open_workspace_document(workspace_root: Path, relative_path: str, *, launch:
         raise ValueError("The selected document resolves outside this workspace.") from exc
     if not target.is_file():
         raise FileNotFoundError("The selected workspace document does not exist.")
+    if not launch:
+        return {
+            "opened": False,
+            "file_name": target.name,
+            "path": relative.as_posix(),
+            "scope": "Active SovereignOS workspace only",
+        }
     try:
         with zipfile.ZipFile(target, "r") as archive:
             if archive.read("mimetype") != b"application/vnd.oasis.opendocument.text":
