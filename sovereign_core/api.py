@@ -2022,7 +2022,7 @@ def create_app(
                 except Exception as exc:
                     raise HTTPException(
                         503,
-                        "The configured planner could not produce a valid structured plan. Your goal was not saved or executed. Check Model health and retry.",
+                        "The configured planner could not produce a valid structured plan. Your goal was not saved or executed. Validation detail: " + type(exc).__name__ + ": " + str(exc),
                     ) from exc
             if payload.intake_only:
                 return {
