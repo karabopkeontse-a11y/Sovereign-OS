@@ -306,6 +306,38 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(refreshed.status_code, 200, refreshed.text)
         self.assertEqual(refreshed.json()["status"], "inventory_only")
 
+    def test_local_tool_integration_requests_are_workspace_scoped_and_non_executable(self):
+        workspaces = self.client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
+        workspace_id = workspaces[0]["id"]
+        denied = self.client.get(f"/api/v1/workspaces/{workspace_id}/local-tool-requests")
+        self.assertEqual(denied.status_code, 401)
+        self.client.app.state.sovereign.local_tool_inventory = {
+            "tools": [{"id": "local.unknown.1", "name": "Unknown Studio"}]
+        }
+        created = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/local-tool-requests",
+            headers=self.headers,
+            json={"candidate_id": "local.unknown.1",
+                  "requested_workflow": "Use this app to edit uploaded images."},
+        )
+        self.assertEqual(created.status_code, 202, created.text)
+        body = created.json()
+        self.assertEqual(body["request"]["status"], "pending_review")
+        self.assertFalse(body["execution_enabled"])
+        self.assertFalse(body["permissions_granted"])
+        other = self.client.get(
+            f"/api/v1/workspaces/{workspaces[-1]['id']}/local-tool-requests",
+            headers=self.headers,
+        )
+        self.assertEqual(other.json()["requests"], [])
+        missing = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/local-tool-requests",
+            headers=self.headers,
+            json={"candidate_id": "not-in-inventory",
+                  "requested_workflow": "Use this app to edit uploaded images."},
+        )
+        self.assertEqual(missing.status_code, 404)
+
     def test_elevated_browser_plugin_uses_approval_centre_before_launch(self):
         workspaces = self.client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
         workspace_id = workspaces[0]["id"]

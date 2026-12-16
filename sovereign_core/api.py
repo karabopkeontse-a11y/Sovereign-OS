@@ -21,6 +21,7 @@ from .plugin_lifecycle import PluginLifecycleStore, _reject_secret_fields
 from .plugin_runtime import PluginRuntime, PluginApprovalRequired
 from .builtin_plugins import register_builtin_workspace_plugin, register_builtin_local_tool_plugin, register_builtin_browser_plugin, register_builtin_paint_plugin
 from .local_tool_discovery import discover_local_tools
+from .local_tool_requests import LocalToolIntegrationRequests
 
 # Load local provider credentials from the project root without overriding
 # environment variables explicitly supplied by the launching process.
@@ -137,6 +138,11 @@ class MissionScheduleInput(BaseModel):
     idempotency_key: str = Field(default="", max_length=200)
 
 
+class LocalToolIntegrationRequestInput(BaseModel):
+    candidate_id: str = Field(min_length=1, max_length=120)
+    requested_workflow: str = Field(min_length=10, max_length=2000)
+
+
 class PluginRegisterInput(BaseModel):
     plugin_id: str = Field(min_length=2, max_length=80)
     name: str = Field(min_length=1, max_length=120)
@@ -222,6 +228,7 @@ class SovereignAPI:
         self.plugin_runtime = PluginRuntime(self.plugins, approval_store=self.workspaces.tasks)
         # Inventory-only local discovery runs when the API starts; no application is launched.
         self.local_tool_inventory = discover_local_tools()
+        self.local_tool_requests = LocalToolIntegrationRequests(self.db_path)
         register_builtin_workspace_plugin(self.plugins, self.plugin_runtime, self.db_path)
         register_builtin_local_tool_plugin(self.plugins, self.plugin_runtime)
         register_builtin_browser_plugin(self.plugins, self.plugin_runtime)
@@ -2640,6 +2647,39 @@ def create_app(
         """Refresh the bounded inventory without launching or enabling applications."""
         state.local_tool_inventory = discover_local_tools()
         return state.local_tool_inventory
+
+    @app.get("/api/v1/workspaces/{workspace_id}/local-tool-requests", dependencies=[Depends(authorize)])
+    def list_local_tool_requests(workspace_id: str):
+        try:
+            state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        return {"requests": state.local_tool_requests.list_for_workspace(workspace_id)}
+
+    @app.post("/api/v1/workspaces/{workspace_id}/local-tool-requests", status_code=202,
+              dependencies=[Depends(authorize)])
+    def request_local_tool_integration(workspace_id: str, payload: LocalToolIntegrationRequestInput):
+        try:
+            state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        candidate = next((item for item in state.local_tool_inventory.get("tools", [])
+                          if item.get("id") == payload.candidate_id), None)
+        if candidate is None:
+            raise HTTPException(404, "Application candidate is not in the current local inventory; rescan first.")
+        try:
+            request = state.local_tool_requests.create(
+                workspace_id=workspace_id,
+                candidate_id=candidate["id"],
+                candidate_name=candidate.get("name", "Unknown application"),
+                requested_workflow=payload.requested_workflow,
+            )
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {"request": request,
+                "execution_enabled": False,
+                "permissions_granted": False,
+                "status": "pending_review"}
 
     @app.get("/api/v1/workspaces/{workspace_id}/plugins", dependencies=[Depends(authorize)])
     def list_workspace_plugins(workspace_id: str):
