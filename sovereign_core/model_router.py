@@ -143,6 +143,84 @@ def _supports_vision(candidate: ModelCandidate) -> bool:
 class ModelRouter:
     """Ordered model candidates with provider-level circuit breakers."""
 
+    @staticmethod
+    def _response_text(response) -> str:
+        value = getattr(response, "content", response)
+        if isinstance(value, str):
+            return value
+        if isinstance(value, list):
+            parts = []
+            for item in value:
+                if isinstance(item, str):
+                    parts.append(item)
+                elif isinstance(item, dict) and isinstance(item.get("text"), str):
+                    parts.append(item["text"])
+            return "".join(parts)
+        return str(value or "")
+
+    @staticmethod
+    def _response_was_token_limited(response) -> bool:
+        metadata = getattr(response, "response_metadata", {}) or {}
+        additional = getattr(response, "additional_kwargs", {}) or {}
+        reason = (
+            metadata.get("finish_reason") or metadata.get("stop_reason")
+            or metadata.get("termination_reason") or metadata.get("reason")
+            or additional.get("finish_reason") or additional.get("stop_reason")
+        )
+        normalized = str(reason or "").casefold().replace("-", "_").replace(" ", "_")
+        return normalized in {
+            "length", "max_tokens", "max_output_tokens", "token_limit",
+            "max_token", "length_limit", "output_limit",
+        } or "max_tokens" in normalized or "token_limit" in normalized
+
+    def _complete_token_limited_response(self, model, messages, response, deadline):
+        """Continue explicit length-stopped answers without discarding prior text."""
+        if not self._response_was_token_limited(response):
+            return response
+        try:
+            from langchain_core.messages import AIMessage, HumanMessage
+        except ImportError:
+            return response
+        assembled = self._response_text(response)
+        if not assembled.strip():
+            return response
+        try:
+            max_continuations = max(0, min(
+                4, int(self.env.get("SOVEREIGN_MAX_RESPONSE_CONTINUATIONS", "3"))
+            ))
+        except (TypeError, ValueError):
+            max_continuations = 3
+        latest = response
+        for _ in range(max_continuations):
+            if self._clock() >= deadline or not self._response_was_token_limited(latest):
+                break
+            continuation_messages = list(messages) + [
+                AIMessage(content=assembled),
+                HumanMessage(content=(
+                    "Your previous response was stopped by the output-token limit. "
+                    "Continue from the exact point where it ended. Do not repeat, "
+                    "summarize, or restart the response. Complete every remaining "
+                    "section, list item, step, and requested deliverable."
+                )),
+            ]
+            latest = model.invoke(continuation_messages)
+            addition = self._response_text(latest)
+            if not addition.strip():
+                break
+            assembled += addition
+        if assembled != self._response_text(response):
+            try:
+                return AIMessage(
+                    content=assembled,
+                    response_metadata=getattr(latest, "response_metadata", {}) or {},
+                )
+            except TypeError:
+                return SimpleNamespace(
+                    content=assembled,
+                    response_metadata=getattr(latest, "response_metadata", {}) or {},
+                )
+        return response
+
     def __init__(self, max_tokens: int = 4096, temperature: float = 0.7,
                  environ=None, clock=None, sleeper=None, random_source=None):
         self.env = os.environ if environ is None else environ
@@ -738,6 +816,9 @@ class ModelRouter:
                     if max_tokens is not None:
                         model = model.bind(max_tokens=int(max_tokens))
                     result = model.invoke(messages)
+                    result = self._complete_token_limited_response(
+                        model, messages, result, deadline
+                    )
                     provider = candidate.info.provider.casefold()
                     self._provider_successes[provider] = self._provider_successes.get(provider, 0) + 1
                     candidate_key = self._cooldown_key(candidate)
