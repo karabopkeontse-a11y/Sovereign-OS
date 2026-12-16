@@ -968,7 +968,7 @@ def _execute_collaboration_run(state, workspace_id: str, run_id: str) -> None:
             workspace = state.workspaces.get_workspace(workspace_id)
             router_instance = state.get_router()
             memory_context = run.get("memory_context", "")
-            cloud_approved = "SOVEREIGNOS_CLOUD_PROCESSING=approved" in memory_context
+            cloud_approved = bool(run.get("allow_cloud_processing", False))
             if not cloud_approved:
                 local_indices = [
                     index for index, candidate in enumerate(router_instance.candidates)
@@ -1757,7 +1757,7 @@ def create_app(
                         or run.get("specialist_ids", []) != (payload.specialist_ids or [])
                         or run.get("max_agents") != payload.max_agents
                         or (
-                            "SOVEREIGNOS_CLOUD_PROCESSING=approved" in (run.get("memory_context") or "")
+                            bool(run.get("allow_cloud_processing", False))
                         ) != payload.allow_cloud_processing
                     ):
                         raise HTTPException(
@@ -1818,10 +1818,7 @@ def create_app(
                         workspace.id, payload.message, limit=5
                     )
                     memory_context = (
-                        "SOVEREIGNOS_CLOUD_PROCESSING="
-                        + ("approved" if payload.allow_cloud_processing else "local-only")
-                        + "\n"
-                        + ("\n".join("- " + item.content for item in memories) or "(none)")
+                        "\n".join("- " + item.content for item in memories) or "(none)"
                     )
                     run = tasks.create_agent_collaboration_run_with_discussion(
                         workspace_id=workspace.id,
@@ -1832,6 +1829,7 @@ def create_app(
                         specialist_ids=selected_specialist_ids,
                         max_agents=min(payload.max_agents, len(selected_specialist_ids)),
                         request_key=request_key,
+                        allow_cloud_processing=payload.allow_cloud_processing,
                     )
             if run["status"] in {"queued", "retryable"}:
                 with _collaboration_active_lock:
