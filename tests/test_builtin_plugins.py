@@ -249,18 +249,29 @@ class BuiltinPaintPluginTests(unittest.TestCase):
             request_id="test", version="1", execution_target="local",
             risk_level="medium", contract={},
         )
+        from sovereign_core.agent_tools import workspace_root
+        root = workspace_root(self.db_path, self.workspace.id)
+        paint_dir = root / "paint"
+        paint_dir.mkdir(parents=True, exist_ok=True)
+        source_file = paint_dir / "source.bmp"
+        source_file.write_bytes(b"validated BMP fixture")
         expected = {"file_name": "source.bmp", "path": "paint/source.bmp",
-                    "opened": True, "process_id": 123}
-        with patch("sovereign_core.api.open_latest_paint_image", return_value=expected) as opener:
+                    "opened": False}
+        launched = {"file_name": "source-edit-copy.bmp",
+                    "path": "paint/source-edit-copy.bmp", "opened": True,
+                    "process_id": 123}
+        with patch("sovereign_core.api.open_latest_paint_image",
+                   side_effect=[expected, launched]) as opener:
             result = PaintOpenWorkspaceImageAdapter(self.db_path).execute(
                 context, {"path": "paint/source.bmp"})
         self.assertEqual(result["status"], "opened")
         self.assertEqual(result["application"], "Microsoft Paint")
         self.assertTrue(result["original_preserved"])
-        self.assertEqual(result["path"], "paint/source.bmp")
-        opener.assert_called_once()
-        self.assertEqual(opener.call_args.kwargs,
-                         {"launch": True, "relative_path": "paint/source.bmp"})
+        self.assertEqual(source_file.read_bytes(), b"validated BMP fixture")
+        self.assertTrue((root / result["editable_copy_path"]).is_file())
+        self.assertEqual(opener.call_count, 2)
+        self.assertEqual(opener.call_args.kwargs["launch"], True)
+        self.assertTrue(opener.call_args.kwargs["relative_path"].startswith("paint/source-edit-"))
         with self.assertRaises(ValueError):
             PaintOpenWorkspaceImageAdapter(self.db_path).execute(
                 context, {"path": "../outside.bmp"})
