@@ -110,6 +110,18 @@
  <article class="security-domain-card"><small>05 / NETWORK &amp; EGRESS</small><strong>Controlled external boundary</strong><p>Mailbox calls use fixed provider HTTPS APIs. Public-page reading validates DNS and redirects, blocks private/reserved IPs, and sends no browser cookies.</p><span>HTTPS · SSRF DEFENCE · NO SESSION COOKIES</span></article>
 </div>
 <div class="security-trust-path"><span>TRUST BOUNDARY</span><b>USER CONSENT</b><i>→</i><b>WORKSPACE GRANT</b><i>→</i><b>RUNTIME POLICY</b><i>→</i><b>TRUSTED ADAPTER</b><i>→</i><b>EXTERNAL SERVICE</b></div>
+<details class="panel security-threat-model">
+ <summary><span><small>ATTACK SURFACE / DEFENCE-IN-DEPTH</small><strong>Threat model and residual risk</strong></span><span class="security-chip">REVIEWABLE CONTROLS</span></summary>
+ <div class="security-threat-grid">
+  <article><b>01 · Credential theft</b><p>PKCE sign-in, verified identity, native OS vault custody and fail-closed storage. Tokens are not returned by mailbox APIs.</p><span>CONTROL: OS VAULT + PKCE</span></article>
+  <article><b>02 · Privilege escalation</b><p>Workspace-scoped grants, deny-by-default installation and capability authorization repeated at dispatch.</p><span>CONTROL: LEAST PRIVILEGE</span></article>
+  <article><b>03 · SSRF / network pivot</b><p>Public page retrieval validates DNS answers, pins public IPs and revalidates redirects; mailbox calls target fixed provider HTTPS APIs.</p><span>CONTROL: EGRESS VALIDATION</span></article>
+  <article><b>04 · Malicious tool execution</b><p>Discovery never launches or imports applications. Unknown tools have no capabilities; only trusted adapters execute.</p><span>CONTROL: ADAPTER ALLOWLIST</span></article>
+  <article><b>05 · Prompt injection / data leakage</b><p>Email is marked untrusted; workspace data and grants are isolated; audit records omit message bodies and credentials.</p><span>CONTROL: TRUST BOUNDARIES</span></article>
+ </div>
+ <div class="security-residual-risk"><b>RESIDUAL RISK — READ BEFORE CONNECTING</b><p>A compromised Windows user session, local administrator or host malware can still access data available to that OS account. Prompt injection cannot be eliminated by labels alone; review agent conclusions and approvals before consequential actions. Disconnecting removes local tokens, but provider-side authorization remains until revoked in Google or Microsoft. This Security Centre does not claim to replace an OS firewall, endpoint protection or device-level hardening.</p></div>
+</details>
+
 <article class="panel mailbox-security-panel">
  <div class="security-panel-head"><div><span class="security-kicker">IDENTITY INTEGRATION / MAIL</span><h3>Authenticated inbox access</h3><p>Connect an account using provider sign-in. OAuth tokens stay in the operating-system credential vault, never in plugin settings or agent prompts.</p></div><span class="security-chip">OAUTH 2.0 · PKCE</span></div>
  <div id="mailbox-connection-list" class="mailbox-connections"><p class="muted">Checking secure credential storage…</p></div>

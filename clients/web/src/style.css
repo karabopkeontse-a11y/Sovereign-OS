@@ -1224,3 +1224,21 @@ main>header{gap:clamp(12px,2vw,24px);margin-bottom:clamp(18px,2.4vw,30px)}
 .security-trust-path i{font-style:normal;color:#54cbdc}
 @media(max-width:1200px){.security-domain-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:560px){.security-domain-grid{grid-template-columns:1fr}.security-trust-path{align-items:flex-start;flex-direction:column}.security-trust-path i{display:none}}
+
+/* Threat model disclosure and residual-risk treatment */
+.security-threat-model{margin:0 0 16px;border:1px solid rgba(96,164,196,.22);background:linear-gradient(150deg,rgba(10,25,41,.94),rgba(5,13,23,.98))}
+.security-threat-model>summary{display:flex;align-items:center;justify-content:space-between;gap:14px;cursor:pointer;list-style:none}
+.security-threat-model>summary::-webkit-details-marker{display:none}
+.security-threat-model>summary>span:first-child{display:grid;gap:5px}
+.security-threat-model>summary small{font:800 .62rem ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:.12em;color:#78d5e1}
+.security-threat-model>summary strong{font-size:1rem;color:#e3eff8}
+.security-threat-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px;margin-top:16px}
+.security-threat-grid article{padding:12px;border:1px solid rgba(125,166,193,.15);border-radius:9px;background:rgba(3,11,20,.55);min-width:0}
+.security-threat-grid b{font-size:.76rem;color:#d9e8f2}
+.security-threat-grid p{font-size:.73rem;line-height:1.5;color:#9db2c4;margin:8px 0;min-height:92px}
+.security-threat-grid span{font:800 .57rem ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:.06em;color:#78d5e1}
+.security-residual-risk{margin-top:12px;padding:13px 15px;border-left:2px solid #d8a45a;background:rgba(115,77,30,.12)}
+.security-residual-risk b{font:800 .63rem ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:.1em;color:#e6bd7d}
+.security-residual-risk p{margin:7px 0 0;color:#b9c5ce;font-size:.76rem;line-height:1.6}
+@media(max-width:1200px){.security-threat-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:700px){.security-threat-grid{grid-template-columns:1fr}.security-threat-grid p{min-height:0}.security-threat-model>summary{align-items:flex-start;flex-direction:column}}
