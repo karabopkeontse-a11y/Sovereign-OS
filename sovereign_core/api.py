@@ -475,7 +475,7 @@ class SovereignAPI:
 def create_libreoffice_test_document(workspace_root: Path):
     """Create one fixed, harmless ODT inside the dedicated agent workspace."""
     workspace_root = Path(workspace_root).resolve()
-    target_dir = workspace_root / "agent_workspace" / "libreoffice"
+    target_dir = workspace_root / "deliverables" / "libreoffice"
     target_dir.mkdir(parents=True, exist_ok=True)
     target_dir = target_dir.resolve()
     try:
@@ -584,6 +584,151 @@ def open_workspace_document(workspace_root: Path, relative_path: str):
         "opened": True, "file_name": target.name,
         "path": relative.as_posix(), "process_id": process.pid,
         "scope": "Active SovereignOS workspace only",
+    }
+
+
+def export_workspace_text_to_odt(workspace_root: Path, relative_path: str) -> dict:
+    """Create a new verified ODT beside a workspace text deliverable and open it in Writer."""
+    root = Path(workspace_root).resolve()
+    if (not isinstance(relative_path, str) or not relative_path
+            or "\x00" in relative_path or "\\" in relative_path):
+        raise ValueError("Choose a valid workspace-relative text document.")
+    relative = Path(relative_path)
+    if relative.is_absolute() or any(part in {"", ".", ".."} for part in relative.parts):
+        raise ValueError("Absolute paths and parent-directory traversal are not allowed.")
+    if relative.suffix.casefold() not in {".md", ".txt", ".csv"}:
+        raise ValueError("Only Markdown, text and CSV workspace files can be exported.")
+    current = root
+    for part in relative.parts:
+        current = current / part
+        if current.is_symlink():
+            raise ValueError("Symbolic links cannot be exported from the workspace.")
+    source = current.resolve()
+    source.relative_to(root)
+    if not source.is_file():
+        raise FileNotFoundError("The selected workspace text file does not exist.")
+    content = source.read_text(encoding="utf-8")
+    if len(content) > 50000 or "\x00" in content:
+        raise ValueError("The selected document exceeds the 50,000-character export limit.")
+    from xml.sax.saxutils import escape as xml_escape
+    paragraphs = []
+    for line in content.splitlines() or [""]:
+        if line.startswith("# "):
+            paragraphs.append('<text:h text:outline-level="1">' + xml_escape(line[2:].strip()) + "</text:h>")
+        elif line.startswith("## "):
+            paragraphs.append('<text:h text:outline-level="2">' + xml_escape(line[3:].strip()) + "</text:h>")
+        else:
+            paragraphs.append("<text:p>" + xml_escape(line) + "</text:p>")
+    document = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
+        'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:version="1.2">'
+        "<office:body><office:text>" + "".join(paragraphs) +
+        "</office:text></office:body></office:document-content>"
+    )
+    manifest = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" '
+        'manifest:version="1.2">'
+        '<manifest:file-entry manifest:full-path="/" '
+        'manifest:media-type="application/vnd.oasis.opendocument.text"/>'
+        '<manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/>'
+        "</manifest:manifest>"
+    )
+    suffix = 0
+    while True:
+        name = source.stem + (f"-writer-{suffix}" if suffix else "") + ".odt"
+        target = source.with_name(name)
+        if target.is_symlink():
+            raise ValueError("A symbolic link cannot be used as an exported document.")
+        if target.exists():
+            suffix += 1
+            continue
+        temporary = target.with_name("." + target.name + "." + uuid4().hex + ".tmp")
+        try:
+            with zipfile.ZipFile(temporary, "x") as archive:
+                archive.writestr("mimetype", "application/vnd.oasis.opendocument.text",
+                                 compress_type=zipfile.ZIP_STORED)
+                archive.writestr("content.xml", document, compress_type=zipfile.ZIP_DEFLATED)
+                archive.writestr("META-INF/manifest.xml", manifest, compress_type=zipfile.ZIP_DEFLATED)
+            with zipfile.ZipFile(temporary, "r") as archive:
+                if archive.testzip() is not None:
+                    raise OSError("The generated ODT failed archive verification.")
+            try:
+                os.link(temporary, target)
+                break
+            except FileExistsError:
+                suffix += 1
+        finally:
+            temporary.unlink(missing_ok=True)
+    data = target.read_bytes()
+    with zipfile.ZipFile(target, "r") as archive:
+        if archive.testzip() is not None:
+            raise OSError("The saved ODT failed read-back verification.")
+    result = {
+        "path": target.relative_to(root).as_posix(),
+        "file_name": target.name,
+        "bytes": len(data),
+        "sha256": __import__("hashlib").sha256(data).hexdigest(),
+        "opened": False,
+    }
+    try:
+        opened = open_workspace_document(root, result["path"])
+        result.update({"opened": True, "process_id": opened["process_id"]})
+    except FileNotFoundError as exc:
+        result["warning"] = str(exc)
+    return result
+
+
+def open_workspace_paint_image(workspace_root: Path, relative_path: str) -> dict:
+    """Open the exact verified BMP selected in the active workspace."""
+    root = Path(workspace_root).resolve()
+    if (not isinstance(relative_path, str) or not relative_path
+            or "\x00" in relative_path or "\\" in relative_path):
+        raise ValueError("Choose a valid workspace-relative BMP path.")
+    relative = Path(relative_path)
+    if relative.is_absolute() or any(part in {"", ".", ".."} for part in relative.parts):
+        raise ValueError("Absolute paths and parent-directory traversal are not allowed.")
+    if relative.suffix.casefold() != ".bmp":
+        raise ValueError("Only verified BMP illustrations can be opened in Paint.")
+    current = root
+    for part in relative.parts:
+        current = current / part
+        if current.is_symlink():
+            raise ValueError("Symbolic links cannot be opened from the workspace.")
+    target = current.resolve()
+    target.relative_to(root)
+    if not target.is_file():
+        raise FileNotFoundError("The selected workspace illustration does not exist.")
+    data = target.read_bytes()
+    if len(data) > 64 * 1024 * 1024:
+        raise ValueError("The selected BMP exceeds the 64 MB Paint handoff limit.")
+    if len(data) < 54 or data[:2] != b"BM":
+        raise ValueError("The selected file is not a valid BMP image.")
+    try:
+        declared_size = struct.unpack_from("<I", data, 2)[0]
+        width, height, planes, bits = struct.unpack_from("<iiHH", data, 18)
+    except struct.error as exc:
+        raise ValueError("The selected BMP header is incomplete.") from exc
+    if declared_size != len(data) or width <= 0 or height <= 0 or planes != 1 or bits != 24:
+        raise ValueError("The selected BMP format is not supported by the Paint handoff.")
+    if os.name != "nt":
+        raise RuntimeError("Microsoft Paint can only be opened from the Windows desktop runtime.")
+    candidates = [shutil.which("mspaint.exe"), shutil.which("mspaint")]
+    windows_dir = os.getenv("WINDIR", r"C:\\Windows")
+    candidates.append(str(Path(windows_dir) / "System32" / "mspaint.exe"))
+    executable = next((item for item in candidates if item and Path(item).is_file()), None)
+    if not executable:
+        raise FileNotFoundError("Microsoft Paint was not found on this Windows installation.")
+    process = subprocess.Popen(
+        [executable, str(target)], stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        shell=False, close_fds=False,
+    )
+    return {
+        "opened": True, "file_name": target.name,
+        "path": target.relative_to(root).as_posix(),
+        "process_id": process.pid, "scope": "active workspace only",
     }
 
 
