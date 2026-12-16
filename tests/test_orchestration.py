@@ -483,6 +483,16 @@ class DurableOrchestrationRecoveryTests(unittest.TestCase):
             self.assertIn("# Mission deliverable", saved)
             self.assertIn("practical launch package", saved)
             self.assertIn(result["report"], saved)
+            document = target.with_suffix(".odt")
+            self.assertTrue(document.is_file())
+            self.assertEqual(
+                result["deliverable"]["document_path"],
+                document.relative_to(Path(directory) / "agent_workspace" / workspace.id).as_posix(),
+            )
+            import zipfile
+            with zipfile.ZipFile(document, "r") as archive:
+                self.assertIsNone(archive.testzip())
+                self.assertIn("content.xml", archive.namelist())
 
     def test_explicit_read_only_mission_does_not_create_deliverable_file(self):
         with tempfile.TemporaryDirectory() as directory:
