@@ -32,10 +32,11 @@ class SafeWebReaderBoundaryTests(unittest.TestCase):
             def getheader(self, name):
                 return "http://example.org/landing" if name == "Location" else None
         connection = type("Connection", (), {"close": lambda self: None})()
-        with patch("sovereign_core.safe_web_reader._validated_target", return_value=(
-            __import__("urllib.parse", fromlist=["urlsplit"]).urlsplit("https://example.com/"),
-            "example.com", 443, ["93.184.216.34"], "/",
-        )), patch("sovereign_core.safe_web_reader._request", return_value=(connection, Response())) as request:
+        urlsplit = __import__("urllib.parse", fromlist=["urlsplit"]).urlsplit
+        with patch("sovereign_core.safe_web_reader._validated_target", side_effect=[
+            (urlsplit("https://example.com/"), "example.com", 443, ["93.184.216.34"], "/"),
+            (urlsplit("http://example.org/landing"), "example.org", 80, ["93.184.216.35"], "/landing"),
+        ]), patch("sovereign_core.safe_web_reader._request", return_value=(connection, Response())) as request:
             with self.assertRaisesRegex(ValueError, "HTTPS-to-HTTP"):
                 fetch_public_page_text("https://example.com/")
         request.assert_called_once()
