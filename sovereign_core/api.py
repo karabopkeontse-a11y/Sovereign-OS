@@ -9,6 +9,7 @@ import logging
 import threading
 from pathlib import Path
 from uuid import uuid4
+from xml.sax.saxutils import escape as xml_escape
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response, StreamingResponse
@@ -177,6 +178,9 @@ class AgentPlanInput(BaseModel):
 class WorkspaceFileCreateInput(BaseModel):
     filename: str = Field(min_length=1, max_length=80)
     content: str = Field(min_length=1, max_length=50000)
+
+class WorkspaceFileOpenInput(BaseModel):
+    path: str = Field(min_length=1, max_length=240)
 
 
 class AgentDecisionInput(BaseModel):
@@ -473,6 +477,101 @@ class SovereignAPI:
                 }) + "\\n\\n"
 
         return events()
+
+
+def export_workspace_text_to_odt(workspace_root: Path, relative_path: str) -> dict:
+    """Convert a workspace Markdown/text/CSV deliverable into a new verified ODT."""
+    root = Path(workspace_root).resolve()
+    if not isinstance(relative_path, str) or not relative_path or "\\" in relative_path:
+        raise ValueError("Use a valid relative workspace file path.")
+    relative = Path(relative_path)
+    if relative.is_absolute() or any(part in {"", ".", ".."} for part in relative.parts):
+        raise ValueError("Absolute paths and parent-directory traversal are not allowed.")
+    if relative.suffix.casefold() not in {".md", ".txt", ".csv"}:
+        raise ValueError("LibreOffice export currently supports Markdown, text and CSV workspace files.")
+    current = root
+    for part in relative.parts:
+        current = current / part
+        if current.is_symlink():
+            raise ValueError("Symbolic links cannot be exported from the workspace.")
+    source = (root / relative).resolve()
+    source.relative_to(root)
+    if not source.is_file():
+        raise FileNotFoundError("The selected workspace document does not exist.")
+    data = source.read_bytes()
+    if len(data) > 1_000_000:
+        raise ValueError("The selected document exceeds the 1 MB export limit.")
+    text = data.decode("utf-8")
+    output = source.with_suffix(".odt")
+    suffix = 1
+    while output.exists():
+        output = source.with_name(source.stem + f"-writer-{suffix}.odt")
+        suffix += 1
+        if suffix > 100:
+            raise FileExistsError("Could not find a free ODT filename without overwriting an existing file.")
+    output.resolve().relative_to(root)
+
+    paragraphs = []
+    for line in text.splitlines() or [""]:
+        if line.startswith("# "):
+            paragraphs.append(
+                '<text:h text:outline-level="1">' + xml_escape(line[2:].strip()) + "</text:h>"
+            )
+        elif line.startswith("## "):
+            paragraphs.append(
+                '<text:h text:outline-level="2">' + xml_escape(line[3:].strip()) + "</text:h>"
+            )
+        else:
+            paragraphs.append("<text:p>" + xml_escape(line) + "</text:p>")
+    document = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
+        'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:version="1.2">'
+        "<office:body><office:text>" + "".join(paragraphs) +
+        "</office:text></office:body></office:document-content>"
+    )
+    manifest = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" '
+        'manifest:version="1.2">'
+        '<manifest:file-entry manifest:full-path="/" '
+        'manifest:media-type="application/vnd.oasis.opendocument.text"/>'
+        '<manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/>'
+        "</manifest:manifest>"
+    )
+    temporary = output.with_name("." + output.name + ".tmp")
+    try:
+        with zipfile.ZipFile(temporary, "x") as archive:
+            archive.writestr(
+                "mimetype", "application/vnd.oasis.opendocument.text",
+                compress_type=zipfile.ZIP_STORED,
+            )
+            archive.writestr("content.xml", document, compress_type=zipfile.ZIP_DEFLATED)
+            archive.writestr("META-INF/manifest.xml", manifest, compress_type=zipfile.ZIP_DEFLATED)
+        with zipfile.ZipFile(temporary, "r") as archive:
+            if archive.testzip() is not None or "content.xml" not in archive.namelist():
+                raise OSError("The generated ODT failed archive verification.")
+        os.link(temporary, output)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return {
+        "path": output.relative_to(root).as_posix(),
+        "bytes": output.stat().st_size,
+        "verified": True,
+    }
+
+
+def find_libreoffice_executable():
+    candidates = [shutil.which("soffice"), shutil.which("libreoffice")]
+    if os.name == "nt":
+        for variable in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"):
+            base = os.getenv(variable)
+            if base:
+                candidates.extend([
+                    str(Path(base) / "LibreOffice" / "program" / "soffice.exe"),
+                    str(Path(base) / "Programs" / "LibreOffice" / "program" / "soffice.exe"),
+                ])
+    return next((item for item in candidates if item and Path(item).is_file()), None)
 
 
 def create_libreoffice_test_document(workspace_root: Path):
@@ -1143,6 +1242,36 @@ def create_app(
             raise HTTPException(503, str(exc))
         except Exception as exc:
             raise HTTPException(500, "Paint could not open the workspace illustration: " + type(exc).__name__)
+
+    @app.post("/api/v1/workspaces/{workspace_id}/desktop/libreoffice/export",
+              dependencies=[Depends(authorize)])
+    def libreoffice_export_workspace_file(workspace_id: str, payload: WorkspaceFileOpenInput):
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+            root = workspace_root(state.db_path, workspace.id)
+            result = export_workspace_text_to_odt(root, payload.path)
+            executable = find_libreoffice_executable()
+            if not executable:
+                return {
+                    "status": "saved_not_opened", **result, "opened": False,
+                    "warning": "The ODT was saved and verified, but LibreOffice was not found on this computer.",
+                }
+            target = (root / result["path"]).resolve()
+            target.relative_to(root)
+            process = subprocess.Popen(
+                [executable, "--writer", "--norestore", "--nodefault", str(target)],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, shell=False, close_fds=(os.name != "nt"),
+            )
+            return {"status": "opened", **result, "opened": True, "process_id": process.pid}
+        except FileNotFoundError as exc:
+            raise HTTPException(404, str(exc))
+        except FileExistsError as exc:
+            raise HTTPException(409, str(exc))
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
+        except Exception as exc:
+            raise HTTPException(500, "LibreOffice export failed: " + type(exc).__name__)
 
     @app.get("/api/v1/workspaces", dependencies=[Depends(authorize)])
     def list_workspaces():
