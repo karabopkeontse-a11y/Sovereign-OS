@@ -193,3 +193,24 @@ Still separate from this acceptance pass:
 - Apple client and billing/paid entitlement work.
 
 A successful debug APK build is not a signed release. A green CI run is not proof of microphone quality, Paint usability, native WebView2 behavior or end-to-end desktop reliability. Mark only what has actually passed on the target machine.
+
+
+## 8. Deliverables, workspace files and local creative tools
+
+- Open **Workspace files** from the primary navigation. Confirm the list is scoped to the selected workspace and refreshes after a mission creates an artifact.
+- Open a Markdown deliverable, inspect the preview, and use **Save to computer**. Confirm the downloaded copy matches the workspace file.
+- Submit a business-building goal in Hustle Pack BW with essential information deliberately omitted. Confirm Sovereign asks up to two focused outcome questions and does not save speculative task steps before answers are supplied.
+- Answer the questions and continue planning. Confirm the plan reflects the supplied budget, skills/assets, customer/location and intended outcome rather than inventing them.
+- Create an editable ODT document through the Agent Planner. Confirm the document step waits for explicit approval, is saved under the active workspace's `documents` folder, and passes package verification.
+- Select the ODT in Workspace files and open it in LibreOffice. Confirm LibreOffice opens the selected workspace document, not a fixed test file or an unrelated personal document.
+- Ask Agent Collaboration to create a business launch package. Confirm proposals, peer reviews, agent replies and Leader synthesis are persisted with distinct agent names and roles; confirm the generated Markdown deliverable appears in Workspace files and opens from the mission result.
+- Submit an explicitly read-only mission. Confirm it does not create a deliverable file.
+- Ask a specialist to create an illustration. Confirm the BMP is saved in the active workspace's `paint` folder and can be opened in Paint.
+- Repeat document and illustration tests in a second workspace. Confirm neither workspace can list, read, overwrite or open the other's artifacts.
+
+## 9. Response completion and interface quality
+
+- In Intelligence, request a multi-section answer that is likely to exceed one provider output window. Confirm the response continues from the last visible text without restarting, duplicating or silently truncating sections.
+- Repeat in Agent Collaboration with long specialist proposals, peer reviews, direct replies and Leader synthesis. Confirm each saved checkpoint contains the complete response.
+- Inspect the UI at desktop and narrow widths. Confirm spacing, readable line length, no overlapping controls, no clipped mission messages, no hidden file actions and no unnecessary card clutter.
+- Confirm that a provider ending at its output-token limit is continued where supported; if completion cannot be recovered, the interface must say so rather than imply the answer is complete.
