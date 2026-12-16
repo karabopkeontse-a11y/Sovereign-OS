@@ -353,9 +353,34 @@ class BuiltinPaintPluginTests(unittest.TestCase):
         self.assertTrue(raised.exception.approval_id)
 
 
+
+
+
+class BuiltinDocumentsPluginTests(unittest.TestCase):
+    def setUp(self):
+        from sovereign_core.builtin_plugins import (
+            DOCUMENTS_PLUGIN_ID, register_builtin_documents_plugin,
+        )
+        self.temp = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.temp.name) / "documents.sqlite3"
+        self.workspaces = WorkspaceService(self.db_path)
+        self.workspaces.ensure_default_workspaces()
+        self.tasks = TaskStore(self.db_path)
+        self.lifecycle = PluginLifecycleStore(self.db_path)
+        self.runtime = PluginRuntime(self.lifecycle, approval_store=self.tasks)
+        self.workspace = next(item for item in self.workspaces.list_workspaces()
+                              if item.name == "Nikolai Creative Studio")
+        self.plugin_id = DOCUMENTS_PLUGIN_ID
+        self.assertTrue(register_builtin_documents_plugin(
+            self.lifecycle, self.runtime, self.db_path
+        ))
+
+    def tearDown(self):
+        self.temp.cleanup()
+
     def test_document_helper_accepts_valid_macro_free_ooxml_formats(self):
         import zipfile
-        from sovereign_core.api import open_workspace_document
+        import sovereign_core.api\n        from sovereign_core.api import open_workspace_document
         root = self.temp.name
         documents = Path(root) / "documents"
         documents.mkdir(exist_ok=True)
@@ -381,29 +406,6 @@ class BuiltinPaintPluginTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Supported formats"):
             open_workspace_document(Path(self.temp.name), "documents/legacy.doc", launch=False)
 
-
-
-class BuiltinDocumentsPluginTests(unittest.TestCase):
-    def setUp(self):
-        from sovereign_core.builtin_plugins import (
-            DOCUMENTS_PLUGIN_ID, register_builtin_documents_plugin,
-        )
-        self.temp = tempfile.TemporaryDirectory()
-        self.db_path = Path(self.temp.name) / "documents.sqlite3"
-        self.workspaces = WorkspaceService(self.db_path)
-        self.workspaces.ensure_default_workspaces()
-        self.tasks = TaskStore(self.db_path)
-        self.lifecycle = PluginLifecycleStore(self.db_path)
-        self.runtime = PluginRuntime(self.lifecycle, approval_store=self.tasks)
-        self.workspace = next(item for item in self.workspaces.list_workspaces()
-                              if item.name == "Nikolai Creative Studio")
-        self.plugin_id = DOCUMENTS_PLUGIN_ID
-        self.assertTrue(register_builtin_documents_plugin(
-            self.lifecycle, self.runtime, self.db_path
-        ))
-
-    def tearDown(self):
-        self.temp.cleanup()
 
     def test_documents_plugin_is_first_party_medium_risk_and_not_auto_installed(self):
         metadata = self.lifecycle.get_registry_plugin(self.plugin_id)
