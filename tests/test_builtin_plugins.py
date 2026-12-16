@@ -380,7 +380,8 @@ class BuiltinDocumentsPluginTests(unittest.TestCase):
 
     def test_document_helper_accepts_valid_macro_free_ooxml_formats(self):
         import zipfile
-        import sovereign_core.api\n        from sovereign_core.api import open_workspace_document
+        import sovereign_core.api
+        from sovereign_core.api import open_workspace_document
         root = self.temp.name
         documents = Path(root) / "documents"
         documents.mkdir(exist_ok=True)
