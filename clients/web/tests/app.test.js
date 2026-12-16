@@ -256,3 +256,13 @@ test("Sovereign Security Centre displays inventory-only local tool discovery",as
  assert.match(js,/\/api\/v1\/local-tools\/scan/);
  assert.match(js,/UNKNOWN · DISABLED/);
 });
+
+
+test("browser plugin UI collects a URL and makes medium-risk approval explicit",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(js,/browser\.open_url/);
+ assert.match(js,/Approved website URL/);
+ assert.match(js,/Request approval & open/);
+ assert.match(js,/payload\.url=url/);
+ assert.match(js,/\["low","medium"\]\.includes\(cap\.risk_level\)/);
+});
