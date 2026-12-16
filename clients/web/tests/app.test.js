@@ -234,3 +234,25 @@ test("Agent Collaboration shows bounded filename-search results in task activity
  assert.match(js,/event\.event_type==="tool_run"&&event\.output_summary/);
  assert.match(js,/details\.push\(event\.output_summary\)/);
 });
+
+
+test("workspace selection renders workspace-specific capabilities and deliverables",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ const html=await readFile(new URL("index.html",root),"utf8");
+ assert.match(html,/id="workspace-focus"/);
+ assert.match(js,/"Opportunity Finder":\{subtitle:/);
+ assert.match(js,/"Social Lead Hunter":\{subtitle:/);
+ assert.match(js,/"SmartFlow BW":\{subtitle:/);
+ assert.match(js,/function renderWorkspaceProfile/);
+ assert.match(js,/Specialist capabilities & deliverables/);
+});
+
+test("Sovereign Security Centre displays inventory-only local tool discovery",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ const html=await readFile(new URL("index.html",root),"utf8");
+ assert.match(html,/data-view="security"/);
+ assert.match(html,/id="view-security"/);
+ assert.match(js,/async function loadLocalTools/);
+ assert.match(js,/\/api\/v1\/local-tools\/scan/);
+ assert.match(js,/UNKNOWN · DISABLED/);
+});
