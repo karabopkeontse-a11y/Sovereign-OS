@@ -144,10 +144,29 @@ class ModelRouterTests(unittest.TestCase):
             ModelInfo("Provider A", "model-a", "cloud"), client
         )]
         result, _, _ = router.invoke([{"role": "user", "content": "Write a full report"}])
-        self.assertEqual(result.content, "Second half.")
+        self.assertEqual(result.content, "First half.Second half.")
         self.assertEqual(len(client.received_messages), 2)
         self.assertIn("First half.", str(client.received_messages[1]))
         self.assertIn("Continue the unfinished response", str(client.received_messages[1]))
+
+    def test_invoke_fails_over_after_output_limit_with_partial_context(self):
+        from types import SimpleNamespace
+        primary = SequencedFinishClient([
+            SimpleNamespace(content="Primary partial.", response_metadata={"finish_reason": "length"}),
+        ])
+        fallback = SequencedFinishClient([
+            SimpleNamespace(content="Fallback completed.", response_metadata={"finish_reason": "stop"}),
+        ])
+        router = ModelRouter(environ={"SOVEREIGN_MODEL_MAX_OUTPUT_CONTINUATIONS": "0"})
+        router.candidates = [
+            ModelCandidate(ModelInfo("Provider A", "limited", "cloud"), primary),
+            ModelCandidate(ModelInfo("Provider B", "complete", "cloud"), fallback),
+        ]
+        result, info, index = router.invoke([{"role": "user", "content": "Write a full report"}])
+        self.assertEqual(index, 1)
+        self.assertEqual(info.provider, "Provider B")
+        self.assertEqual(result.content, "Fallback completed.")
+        self.assertIn("Primary partial.", str(fallback.received_messages[0]))
 
     def test_stream_continues_when_provider_reports_output_limit(self):
         from types import SimpleNamespace
