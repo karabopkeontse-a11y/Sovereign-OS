@@ -523,8 +523,10 @@ async function loadSpecialists(){
 async function requestOutcomeIntake(goal){
  if(!routerData?.providers?.length)throw Error("No configured model is available for outcome discovery.");
  const eligibleCloud=(routerData.providers||[]).filter(provider=>provider.runtime==="cloud");
+ const eligibleLocal=(routerData.providers||[]).filter(provider=>provider.runtime==="local");
+ const cloudRequired=eligibleCloud.length>0&&eligibleLocal.length===0;
  const approvalKey=active+"|agent-planner|"+eligibleCloud.map(provider=>provider.provider+"|"+provider.model).sort().join(";");
- if(eligibleCloud.length&&cloudSessionApproval!==approvalKey){
+ if(cloudRequired&&cloudSessionApproval!==approvalKey){
   if(!await inAppConfirm({
    title:"External AI outcome interview",
    message:"Sovereign can ask the outcome questions using configured cloud models: "+eligibleCloud.map(provider=>provider.provider+" · "+provider.model).join(", ")+". Your mission and answers may be sent to these providers. Allow cloud processing for this workspace session?",
@@ -532,7 +534,7 @@ async function requestOutcomeIntake(goal){
   }))throw Error("Cloud outcome interview was not approved. Choose a local model or explicitly allow cloud processing.");
   cloudSessionApproval=approvalKey;
  }
- const allowCloudProcessing=eligibleCloud.length>0&&cloudSessionApproval===approvalKey;
+ const allowCloudProcessing=cloudRequired&&cloudSessionApproval===approvalKey;
  return api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent/plan",{
   method:"POST",
   body:JSON.stringify({goal,allow_cloud_processing:allowCloudProcessing,intake_only:true}),
@@ -1412,14 +1414,16 @@ async function createAgentPlan(){
  if(!apiConnected||!active){feedback.textContent="Connect the local API and choose a workspace first.";return;}
  if(!routerData?.providers?.length){feedback.textContent="No model is configured. Check Model health first.";return;}
  const eligibleCloud=(routerData.providers||[]).filter(p=>p.runtime==="cloud");
+ const eligibleLocal=(routerData.providers||[]).filter(p=>p.runtime==="local");
+ const cloudRequired=eligibleCloud.length>0&&eligibleLocal.length===0;
  const approvalKey=active+"|agent-planner|"+eligibleCloud.map(p=>p.provider+"|"+p.model).sort().join(";");
- if(eligibleCloud.length&&cloudSessionApproval!==approvalKey){
+ if(cloudRequired&&cloudSessionApproval!==approvalKey){
   if(!await inAppConfirm({title:"External AI planning",message:"Your goal and workspace name may be sent to these configured cloud models for planning: "+eligibleCloud.map(p=>p.provider+" · "+p.model).join(", ")+". This includes every provider in your configured model order. Do not include passwords, identity documents, financial records or confidential material. Allow cloud planning for this workspace session?",confirmLabel:"Allow cloud planning"}))return;
   cloudSessionApproval=approvalKey;
  }
  setBusy(button,true,"Planning…");feedback.textContent="Sovereign is structuring the goal into a workspace-specific plan. Nothing is being executed.";
  try{
-  const allowCloudProcessing=eligibleCloud.length>0&&cloudSessionApproval===approvalKey;
+  const allowCloudProcessing=cloudRequired&&cloudSessionApproval===approvalKey;
   const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent/plan",{method:"POST",body:JSON.stringify({goal,allow_cloud_processing:allowCloudProcessing}),timeoutMs:90000});
   if(result.status==="needs_clarification"){
    feedback.textContent="Sovereign needs a little more context before it can make a sound plan. No task or tool steps were saved.";
