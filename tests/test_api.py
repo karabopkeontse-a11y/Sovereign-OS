@@ -339,6 +339,35 @@ class SovereignAPITests(unittest.TestCase):
         )
         self.assertEqual(missing.status_code, 404)
 
+    def test_trusted_local_adapter_catalog_is_read_only_and_does_not_trust_unknown_apps(self):
+        workspaces = self.client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
+        workspace_id = workspaces[0]["id"]
+        denied = self.client.get(f"/api/v1/workspaces/{workspace_id}/local-tool-adapters")
+        self.assertEqual(denied.status_code, 401)
+        self.client.app.state.sovereign.local_tool_inventory = {
+            "tools": [
+                {"id": "local.paint.1", "name": "Microsoft Paint"},
+                {"id": "local.unknown.2", "name": "Unknown Studio"},
+            ]
+        }
+        response = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/local-tool-adapters",
+            headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        self.assertTrue(body["policy"]["catalog_is_read_only"])
+        self.assertFalse(body["policy"]["unknown_apps_executable"])
+        paint = next(item for item in body["adapters"]
+                     if item["capability_id"] == "paint.open_workspace_image")
+        self.assertTrue(paint["adapter_available"])
+        self.assertEqual(paint["matched_local_apps"], [
+            {"candidate_id": "local.paint.1", "name": "Microsoft Paint"}
+        ])
+        self.assertTrue(paint["human_approval_required"])
+        self.assertFalse(paint["execution_enabled"])
+        self.assertNotIn("Unknown Studio", str(body))
+
     def test_elevated_browser_plugin_uses_approval_centre_before_launch(self):
         workspaces = self.client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
         workspace_id = workspaces[0]["id"]

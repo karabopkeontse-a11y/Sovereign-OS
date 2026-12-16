@@ -2648,6 +2648,63 @@ def create_app(
         state.local_tool_inventory = discover_local_tools()
         return state.local_tool_inventory
 
+    @app.get("/api/v1/workspaces/{workspace_id}/local-tool-adapters", dependencies=[Depends(authorize)])
+    def list_trusted_local_tool_adapters(workspace_id: str):
+        """Expose only fixed first-party adapters and their current local app matches."""
+        try:
+            state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        inventory = state.local_tool_inventory.get("tools", [])
+        definitions = (
+            {
+                "plugin_id": "sovereign.paint",
+                "capability_id": "paint.open_workspace_image",
+                "name": "Microsoft Paint",
+                "supported_app_names": {"microsoft paint", "paint", "mspaint"},
+                "description": "Open a workspace-owned BMP in an editable copy; the original is preserved.",
+                "risk_level": "medium",
+                "human_approval_required": True,
+                "workspace_confined": True,
+            },
+            {
+                "plugin_id": "sovereign.browser",
+                "capability_id": "browser.open_url",
+                "name": "System default browser",
+                "supported_app_names": set(),
+                "description": "Open one user-approved HTTP or HTTPS URL; page reading and form submission are not supported.",
+                "risk_level": "medium",
+                "human_approval_required": True,
+                "workspace_confined": False,
+            },
+        )
+        adapters = []
+        for definition in definitions:
+            matches = [
+                {"candidate_id": item.get("id"), "name": item.get("name")}
+                for item in inventory
+                if definition["supported_app_names"]
+                and str(item.get("name", "")).strip().casefold() in definition["supported_app_names"]
+            ]
+            available = state.plugin_runtime.has_adapter(
+                definition["plugin_id"], definition["capability_id"]
+            )
+            adapters.append({
+                "plugin_id": definition["plugin_id"],
+                "capability_id": definition["capability_id"],
+                "name": definition["name"],
+                "description": definition["description"],
+                "risk_level": definition["risk_level"],
+                "human_approval_required": definition["human_approval_required"],
+                "workspace_confined": definition["workspace_confined"],
+                "adapter_available": bool(available),
+                "matched_local_apps": matches,
+                "execution_enabled": False,
+                "note": "Adapter availability does not install the plugin, grant workspace permission, or bypass per-action approval.",
+            })
+        return {"workspace_id": workspace_id, "adapters": adapters,
+                "policy": {"catalog_is_read_only": True, "unknown_apps_executable": False}}
+
     @app.get("/api/v1/workspaces/{workspace_id}/local-tool-requests", dependencies=[Depends(authorize)])
     def list_local_tool_requests(workspace_id: str):
         try:
