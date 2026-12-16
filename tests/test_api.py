@@ -314,6 +314,12 @@ class SovereignAPITests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 201, response.text)
         self.assertEqual(response.json()["path"], "paint/upload.png")
+        listed_images = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/files",
+            headers=self.headers,
+        )
+        self.assertEqual(listed_images.status_code, 200, listed_images.text)
+        self.assertIn("paint/upload.png", listed_images.json()["files"])
         self.assertEqual(response.json()["dimensions"], {"width": 2, "height": 3})
         preview = self.client.get(
             f"/api/v1/workspaces/{workspace_id}/images/paint/upload.png",

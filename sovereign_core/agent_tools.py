@@ -17,7 +17,7 @@ from .paint_canvas import create_pencil_sketch, render_workspace_illustration, v
 
 MAX_TEXT_BYTES = 1_000_000
 ALLOWED_READ_EXTENSIONS = {".md", ".txt", ".json", ".csv"}
-ALLOWED_LIST_EXTENSIONS = ALLOWED_READ_EXTENSIONS | {".bmp", ".odt"}
+ALLOWED_LIST_EXTENSIONS = ALLOWED_READ_EXTENSIONS | {".bmp", ".png", ".jpg", ".jpeg", ".odt"}
 TOOLS = {
     "workspace.list_files": "read_only",
     "workspace.search_files": "read_only",
