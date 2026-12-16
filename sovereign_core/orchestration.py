@@ -351,7 +351,8 @@ def resume_collaboration(
         saved_messages = store.list_agent_messages(workspace_id, discussion_id)
         receipt_line = (
             f"Mission deliverable saved and read-back verified: {deliverable['path']} "
-            f"({deliverable['bytes']} bytes)."
+            f"({deliverable['bytes']} bytes). LibreOffice document also saved and verified: "
+            f"{deliverable['document_path']} ({deliverable['document_bytes']} bytes)."
         )
         if not any(
             item.get("speaker_type") == "leader"
