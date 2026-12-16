@@ -213,6 +213,29 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
         approvals = self.store.list_approval_events(self.workspace.id, problem.id)
         self.assertEqual([event["decision"] for event in approvals], ["approved"])
 
+    def test_task_deliverables_expose_only_verified_workspace_file_outputs(self):
+        problem, step = self.create_task(
+            tool="workspace.create_note",
+            arguments={"filename": "deliverable.md", "content": "Private body must not be returned."},
+            permission="external_effect",
+        )
+        self.store.update_step_status(step.id, "approved")
+        self.store.record_approval_event(
+            self.workspace.id, problem.id, step.id, "approved", "Approved."
+        )
+        execute_registered_step(
+            self.store, self.db_path, self.workspace.id, problem.id, step.id
+        )
+        outputs = self.store.list_task_deliverables(self.workspace.id, problem.id)
+        self.assertEqual(len(outputs), 1)
+        self.assertEqual(outputs[0]["path"], "deliverable.md")
+        self.assertTrue(outputs[0]["verified"])
+        self.assertTrue(outputs[0]["verification_evidence"])
+        self.assertNotIn("content", outputs[0])
+        self.assertEqual(
+            self.store.list_task_deliverables(self.other_workspace.id, problem.id), []
+        )
+
     def test_concurrent_execution_claims_step_only_once(self):
         problem, step = self.create_task()
         entered_tool = Event()
