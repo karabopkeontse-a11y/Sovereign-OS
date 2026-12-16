@@ -213,6 +213,35 @@ class ModelRouterTests(unittest.TestCase):
         self.assertIn("[Response incomplete:", result.content)
         self.assertTrue(result.response_metadata["sovereign_incomplete"])
 
+    def test_stream_marks_answer_incomplete_when_provider_keeps_hitting_limit(self):
+        from types import SimpleNamespace
+
+        client = StreamAndInvokeClient(
+            [SimpleNamespace(
+                content="Initial stream.",
+                response_metadata={"finish_reason": "length"},
+            )],
+            SimpleNamespace(
+                content=" Continuation still limited.",
+                response_metadata={"finish_reason": "length"},
+            ),
+        )
+        router = ModelRouter(environ={})
+        router.candidates = [
+            ModelCandidate(ModelInfo("Provider A", "model-a", "cloud"), client)
+        ]
+
+        chunks = list(router.stream([]))
+        text = "".join(
+            item if isinstance(item, str) else getattr(item, "content", "")
+            for item, _, _ in chunks
+        )
+
+        self.assertIn("Initial stream.", text)
+        self.assertIn("Continuation still limited.", text)
+        self.assertIn("[Response incomplete:", text)
+        self.assertEqual(len(client.received_messages), 3)
+
     def test_invoke_retries_transient_failure_with_injected_backoff(self):
         clock = FakeClock()
         waits = []
