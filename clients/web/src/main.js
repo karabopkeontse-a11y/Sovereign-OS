@@ -964,7 +964,11 @@ function renderPluginCapabilities(container,plugin,installed,allowRun=true){
     }else if(cap.capability_id==="browser.open_url"){
      pathInput=pluginElement("input","plugin-path-input");
      pathInput.type="url";pathInput.placeholder="https://example.com";pathInput.setAttribute("aria-label","Approved website URL");
-     row.append(pathInput);
+     const browserMode=pluginElement("select","plugin-path-input");
+     browserMode.setAttribute("aria-label","Browser action");
+     [["open","Open in browser"],["read_only","Read page text (read-only)"]].forEach(([value,label])=>{const option=document.createElement("option");option.value=value;option.textContent=label;browserMode.append(option);});
+     pathInput.browserModeSelect=browserMode;
+     row.append(pathInput,browserMode);
     }else if(cap.capability_id==="paint.open_workspace_image"){
      pathInput=pluginElement("input","plugin-path-input");
      pathInput.type="text";pathInput.placeholder="paint/image-name.png";pathInput.setAttribute("aria-label","Workspace Paint image path");
@@ -974,7 +978,7 @@ function renderPluginCapabilities(container,plugin,installed,allowRun=true){
      pathInput.type="text";pathInput.placeholder="documents/report.odt · .docx/.xlsx/.pptx also supported";pathInput.setAttribute("aria-label","Workspace ODT document path");
      row.append(pathInput);
     }
-    const actionLabel=cap.risk_level==="medium"?(cap.capability_id==="browser.open_url"?"Request approval & open":cap.capability_id==="paint.open_workspace_image"?"Request approval & edit copy":cap.capability_id==="documents.open_workspace_odt"?"Request approval & open document":"Request approval & run"):"Run";
+    const actionLabel=cap.risk_level==="medium"?(cap.capability_id==="browser.open_url"?(pathInput?.browserModeSelect?.value==="read_only"?"Request approval & read page":"Request approval & open"):cap.capability_id==="paint.open_workspace_image"?"Request approval & edit copy":cap.capability_id==="documents.open_workspace_odt"?"Request approval & open document":"Request approval & run"):"Run";
     row.append(pluginAction(actionLabel,button=>queuePluginCapability(plugin,cap,pathInput,button),{className:"primary plugin-run-action"}));
     if(cap.risk_level==="low"){
      const scheduleFields=pluginElement("div","plugin-schedule-fields");
