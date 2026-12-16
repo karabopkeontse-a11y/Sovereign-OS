@@ -399,7 +399,7 @@ async function loadLocalTools(){
  await loadTrustedLocalAdapters();
 }
 el("refresh-local-tools")?.addEventListener("click",()=>loadLocalTools());
-function view(name){document.querySelectorAll(".view").forEach(x=>x.classList.add("hidden"));el("view-"+name).classList.remove("hidden");document.querySelectorAll(".nav").forEach(x=>x.classList.toggle("active",x.dataset.view===name));el("title").textContent=titles[name][0];el("header-sub").textContent=titles[name][1];if(name==="call")updateCallSupport();if(name==="files"){const focusPath=requestedWorkspaceFile,launch=launchRequestedWorkspaceFile;requestedWorkspaceFile=null;launchRequestedWorkspaceFile=false;loadWorkspaceFiles(focusPath,launch);}if(name==="agent"){loadAgentTasks();loadCollaborationHistory();loadAgentCouncil();if(!el("specialist-list").querySelector("input"))loadSpecialists();}if(name==="briefing")loadWorkspaceBriefing();if(name==="plugins")loadPlugins().catch(error=>notice("Plugin catalogue unavailable: "+error.message,"error"));if(name==="security")loadLocalTools();if(name==="approvals")approvals().catch(error=>notice(error.message,"error"));if(name==="settings")bindPreferences();}
+function view(name){document.querySelectorAll(".view").forEach(x=>x.classList.add("hidden"));el("view-"+name).classList.remove("hidden");document.querySelectorAll(".nav").forEach(x=>x.classList.toggle("active",x.dataset.view===name));el("title").textContent=titles[name][0];el("header-sub").textContent=titles[name][1];if(name==="call")updateCallSupport();if(name==="files"){const focusPath=requestedWorkspaceFile,launch=launchRequestedWorkspaceFile;requestedWorkspaceFile=null;launchRequestedWorkspaceFile=false;loadWorkspaceFiles(focusPath,launch);}if(name==="agent"){loadAgentTasks();loadCollaborationHistory();loadAgentCouncil();if(!el("specialist-list").querySelector("input"))loadSpecialists();}if(name==="briefing")loadWorkspaceBriefing();if(name==="plugins")loadPlugins().catch(error=>notice("Plugin catalogue unavailable: "+error.message,"error"));if(name==="security"){loadLocalTools();refreshWorkspaceImageEditors().catch(error=>notice(error.message,"error"));}if(name==="approvals")approvals().catch(error=>notice(error.message,"error"));if(name==="settings")bindPreferences();}
 document.querySelectorAll(".nav").forEach(b=>b.onclick=()=>view(b.dataset.view));
 document.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>view(b.dataset.go));
 const workspaceProfiles={
@@ -1130,6 +1130,92 @@ async function showPluginAudit(pluginId,button){
  }catch(error){notice("Plugin audit unavailable: "+error.message,"error");}
  finally{if(button)setBusy(button,false);}
 }
+let workspaceImageMeta=null,workspaceImageWorkspace="";
+function clearWorkspaceImageEditor(){
+ workspaceImageMeta=null;workspaceImageWorkspace=active;
+ const input=el("workspace-image-input"),status=el("workspace-image-status"),host=el("workspace-image-editors");
+ if(input)input.value="";
+ if(status)status.textContent="No image selected for editing.";
+ if(host){host.replaceChildren();host.append(pluginElement("p","muted","Upload an image to see trusted editor options for this workspace."));}
+}
+async function refreshWorkspaceImageEditors(){
+ const host=el("workspace-image-editors"),status=el("workspace-image-status");
+ if(!host||!status||!workspaceImageMeta||!active)return;
+ if(workspaceImageWorkspace!==active){clearWorkspaceImageEditor();return;}
+ host.replaceChildren();
+ status.textContent="Saved in this workspace: "+workspaceImageMeta.path+" · "+workspaceImageMeta.width+" × "+workspaceImageMeta.height;
+ try{
+  const data=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins");
+  const installed=data.plugins||[];
+  const editors=[
+   {id:"sovereign.gimp",name:"GIMP",cap:"gimp.open_workspace_image"},
+   {id:"sovereign.krita",name:"Krita",cap:"krita.open_workspace_image"}
+  ];
+  let readyCount=0;
+  for(const editor of editors){
+   const plugin=installed.find(item=>item.plugin_id===editor.id);
+   const cap=plugin?.capabilities?.find(item=>item.capability_id===editor.cap);
+   const isEnabled=plugin?.status==="enabled";
+   const granted=plugin?.permissions?.[editor.cap]===true;
+   const trusted=!!cap?.runtime_available;
+   const card=pluginElement("article","panel");
+   card.append(pluginElement("h3","",editor.name));
+   card.append(pluginElement("p","muted",!plugin?"Not installed in this workspace":!isEnabled?"Installed but disabled":!trusted?"No trusted adapter available":!granted?"Permission not granted":"Installed · enabled · permission granted"));
+   if(plugin&&isEnabled&&trusted&&granted){
+    readyCount++;
+    card.append(pluginAction("Request approval to open editable copy",async button=>{
+     if(workspaceImageWorkspace!==active||!workspaceImageMeta)return;
+     setBusy(button,true,"Requesting…");
+     try{
+      const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins/"+encodeURIComponent(editor.id)+"/request-approval",{
+       method:"POST",body:JSON.stringify({capability_id:editor.cap,payload:{path:workspaceImageMeta.path}})
+      });
+      notice(result.note||"Editor launch request submitted. Review it in Approvals.");
+      await approvals();
+     }catch(error){notice("Editor approval request failed: "+error.message,"error");}
+     finally{setBusy(button,false);}
+    },{className:"primary"}));
+   }else{
+    card.append(pluginAction(plugin?"Set up editor":"Install trusted editor",async button=>{
+     if(!await inAppConfirm({title:"Set up "+editor.name,message:"Install "+editor.name+" as a workspace plugin, grant its image-opening capability and enable it? This does not launch the editor. Each launch still requires a separate approval.",confirmLabel:"Install and enable"}))return;
+     setBusy(button,true,"Setting up…");
+     try{
+      if(!plugin)await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins/"+encodeURIComponent(editor.id)+"/install",{method:"POST",body:JSON.stringify({config:{}})});
+      await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins/"+encodeURIComponent(editor.id)+"/permissions/"+encodeURIComponent(editor.cap),{method:"PUT",body:JSON.stringify({granted:true,note:"Explicitly enabled for workspace image editing."})});
+      await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins/"+encodeURIComponent(editor.id)+"/enable",{method:"POST",body:JSON.stringify({})});
+      notice(editor.name+" is enabled for this workspace. Opening still requires approval.");
+      await refreshWorkspaceImageEditors();
+     }catch(error){notice("Editor setup failed: "+error.message,"error");}
+     finally{setBusy(button,false);}
+    }));
+   }
+   host.append(card);
+  }
+  if(!readyCount)host.prepend(pluginElement("p","muted","No editor is ready yet. Install and enable a trusted adapter. Detected applications alone are not executable."));
+ }catch(error){host.textContent="Could not load workspace editor permissions: "+error.message;}
+}
+async function saveWorkspaceImage(){
+ const input=el("workspace-image-input"),button=el("workspace-image-upload"),file=input?.files?.[0];
+ if(!active||!apiConnected){notice("Connect the API and select a workspace first.","warning");return;}
+ if(!file){notice("Choose a PNG or JPEG image first.","warning");return;}
+ if(!["image/png","image/jpeg"].includes(file.type)||file.size>25*1024*1024){notice("Choose a PNG or JPEG image no larger than 25 MB.","warning");return;}
+ const workspaceAtStart=active;
+ setBusy(button,true,"Saving…");
+ try{
+  const response=await fetch(base.replace(/\/$/,"")+"/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/images",{
+   method:"POST",headers:{"Authorization":"Bearer "+token,"Content-Type":file.type,"X-File-Name":file.name},
+   body:file,signal:AbortSignal.timeout(45000)
+  });
+  const result=await response.json().catch(()=>({detail:"Invalid upload response"}));
+  if(!response.ok)throw Error(result.detail||("HTTP "+response.status));
+  if(active!==workspaceAtStart)throw Error("Workspace changed during upload. The image was saved only to the original workspace; reselect that workspace to continue.");
+  workspaceImageWorkspace=workspaceAtStart;workspaceImageMeta=result;
+  notice("Image saved inside the active workspace. The original has not been opened or modified.");
+  await refreshWorkspaceImageEditors();
+ }catch(error){notice("Workspace image upload failed: "+error.message,"error");}
+ finally{setBusy(button,false);}
+}
+el("workspace-image-upload")?.addEventListener("click",saveWorkspaceImage);
 async function loadPlugins(){
  const registryList=el("plugin-registry-list"),installedList=el("plugin-installed-list");
  if(!registryList||!installedList)return;
@@ -1867,7 +1953,7 @@ async function sendMessage(msg,{voice=false,voiceSession=callSession,images=[],o
   setCoreState("error");throw error;
  }finally{if(voice&&voiceStreamController===streamController)voiceStreamController=null;}
 }
-el("workspace").onchange=async e=>{active=e.target.value;restoreConversationContexts();renderWorkspaces();updateCallSupport();try{await Promise.all([conversations(),approvals(),loadAgentTasks(),loadCollaborationHistory(),loadAgentCouncil(),loadSpecialists(),el("view-plugins").classList.contains("hidden")?Promise.resolve():loadPlugins(),el("view-briefing").classList.contains("hidden")?Promise.resolve():loadWorkspaceBriefing(),el("view-files").classList.contains("hidden")?Promise.resolve():loadWorkspaceFiles()]);}catch(err){notice(err.message,"error");}};
+el("workspace").onchange=async e=>{active=e.target.value;clearWorkspaceImageEditor();restoreConversationContexts();renderWorkspaces();updateCallSupport();try{await Promise.all([conversations(),approvals(),loadAgentTasks(),loadCollaborationHistory(),loadAgentCouncil(),loadSpecialists(),el("view-plugins").classList.contains("hidden")?Promise.resolve():loadPlugins(),el("view-briefing").classList.contains("hidden")?Promise.resolve():loadWorkspaceBriefing(),el("view-files").classList.contains("hidden")?Promise.resolve():loadWorkspaceFiles()]);}catch(err){notice(err.message,"error");}};
 el("connect").onclick=()=>{if(base&&token)connect();else view("settings");};
 el("save").onclick=autoConnectLocal;
 function populateVoiceOptions(){const select=el("voice-choice");if(!select||!window.speechSynthesis)return;const current=prefs.voiceName;select.replaceChildren();const automatic=document.createElement("option");automatic.value="";automatic.textContent="Automatic · recommended";select.append(automatic);window.speechSynthesis.getVoices().forEach(v=>{const o=document.createElement("option");o.value=v.name;o.textContent=v.name+" · "+v.lang;select.append(o);});select.value=current;}
