@@ -2986,14 +2986,10 @@ def create_app(
 
     @app.delete("/api/v1/workspaces/{workspace_id}/mailbox/{provider}", dependencies=[Depends(authorize)])
     def disconnect_mailbox(workspace_id: str, provider: str):
+        if provider not in {"gmail", "microsoft"}:
+            raise HTTPException(400, "Mailbox provider must be gmail or microsoft.")
         try:
             state.workspaces.get_workspace(workspace_id)
-            result = state.mailbox_manager.disconnect(workspace_id, provider)
-            state.plugins.record_security_event(
-                workspace_id, "sovereign.mailbox", "mailbox_disconnected",
-                actor="security_centre",
-                details={"provider": provider, "credential_store": "os_vault"},
-            )
             if state.plugins.get_workspace_plugin(workspace_id, "sovereign.mailbox") is not None:
                 for capability in ("mailbox.search_inbox", "mailbox.read_message"):
                     state.plugins.set_permission(
@@ -3001,6 +2997,12 @@ def create_app(
                         note="Mailbox disconnected; inbox access revoked.",
                     )
                 state.plugins.set_enabled(workspace_id, "sovereign.mailbox", False)
+            result = state.mailbox_manager.disconnect(workspace_id, provider)
+            state.plugins.record_security_event(
+                workspace_id, "sovereign.mailbox", "mailbox_disconnected",
+                actor="security_centre",
+                details={"provider": provider, "credential_store": "os_vault"},
+            )
             return result
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc

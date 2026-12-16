@@ -470,7 +470,7 @@ async function loadSecurityOverview(){
    (result.audit_events||[]).slice(0,20).forEach(event=>{
     const row=document.createElement("div");row.className="security-event";
     const title=document.createElement("b");title.textContent=(event.event_type||"event").replaceAll("_"," ").toUpperCase();
-    const detail=document.createElement("span");detail.textContent=(event.plugin_id||"plugin")+" · "+(event.details?.capability_id||event.actor||"system");
+    const detail=document.createElement("span");detail.textContent=(event.plugin_id||"plugin")+" · "+(event.details?.capability_id||event.details?.provider||event.actor||"system");
     const time=document.createElement("small");time.textContent=event.created_at||"";
     row.append(title,detail,time);audit.append(row);
    });

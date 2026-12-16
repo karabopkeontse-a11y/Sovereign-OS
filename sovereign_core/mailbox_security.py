@@ -374,7 +374,9 @@ class MailboxConnectionManager:
     def search(self, workspace_id: str, provider: str, query: str, limit: int = 10) -> dict:
         if provider not in PROVIDERS or not isinstance(query, str) or not _QUERY.fullmatch(query.strip()):
             raise ValueError("Provide a mailbox search query between 1 and 500 safe characters.")
-        limit = max(1, min(int(limit), _MAX_MESSAGES))
+        if isinstance(limit, bool) or not isinstance(limit, int):
+            raise ValueError("Mailbox result limit must be an integer.")
+        limit = max(1, min(limit, _MAX_MESSAGES))
         if provider == "gmail":
             from urllib.parse import quote
             data = self._api_json(
@@ -411,7 +413,7 @@ class MailboxConnectionManager:
             "received_at": item.get("receivedDateTime", ""),
             "snippet": str(item.get("bodyPreview", ""))[:500],
             "is_read": bool(item.get("isRead")),
-        } for item in data.get("value", [])[:limit]]
+        } for item in (data.get("value", []) or [])[:limit]]
         return {"provider": provider, "count": len(messages), "messages": messages, "read_only": True, "content_trust": "untrusted_external_email"}
 
     def read(self, workspace_id: str, provider: str, message_id: str) -> dict:
