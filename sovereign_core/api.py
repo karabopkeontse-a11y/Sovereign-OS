@@ -124,6 +124,7 @@ class OrchestrationInput(BaseModel):
     specialist_ids: list[str] | None = Field(
         default=None, min_length=2, max_length=4
     )
+    allow_cloud_processing: bool = False
 
 class MissionScheduleInput(BaseModel):
     title: str = Field(min_length=1, max_length=240)
@@ -1520,6 +1521,32 @@ def create_app(
             workspace = state.workspaces.get_workspace(workspace_id)
         except ValueError:
             raise HTTPException(404, "Workspace not found")
+
+        router_instance = state.get_router()
+        configured_candidates = getattr(router_instance, "candidates", [])
+        requested_ids = payload.specialist_ids or [
+            specialist_for(index, candidate)["id"]
+            for index, candidate in enumerate(configured_candidates)
+        ]
+        specialist_by_id = {
+            specialist_for(index, candidate)["id"]: candidate
+            for index, candidate in enumerate(configured_candidates)
+        }
+        unknown_specialists = set(requested_ids) - set(specialist_by_id)
+        if unknown_specialists:
+            raise HTTPException(422, "Unknown Specialist selection: " + ", ".join(sorted(unknown_specialists)))
+        selected_candidates = [specialist_by_id[item] for item in dict.fromkeys(requested_ids)]
+        if len(selected_candidates) < 2:
+            raise HTTPException(422, "Select at least two configured Specialists.")
+        selected_cloud = [
+            candidate.info.model for candidate in selected_candidates
+            if getattr(candidate.info, "runtime", "") == "cloud"
+        ]
+        if selected_cloud and not payload.allow_cloud_processing:
+            raise HTTPException(
+                403,
+                "This mission selected cloud models. Explicitly allow cloud processing or select local Specialists. No mission was queued.",
+            )
 
         conversation_id = payload.conversation_id
         if conversation_id:
