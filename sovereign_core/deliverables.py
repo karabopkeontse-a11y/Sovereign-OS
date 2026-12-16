@@ -6,6 +6,7 @@ import os
 import re
 import zipfile
 from pathlib import Path
+from uuid import uuid4
 from xml.sax.saxutils import escape as xml_escape
 
 from .agent_tools import workspace_root
@@ -43,7 +44,7 @@ def _write_odt(target: Path, markdown: str) -> dict:
     )
     if target.is_symlink():
         raise ValueError("A symbolic link cannot be used as a mission document.")
-    temporary = target.with_name("." + target.name + ".tmp")
+    temporary = target.with_name("." + target.name + "." + uuid4().hex + ".tmp")
     try:
         with zipfile.ZipFile(temporary, "x") as archive:
             archive.writestr(
