@@ -268,3 +268,17 @@ test("browser plugin UI collects a URL and makes medium-risk approval explicit",
  assert.match(js,/view\("approvals"\)/);
  assert.match(js,/\["low","medium"\]\.includes\(cap\.risk_level\)/);
 });
+
+
+test("Morning Intelligence inspects bounded schedule lifecycle history without exposing payloads",async()=>{
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(html,/id="briefing-schedule-timeline"/);
+ assert.match(js,/Inspect schedule/);
+ assert.match(js,/async function inspectScheduledMissionTimeline/);
+ assert.match(js,/mission-schedules\/"\+encodeURIComponent\(scheduleId\)/);
+ assert.match(js,/events\.slice\(-100\)\.reverse\(\)/);
+ const inspect=js.slice(js.indexOf("async function inspectScheduledMissionTimeline"),js.indexOf("async function cancelMissionSchedule"));
+ assert.match(inspect,/event\.event_type/);
+ assert.doesNotMatch(inspect,/event\.detail|payload_json|payload\.payload/);
+});
