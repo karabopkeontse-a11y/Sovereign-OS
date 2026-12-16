@@ -1,0 +1,32 @@
+# Local Tool Discovery and Security Centre
+
+## Scope
+SovereignOS performs a bounded local application inventory at startup. Discovery is
+read-only: it does not launch programs, install packages, import third-party code,
+inspect browser profiles, read credentials, or grant permissions.
+
+Known applications receive conservative capability *candidates*. Unknown executables
+remain unclassified with no capabilities. A detected path is not proof of publisher
+identity or safety; integration requires a separate review and trusted adapter.
+
+## Initial capability catalogue
+- Browsers: open a user-approved URL (not unrestricted browsing or credential access).
+- Paint and image editors: open a workspace-owned image for manual editing.
+- Office applications: open a workspace-owned document for manual editing.
+- Communication applications: application presence only until a provider-specific,
+  authenticated and permissioned adapter exists.
+- Developer and media tools: presence/diagnostic discovery only.
+
+## Security Centre
+The Security Centre should expose discovery inventory, trust and signature status,
+workspace grants, approval history, plugin audit events, active sessions, and recovery
+actions. Security-sensitive controls must fail closed. Unknown tools are never enabled
+automatically. Plugin manifests remain descriptive data; only application-shipped,
+reviewed adapters can execute.
+
+## Known limitations
+This initial scanner is an inventory foundation, not a universal plugin installer.
+It does not claim that Facebook, Blogger, YouTube, WhatsApp, email, or game automation
+is available merely because a browser or application is installed. Those integrations
+need explicit provider adapters, account consent, narrow scopes, and user approval for
+publishing, messaging, purchases, or competitive multiplayer actions.
