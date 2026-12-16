@@ -61,6 +61,17 @@ class FakeCollaborationRouter(FakeRouter):
         return Reply(), self.candidates[index].info, index
 
 
+class FakeCloudCollaborationRouter(FakeCollaborationRouter):
+    candidates = [
+        type("Candidate", (), {"info": type("Info", (), {
+            "provider": "Cloud Test", "model": "cloud-specialist-one", "runtime": "cloud"
+        })()})(),
+        type("Candidate", (), {"info": type("Info", (), {
+            "provider": "Cloud Test", "model": "cloud-specialist-two", "runtime": "cloud"
+        })()})(),
+    ]
+
+
 class FakeQwenOnlyRouter(FakeRouter):
     candidates = [type("Candidate", (), {
         "info": type("Info", (), {"provider": "Groq", "model": "qwen/qwen3.8-27b", "runtime": "local"})()
@@ -1190,6 +1201,43 @@ class SovereignAPITests(unittest.TestCase):
             json={"filename": "acceptance-note.md", "content": "Do not overwrite."},
         )
         self.assertEqual(duplicate.status_code, 409)
+
+
+    def test_agent_collaboration_requires_explicit_cloud_consent(self):
+        client = TestClient(create_app(
+            Path(self.temp.name) / "cloud-collaboration.sqlite3",
+            router=FakeCloudCollaborationRouter(), token="test-secret",
+        ))
+        try:
+            workspaces = client.get(
+                "/api/v1/workspaces", headers=self.headers
+            ).json()["workspaces"]
+            workspace_id = next(item["id"] for item in workspaces if item["name"] == "General")
+            payload = {
+                "message": "Prepare a substantive, safe business launch review",
+                "specialist_ids": ["specialist-0", "specialist-1"],
+                "max_agents": 2,
+            }
+            denied = client.post(
+                f"/api/v1/workspaces/{workspace_id}/orchestrate",
+                headers=self.headers, json=payload,
+            )
+            self.assertEqual(denied.status_code, 403)
+
+            approved = client.post(
+                f"/api/v1/workspaces/{workspace_id}/orchestrate",
+                headers={**self.headers, "Idempotency-Key": "cloud-consent-test"},
+                json={**payload, "allow_cloud_processing": True},
+            )
+            self.assertEqual(approved.status_code, 202, approved.text)
+            status = client.get(
+                f"/api/v1/workspaces/{workspace_id}/agent-collaboration-runs/{approved.json()['run_id']}",
+                headers=self.headers,
+            )
+            self.assertEqual(status.status_code, 200)
+            self.assertEqual(status.json()["run"]["status"], "completed")
+        finally:
+            client.close()
 
 
 if __name__ == "__main__":
