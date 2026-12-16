@@ -293,6 +293,56 @@ class MailboxSecurityTests(unittest.TestCase):
 
 
 class MailboxAPITests(unittest.TestCase):
+    def test_mailbox_credentials_and_agent_grants_do_not_cross_workspaces(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app = create_app(Path(directory) / "sovereign.sqlite3", token="local-test-token")
+            with TestClient(app) as client:
+                state = app.state.sovereign
+                workspaces = state.workspaces.list_workspaces()
+                workspace_a, workspace_b = workspaces[0], workspaces[1]
+                state.mailbox_manager.vault = MailboxTokenVault(FakeKeyring())
+                state.mailbox_manager.vault.put(workspace_a.id, "gmail", {
+                    "access_token": "workspace-a-token",
+                    "expires_at": 9999999999,
+                    "account_email": "owner@example.com",
+                    "scope": "openid email https://www.googleapis.com/auth/gmail.readonly",
+                })
+                headers = {"Authorization": "Bearer local-test-token"}
+
+                status_a = client.get(
+                    f"/api/v1/workspaces/{workspace_a.id}/mailbox/status", headers=headers
+                )
+                status_b = client.get(
+                    f"/api/v1/workspaces/{workspace_b.id}/mailbox/status", headers=headers
+                )
+                self.assertTrue(status_a.json()["connections"][0]["connected"])
+                self.assertFalse(status_b.json()["connections"][0]["connected"])
+
+                denied = client.post(
+                    f"/api/v1/workspaces/{workspace_b.id}/mailbox/enable-agent-access",
+                    headers=headers, json={"confirmed": True},
+                )
+                self.assertEqual(denied.status_code, 409)
+                self.assertIsNone(
+                    state.plugins.get_workspace_plugin(workspace_b.id, MAILBOX_PLUGIN_ID)
+                )
+                self.assertTrue(
+                    state.mailbox_manager.status(workspace_a.id)[0]["connected"]
+                )
+
+                # Revoking workspace A must not create or mutate a grant in B.
+                paused = client.post(
+                    f"/api/v1/workspaces/{workspace_a.id}/mailbox/disable-agent-access",
+                    headers=headers, json={"confirmed": True},
+                )
+                self.assertEqual(paused.status_code, 200)
+                self.assertFalse(
+                    state.plugins.get_workspace_plugin(workspace_b.id, MAILBOX_PLUGIN_ID)
+                )
+                self.assertFalse(
+                    state.mailbox_manager.status(workspace_b.id)[0]["connected"]
+                )
+
     def test_security_centre_requires_explicit_grant_and_disconnect_revokes_workspace_access(self):
         with tempfile.TemporaryDirectory() as directory:
             app = create_app(Path(directory) / "sovereign.sqlite3", token="local-test-token")
