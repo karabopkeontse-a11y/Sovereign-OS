@@ -323,7 +323,7 @@ async function loadLocalTools(){
  const host=el("local-tool-list"),summary=el("local-tool-summary");if(!host||!summary)return;
  host.replaceChildren();summary.textContent="Scanning local application inventory…";
  try{
-  const inventory=await api("/api/v1/local-tools");
+  const inventory=await api("/api/v1/local-tools/scan",{method:"POST",body:JSON.stringify({})});
   summary.textContent=(inventory.count||0)+" application candidates detected · "+String(inventory.platform||"platform")+" · inventory only";
   const tools=inventory.tools||[];
   if(!tools.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="No supported local applications were detected. You can still register trusted integrations when available.";host.append(empty);return;}
