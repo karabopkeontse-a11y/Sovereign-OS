@@ -561,6 +561,57 @@ def export_workspace_text_to_odt(workspace_root: Path, relative_path: str) -> di
     }
 
 
+def open_workspace_paint_image(workspace_root: Path, relative_path: str) -> dict:
+    """Open one explicitly selected, validated BMP from the active workspace in Paint."""
+    root = Path(workspace_root).resolve()
+    if not isinstance(relative_path, str) or not relative_path or "\\" in relative_path:
+        raise ValueError("Use a valid relative workspace image path.")
+    relative = Path(relative_path)
+    if relative.is_absolute() or any(part in {"", ".", ".."} for part in relative.parts):
+        raise ValueError("Absolute paths and parent-directory traversal are not allowed.")
+    if relative.suffix.casefold() != ".bmp":
+        raise ValueError("Only workspace BMP illustrations can be opened in Paint.")
+    current = root
+    for part in relative.parts:
+        current = current / part
+        if current.is_symlink():
+            raise ValueError("Symbolic links cannot be opened from the workspace.")
+    target = (root / relative).resolve()
+    target.relative_to(root)
+    if not target.is_file():
+        raise FileNotFoundError("The selected workspace illustration does not exist.")
+    data = target.read_bytes()
+    if len(data) < 54 or data[:2] != b"BM":
+        raise ValueError("The selected file is not a valid BMP image.")
+    try:
+        width, height, planes, bits = struct.unpack_from("<iiHH", data, 18)
+    except struct.error as exc:
+        raise ValueError("The selected BMP header is incomplete.") from exc
+    if width <= 0 or height == 0 or abs(height) > 4096 or width > 4096:
+        raise ValueError("The selected BMP dimensions are outside the supported range.")
+    if planes != 1 or bits not in {24, 32}:
+        raise ValueError("Only 24-bit and 32-bit workspace BMP illustrations are supported.")
+    if os.name != "nt":
+        raise RuntimeError("Microsoft Paint can only be opened from the Windows desktop runtime.")
+    windows_dir = os.getenv("WINDIR", r"C:\Windows")
+    candidates = [shutil.which("mspaint.exe"), shutil.which("mspaint"),
+                  str(Path(windows_dir) / "System32" / "mspaint.exe")]
+    executable = next((item for item in candidates if item and Path(item).is_file()), None)
+    if not executable:
+        raise FileNotFoundError("Microsoft Paint was not found on this Windows installation.")
+    process = subprocess.Popen(
+        [executable, str(target)], stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        shell=False, close_fds=False,
+    )
+    return {
+        "path": target.relative_to(root).as_posix(),
+        "file_name": target.name,
+        "opened": True,
+        "process_id": process.pid,
+    }
+
+
 def find_libreoffice_executable():
     candidates = [shutil.which("soffice"), shutil.which("libreoffice")]
     if os.name == "nt":
@@ -1225,6 +1276,21 @@ def create_app(
             raise HTTPException(503, str(exc))
         except Exception as exc:
             raise HTTPException(500, "Paint integration test failed: " + type(exc).__name__ + ": " + str(exc))
+
+    @app.post("/api/v1/workspaces/{workspace_id}/desktop/paint/open",
+              dependencies=[Depends(authorize)])
+    def paint_open_workspace_file(workspace_id: str, payload: WorkspaceFileOpenInput):
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+            return open_workspace_paint_image(
+                workspace_root(state.db_path, workspace.id), payload.path
+            )
+        except FileNotFoundError as exc:
+            raise HTTPException(404, str(exc))
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
+        except RuntimeError as exc:
+            raise HTTPException(503, str(exc))
 
     @app.post("/api/v1/workspaces/{workspace_id}/desktop/paint/open-latest",
               dependencies=[Depends(authorize)])
