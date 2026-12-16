@@ -451,5 +451,76 @@ class DurableOrchestrationRecoveryTests(unittest.TestCase):
             self.assertEqual(router.calls, 2)
 
 
+    def test_requested_business_deliverable_is_saved_inside_owning_workspace(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = TaskStore(Path(directory) / "deliverable.sqlite3")
+            workspace = store.create_workspace(
+                "Hustle Pack BW", "Business-building workspace"
+            )
+            leader = store.create_agent_identity(
+                workspace.id, "leader", "Sovereign Lead"
+            )
+            discussion = store.create_agent_discussion(
+                workspace.id, "Develop a business idea", leader["id"]
+            )
+            task = "Come up with a business idea and prepare a practical launch package."
+            run = store.create_agent_collaboration_run(
+                workspace.id, discussion["id"], task,
+                specialist_ids=["specialist-0", "specialist-1"],
+                max_agents=2, request_key="business-deliverable-test",
+            )
+
+            result = run_collaboration(
+                store, FakeRouter(), workspace, task,
+                specialist_ids=["specialist-0", "specialist-1"],
+                run_id=run["id"], discussion_id=discussion["id"],
+            )
+
+            self.assertTrue(result["deliverable"])
+            target = Path(directory) / "agent_workspace" / workspace.id / result["deliverable"]["path"]
+            self.assertTrue(target.is_file())
+            saved = target.read_text(encoding="utf-8")
+            self.assertIn("# Mission deliverable", saved)
+            self.assertIn("practical launch package", saved)
+            self.assertIn(result["report"], saved)
+            self.assertTrue(any(
+                message["speaker_type"] == "leader"
+                and result["deliverable"]["path"] in message["content"]
+                for message in store.list_agent_messages(workspace.id, discussion["id"])
+            ))
+
+    def test_explicit_read_only_mission_does_not_create_deliverable_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = TaskStore(Path(directory) / "read-only.sqlite3")
+            workspace = store.create_workspace(
+                "Read Only", "Read-only acceptance workspace"
+            )
+            leader = store.create_agent_identity(
+                workspace.id, "leader", "Sovereign Lead"
+            )
+            discussion = store.create_agent_discussion(
+                workspace.id, "Read-only reliability review", leader["id"]
+            )
+            task = (
+                "Analyse operational readiness and identify risks. "
+                "This is read-only: do not modify files or create files."
+            )
+            run = store.create_agent_collaboration_run(
+                workspace.id, discussion["id"], task,
+                specialist_ids=["specialist-0", "specialist-1"],
+                max_agents=2, request_key="read-only-no-artifact-test",
+            )
+
+            result = run_collaboration(
+                store, FakeRouter(), workspace, task,
+                specialist_ids=["specialist-0", "specialist-1"],
+                run_id=run["id"], discussion_id=discussion["id"],
+            )
+
+            self.assertIsNone(result["deliverable"])
+            root = Path(directory) / "agent_workspace" / workspace.id
+            self.assertFalse((root / "deliverables").exists())
+
+
 if __name__ == "__main__":
     unittest.main()
