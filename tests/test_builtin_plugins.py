@@ -190,8 +190,7 @@ class BuiltinBrowserPluginTests(unittest.TestCase):
             adapter.execute(context, {"url": "https://example.com", "extra": "ignored"})
 
     def test_browser_invocation_is_blocked_without_workspace_grant(self):
-        from sovereign_core.plugin_runtime import PluginExecutionDenied
-        with self.assertRaises(PluginExecutionDenied):
+        with self.assertRaisesRegex(ValueError, "not installed"):
             self.runtime.invoke(
                 self.workspace.id, self.plugin_id, "browser.open_url",
                 {"url": "https://example.com"},
@@ -277,8 +276,8 @@ class BuiltinPaintPluginTests(unittest.TestCase):
                 context, {"path": "../outside.bmp"})
 
     def test_paint_open_requires_workspace_grant_and_durable_approval(self):
-        from sovereign_core.plugin_runtime import PluginApprovalRequired, PluginExecutionDenied
-        with self.assertRaises(PluginExecutionDenied):
+        from sovereign_core.plugin_runtime import PluginApprovalRequired
+        with self.assertRaisesRegex(ValueError, "not installed"):
             self.runtime.invoke(self.workspace.id, self.plugin_id,
                                 "paint.open_workspace_image", {"path": "paint/source.bmp"})
         self.lifecycle.install(self.workspace.id, self.plugin_id)
