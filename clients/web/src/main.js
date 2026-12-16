@@ -263,8 +263,17 @@ async function openWorkspaceFile(path,button){
  const preview=el("workspace-file-preview"),title=el("workspace-file-title"),meta=el("workspace-file-meta");
  document.querySelectorAll(".workspace-file-entry").forEach(item=>item.classList.toggle("active",item===button));
  if(/\.bmp$/i.test(path)){
-  title.textContent=path;meta.textContent="Image asset · open it with Paint from Local desktop tools.";preview.textContent="This image is saved in the active workspace. Use Paint to inspect or edit it.";selectedWorkspaceFile=null;el("download-workspace-file").disabled=true;return;
+  title.textContent=path;meta.textContent="Image asset · saved in the active workspace.";preview.textContent="This image is saved in the active workspace. Open it in Paint to inspect or edit it.";
+  selectedWorkspaceFile={path,binary:true};el("download-workspace-file").disabled=true;
+  el("open-workspace-file-libreoffice").disabled=true;el("open-workspace-file-paint").disabled=false;return;
  }
+ if(/\.odt$/i.test(path)){
+  title.textContent=path;meta.textContent="OpenDocument text · created inside this workspace.";
+  preview.textContent="This document is saved in the active workspace. Open it in LibreOffice Writer to read, edit or export it.";
+  selectedWorkspaceFile={path,binary:true};el("download-workspace-file").disabled=true;
+  el("open-workspace-file-libreoffice").disabled=false;el("open-workspace-file-paint").disabled=true;return;
+ }
+ el("open-workspace-file-libreoffice").disabled=true;el("open-workspace-file-paint").disabled=true;
  try{
   const encoded=path.split("/").map(encodeURIComponent).join("/");
   const data=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/files/"+encoded);
@@ -273,6 +282,7 @@ async function openWorkspaceFile(path,button){
   title.textContent=path;meta.textContent=file.bytes+" bytes · SHA-256 "+file.sha256;
   preview.textContent=file.content;
   el("download-workspace-file").disabled=false;
+  el("open-workspace-file-libreoffice").disabled=true;el("open-workspace-file-paint").disabled=true;
  }catch(error){
   selectedWorkspaceFile=null;el("download-workspace-file").disabled=true;
   title.textContent=path;meta.textContent="Preview unavailable";preview.textContent=error.message;
@@ -285,6 +295,28 @@ el("download-workspace-file")?.addEventListener("click",()=>{
  const url=URL.createObjectURL(blob),link=document.createElement("a");
  link.href=url;link.download=selectedWorkspaceFile.path.split("/").pop();
  document.body.append(link);link.click();link.remove();URL.revokeObjectURL(url);
+});
+el("open-workspace-file-libreoffice")?.addEventListener("click",async()=>{
+ if(!selectedWorkspaceFile||!selectedWorkspaceFile.path.endsWith(".odt"))return;
+ const button=el("open-workspace-file-libreoffice");setBusy(button,true,"Opening…");
+ try{
+  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/desktop/libreoffice/open",{
+   method:"POST",body:JSON.stringify({path:selectedWorkspaceFile.path})
+  });
+  notice("Opened "+result.file_name+" in LibreOffice. The original remains in this workspace.");
+ }catch(error){notice("LibreOffice could not open the selected document: "+error.message,"error");}
+ finally{setBusy(button,false);}
+});
+el("open-workspace-file-paint")?.addEventListener("click",async()=>{
+ if(!selectedWorkspaceFile||!selectedWorkspaceFile.path.endsWith(".bmp"))return;
+ const button=el("open-workspace-file-paint");setBusy(button,true,"Opening…");
+ try{
+  await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/desktop/paint/open-latest",{
+   method:"POST",body:"{}"
+  });
+  notice("Opened the latest workspace illustration in Paint.");
+ }catch(error){notice("Paint could not open the workspace illustration: "+error.message,"error");}
+ finally{setBusy(button,false);}
 });
 function view(name){document.querySelectorAll(".view").forEach(x=>x.classList.add("hidden"));el("view-"+name).classList.remove("hidden");document.querySelectorAll(".nav").forEach(x=>x.classList.toggle("active",x.dataset.view===name));el("title").textContent=titles[name][0];el("header-sub").textContent=titles[name][1];if(name==="call")updateCallSupport();if(name==="files")loadWorkspaceFiles();if(name==="agent"){loadAgentTasks();loadCollaborationHistory();loadAgentCouncil();if(!el("specialist-list").querySelector("input"))loadSpecialists();}if(name==="briefing")loadWorkspaceBriefing();if(name==="plugins")loadPlugins().catch(error=>notice("Plugin catalogue unavailable: "+error.message,"error"));if(name==="approvals")approvals().catch(error=>notice(error.message,"error"));if(name==="settings")bindPreferences();}
 document.querySelectorAll(".nav").forEach(b=>b.onclick=()=>view(b.dataset.view));
