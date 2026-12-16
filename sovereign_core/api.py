@@ -2628,6 +2628,12 @@ def create_app(
         """Return the startup inventory; discovery never executes or trusts tools."""
         return state.local_tool_inventory
 
+    @app.post("/api/v1/local-tools/scan", dependencies=[Depends(authorize)])
+    def rescan_local_tools():
+        """Refresh the bounded inventory without launching or enabling applications."""
+        state.local_tool_inventory = discover_local_tools()
+        return state.local_tool_inventory
+
     @app.get("/api/v1/workspaces/{workspace_id}/plugins", dependencies=[Depends(authorize)])
     def list_workspace_plugins(workspace_id: str):
         try:
