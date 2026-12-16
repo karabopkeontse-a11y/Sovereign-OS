@@ -208,11 +208,16 @@ class ModelRouter:
             if not addition.strip():
                 break
             assembled += addition
-        if assembled != self._response_text(response):
-            return AIMessage(
-                content=assembled,
-                response_metadata=getattr(latest, "response_metadata", {}) or {},
-            )
+        incomplete = self._response_was_token_limited(latest)
+        if assembled != self._response_text(response) or incomplete:
+            metadata = dict(getattr(latest, "response_metadata", {}) or {})
+            if incomplete:
+                assembled += (
+                    "\n\n[Response incomplete: the provider kept reaching its output limit "
+                    "after automatic continuation. Ask Sovereign to continue from this point.]"
+                )
+                metadata["sovereign_incomplete"] = True
+            return AIMessage(content=assembled, response_metadata=metadata)
         return response
 
     def __init__(self, max_tokens: int = 4096, temperature: float = 0.7,
@@ -754,6 +759,15 @@ class ModelRouter:
                         )
                         continuation_count += 1
                         yield addition, candidate.info, index
+                    if self._response_was_token_limited(type("StreamFinish", (), {
+                        "response_metadata": {"finish_reason": finish_reason},
+                        "content": assembled_text,
+                    })()):
+                        yield (
+                            "\n\n[Response incomplete: the provider kept reaching its output limit "
+                            "after automatic continuation. Ask Sovereign to continue from this point.]",
+                            candidate.info, index,
+                        )
                     if len(assembled_text) == candidate_start_length:
                         failures.append(
                             f"{candidate.info.label}: completed without returning response text"
