@@ -123,7 +123,7 @@ MODEL_NAME = os.getenv("GROQ_MODEL", "qwen/qwen3.8-27b").strip()
 if MODEL_NAME == "qwen/qwen3.6-27b":
     MODEL_NAME = "qwen/qwen3.8-27b"
 os.environ["GROQ_MODEL"] = MODEL_NAME
-MAX_TOKENS = int(os.getenv("SOVEREIGN_MAX_OUTPUT_TOKENS", "800"))
+MAX_TOKENS = int(os.getenv("SOVEREIGN_MAX_OUTPUT_TOKENS", "4096"))
 DEFAULT_VOICE = "en-US-AriaNeural"
 
 WORKSPACE_DIR = BASE_DIR / "sovereign_workspace"
