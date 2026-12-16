@@ -1131,3 +1131,26 @@ body:has(#view-chat:not(.hidden)) header {
 .agent-intake-question{display:grid;gap:7px;font-size:.92rem;line-height:1.45}
 .agent-intake-question textarea{width:100%;min-height:64px;resize:vertical}
 .agent-intake-actions{display:flex;justify-content:flex-end}
+
+/* 2050 layout rhythm: consistent breathing room without hiding useful information. */
+main{min-width:0}
+main>header{gap:clamp(12px,2vw,24px);margin-bottom:clamp(18px,2.4vw,30px)}
+.view:not(.hidden){display:grid;gap:clamp(16px,2vw,26px);align-content:start}
+.section-intro{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap;margin:0}
+.section-intro>div{min-width:0;max-width:78ch}
+.section-intro p{line-height:1.55;max-width:72ch}
+.panel{min-width:0}
+.cards,.columns,.settings-grid,.metrics{gap:clamp(12px,1.5vw,20px)}
+.agent-planner,.specialist-panel{padding:clamp(16px,2vw,26px)}
+.specialist-panel{gap:clamp(14px,1.8vw,22px)}
+.specialist-response{padding:clamp(14px,1.6vw,20px)}
+.specialist-response p,.agent-chat-body{font-size:clamp(13px,.9vw,15px);line-height:1.75;overflow-wrap:anywhere}
+.agent-live-chat{max-height:min(72vh,900px);padding:8px 4px 14px}
+.agent-chat-bubble{max-width:min(92%,900px);padding:clamp(12px,1.3vw,17px)}
+.agent-chat-header{margin-bottom:4px}
+.group-chat-output{gap:clamp(12px,1.5vw,18px)}
+@media(max-width:760px){
+ main>header{align-items:flex-start;flex-direction:column}
+ .section-intro{align-items:flex-start}
+ .agent-chat-bubble{max-width:calc(100% - 42px)}
+}
