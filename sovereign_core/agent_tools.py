@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 from uuid import uuid4
 
-from .paint_canvas import render_workspace_illustration, validate_drawing_spec
+from .paint_canvas import create_pencil_sketch, render_workspace_illustration, validate_drawing_spec
 
 
 MAX_TEXT_BYTES = 1_000_000
@@ -27,6 +27,7 @@ TOOLS = {
     "workspace.update_note": "external_effect",
     "workspace.delete_note": "external_effect",
     "workspace.draw_illustration": "external_effect",
+    "workspace.pencil_sketch": "external_effect",
 }
 
 
@@ -131,8 +132,41 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
         if expected is not None:
             result["expected_sha256"] = expected
         return result
+    if tool_name == "workspace.pencil_sketch":
+        target = root / result.get("path", "")
+        source = root / arguments["path"]
+        try:
+            target.resolve().relative_to((root / "paint").resolve())
+            source.resolve().relative_to((root / "paint").resolve())
+        except ValueError:
+            return False, "The sketch or source escaped the workspace Paint folder.", ""
+        try:
+            data = target.read_bytes()
+            valid = (
+                target.is_file() and not target.is_symlink()
+                and data[:2] == b"BM" and len(data) == result.get("bytes")
+                and hashlib.sha256(data).hexdigest() == result.get("sha256")
+                and source.is_file() and result.get("original_preserved") is True
+                and result.get("created") is True
+            )
+        except OSError:
+            valid = False
+        return valid, "The pencil sketch was read back and verified; the source image was preserved.", result.get("path", "")
     if tool_name == "workspace.draw_illustration":
         return validate_drawing_spec(arguments)
+    if tool_name == "workspace.pencil_sketch":
+        if not isinstance(arguments, dict) or set(arguments) != {"path", "filename"}:
+            raise ValueError("workspace.pencil_sketch requires path and filename.")
+        path, filename = arguments["path"], arguments["filename"]
+        if not isinstance(path, str) or not re.fullmatch(
+            r"paint/[A-Za-z0-9][A-Za-z0-9._-]{0,79}\\.bmp", path
+        ):
+            raise ValueError("Source must be a BMP directly inside the workspace paint folder.")
+        if not isinstance(filename, str) or not re.fullmatch(
+            r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\\.bmp", filename
+        ):
+            raise ValueError("Sketch filename must be a simple .bmp filename.")
+        return {"path": path, "filename": filename}
     raise ValueError("This agent tool is not registered.")
 
 
@@ -350,6 +384,8 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
                 "sha256": current_hash, "deleted": True, "recoverable": True}
     if tool_name == "workspace.draw_illustration":
         return render_workspace_illustration(root, args)
+    if tool_name == "workspace.pencil_sketch":
+        return create_pencil_sketch(root, args)
     raise ValueError("This agent tool is not registered.")
 
 
