@@ -403,8 +403,10 @@ class SovereignAPI:
                         return value
                     if isinstance(value, list):
                         return "".join(
-                            part.get("text", "") for part in value
-                            if isinstance(part, dict) and part.get("type") in {"text", "text_delta"}
+                            part if isinstance(part, str) else part.get("text", "")
+                            for part in value
+                            if isinstance(part, str)
+                            or (isinstance(part, dict) and isinstance(part.get("text"), str))
                         )
                     return ""
 
