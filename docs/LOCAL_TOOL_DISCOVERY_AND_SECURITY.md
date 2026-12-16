@@ -26,19 +26,37 @@ launch, import or authorize an application.
 - LibreOffice: the first-party sovereign.documents adapter opens one workspace
   ODT, DOCX, XLSX or PPTX file using Writer, Calc or Impress. Macro-enabled and legacy
   formats are rejected; archive paths, symlinks, size and integrity are checked.
-- Email: the first-party sovereign.email adapter can open a compose draft in the
-  operating system's default mail client. It does not read inboxes, access account
-  credentials or send messages. The user must review and send manually.
+- Email composition: the first-party sovereign.email adapter can open a compose
+  draft in the operating system's default mail client. The user must review and send
+  manually.
+- Authenticated inbox: the separate sovereign.mailbox plugin supports Gmail and
+  Microsoft 365 delegated OAuth sign-in using authorization-code flow with PKCE.
+  Gmail requests gmail.readonly; Microsoft requests Mail.Read and User.Read with
+  offline_access for refresh. Access and refresh tokens are stored only in an
+  approved native operating-system credential vault (Windows Credential Manager,
+  macOS Keychain, or supported Linux Secret Service/KWallet). No plaintext/file
+  fallback is permitted. OAuth state is one-use, short-lived and held in memory.
+  Mailbox identity and grants are scoped to the active workspace.
+- Agent mailbox capabilities are disabled until the user explicitly enables them
+  in Security Centre. Once enabled, agents can search only the connected inbox folder
+  (bounded to 25 results) and read one selected inbox message (bounded to 12,000
+  characters). Gmail search and reads enforce the INBOX label; Microsoft Graph reads
+  are addressed through the Inbox folder endpoint.
+  Message attachments are never downloaded. Sending, forwarding, deleting, moving,
+  changing labels/rules, and mailbox settings are not supported. Email content is
+  marked as untrusted external input and must never be treated as agent instructions. Message bodies returned to a workspace agent are retained in that workspace's durable task execution receipts/history to support recovery and user review; the plugin security audit records permission and execution metadata only and excludes message content.
 - Communication applications: WhatsApp and Telegram presence is inventory-only
   until a provider-specific, authenticated and permissioned adapter exists.
 - Developer and media tools: presence and diagnostic discovery only.
 
 ## Security Centre
 The Security Centre exposes local discovery inventory, trust state, capability
-candidates, workspace image upload and editor handoff, trusted adapter availability,
-integration requests and plugin audit history. Security-sensitive controls fail
-closed. Unknown tools are never enabled automatically. Plugin manifests remain
-descriptive data; only application-shipped, reviewed adapters can execute.
+candidates, workspace image upload and editor handoff, authenticated mailbox
+identities, workspace capability grants, trusted adapter availability, integration
+requests, live plugin posture and a redacted audit event stream. Mailbox credentials
+are never displayed or returned by an API. Security-sensitive controls fail closed.
+Unknown tools are never enabled automatically. Plugin manifests remain descriptive
+data; only application-shipped, reviewed adapters can execute.
 
 ## Known limitations and boundaries
 Local tool discovery is an inventory foundation, not a universal plugin installer.

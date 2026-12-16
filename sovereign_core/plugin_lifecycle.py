@@ -482,6 +482,31 @@ class PluginLifecycleStore:
         return result
 
 
+    def record_security_event(self, workspace_id: str, plugin_id: str,
+                              event_type: str, actor: str = "user",
+                              details: dict | None = None) -> None:
+        """Record redacted security lifecycle events without account or message content."""
+        allowed_events = {"mailbox_connected", "mailbox_disconnected"}
+        allowed_detail_keys = {"provider", "credential_store"}
+        safe_details = details or {}
+        if event_type not in allowed_events:
+            raise ValueError("Unsupported security lifecycle event.")
+        if not isinstance(safe_details, dict) or not set(safe_details).issubset(allowed_detail_keys):
+            raise ValueError("Security lifecycle event contains unsupported fields.")
+        if safe_details.get("provider") not in {"gmail", "microsoft"}:
+            raise ValueError("Security lifecycle event provider is invalid.")
+        if safe_details.get("credential_store") != "os_vault":
+            raise ValueError("Security lifecycle event must identify the native OS vault.")
+        with self._db() as db:
+            workspace = db.execute(
+                "SELECT status FROM workspace_metadata WHERE workspace_id=?",
+                (workspace_id,),
+            ).fetchone()
+            if not workspace or workspace["status"] != "active":
+                raise ValueError("Workspace does not exist or is not active.")
+            self._audit(db, workspace_id, plugin_id, event_type,
+                        (actor or "user")[:120], safe_details)
+
     def record_runtime_event(self, workspace_id: str, plugin_id: str,
                              event_type: str, actor: str = "runtime",
                              details: dict | None = None) -> None:

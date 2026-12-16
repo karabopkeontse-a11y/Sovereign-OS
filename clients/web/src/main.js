@@ -368,6 +368,122 @@ async function loadLocalToolRequests(){
   });
  }catch(error){const note=document.createElement("p");note.className="muted";note.textContent="Integration requests unavailable: "+error.message;host.append(note);}
 }
+async function loadMailboxConnections(){
+ const host=el("mailbox-connection-list"),enable=el("enable-mailbox-agent-access");
+ if(!host||!active)return;
+ host.replaceChildren();
+ try{
+  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/mailbox/status");
+  const connections=result.connections||[];
+  let connected=false;
+  connections.forEach(item=>{
+   connected=connected||!!item.connected;
+   const card=document.createElement("article");card.className="mailbox-identity";
+   const icon=document.createElement("span");icon.className="mailbox-provider-icon";icon.textContent=item.provider==="gmail"?"G":"M";
+   const details=document.createElement("div");details.className="mailbox-identity-details";
+   const title=document.createElement("b");title.textContent=item.provider==="gmail"?"Google Gmail":"Microsoft 365";
+   const account=document.createElement("small");account.textContent=item.connected?(item.account_email||"Authenticated account"):"Not connected";
+   const state=document.createElement("span");state.className="status-tag "+(item.connected?"status-safe":"status-idle");state.textContent=item.connected?"AUTHENTICATED":item.vault_available===false?"VAULT UNAVAILABLE":"DISCONNECTED";
+   details.append(title,account);
+   card.append(icon,details,state);
+   if(item.connected){
+    const scopes=document.createElement("small");scopes.className="mailbox-scopes";scopes.textContent="Granted: "+(item.scope||[]).join(" · ");
+    card.append(scopes);
+    const disconnect=document.createElement("button");disconnect.type="button";disconnect.className="danger";disconnect.textContent="Disconnect";
+    disconnect.addEventListener("click",()=>disconnectMailbox(item.provider));card.append(disconnect);
+   }
+   host.append(card);
+  });
+  if(!connections.length){const p=document.createElement("p");p.className="muted";p.textContent="No mailbox providers are available.";host.append(p);}
+  if(enable)enable.disabled=!connected;
+ }catch(error){
+  const p=document.createElement("p");p.className="muted";p.textContent="Mailbox connection status unavailable: "+error.message;host.append(p);
+  if(enable)enable.disabled=true;
+ }
+}
+async function connectMailboxProvider(provider,buttonId){
+ const popup=window.open("about:blank","_blank");
+ const button=el(buttonId);setBusy(button,true,"Preparing secure sign-in…");
+ try{
+  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/mailbox/connect",{method:"POST",body:JSON.stringify({provider})});
+  if(!popup){throw Error("Allow pop-ups for SovereignOS, then retry provider sign-in.");}
+  popup.opener=null;popup.location.replace(result.authorization_url);
+  notice("Complete the provider sign-in in the new window. Return here and refresh mailbox status when it finishes.");
+ }catch(error){if(popup)popup.close();notice(error.message,"error");}
+ finally{setBusy(button,false);}
+}
+async function enableMailboxAgentAccess(){
+ const approved=await inAppConfirm({
+  title:"Grant workspace agents inbox access?",
+  message:"Agents in "+(workspaces.find(w=>w.id===active)?.name||"this workspace")+" will be able to search the connected inbox and read selected message bodies. They will not be able to send, forward, delete, move messages, download attachments or change mailbox rules. Email content is treated as untrusted data. Message bodies read by agents are retained in this workspace's mission execution receipts/history for recovery; security audit events exclude message content.",
+  confirmLabel:"Grant read-only inbox access"
+ });
+ if(!approved)return;
+ const button=el("enable-mailbox-agent-access");setBusy(button,true,"Applying least-privilege grants…");
+ try{
+  await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/mailbox/enable-agent-access",{method:"POST",body:JSON.stringify({confirmed:true})});
+  notice("Read-only inbox access is enabled for this workspace. The permission changes are recorded in the audit trail.");
+  await loadMailboxConnections();await loadSecurityOverview();
+ }catch(error){notice(error.message,"error");}
+ finally{setBusy(button,false);}
+}
+async function disconnectMailbox(provider){
+ const approved=await inAppConfirm({
+  title:"Disconnect "+(provider==="gmail"?"Gmail":"Microsoft 365")+"?",
+  message:"SovereignOS will delete this workspace's locally stored OAuth credentials and revoke mailbox plugin permissions. Also remove the SovereignOS app grant in your provider account to revoke any remaining provider-side authorization.",
+  confirmLabel:"Disconnect and revoke local access"
+ });
+ if(!approved)return;
+ try{
+  await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/mailbox/"+encodeURIComponent(provider),{method:"DELETE"});
+  notice("Local mailbox credentials deleted and workspace agent access disabled.");
+  await loadMailboxConnections();await loadSecurityOverview();
+ }catch(error){notice(error.message,"error");}
+}
+async function loadSecurityOverview(){
+ const posture=el("security-plugin-posture"),audit=el("security-audit-events");
+ if(!active)return;
+ if(el("security-active-workspace"))el("security-active-workspace").textContent=(workspaces.find(w=>w.id===active)?.name||"ACTIVE").toUpperCase();
+ try{
+  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/security/overview");
+  if(posture){
+   posture.replaceChildren();
+   (result.plugins||[]).forEach(plugin=>{
+    const card=document.createElement("div");card.className="security-plugin-row";
+    const head=document.createElement("div");head.className="security-plugin-head";
+    const name=document.createElement("b");name.textContent=plugin.name||plugin.plugin_id;
+    const state=document.createElement("span");state.className="status-tag "+(plugin.status==="enabled"?"status-safe":"status-idle");state.textContent=(plugin.status||"unknown").toUpperCase();
+    head.append(name,state);card.append(head);
+    (plugin.capabilities||[]).forEach(cap=>{
+     const line=document.createElement("div");line.className="security-capability";
+     const label=document.createElement("span");label.textContent=cap.capability_id+" · "+cap.risk_level;
+     const grant=document.createElement("span");const granted=plugin.permissions?.[cap.capability_id]===true;
+     grant.className="security-grant "+(granted?"grant-on":"grant-off");grant.textContent=granted?"GRANTED":"NOT GRANTED";
+     line.append(label,grant);card.append(line);
+    });
+    posture.append(card);
+   });
+   if(!(result.plugins||[]).length){const p=document.createElement("p");p.className="muted";p.textContent="No plugins are installed in this workspace.";posture.append(p);}
+  }
+  if(audit){
+   audit.replaceChildren();
+   (result.audit_events||[]).slice(0,20).forEach(event=>{
+    const row=document.createElement("div");row.className="security-event";
+    const title=document.createElement("b");title.textContent=(event.event_type||"event").replaceAll("_"," ").toUpperCase();
+    const detail=document.createElement("span");detail.textContent=(event.plugin_id||"plugin")+" · "+(event.details?.capability_id||event.actor||"system");
+    const time=document.createElement("small");time.textContent=event.created_at||"";
+    row.append(title,detail,time);audit.append(row);
+   });
+   if(!(result.audit_events||[]).length){const p=document.createElement("p");p.className="muted";p.textContent="No plugin security events recorded in this workspace yet.";audit.append(p);}
+  }
+ }catch(error){
+  [posture,audit].filter(Boolean).forEach(host=>{host.replaceChildren();const p=document.createElement("p");p.className="muted";p.textContent="Security telemetry unavailable: "+error.message;host.append(p);});
+ }
+}
+el("connect-gmail")?.addEventListener("click",()=>connectMailboxProvider("gmail","connect-gmail"));
+el("connect-microsoft")?.addEventListener("click",()=>connectMailboxProvider("microsoft","connect-microsoft"));
+el("refresh-mailbox-connections")?.addEventListener("click",()=>{loadMailboxConnections();loadSecurityOverview();});
+el("enable-mailbox-agent-access")?.addEventListener("click",enableMailboxAgentAccess);
 async function loadTrustedLocalAdapters(){
  const host=el("trusted-local-adapters");if(!host||!active)return;
  host.replaceChildren();
@@ -425,7 +541,7 @@ async function loadLocalTools(){
  await loadTrustedLocalAdapters();
 }
 el("refresh-local-tools")?.addEventListener("click",()=>loadLocalTools());
-function view(name){document.querySelectorAll(".view").forEach(x=>x.classList.add("hidden"));el("view-"+name).classList.remove("hidden");document.querySelectorAll(".nav").forEach(x=>x.classList.toggle("active",x.dataset.view===name));el("title").textContent=titles[name][0];el("header-sub").textContent=titles[name][1];if(name==="call")updateCallSupport();if(name==="files"){const focusPath=requestedWorkspaceFile,launch=launchRequestedWorkspaceFile;requestedWorkspaceFile=null;launchRequestedWorkspaceFile=false;loadWorkspaceFiles(focusPath,launch);}if(name==="agent"){loadAgentTasks();loadCollaborationHistory();loadAgentCouncil();if(!el("specialist-list").querySelector("input"))loadSpecialists();}if(name==="briefing")loadWorkspaceBriefing();if(name==="plugins")loadPlugins().catch(error=>notice("Plugin catalogue unavailable: "+error.message,"error"));if(name==="security"){loadLocalTools();refreshSavedWorkspaceImages().catch(error=>notice(error.message,"error"));refreshWorkspaceImageEditors().catch(error=>notice(error.message,"error"));}if(name==="approvals")approvals().catch(error=>notice(error.message,"error"));if(name==="settings")bindPreferences();}
+function view(name){document.querySelectorAll(".view").forEach(x=>x.classList.add("hidden"));el("view-"+name).classList.remove("hidden");document.querySelectorAll(".nav").forEach(x=>x.classList.toggle("active",x.dataset.view===name));el("title").textContent=titles[name][0];el("header-sub").textContent=titles[name][1];if(name==="call")updateCallSupport();if(name==="files"){const focusPath=requestedWorkspaceFile,launch=launchRequestedWorkspaceFile;requestedWorkspaceFile=null;launchRequestedWorkspaceFile=false;loadWorkspaceFiles(focusPath,launch);}if(name==="agent"){loadAgentTasks();loadCollaborationHistory();loadAgentCouncil();if(!el("specialist-list").querySelector("input"))loadSpecialists();}if(name==="briefing")loadWorkspaceBriefing();if(name==="plugins")loadPlugins().catch(error=>notice("Plugin catalogue unavailable: "+error.message,"error"));if(name==="security"){loadLocalTools();loadMailboxConnections();loadSecurityOverview();refreshSavedWorkspaceImages().catch(error=>notice(error.message,"error"));refreshWorkspaceImageEditors().catch(error=>notice(error.message,"error"));}if(name==="approvals")approvals().catch(error=>notice(error.message,"error"));if(name==="settings")bindPreferences();}
 document.querySelectorAll(".nav").forEach(b=>b.onclick=()=>view(b.dataset.view));
 document.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>view(b.dataset.go));
 const workspaceProfiles={

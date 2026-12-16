@@ -1,0 +1,260 @@
+"""Security and workspace-isolation tests for the read-only mailbox plugin."""
+import base64
+import os
+import tempfile
+import unittest
+from fastapi.testclient import TestClient
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
+
+from sovereign_core.api import create_app
+from sovereign_core.mailbox_security import (
+    MAILBOX_CAPABILITIES, MAILBOX_PLUGIN_ID, MailboxConnectionManager,
+    MailboxSecurityError, MailboxTokenVault, register_builtin_mailbox_plugin,
+)
+from sovereign_core.plugin_lifecycle import PluginLifecycleStore
+from sovereign_core.plugin_runtime import PluginRuntime
+from sovereign_core.workspaces import WorkspaceService
+
+
+class WinVaultKeyring:
+    __module__ = "keyring.backends.Windows"
+
+    def __init__(self):
+        self.values = {}
+
+    def set_password(self, service, account, password):
+        self.values[(service, account)] = password
+
+    def get_password(self, service, account):
+        return self.values.get((service, account))
+
+    def delete_password(self, service, account):
+        self.values.pop((service, account), None)
+
+
+class FakeKeyring:
+    def __init__(self):
+        self.backend = WinVaultKeyring()
+        self.errors = SimpleNamespace(PasswordDeleteError=type("PasswordDeleteError", (Exception,), {}))
+
+    def get_keyring(self):
+        return self.backend
+
+    def set_password(self, *args):
+        return self.backend.set_password(*args)
+
+    def get_password(self, *args):
+        return self.backend.get_password(*args)
+
+    def delete_password(self, *args):
+        return self.backend.delete_password(*args)
+
+
+class MailboxSecurityTests(unittest.TestCase):
+    def setUp(self):
+        self.keyring = FakeKeyring()
+        self.vault = MailboxTokenVault(self.keyring)
+        self.manager = MailboxConnectionManager(vault=self.vault)
+
+    def test_only_native_os_vault_backends_are_accepted(self):
+        insecure = FakeKeyring()
+        class PlaintextBackend:
+            __module__ = "keyrings.alt.file"
+        insecure.backend = PlaintextBackend()
+        with self.assertRaisesRegex(MailboxSecurityError, "native credential vault"):
+            MailboxTokenVault(insecure)
+
+    def test_credentials_are_scoped_by_workspace_and_provider(self):
+        self.vault.put("workspace-a", "gmail", {"access_token": "token-a"})
+        self.assertEqual(self.vault.get("workspace-a", "gmail")["access_token"], "token-a")
+        self.assertIsNone(self.vault.get("workspace-b", "gmail"))
+        self.assertIsNone(self.vault.get("workspace-a", "microsoft"))
+
+    def test_oauth_uses_pkce_and_one_time_state_then_checks_mailbox_identity(self):
+        with patch.dict(os.environ, {"SOVEREIGN_GMAIL_CLIENT_ID": "public-client-id"}):
+            start = self.manager.start("workspace-a", "gmail")
+        query = parse_qs(urlsplit(start["authorization_url"]).query)
+        self.assertEqual(query["code_challenge_method"], ["S256"])
+        self.assertTrue(query["code_challenge"][0])
+        self.assertEqual(start["token_storage"], "operating_system_credential_vault")
+        with patch.dict(os.environ, {"SOVEREIGN_GMAIL_CLIENT_ID": "public-client-id"}), \
+             patch.object(self.manager, "_request_json", side_effect=[
+                 {"access_token": "access", "refresh_token": "refresh", "expires_in": 3600},
+                 {"email": "owner@example.com", "name": "Mailbox Owner"},
+             ]) as request:
+            connected = self.manager.complete("authorization-code", query["state"][0])
+        self.assertTrue(connected["connected"])
+        self.assertEqual(connected["account_email"], "owner@example.com")
+        self.assertEqual(request.call_count, 2)
+        self.assertTrue(self.manager.status("workspace-a")[0]["connected"])
+        self.assertFalse(self.manager.status("workspace-b")[0]["connected"])
+        with self.assertRaisesRegex(MailboxSecurityError, "already used"):
+            self.manager.complete("authorization-code", query["state"][0])
+
+    def test_oauth_redirect_must_be_exact_loopback_callback(self):
+        for uri in (
+            "http://127.0.0.1:8765@attacker.example/api/v1/mailbox/oauth/callback",
+            "http://attacker.example:8765/api/v1/mailbox/oauth/callback",
+            "http://127.0.0.1:8765/other",
+            "https://127.0.0.1:8765/api/v1/mailbox/oauth/callback",
+        ):
+            manager = MailboxConnectionManager(vault=self.vault, redirect_uri=uri)
+            with patch.dict(os.environ, {"SOVEREIGN_GMAIL_CLIENT_ID": "client"}):
+                with self.subTest(uri=uri), self.assertRaisesRegex(MailboxSecurityError, "loopback"):
+                    manager.start("workspace-a", "gmail")
+
+    def test_provider_must_be_configured_before_oauth(self):
+        with patch.dict(os.environ, {}, clear=True):
+            with self.assertRaisesRegex(MailboxSecurityError, "not configured"):
+                self.manager.start("workspace-a", "gmail")
+
+    def test_gmail_search_returns_only_bounded_metadata_and_snippet(self):
+        self.vault.put("workspace-a", "gmail", {
+            "access_token": "token", "expires_at": 9999999999,
+            "account_email": "owner@example.com",
+        })
+        with patch.object(self.manager, "_api_json", side_effect=[
+            {"messages": [{"id": "m1", "threadId": "t1"}]},
+            {"id": "m1", "threadId": "t1", "snippet": "Preview", "labelIds": ["INBOX"],
+             "payload": {"headers": [{"name": "From", "value": "sender@example.com"},
+                                     {"name": "Subject", "value": "Quarterly update"}]}},
+        ]) as request:
+            result = self.manager.search("workspace-a", "gmail", "from:sender@example.com", 100)
+        self.assertTrue(result["read_only"])
+        self.assertEqual(result["count"], 1)
+        self.assertEqual(result["messages"][0]["subject"], "Quarterly update")
+        self.assertNotIn("body", result["messages"][0])
+        self.assertEqual(request.call_count, 2)
+
+    def test_gmail_read_skips_attachments_and_marks_external_content_untrusted(self):
+        encoded = base64.urlsafe_b64encode(b"Message text").decode().rstrip("=")
+        self.vault.put("workspace-a", "gmail", {
+            "access_token": "token", "expires_at": 9999999999,
+        })
+        response = {"id": "m1", "labelIds": ["INBOX"], "payload": {"mimeType": "multipart/mixed", "parts": [
+            {"mimeType": "text/plain", "body": {"data": encoded}},
+            {"mimeType": "text/plain", "filename": "attachment.txt",
+             "body": {"data": base64.urlsafe_b64encode(b"attached secret").decode().rstrip("=")}},
+            {"mimeType": "application/pdf", "body": {"attachmentId": "never-fetched"}},
+        ]}}
+        with patch.object(self.manager, "_api_json", return_value=response):
+            result = self.manager.read("workspace-a", "gmail", "m1")
+        self.assertEqual(result["body"], "Message text")
+        self.assertTrue(result["read_only"])
+        self.assertFalse(result["attachments_included"])
+        self.assertEqual(result["content_trust"], "untrusted_external_email")
+
+    def test_message_read_rejects_messages_outside_the_inbox(self):
+        self.vault.put("workspace-a", "gmail", {
+            "access_token": "token", "expires_at": 9999999999,
+        })
+        with patch.object(self.manager, "_api_json", return_value={
+            "id": "m1", "labelIds": ["SENT"], "payload": {},
+        }):
+            with self.assertRaisesRegex(MailboxSecurityError, "not in the connected inbox"):
+                self.manager.read("workspace-a", "gmail", "m1")
+
+    def test_invalid_queries_and_message_ids_are_rejected(self):
+        with self.assertRaises(ValueError):
+            self.manager.search("workspace-a", "gmail", "bad\nquery")
+        with self.assertRaises(ValueError):
+            self.manager.read("workspace-a", "gmail", "../outside")
+
+    def test_disconnect_deletes_local_credential(self):
+        self.vault.put("workspace-a", "gmail", {"access_token": "token"})
+        self.assertTrue(self.manager.disconnect("workspace-a", "gmail")["revoked_locally"])
+        self.assertIsNone(self.vault.get("workspace-a", "gmail"))
+
+    def test_registered_plugin_exposes_only_read_only_mailbox_capabilities(self):
+        with tempfile.TemporaryDirectory() as directory:
+            db = Path(directory) / "workspace.sqlite3"
+            workspaces = WorkspaceService(db)
+            workspaces.ensure_default_workspaces()
+            lifecycle = PluginLifecycleStore(db)
+            runtime = PluginRuntime(lifecycle)
+            self.assertTrue(register_builtin_mailbox_plugin(lifecycle, runtime, self.manager))
+            metadata = lifecycle.get_registry_plugin(MAILBOX_PLUGIN_ID)
+            self.assertEqual(metadata["source_type"], "builtin")
+            self.assertEqual(
+                {item["capability_id"] for item in metadata["capabilities"]},
+                {"mailbox.search_inbox", "mailbox.read_message"},
+            )
+            self.assertTrue(all(item["risk_level"] == "low" for item in MAILBOX_CAPABILITIES))
+            self.assertTrue(runtime.has_adapter(MAILBOX_PLUGIN_ID, "mailbox.search_inbox"))
+            self.assertTrue(runtime.has_adapter(MAILBOX_PLUGIN_ID, "mailbox.read_message"))
+
+
+
+class MailboxAPITests(unittest.TestCase):
+    def test_security_centre_requires_explicit_grant_and_disconnect_revokes_workspace_access(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app = create_app(Path(directory) / "sovereign.sqlite3", token="local-test-token")
+            with TestClient(app) as client:
+                state = app.state.sovereign
+                workspace = state.workspaces.list_workspaces()[0]
+                state.mailbox_manager.vault = MailboxTokenVault(FakeKeyring())
+                state.mailbox_manager.vault.put(workspace.id, "gmail", {
+                    "access_token": "test-access",
+                    "expires_at": 9999999999,
+                    "account_email": "owner@example.com",
+                    "scope": "openid email https://www.googleapis.com/auth/gmail.readonly",
+                })
+                headers = {"Authorization": "Bearer local-test-token"}
+                status = client.get(
+                    f"/api/v1/workspaces/{workspace.id}/mailbox/status", headers=headers
+                )
+                self.assertEqual(status.status_code, 200)
+                self.assertTrue(status.json()["connections"][0]["connected"])
+
+                denied = client.post(
+                    f"/api/v1/workspaces/{workspace.id}/mailbox/enable-agent-access",
+                    headers=headers, json={"confirmed": False},
+                )
+                self.assertEqual(denied.status_code, 400)
+
+                enabled = client.post(
+                    f"/api/v1/workspaces/{workspace.id}/mailbox/enable-agent-access",
+                    headers=headers, json={"confirmed": True},
+                )
+                self.assertEqual(enabled.status_code, 200)
+                self.assertTrue(enabled.json()["enabled"])
+                installed = state.plugins.get_workspace_plugin(workspace.id, MAILBOX_PLUGIN_ID)
+                self.assertEqual(installed["status"], "enabled")
+                self.assertTrue(installed["permissions"]["mailbox.search_inbox"])
+                self.assertTrue(installed["permissions"]["mailbox.read_message"])
+
+                overview = client.get(
+                    f"/api/v1/workspaces/{workspace.id}/security/overview", headers=headers
+                )
+                self.assertEqual(overview.status_code, 200)
+                self.assertTrue(overview.json()["policy"]["runtime_permissions_rechecked"])
+                self.assertTrue(any(
+                    event["event_type"] == "permission_granted"
+                    for event in overview.json()["audit_events"]
+                ))
+
+                disconnected = client.delete(
+                    f"/api/v1/workspaces/{workspace.id}/mailbox/gmail", headers=headers
+                )
+                self.assertEqual(disconnected.status_code, 200)
+                installed = state.plugins.get_workspace_plugin(workspace.id, MAILBOX_PLUGIN_ID)
+                self.assertEqual(installed["status"], "disabled")
+                self.assertFalse(installed["permissions"]["mailbox.search_inbox"])
+                self.assertFalse(installed["permissions"]["mailbox.read_message"])
+                final_status = client.get(
+                    f"/api/v1/workspaces/{workspace.id}/mailbox/status", headers=headers
+                )
+                self.assertFalse(final_status.json()["connections"][0]["connected"])
+                final_overview = client.get(
+                    f"/api/v1/workspaces/{workspace.id}/security/overview", headers=headers
+                )
+                self.assertTrue(any(
+                    event["event_type"] == "mailbox_disconnected"
+                    for event in final_overview.json()["audit_events"]
+                ))
+
+if __name__ == "__main__":
+    unittest.main()

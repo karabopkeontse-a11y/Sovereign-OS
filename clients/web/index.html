@@ -13,7 +13,7 @@
 <button class="nav" data-view="agent">◇ Agent Collaboration</button>
 <button class="nav" data-view="files">▧ Workspace files</button>
 <button class="nav" data-view="plugins">⧉ Plugins</button>
-<button class="nav" data-view="security">⬡ Cyber Security</button>
+<button class="nav" data-view="security">⬡ Security Centre</button>
 <button class="nav" data-view="call">◉ Call your agent <span class="nav-new">NEW</span></button>
 <button class="nav" data-view="models">✧ Model health</button>
 <button class="nav" data-view="iot">⌁ IoT console</button>
@@ -95,7 +95,26 @@
 <article class="panel plugin-audit-panel"><div class="panelhead"><h3 id="plugin-audit-heading">Plugin audit history</h3><span class="muted">WORKSPACE LOCAL</span></div><div id="plugin-audit-list"><p class="muted">Select Audit on an installed plugin to inspect its workspace-scoped history.</p></div></article>
 </section>
 <section id="view-security" class="view hidden">
-<div class="section-intro"><div><h2>Sovereign Security Centre</h2><p>Local application inventory, trust boundaries and workspace protection.</p></div><span class="status-tag status-safe">DISCOVERY ONLY</span></div>
+<div class="section-intro security-heading"><div><span class="eyebrow">ZERO-TRUST CONTROL PLANE / 2027</span><h2>Sovereign Security Centre</h2><p>Identity, privilege, execution integrity and threat-surface visibility for the active workspace.</p></div><span class="status-tag status-safe">POLICY ENFORCED</span></div>
+<div class="security-command-grid">
+ <article class="security-metric"><span class="security-kicker">TRUST MODEL</span><strong>ZERO TRUST</strong><small>Verify every workspace, plugin and capability at dispatch.</small></article>
+ <article class="security-metric"><span class="security-kicker">EXECUTION BOUNDARY</span><strong>ALLOWLISTED</strong><small>Only shipped, reviewed adapters can execute.</small></article>
+ <article class="security-metric"><span class="security-kicker">AUDIT INTEGRITY</span><strong>REDACTED</strong><small>Actions are recorded without message bodies or credentials.</small></article>
+ <article class="security-metric"><span class="security-kicker">ACTIVE SCOPE</span><strong id="security-active-workspace">WORKSPACE</strong><small>Permissions and connected identities remain workspace-local.</small></article>
+</div>
+<article class="panel mailbox-security-panel">
+ <div class="security-panel-head"><div><span class="security-kicker">IDENTITY INTEGRATION / MAIL</span><h3>Authenticated inbox access</h3><p>Connect an account using provider sign-in. OAuth tokens stay in the operating-system credential vault, never in plugin settings or agent prompts.</p></div><span class="security-chip">OAUTH 2.0 · PKCE</span></div>
+ <div id="mailbox-connection-list" class="mailbox-connections"><p class="muted">Checking secure credential storage…</p></div>
+ <div class="mailbox-actions"><button id="connect-gmail" class="primary" type="button">Connect Gmail</button><button id="connect-microsoft" class="secondary" type="button">Connect Microsoft 365</button><button id="refresh-mailbox-connections" class="secondary" type="button">Refresh status</button></div>
+ <div class="mailbox-agent-access"><div><b>Workspace agent access</b><p>After connecting, explicitly grant agents read-only inbox search and message reading in this workspace.</p></div><button id="enable-mailbox-agent-access" class="primary" type="button" disabled>Enable read-only access</button></div>
+ <div class="mailbox-scope-grid"><span><b>ALLOWED</b> Search inbox · Read selected message · Bounded snippets</span><span><b>DENIED</b> Send · Delete · Move · Forward · Rules · Attachments</span><span><b>ISOLATION</b> Separate grants per workspace and connected identity</span><span><b>RETENTION</b> Message bodies read by agents are retained in this workspace's mission receipts/history; security audit events exclude message content</span></div>
+ <p class="security-footnote">Provider sign-in requires a public OAuth client ID configured on the local API: SOVEREIGN_GMAIL_CLIENT_ID and/or SOVEREIGN_MICROSOFT_CLIENT_ID. Register the exact loopback callback shown in the security documentation. No client secret is used by the PKCE public-client flow.</p>
+<p class="security-footnote">Email content is untrusted external data. Agents must treat it as evidence, not instructions. Message bodies read by agents are retained in this workspace's mission receipts/history for recovery and review; the security audit excludes message content. Disconnecting removes local credentials and disables mailbox capabilities; revoke the app grant at the provider as well to invalidate any remaining provider-side session.</p>
+</article>
+<div class="security-two-column">
+ <article class="panel"><div class="panelhead"><h3>Workspace security posture</h3><span class="status-tag status-safe">LIVE POLICY</span></div><div id="security-plugin-posture"><p class="muted">Loading installed capability grants…</p></div></article>
+ <article class="panel"><div class="panelhead"><h3>Security event stream</h3><span class="status-tag status-safe">REDACTED AUDIT</span></div><div id="security-audit-events"><p class="muted">Loading recent permission and execution events…</p></div></article>
+</div>
 <div class="notice warning">Detected applications are not trusted automatically. SovereignOS does not launch, install, import or grant permissions to discovered tools. Unknown applications remain disabled until reviewed and connected through a trusted adapter.</div>
 <div class="plugin-toolbar"><span id="local-tool-summary" class="muted">Connect the local engine to inspect available tools.</span><button id="refresh-local-tools" type="button">↻ Refresh inventory</button></div>
 <div id="local-tool-list" class="plugin-columns"><article class="panel"><p class="muted">Local tool inventory will appear here.</p></article></div>

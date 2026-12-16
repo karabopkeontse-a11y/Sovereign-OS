@@ -28,6 +28,8 @@ TOOLS = {
     "workspace.delete_note": "external_effect",
     "workspace.draw_illustration": "external_effect",
     "workspace.pencil_sketch": "external_effect",
+    "mailbox.search_inbox": "read_only",
+    "mailbox.read_message": "read_only",
 }
 
 
@@ -55,6 +57,27 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
         raise ValueError("This agent tool is not registered.")
     if not isinstance(arguments, dict):
         raise ValueError("Tool arguments must be an object.")
+    if tool_name == "mailbox.search_inbox":
+        if set(arguments) - {"provider", "query", "limit"} or not {"provider", "query"}.issubset(arguments):
+            raise ValueError("mailbox.search_inbox requires provider and query; limit is optional.")
+        provider, query = arguments["provider"], arguments["query"]
+        limit = arguments.get("limit", 10)
+        if provider not in {"gmail", "microsoft"}:
+            raise ValueError("Mailbox provider must be gmail or microsoft.")
+        if not isinstance(query, str) or not query.strip() or len(query) > 500 or any(ord(c) < 32 for c in query):
+            raise ValueError("Mailbox search query must contain 1 to 500 safe characters.")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 25:
+            raise ValueError("Mailbox result limit must be an integer from 1 to 25.")
+        return {"provider": provider, "query": query.strip(), "limit": limit}
+    if tool_name == "mailbox.read_message":
+        if set(arguments) != {"provider", "message_id"}:
+            raise ValueError("mailbox.read_message requires provider and message_id only.")
+        provider, message_id = arguments["provider"], arguments["message_id"]
+        if provider not in {"gmail", "microsoft"}:
+            raise ValueError("Mailbox provider must be gmail or microsoft.")
+        if not isinstance(message_id, str) or not re.fullmatch(r"[A-Za-z0-9_\-+=./]{1,512}", message_id):
+            raise ValueError("Mailbox message ID is invalid.")
+        return {"provider": provider, "message_id": message_id}
     if tool_name == "workspace.list_files":
         if arguments:
             raise ValueError("workspace.list_files takes no arguments.")
@@ -215,6 +238,8 @@ def _inside_root(root: Path, relative_path: str) -> Path:
 def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
     args = validate_tool_input(tool_name, arguments)
     root = Path(root).resolve()
+    if tool_name in {"mailbox.search_inbox", "mailbox.read_message"}:
+        raise ValueError("Mailbox tools must execute through the authenticated Sovereign Mailbox plugin runtime.")
     if tool_name == "workspace.list_files":
         files = []
         for item in root.rglob("*"):
@@ -371,6 +396,27 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
 
 def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: Path) -> tuple[bool, str, str]:
     root = Path(root).resolve()
+    if tool_name == "mailbox.search_inbox":
+        messages = result.get("messages")
+        passed = (
+            result.get("read_only") is True
+            and result.get("content_trust") == "untrusted_external_email"
+            and isinstance(messages, list)
+            and len(messages) <= arguments.get("limit", 10)
+            and result.get("count") == len(messages)
+            and all(isinstance(item, dict) and isinstance(item.get("id"), str) for item in messages)
+        )
+        return passed, "Mailbox search returned bounded, read-only message metadata.", "mailbox-search-count:" + str(result.get("count", 0))
+    if tool_name == "mailbox.read_message":
+        body = result.get("body")
+        passed = (
+            result.get("read_only") is True
+            and result.get("content_trust") == "untrusted_external_email"
+            and result.get("attachments_included") is False
+            and result.get("id") == arguments.get("message_id")
+            and isinstance(body, str) and len(body) <= 12000
+        )
+        return passed, "One selected mailbox message was read without downloading attachments or changing the mailbox.", "mailbox-message:" + hashlib.sha256(str(arguments.get("message_id", "")).encode()).hexdigest()[:16]
     if tool_name == "workspace.list_files":
         passed = isinstance(result.get("files"), list) and result.get("count") == len(result["files"])
         return passed, "A scoped file listing was returned.", "file-count:" + str(result.get("count", 0))

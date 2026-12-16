@@ -8,6 +8,9 @@ from pathlib import Path
 
 from sovereign_core.agent_execution import AgentStepExecutionError, execute_registered_step
 from sovereign_core.store import TaskStore
+from sovereign_core.mailbox_security import MAILBOX_PLUGIN_ID, MailboxConnectionManager, register_builtin_mailbox_plugin
+from sovereign_core.plugin_lifecycle import PluginLifecycleStore
+from sovereign_core.plugin_runtime import PluginRuntime
 
 
 class RegisteredAgentExecutionServiceTests(unittest.TestCase):
@@ -92,6 +95,35 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
             self.store.get_step_execution_receipt(self.workspace.id, step.id)["status"],
             "verified",
         )
+
+    def test_mailbox_agent_step_dispatches_through_workspace_plugin_grants(self):
+        lifecycle = PluginLifecycleStore(self.db_path)
+        manager = MailboxConnectionManager(vault=object())
+        runtime = PluginRuntime(lifecycle, approval_store=self.store)
+        self.assertTrue(register_builtin_mailbox_plugin(lifecycle, runtime, manager))
+        lifecycle.install(self.workspace.id, MAILBOX_PLUGIN_ID)
+        lifecycle.set_permission(self.workspace.id, MAILBOX_PLUGIN_ID, "mailbox.search_inbox", True)
+        lifecycle.set_permission(self.workspace.id, MAILBOX_PLUGIN_ID, "mailbox.read_message", True)
+        lifecycle.set_enabled(self.workspace.id, MAILBOX_PLUGIN_ID, True)
+        expected = {
+            "provider": "gmail", "count": 1,
+            "messages": [{"id": "inbox-message-1", "subject": "Invoice", "snippet": "Invoice attached"}],
+            "read_only": True, "content_trust": "untrusted_external_email",
+        }
+        problem, step = self.create_task(
+            tool="mailbox.search_inbox",
+            arguments={"provider": "gmail", "query": "subject:invoice", "limit": 5},
+        )
+        with patch.object(manager, "search", return_value=expected) as search:
+            result = execute_registered_step(
+                self.store, self.db_path, self.workspace.id, problem.id, step.id,
+                plugin_runtime=runtime,
+            )
+        self.assertTrue(result["verified"])
+        self.assertEqual(result["tool_result"], expected)
+        search.assert_called_once_with(self.workspace.id, "gmail", "subject:invoice", 5)
+        events = lifecycle.audit(self.workspace.id, MAILBOX_PLUGIN_ID)
+        self.assertTrue(any(event["event_type"] == "execution_completed" for event in events))
 
     def test_cross_workspace_task_reference_is_rejected(self):
         problem, step = self.create_task(self.workspace)
