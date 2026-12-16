@@ -883,15 +883,17 @@ function renderPluginCapabilities(container,plugin,installed,allowRun=true){
     }
     const actionLabel=cap.risk_level==="medium"?"Request approval & open":"Run";
     row.append(pluginAction(actionLabel,button=>queuePluginCapability(plugin,cap,pathInput,button),{className:"primary plugin-run-action"}));
-    const scheduleFields=pluginElement("div","plugin-schedule-fields");
-    const whenInput=pluginElement("input","plugin-schedule-input");
-    whenInput.type="datetime-local";whenInput.setAttribute("aria-label","Schedule date and time");
-    const zoneInput=pluginElement("input","plugin-schedule-input");
-    zoneInput.type="text";zoneInput.value="Africa/Gaborone";zoneInput.setAttribute("aria-label","IANA timezone");
-    zoneInput.placeholder="IANA timezone";
-    scheduleFields.append(whenInput,zoneInput);
-    row.append(scheduleFields);
-    row.append(pluginAction("Schedule",button=>schedulePluginCapability(plugin,cap,pathInput,whenInput,zoneInput,button),{className:"secondary plugin-run-action"}));
+    if(cap.risk_level==="low"){
+     const scheduleFields=pluginElement("div","plugin-schedule-fields");
+     const whenInput=pluginElement("input","plugin-schedule-input");
+     whenInput.type="datetime-local";whenInput.setAttribute("aria-label","Schedule date and time");
+     const zoneInput=pluginElement("input","plugin-schedule-input");
+     zoneInput.type="text";zoneInput.value="Africa/Gaborone";zoneInput.setAttribute("aria-label","IANA timezone");
+     zoneInput.placeholder="IANA timezone";
+     scheduleFields.append(whenInput,zoneInput);
+     row.append(scheduleFields);
+     row.append(pluginAction("Schedule",button=>schedulePluginCapability(plugin,cap,pathInput,whenInput,zoneInput,button),{className:"secondary plugin-run-action"}));
+    }
    }
   }else row.append(pluginElement("span","status-tag status-idle",cap.enabled===false?"UNAVAILABLE":"DECLARED"));
   list.append(row);
