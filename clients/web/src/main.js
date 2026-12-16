@@ -95,7 +95,7 @@ function stopVoicePlayback(){
 
 function notificationSound(){if(!prefs.sound)return;try{const Ctx=window.AudioContext||window.webkitAudioContext;if(!Ctx)return;audioContext=audioContext||new Ctx();if(audioContext.state==="suspended")audioContext.resume();const now=audioContext.currentTime;[660,880].forEach((hz,i)=>{const osc=audioContext.createOscillator(),gain=audioContext.createGain();osc.type="sine";osc.frequency.value=hz;gain.gain.setValueAtTime(0.0001,now+i*.13);gain.gain.exponentialRampToValueAtTime(.075,now+i*.13+.025);gain.gain.exponentialRampToValueAtTime(.0001,now+i*.13+.18);osc.connect(gain);gain.connect(audioContext.destination);osc.start(now+i*.13);osc.stop(now+i*.13+.2);});}catch(e){/* audio is optional */}}
 const providers=["Ollama","llama.cpp","LocalAI","vLLM","Groq","OpenRouter Free","Cloudflare Workers AI","Z.AI","SambaNova","NVIDIA NIM","Mistral API (paid opt-in)"];
-const titles={briefing:["Morning Intelligence","Evidence-backed workspace activity, outcomes and next actions."],plugins:["Plugin ecosystem","Manage trusted capabilities and workspace-local permissions."],agent:["Agent Collaboration","Mission Control, Agent Council, durable tasks and verified progress."],overview:["Command centre","Your intelligence. Your devices. Your control."],chat:["Workspace intelligence","A private intelligence workspace."],call:["Call your agent","Talk naturally. Hear Sovereign respond."],models:["Model health","Know which intelligence is ready and why."],iot:["IoT operations","Observe connected systems safely."],approvals:["Approval centre","Your permission is required for consequential actions."],settings:["Settings","Configure your local intelligence connection."]};
+const titles={briefing:["Morning Intelligence","Evidence-backed workspace activity, outcomes and next actions."],plugins:["Plugin ecosystem","Manage trusted capabilities and workspace-local permissions."],agent:["Agent Collaboration","Mission Control, Agent Council, durable tasks and verified progress."],files:["Workspace files","Find, preview and save documents created in this workspace."],overview:["Command centre","Your intelligence. Your devices. Your control."],chat:["Workspace intelligence","A private intelligence workspace."],call:["Call your agent","Talk naturally. Hear Sovereign respond."],models:["Model health","Know which intelligence is ready and why."],iot:["IoT operations","Observe connected systems safely."],approvals:["Approval centre","Your permission is required for consequential actions."],settings:["Settings","Configure your local intelligence connection."]};
 function notice(msg,kind="info"){const stack=el("notification-stack");if(!stack)return;const card=document.createElement("article");card.className="toast toast-"+(kind==="error"?"error":kind==="warning"?"warning":"info");const icon=document.createElement("span");icon.className="toast-icon";icon.textContent=kind==="error"?"!":kind==="warning"?"△":"✦";const copy=document.createElement("div");copy.className="toast-copy";const title=document.createElement("b");title.textContent=kind==="error"?"Needs attention":kind==="warning"?"System notice":"SovereignOS";const body=document.createElement("p");body.textContent=msg;copy.append(title,body);const close=document.createElement("button");close.className="toast-close";close.type="button";close.setAttribute("aria-label","Dismiss notification");close.textContent="×";close.onclick=()=>card.remove();card.append(icon,copy,close);stack.append(card);notificationSound();const duration=Math.max(6,Number(prefs.noticeSeconds)||10)*1000;window.setTimeout(()=>{card.classList.add("toast-leaving");window.setTimeout(()=>card.remove(),350);},kind==="error"?Math.max(duration,16000):duration);while(stack.children.length>5)stack.firstElementChild.remove();}
 function setBusy(button,busy,label){if(!button)return;button.disabled=busy;if(busy){button.dataset.label=button.textContent;button.textContent=label||"Working…";}else if(button.dataset.label){button.textContent=button.dataset.label;delete button.dataset.label;}}
 async function api(path,options={}){if(!base||!token)throw Error("The local SovereignOS session has not been established. Restart the desktop launcher and reconnect.");const {timeoutMs=45000,...request}=options;const signal=request.signal||AbortSignal.timeout(timeoutMs);const r=await fetch(base.replace(/\/$/,"")+path,{...request,signal,headers:{"Content-Type":"application/json","Authorization":"Bearer "+token,...request.headers}});const d=await r.json().catch(()=>({detail:"Invalid response"}));if(!r.ok)throw Error(d.detail||("HTTP "+r.status));return d;}
@@ -233,7 +233,60 @@ async function loadWorkspaceBriefing(){
  finally{setBusy(button,false);}
 }
 el("refresh-briefing")?.addEventListener("click",loadWorkspaceBriefing);
-function view(name){document.querySelectorAll(".view").forEach(x=>x.classList.add("hidden"));el("view-"+name).classList.remove("hidden");document.querySelectorAll(".nav").forEach(x=>x.classList.toggle("active",x.dataset.view===name));el("title").textContent=titles[name][0];el("header-sub").textContent=titles[name][1];if(name==="call")updateCallSupport();if(name==="agent"){loadAgentTasks();loadCollaborationHistory();loadAgentCouncil();if(!el("specialist-list").querySelector("input"))loadSpecialists();}if(name==="briefing")loadWorkspaceBriefing();if(name==="plugins")loadPlugins().catch(error=>notice("Plugin catalogue unavailable: "+error.message,"error"));if(name==="approvals")approvals().catch(error=>notice(error.message,"error"));if(name==="settings")bindPreferences();}
+let selectedWorkspaceFile=null;
+async function loadWorkspaceFiles(){
+ const host=el("workspace-files-list"),count=el("workspace-file-count");
+ if(!host)return;
+ host.replaceChildren();
+ selectedWorkspaceFile=null;
+ const download=el("download-workspace-file");if(download)download.disabled=true;
+ el("workspace-file-title").textContent="File preview";
+ el("workspace-file-meta").textContent="Choose a text document to preview it here.";
+ el("workspace-file-preview").textContent="Workspace files are private to the selected workspace.";
+ if(!active){host.textContent="Select a workspace to browse its files.";return;}
+ try{
+  const data=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/files");
+  const files=Array.isArray(data.files)?data.files:[];
+  count.textContent=files.length+" FILE"+(files.length===1?"":"S");
+  if(!files.length){host.innerHTML="";const empty=document.createElement("p");empty.className="muted";empty.textContent="No saved workspace files yet. Completed missions can place their deliverables here.";host.append(empty);return;}
+  files.forEach(path=>{
+   const button=document.createElement("button");button.type="button";button.className="workspace-file-entry";
+   button.textContent=path;button.title="Open "+path;
+   button.onclick=()=>openWorkspaceFile(path,button);
+   host.append(button);
+  });
+ }catch(error){
+  const message=document.createElement("p");message.className="muted";message.textContent="Workspace files unavailable: "+error.message;host.append(message);
+ }
+}
+async function openWorkspaceFile(path,button){
+ const preview=el("workspace-file-preview"),title=el("workspace-file-title"),meta=el("workspace-file-meta");
+ document.querySelectorAll(".workspace-file-entry").forEach(item=>item.classList.toggle("active",item===button));
+ if(/\.bmp$/i.test(path)){
+  title.textContent=path;meta.textContent="Image asset · open it with Paint from Local desktop tools.";preview.textContent="This image is saved in the active workspace. Use Paint to inspect or edit it.";selectedWorkspaceFile=null;el("download-workspace-file").disabled=true;return;
+ }
+ try{
+  const encoded=path.split("/").map(encodeURIComponent).join("/");
+  const data=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/files/"+encoded);
+  const file=data.file;
+  selectedWorkspaceFile={path,content:file.content};
+  title.textContent=path;meta.textContent=file.bytes+" bytes · SHA-256 "+file.sha256;
+  preview.textContent=file.content;
+  el("download-workspace-file").disabled=false;
+ }catch(error){
+  selectedWorkspaceFile=null;el("download-workspace-file").disabled=true;
+  title.textContent=path;meta.textContent="Preview unavailable";preview.textContent=error.message;
+ }
+}
+el("refresh-workspace-files")?.addEventListener("click",loadWorkspaceFiles);
+el("download-workspace-file")?.addEventListener("click",()=>{
+ if(!selectedWorkspaceFile)return;
+ const blob=new Blob([selectedWorkspaceFile.content],{type:"text/plain;charset=utf-8"});
+ const url=URL.createObjectURL(blob),link=document.createElement("a");
+ link.href=url;link.download=selectedWorkspaceFile.path.split("/").pop();
+ document.body.append(link);link.click();link.remove();URL.revokeObjectURL(url);
+});
+function view(name){document.querySelectorAll(".view").forEach(x=>x.classList.add("hidden"));el("view-"+name).classList.remove("hidden");document.querySelectorAll(".nav").forEach(x=>x.classList.toggle("active",x.dataset.view===name));el("title").textContent=titles[name][0];el("header-sub").textContent=titles[name][1];if(name==="call")updateCallSupport();if(name==="files")loadWorkspaceFiles();if(name==="agent"){loadAgentTasks();loadCollaborationHistory();loadAgentCouncil();if(!el("specialist-list").querySelector("input"))loadSpecialists();}if(name==="briefing")loadWorkspaceBriefing();if(name==="plugins")loadPlugins().catch(error=>notice("Plugin catalogue unavailable: "+error.message,"error"));if(name==="approvals")approvals().catch(error=>notice(error.message,"error"));if(name==="settings")bindPreferences();}
 document.querySelectorAll(".nav").forEach(b=>b.onclick=()=>view(b.dataset.view));
 document.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>view(b.dataset.go));
 function renderWorkspaces(){const s=el("workspace");s.replaceChildren();workspaces.forEach(w=>{const o=document.createElement("option");o.value=w.id;o.textContent=w.name;s.append(o)});s.value=active;const w=workspaces.find(x=>x.id===active);el("active").textContent=w?.name||"Not connected";el("chat-title").textContent=w?.name==="SmartFlow BW"?"Thothi · SmartFlow BW":"SovereignOS · "+(w?.name||"Workspace");if(el("intel-presence"))el("intel-presence").textContent=w?w.purpose:"No active workspace selected";el("workspace-list").replaceChildren(...workspaces.map(w=>{const d=document.createElement("div");d.className="workspace-row";const b=document.createElement("b");b.textContent=w.name;const p=document.createElement("small");p.textContent=w.purpose;d.append(b,p);return d;}));}
