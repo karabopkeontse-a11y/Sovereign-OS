@@ -205,6 +205,7 @@ A successful debug APK build is not a signed release. A green CI run is not proo
 - [ ] Open the workspace folder in Windows Explorer and verify the same file exists on the local computer.
 - [ ] In Hustle Pack BW, submit a business idea mission without a starting-capital constraint. Confirm Sovereign asks one focused outcome question before launching the team.
 - [ ] Confirm the final business deliverable covers customer problem, target market, offer, operating model, BWP assumptions, startup cost categories, pricing, validation, risks, launch sequence and success measures. Unverified local market facts must be labelled, not invented.
+- [ ] Confirm local-only missions use only local candidates even during provider fallback and after worker restart; cloud specialists require explicit per-mission consent stored with the run.
 - [ ] Confirm every completed collaboration mission produces both a verified Markdown deliverable and a matching ODT Writer document in the active workspace; open the ODT in LibreOffice Writer when installed.
 - [ ] Open a selected workspace BMP in Microsoft Paint; verify it opens the selected file, not an unrelated latest image.
 - [ ] Send a long Intelligence request and a long Agent Collaboration mission. Confirm responses continue when the provider reports an output-token limit, preserve earlier text, and are not marked complete while still truncated.
