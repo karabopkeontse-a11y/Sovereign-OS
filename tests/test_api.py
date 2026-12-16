@@ -579,6 +579,30 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(result.status_code,403)
 
 
+    def test_outcome_intake_only_does_not_persist_a_task_when_goal_is_clear(self):
+        client = TestClient(create_app(
+            Path(self.temp.name) / "intake-ready.sqlite3",
+            router=FakePlanningRouter(), token="test-secret",
+        ))
+        workspaces = client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
+        workspace = next(item for item in workspaces if item["name"] == "Hustle Pack BW")
+        response = client.post(
+            f"/api/v1/workspaces/{workspace['id']}/agent/plan",
+            headers=self.headers,
+            json={
+                "goal": "Prepare a business launch strategy for a defined local customer group.",
+                "allow_cloud_processing": False,
+                "intake_only": True,
+            },
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["status"], "ready")
+        tasks = client.get(
+            f"/api/v1/workspaces/{workspace['id']}/agent/tasks",
+            headers=self.headers,
+        )
+        self.assertEqual(tasks.json()["tasks"], [])
+
     def test_agent_planner_interviews_before_saving_an_underspecified_business_mission(self):
         client = TestClient(create_app(
             Path(self.temp.name) / "interview.sqlite3",
