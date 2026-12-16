@@ -645,8 +645,23 @@ async function runSpecialistGroup(){
    }catch(error){liveChatStatus.textContent="Mission completed · transcript can be reopened from discussion history";}
   }
   collaborationConversation=snapshot.run.conversation_id||collaborationConversation;persistConversationContext("collaboration",collaborationConversation);
+  if(snapshot.run.deliverable?.path){
+   const deliverablePath=snapshot.run.deliverable.path;
+   status.textContent="Mission completed. Saved deliverable: "+deliverablePath+" · "+snapshot.run.deliverable.bytes+" bytes.";
+   const openFiles=document.createElement("button");openFiles.type="button";openFiles.className="secondary";
+   openFiles.textContent="Open saved deliverable ↗";
+   openFiles.onclick=async()=>{
+    view("files");await loadWorkspaceFiles();
+    const entry=[...document.querySelectorAll(".workspace-file-entry")].find(item=>item.textContent===deliverablePath);
+    await openWorkspaceFile(deliverablePath,entry||null);
+   };
+   output.append(openFiles);
+  }
   sessionStorage.removeItem(pendingKey);
-  notice("The Leader completed the mission. All four stages are persisted as workspace-scoped checkpoints.");loadCollaborationHistory();
+  notice(snapshot.run.deliverable
+   ?"The Leader completed the mission and saved a deliverable inside this workspace."
+   :"The Leader completed the mission. Its discussion and checkpoints are persisted in this workspace.");
+  loadCollaborationHistory();
  }catch(error){
   status.textContent="Mission submission or status check was interrupted: "+error.message+". The same idempotency key is retained so you can safely retry without creating a duplicate mission.";
   notice(error.message,"error");
