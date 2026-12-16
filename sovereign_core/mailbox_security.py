@@ -448,7 +448,7 @@ class MailboxConnectionManager:
         return {"provider": provider, "count": len(messages), "messages": messages, "read_only": True, "content_trust": "untrusted_external_email"}
 
     def read(self, workspace_id: str, provider: str, message_id: str) -> dict:
-        if provider not in PROVIDERS or not isinstance(message_id, str) or not re.fullmatch(r"[A-Za-z0-9_+=-]{1,512}", message_id):
+        if provider not in PROVIDERS or not isinstance(message_id, str) or not re.fullmatch(r"[A-Za-z0-9_+=/-]{1,512}", message_id):
             raise ValueError("A valid provider message ID is required.")
         from urllib.parse import quote
         if provider == "gmail":
@@ -463,12 +463,14 @@ class MailboxConnectionManager:
             headers = {h.get("name", "").casefold(): _decode_header(h.get("value", "")) for h in payload.get("headers", [])}
             body_parts = []
             def collect(part):
+                part_body = part.get("body", {})
+                # Do not descend into an attachment container: attached messages can
+                # themselves contain text/plain parts that are not the selected email body.
+                if part.get("filename") or part_body.get("attachmentId"):
+                    return
                 mime = part.get("mimeType", "")
-                data = part.get("body", {}).get("data")
-                if (
-                    data and mime == "text/plain" and not part.get("filename")
-                    and not part.get("body", {}).get("attachmentId")
-                ):
+                data = part_body.get("data")
+                if data and mime == "text/plain":
                     body_parts.append(_b64url_decode(data).decode("utf-8", "replace"))
                 for child in part.get("parts", []):
                     collect(child)

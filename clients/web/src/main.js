@@ -396,8 +396,8 @@ async function loadMailboxConnections(){
   });
   if(!connections.length){const p=document.createElement("p");p.className="muted";p.textContent="No mailbox providers are available.";host.append(p);}
   if(enable){
-   enable.disabled=!connected;
    const granted=result.agent_access_enabled===true;
+   enable.disabled=!connected&&!granted;
    enable.dataset.enabled=granted?"true":"false";
    enable.textContent=granted?"Pause agent access":"Enable read-only access";
    enable.classList.toggle("danger",granted);

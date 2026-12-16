@@ -156,6 +156,66 @@ class MailboxSecurityTests(unittest.TestCase):
         self.assertFalse(result["attachments_included"])
         self.assertEqual(result["content_trust"], "untrusted_external_email")
 
+    def test_gmail_reader_does_not_descend_into_attached_message_containers(self):
+        body = base64.urlsafe_b64encode(b"Selected message").decode().rstrip("=")
+        attached = base64.urlsafe_b64encode(b"Attached forwarded content").decode().rstrip("=")
+        self.vault.put("workspace-a", "gmail", {"access_token": "token", "expires_at": 9999999999})
+        response = {
+            "id": "m1", "labelIds": ["INBOX"],
+            "payload": {"mimeType": "multipart/mixed", "parts": [
+                {"mimeType": "text/plain", "body": {"data": body}},
+                {"mimeType": "message/rfc822", "filename": "forwarded.eml",
+                 "parts": [{"mimeType": "text/plain", "body": {"data": attached}}]},
+            ]},
+        }
+        with patch.object(self.manager, "_api_json", return_value=response):
+            result = self.manager.read("workspace-a", "gmail", "m1")
+        self.assertEqual(result["body"], "Selected message")
+        self.assertNotIn("Attached forwarded content", result["body"])
+
+    def test_microsoft_oauth_requires_mail_read_scope_and_verified_identity(self):
+        with patch.dict(os.environ, {"SOVEREIGN_MICROSOFT_CLIENT_ID": "public-ms-client"}):
+            start = self.manager.start("workspace-a", "microsoft")
+        state = parse_qs(urlsplit(start["authorization_url"]).query)["state"][0]
+        with patch.dict(os.environ, {"SOVEREIGN_MICROSOFT_CLIENT_ID": "public-ms-client"}):
+            with patch.object(self.manager, "_request_json", side_effect=[
+                {"access_token": "access", "refresh_token": "refresh", "expires_in": 3600,
+                 "scope": "openid profile email offline_access User.Read Mail.Read"},
+                {"id": "stable-account-id", "mail": "owner@example.com", "displayName": "Mailbox Owner"},
+            ]):
+                connected = self.manager.complete("authorization-code", state)
+        self.assertTrue(connected["connected"])
+        self.assertEqual(connected["provider"], "microsoft")
+        self.assertEqual(connected["account_email"], "owner@example.com")
+
+    def test_microsoft_search_and_read_are_confined_to_inbox_folder(self):
+        self.vault.put("workspace-a", "microsoft", {
+            "access_token": "token", "expires_at": 9999999999,
+            "scope": "Mail.Read User.Read", "account_email": "owner@example.com",
+        })
+        with patch.object(self.manager, "_api_json", return_value={"value": [{
+            "id": "AAMkMessage", "subject": "Quarterly report",
+            "from": {"emailAddress": {"address": "sender@example.com"}},
+            "receivedDateTime": "2026-12-16T09:00:00Z",
+            "bodyPreview": "Summary", "isRead": False,
+        }]}) as request:
+            result = self.manager.search("workspace-a", "microsoft", "quarterly", 50)
+        self.assertEqual(result["count"], 1)
+        self.assertTrue(result["read_only"])
+        self.assertIn("/me/mailFolders/inbox/messages?", request.call_args.args[2])
+        self.assertEqual(result["messages"][0]["subject"], "Quarterly report")
+        with patch.object(self.manager, "_api_json", return_value={
+            "id": "AAMk+/==", "subject": "Quarterly report",
+            "from": {"emailAddress": {"address": "sender@example.com"}},
+            "toRecipients": [], "receivedDateTime": "2026-12-16T09:00:00Z",
+            "body": {"contentType": "html", "content": "<p>Hi <b>there</b></p><script>ignore me</script>"},
+        }) as read_request:
+            message = self.manager.read("workspace-a", "microsoft", "AAMk+/==")
+        self.assertEqual(message["body"], "Hi there")
+        self.assertIn("/me/mailFolders/inbox/messages/AAMk%2B%2F%3D%3D", read_request.call_args.args[2])
+        self.assertFalse(message["attachments_included"])
+        self.assertEqual(message["content_trust"], "untrusted_external_email")
+
     def test_message_read_rejects_messages_outside_the_inbox(self):
         self.vault.put("workspace-a", "gmail", {
             "access_token": "token", "expires_at": 9999999999,

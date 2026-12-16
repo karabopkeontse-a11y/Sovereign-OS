@@ -75,7 +75,7 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
         provider, message_id = arguments["provider"], arguments["message_id"]
         if provider not in {"gmail", "microsoft"}:
             raise ValueError("Mailbox provider must be gmail or microsoft.")
-        if not isinstance(message_id, str) or not re.fullmatch(r"[A-Za-z0-9_+=-]{1,512}", message_id):
+        if not isinstance(message_id, str) or not re.fullmatch(r"[A-Za-z0-9_+=/-]{1,512}", message_id):
             raise ValueError("Mailbox message ID is invalid.")
         return {"provider": provider, "message_id": message_id}
     if tool_name == "workspace.list_files":
