@@ -162,10 +162,12 @@ class ModelRouter:
     def _response_was_token_limited(response) -> bool:
         metadata = getattr(response, "response_metadata", {}) or {}
         additional = getattr(response, "additional_kwargs", {}) or {}
+        generation = getattr(response, "generation_info", {}) or {}
         reason = (
             metadata.get("finish_reason") or metadata.get("stop_reason")
             or metadata.get("termination_reason") or metadata.get("reason")
             or additional.get("finish_reason") or additional.get("stop_reason")
+            or generation.get("finish_reason") or generation.get("stop_reason")
         )
         normalized = str(reason or "").casefold().replace("-", "_").replace(" ", "_")
         return normalized in {
@@ -707,10 +709,12 @@ class ModelRouter:
                     for chunk in stream_method(request_messages):
                         metadata = getattr(chunk, "response_metadata", {}) or {}
                         additional = getattr(chunk, "additional_kwargs", {}) or {}
+                        generation = getattr(chunk, "generation_info", {}) or {}
                         finish_reason = (
                             metadata.get("finish_reason") or metadata.get("stop_reason")
                             or metadata.get("termination_reason")
-                            or additional.get("finish_reason") or finish_reason
+                            or additional.get("finish_reason")
+                            or generation.get("finish_reason") or finish_reason
                         )
                         candidate_emitted = True
                         if isinstance(chunk, str):
