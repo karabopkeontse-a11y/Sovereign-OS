@@ -56,7 +56,7 @@
 <label for="agent-goal">MISSION / GOAL</label>
 <textarea id="agent-goal" rows="4" maxlength="4000" placeholder="Describe the outcome you want SovereignOS to work towards…"></textarea>
 <div class="agent-plan-controls"><button id="agent-plan-button" class="primary" type="button">Build agent plan ↗</button><small id="agent-plan-feedback" aria-live="polite">Plans are saved to this workspace. Nothing is executed by creating a plan or approving a step.</small></div>
-<pre id="agent-tool-result" class="agent-tool-result hidden" aria-live="polite"></pre>
+<pre id="agent-tool-result" class="agent-tool-result hidden" aria-live="polite"></pre><div id="agent-intake-questions" class="agent-intake-questions hidden" aria-live="polite"></div>
 </article>
 <div class="section-intro agent-task-heading"><div><h3>Mission and task queue</h3><p>Durable missions, registered tool steps, permission levels and verified progress. Safe-step controls appear when a task has an eligible registered tool.</p></div><span id="mission-worker-health" class="status-tag status-idle" role="status" title="Worker health has not been checked.">WORKER STATUS UNKNOWN</span></div>
 <div id="agent-task-list" class="agent-task-list"><p class="muted">Connect the API to load agent tasks.</p></div>
