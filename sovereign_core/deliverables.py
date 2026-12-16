@@ -115,7 +115,7 @@ def save_collaboration_deliverable(
                 "A different file already exists at this mission's deliverable path; it was not overwritten."
             )
     else:
-        temporary = target.with_name("." + target.name + ".tmp")
+        temporary = target.with_name("." + target.name + "." + uuid4().hex + ".tmp")
         try:
             with temporary.open("xb") as handle:
                 handle.write(data)
