@@ -237,23 +237,25 @@ let selectedWorkspaceFile=null;
 async function loadWorkspaceFiles(){
  const host=el("workspace-files-list"),count=el("workspace-file-count");
  if(!host)return;
- host.replaceChildren();
- selectedWorkspaceFile=null;
- const download=el("download-workspace-file");if(download)download.disabled=true;
+ host.replaceChildren();selectedWorkspaceFile=null;
+ const download=el("download-workspace-file"),writer=el("open-workspace-file-libreoffice"),paint=el("open-workspace-file-paint");
+ if(download)download.disabled=true;if(writer)writer.disabled=true;if(paint)paint.disabled=true;
+ if(writer)writer.textContent="Open in LibreOffice";
+ const folder=el("open-workspace-folder");if(folder)folder.disabled=!active;
  el("workspace-file-title").textContent="File preview";
- el("workspace-file-meta").textContent="Choose a text document to preview it here.";
+ el("workspace-file-meta").textContent="Choose a text document or local asset.";
  el("workspace-file-preview").textContent="Workspace files are private to the selected workspace.";
  if(!active){host.textContent="Select a workspace to browse its files.";return;}
  try{
   const data=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/files");
   const files=Array.isArray(data.files)?data.files:[];
   count.textContent=files.length+" FILE"+(files.length===1?"":"S");
-  if(!files.length){host.innerHTML="";const empty=document.createElement("p");empty.className="muted";empty.textContent="No saved workspace files yet. Completed missions can place their deliverables here.";host.append(empty);return;}
+  if(el("workspace-root-path"))el("workspace-root-path").textContent=data.root_path||"Active workspace folder";
+  if(!files.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="No saved workspace files yet. Completed missions place their deliverables here.";host.append(empty);return;}
   files.forEach(path=>{
    const button=document.createElement("button");button.type="button";button.className="workspace-file-entry";
    button.textContent=path;button.title="Open "+path;
-   button.onclick=()=>openWorkspaceFile(path,button);
-   host.append(button);
+   button.onclick=()=>openWorkspaceFile(path,button);host.append(button);
   });
  }catch(error){
   const message=document.createElement("p");message.className="muted";message.textContent="Workspace files unavailable: "+error.message;host.append(message);
@@ -262,29 +264,65 @@ async function loadWorkspaceFiles(){
 async function openWorkspaceFile(path,button){
  const preview=el("workspace-file-preview"),title=el("workspace-file-title"),meta=el("workspace-file-meta");
  document.querySelectorAll(".workspace-file-entry").forEach(item=>item.classList.toggle("active",item===button));
+ selectedWorkspaceFile={path};
+ const download=el("download-workspace-file"),writer=el("open-workspace-file-libreoffice"),paint=el("open-workspace-file-paint");
+ download.disabled=true;writer.disabled=true;paint.disabled=true;writer.textContent="Open in LibreOffice";
+ title.textContent=path;
  if(/\.bmp$/i.test(path)){
-  title.textContent=path;meta.textContent="Image asset · open it with Paint from Local desktop tools.";preview.textContent="This image is saved in the active workspace. Use Paint to inspect or edit it.";selectedWorkspaceFile=null;el("download-workspace-file").disabled=true;return;
+  meta.textContent="Paint illustration · saved inside the active workspace.";
+  preview.textContent="This is the selected workspace image. Open this exact file in Microsoft Paint to inspect or edit it.";
+  paint.disabled=false;return;
+ }
+ if(/\.odt$/i.test(path)){
+  meta.textContent="LibreOffice Writer document · saved inside the active workspace.";
+  preview.textContent="This document is ready to open in LibreOffice Writer.";
+  writer.disabled=false;return;
  }
  try{
   const encoded=path.split("/").map(encodeURIComponent).join("/");
   const data=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/files/"+encoded);
-  const file=data.file;
-  selectedWorkspaceFile={path,content:file.content};
+  const file=data.file;selectedWorkspaceFile={path,content:file.content};
   title.textContent=path;meta.textContent=file.bytes+" bytes · SHA-256 "+file.sha256;
-  preview.textContent=file.content;
-  el("download-workspace-file").disabled=false;
+  preview.textContent=file.content;download.disabled=false;
+  if(/\.(md|txt|csv)$/i.test(path)){writer.disabled=false;writer.textContent="Export & open in LibreOffice";}
  }catch(error){
-  selectedWorkspaceFile=null;el("download-workspace-file").disabled=true;
-  title.textContent=path;meta.textContent="Preview unavailable";preview.textContent=error.message;
+  selectedWorkspaceFile=null;title.textContent=path;meta.textContent="Preview unavailable";preview.textContent=error.message;
  }
 }
 el("refresh-workspace-files")?.addEventListener("click",loadWorkspaceFiles);
+el("open-workspace-folder")?.addEventListener("click",async()=>{
+ const button=el("open-workspace-folder");setBusy(button,true,"Opening folder…");
+ try{const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/desktop/files/open-folder",{method:"POST",body:JSON.stringify({})});notice("Opened workspace folder: "+result.path,"info");}
+ catch(error){notice("Could not open workspace folder: "+error.message,"error");}
+ finally{setBusy(button,false);}
+});
 el("download-workspace-file")?.addEventListener("click",()=>{
- if(!selectedWorkspaceFile)return;
+ if(!selectedWorkspaceFile?.content)return;
  const blob=new Blob([selectedWorkspaceFile.content],{type:"text/plain;charset=utf-8"});
  const url=URL.createObjectURL(blob),link=document.createElement("a");
  link.href=url;link.download=selectedWorkspaceFile.path.split("/").pop();
  document.body.append(link);link.click();link.remove();URL.revokeObjectURL(url);
+});
+el("open-workspace-file-libreoffice")?.addEventListener("click",async()=>{
+ if(!selectedWorkspaceFile?.path)return;
+ const button=el("open-workspace-file-libreoffice"),isOdt=/\.odt$/i.test(selectedWorkspaceFile.path);
+ setBusy(button,true,isOdt?"Opening Writer…":"Creating Writer document…");
+ try{
+  const route=isOdt?"open":"export";
+  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/desktop/libreoffice/"+route,{method:"POST",body:JSON.stringify({path:selectedWorkspaceFile.path})});
+  if(!isOdt)await loadWorkspaceFiles();
+  notice(result.opened?"Opened "+result.path+" in LibreOffice.":"Saved "+result.path+". "+(result.warning||"LibreOffice was not opened."),result.opened?"info":"warning");
+ }catch(error){notice("LibreOffice action failed: "+error.message,"error");}
+ finally{setBusy(button,false);}
+});
+el("open-workspace-file-paint")?.addEventListener("click",async()=>{
+ if(!selectedWorkspaceFile?.path)return;
+ const button=el("open-workspace-file-paint");setBusy(button,true,"Opening Paint…");
+ try{
+  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/desktop/paint/open",{method:"POST",body:JSON.stringify({path:selectedWorkspaceFile.path})});
+  notice("Opened "+result.path+" in Paint.","info");
+ }catch(error){notice("Paint could not open the selected image: "+error.message,"error");}
+ finally{setBusy(button,false);}
 });
 function view(name){document.querySelectorAll(".view").forEach(x=>x.classList.add("hidden"));el("view-"+name).classList.remove("hidden");document.querySelectorAll(".nav").forEach(x=>x.classList.toggle("active",x.dataset.view===name));el("title").textContent=titles[name][0];el("header-sub").textContent=titles[name][1];if(name==="call")updateCallSupport();if(name==="files")loadWorkspaceFiles();if(name==="agent"){loadAgentTasks();loadCollaborationHistory();loadAgentCouncil();if(!el("specialist-list").querySelector("input"))loadSpecialists();}if(name==="briefing")loadWorkspaceBriefing();if(name==="plugins")loadPlugins().catch(error=>notice("Plugin catalogue unavailable: "+error.message,"error"));if(name==="approvals")approvals().catch(error=>notice(error.message,"error"));if(name==="settings")bindPreferences();}
 document.querySelectorAll(".nav").forEach(b=>b.onclick=()=>view(b.dataset.view));
