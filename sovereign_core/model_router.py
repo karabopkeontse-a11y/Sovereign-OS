@@ -828,6 +828,10 @@ class ModelRouter:
                                 output_limit_exhausted = True
                                 break
                             if not assembled:
+                                failures.append(
+                                    f"{candidate.info.label}: output limit returned no usable response text"
+                                )
+                                output_limit_exhausted = True
                                 break
                             continuation_messages = base_messages + [
                                 AIMessage(content=assembled),
