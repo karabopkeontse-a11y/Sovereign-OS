@@ -854,5 +854,6 @@ def run_collaboration(
             workspace_id, discussion_id
         ),
         "report": report,
+        "deliverable": deliverable,
         "status": "completed",
     }
