@@ -114,6 +114,21 @@ class SequenceStreamClient:
             yield item
 
 
+class FinishReasonStreamClient:
+    def __init__(self, chunks):
+        self.chunks = list(chunks)
+        self.received_messages = []
+
+    def stream(self, messages):
+        from types import SimpleNamespace
+        self.received_messages.append(messages)
+        for content, reason in self.chunks:
+            yield SimpleNamespace(
+                content=content,
+                response_metadata={"finish_reason": reason},
+            )
+
+
 class ModelRouterTests(unittest.TestCase):
 
     def test_default_output_budget_allows_substantially_longer_answers(self):
@@ -149,6 +164,48 @@ class ModelRouterTests(unittest.TestCase):
         continuation = client.bound.received_messages[1]
         self.assertIn("The first section is complete.", continuation[-2].content)
         self.assertIn("Do not repeat", continuation[-1].content)
+
+    def test_invoke_fails_over_after_token_limit_and_preserves_partial_context(self):
+        from types import SimpleNamespace
+        primary = SequenceInvokeClient([
+            SimpleNamespace(content="Primary partial.", response_metadata={"finish_reason": "length"})
+        ])
+        fallback = SequenceInvokeClient([
+            SimpleNamespace(content="Fallback completed.", response_metadata={"finish_reason": "stop"})
+        ])
+        router = ModelRouter(environ={"SOVEREIGN_MAX_RESPONSE_CONTINUATIONS": "0"})
+        router.candidates = [
+            ModelCandidate(ModelInfo("Provider A", "limited", "cloud"), primary),
+            ModelCandidate(ModelInfo("Provider B", "complete", "local"), fallback),
+        ]
+
+        result, info, index = router.invoke([])
+
+        self.assertEqual(info.provider, "Provider B")
+        self.assertEqual(index, 1)
+        self.assertEqual(result.content, "Primary partial.\n\nFallback completed.")
+        continuation = fallback.bound.received_messages[0]
+        self.assertEqual(continuation[-2].content, "Primary partial.")
+        self.assertIn("Do not repeat", continuation[-1].content)
+
+    def test_stream_fails_over_after_token_limit_and_preserves_partial_context(self):
+        primary = FinishReasonStreamClient([("Primary partial.", "length")])
+        fallback = FinishReasonStreamClient([("Fallback completed.", "stop")])
+        router = ModelRouter(environ={"SOVEREIGN_MAX_RESPONSE_CONTINUATIONS": "0"})
+        router.candidates = [
+            ModelCandidate(ModelInfo("Provider A", "limited", "cloud"), primary),
+            ModelCandidate(ModelInfo("Provider B", "complete", "local"), fallback),
+        ]
+
+        chunks = list(router.stream([]))
+
+        self.assertEqual(
+            "".join(chunk.content for chunk, _, _ in chunks),
+            "Primary partial.Fallback completed.",
+        )
+        self.assertEqual(chunks[-1][1].provider, "Provider B")
+        self.assertEqual(fallback.received_messages[0][-2].content, "Primary partial.")
+        self.assertIn("Continue from the exact point", fallback.received_messages[0][-1].content)
 
     def test_invoke_retries_transient_failure_with_injected_backoff(self):
         clock = FakeClock()
