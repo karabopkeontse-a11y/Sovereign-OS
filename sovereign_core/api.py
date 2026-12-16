@@ -2708,7 +2708,7 @@ def create_app(
                     )
                 },
                 "execution_started": False,
-                "note": "The approval decision is saved. Plugin execution requires a separate, one-time runtime dispatch.",
+                "note": ("The approval decision is saved and the exact action is queued as a one-time mission. " + ("The local plugin worker will dispatch it." if enable_mission_worker else "The mission remains queued because the local plugin worker is disabled.")),
             }
         except ValueError as exc:
             message = str(exc)

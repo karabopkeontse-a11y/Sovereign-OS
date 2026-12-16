@@ -513,6 +513,34 @@ class SovereignAPITests(unittest.TestCase):
                         if item["approval_id"] == approval_id)
         self.assertEqual(approval["capability_id"], capability_id)
         self.assertEqual(approval["requested_details"]["path"], "paint/source.bmp")
+        decision = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/plugins/approvals/{approval_id}/decision",
+            headers=self.headers,
+            json={"approved": True, "note": "Approve this exact workspace image."},
+        )
+        self.assertEqual(decision.status_code, 200, decision.text)
+        mission = decision.json()["mission"]
+        self.assertTrue(mission["id"])
+        self.assertEqual(mission["status"], "queued")
+        self.assertEqual(mission["payload"]["kind"], "plugin_runtime_invocation")
+        self.assertEqual(mission["payload"]["plugin_id"], plugin_id)
+        self.assertEqual(mission["payload"]["capability_id"], capability_id)
+        self.assertEqual(mission["payload"]["approval_id"], approval_id)
+        self.assertEqual(mission["payload"]["payload"], {"path": "paint/source.bmp"})
+        detail = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/missions/{mission['id']}",
+            headers=self.headers,
+        )
+        self.assertEqual(detail.status_code, 200, detail.text)
+        self.assertEqual(detail.json()["mission"]["id"], mission["id"])
+        other_workspace = next(item for item in self.client.get(
+            "/api/v1/workspaces", headers=self.headers
+        ).json()["workspaces"] if item["id"] != workspace_id)
+        denied_detail = self.client.get(
+            f"/api/v1/workspaces/{other_workspace['id']}/missions/{mission['id']}",
+            headers=self.headers,
+        )
+        self.assertEqual(denied_detail.status_code, 404)
 
     def test_local_desktop_apps_open_only_selected_workspace_artifacts(self):
         from sovereign_core.agent_tools import execute_workspace_tool, workspace_root

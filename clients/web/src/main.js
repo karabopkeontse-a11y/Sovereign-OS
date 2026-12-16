@@ -1159,15 +1159,63 @@ function clearWorkspaceImageEditor(){
  workspaceImageMeta=null;workspaceImageWorkspace=active;
  const input=el("workspace-image-input"),status=el("workspace-image-status"),host=el("workspace-image-editors");
  if(input)input.value="";
+ const existing=el("workspace-image-existing");if(existing)existing.value="";
  if(status)status.textContent="No image selected for editing.";
  if(host){host.replaceChildren();host.append(pluginElement("p","muted","Upload an image to see trusted editor options for this workspace."));}
+}
+async function refreshSavedWorkspaceImages(){
+ const select=el("workspace-image-existing");if(!select||!active)return;
+ const workspaceAtStart=active,previous=select.value;
+ select.replaceChildren();
+ const placeholder=document.createElement("option");placeholder.value="";placeholder.textContent="Choose a saved workspace image…";select.append(placeholder);
+ try{
+  const data=await api("/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/files");
+  if(active!==workspaceAtStart)return;
+  const images=(data.files||[]).filter(path=>/^paint\/[^/]+\.(?:bmp|png|jpe?g)$/i.test(path));
+  for(const path of images){const option=document.createElement("option");option.value=path;option.textContent=path;select.append(option);}
+  if(!images.length)placeholder.textContent="No saved images in this workspace yet";
+  if(images.includes(previous))select.value=previous;
+ }catch(error){placeholder.textContent="Could not load saved images";select.title=error.message;}
+}
+el("refresh-saved-workspace-images")?.addEventListener("click",refreshSavedWorkspaceImages);
+el("workspace-image-existing")?.addEventListener("change",async event=>{
+ const path=event.target.value;if(!path)return;
+ if(!active||!apiConnected)return;
+ workspaceImageWorkspace=active;workspaceImageMeta={path};
+ const input=el("workspace-image-input");if(input)input.value="";
+ await refreshWorkspaceImageEditors();
+});
+async function watchWorkspaceEditorMission(missionId,workspaceId){
+ if(!missionId)return;
+ const status=el("workspace-image-status");
+ for(let attempt=0;attempt<60;attempt++){
+  if(active!==workspaceId)return;
+  await new Promise(resolve=>setTimeout(resolve,1500));
+  try{
+   const data=await api("/api/v1/workspaces/"+encodeURIComponent(workspaceId)+"/missions/"+encodeURIComponent(missionId));
+   const mission=data.mission||{},state=String(mission.status||"").toLowerCase();
+   if(status)status.textContent="Editor mission "+state+" · "+missionId.slice(0,8);
+   if(state==="completed"){
+    const payload=mission.result||{},output=payload.result||{},path=output.editable_copy_path||output.result?.editable_copy_path;
+    if(path){if(status)status.textContent="Editor completed · saved output: "+path;await loadWorkspaceFiles(path);await refreshSavedWorkspaceImages();}
+    else if(status)status.textContent="Editor mission completed. Refresh Workspace Files to inspect its result.";
+    return;
+   }
+   if(["failed","cancelled","dead_letter"].includes(state)){
+    if(status)status.textContent="Editor mission "+state+". Open Mission Control for the recorded failure details.";
+    return;
+   }
+  }catch(error){if(status)status.textContent="Editor mission status unavailable: "+error.message;return;}
+ }
+ if(status)status.textContent="Editor mission is still running or queued. Check Mission Control for its latest status.";
 }
 async function refreshWorkspaceImageEditors(){
  const host=el("workspace-image-editors"),status=el("workspace-image-status");
  if(!host||!status||!workspaceImageMeta||!active)return;
  if(workspaceImageWorkspace!==active){clearWorkspaceImageEditor();return;}
  host.replaceChildren();
- status.textContent="Saved in this workspace: "+workspaceImageMeta.path+" · "+workspaceImageMeta.width+" × "+workspaceImageMeta.height;
+ const dimensions=workspaceImageMeta.dimensions||{};
+ status.textContent="Saved in this workspace: "+workspaceImageMeta.path+(dimensions.width&&dimensions.height?" · "+dimensions.width+" × "+dimensions.height:"");
  try{
   const [data,inventory]=await Promise.all([
    api("/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins"),
@@ -1200,6 +1248,7 @@ async function refreshWorkspaceImageEditors(){
        method:"POST",body:JSON.stringify({capability_id:editor.cap,payload:{path:workspaceImageMeta.path}})
       });
       notice(result.note||"Editor launch request submitted. Review it in Approvals.");
+      if(status)status.textContent="Waiting for your approval in the Approval Centre.";
       await approvals();
      }catch(error){notice("Editor approval request failed: "+error.message,"error");}
      finally{setBusy(button,false);}
@@ -1239,6 +1288,8 @@ async function saveWorkspaceImage(){
   if(!response.ok)throw Error(result.detail||("HTTP "+response.status));
   if(active!==workspaceAtStart)throw Error("Workspace changed during upload. The image was saved only to the original workspace; reselect that workspace to continue.");
   workspaceImageWorkspace=workspaceAtStart;workspaceImageMeta=result;
+  await refreshSavedWorkspaceImages();
+  const existing=el("workspace-image-existing");if(existing)existing.value=result.path;
   notice("Image saved inside the active workspace. The original has not been opened or modified.");
   await refreshWorkspaceImageEditors();
  }catch(error){notice("Workspace image upload failed: "+error.message,"error");}
@@ -1331,8 +1382,13 @@ async function decideApproval(item,approved,button){
  setBusy(button,true,approved?"Approving…":"Rejecting…");
  try{
   if(item.approval_type==="plugin_runtime"){
-   await api("/api/v1/workspaces/"+encodeURIComponent(item.workspace_id)+"/plugins/approvals/"+encodeURIComponent(item.approval_id)+"/decision",{method:"POST",body:JSON.stringify({approved,note:"Decision made in SovereignOS Approval Centre."})});
-   notice(approved?"Plugin request approved. No plugin action has executed.":"Plugin request rejected. No plugin action has executed.");
+   const result=await api("/api/v1/workspaces/"+encodeURIComponent(item.workspace_id)+"/plugins/approvals/"+encodeURIComponent(item.approval_id)+"/decision",{method:"POST",body:JSON.stringify({approved,note:"Decision made in SovereignOS Approval Centre."})});
+   const mission=result.mission;
+   notice(approved?(mission?.id?"Plugin request approved. Mission "+mission.id.slice(0,8)+" was queued for execution.":"Plugin request approved; no mission was returned."):"Plugin request rejected. No action was executed.");
+   if(approved&&mission?.id&&active===item.workspace_id&&["gimp.open_workspace_image","krita.open_workspace_image"].includes(item.capability_id)){
+    const path=item.requested_details?.path;
+    if(path){workspaceImageWorkspace=active;workspaceImageMeta={path};if(result.worker_enabled){const status=el("workspace-image-status");if(status)status.textContent="Approved · editor mission queued. Waiting for the local worker…";watchWorkspaceEditorMission(mission.id,active);}else{const status=el("workspace-image-status");if(status)status.textContent="Approval saved · mission "+mission.id.slice(0,8)+" is queued. The mission worker is disabled; no editor has been launched.";}}
+   }
   }else{
    await api("/api/v1/workspaces/"+encodeURIComponent(item.workspace_id)+"/agent/tasks/"+encodeURIComponent(item.problem_id)+"/steps/"+encodeURIComponent(item.step_id)+"/decision",{method:"POST",body:JSON.stringify({approved,note:"Decision made in SovereignOS Approval Centre."})});
    notice(approved?"Step approved. No action has been executed.":"Step rejected and blocked.");
