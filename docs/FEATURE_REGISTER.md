@@ -127,6 +127,8 @@ FILE-001 searches filenames only; it does not index or inspect document contents
 
 TOOL-001 is a discovery inventory, not proof of application identity or safety. Unknown tools receive no capabilities. Detection alone never installs, launches, imports, configures or authorizes an application. Provider-specific account integrations and interactive desktop automation remain separate capabilities requiring their own trusted adapters and approval policies.
 
+| TOOL-002 | Approval-gated local browser URL opening | Open one selected HTTP/HTTPS URL in the system default browser from a workspace plugin mission | Workspace-local install, capability grant, and durable human approval for every launch; credentials, file URLs, and non-web schemes rejected | Local/offline launch; destination website may require internet | First-party browser adapter using Python standard library | Adapter tests cover URL allowlist, credentials, malformed URLs, runtime grant gate; frontend exposes explicit approval request; end-to-end desktop acceptance pending | TESTING |
+
 ## Backlog policy
 
 - Add a stable ID before implementation; never recycle IDs.
