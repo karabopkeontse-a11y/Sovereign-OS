@@ -20,6 +20,7 @@ from .agent_tools import TOOLS as AGENT_TOOLS, capture_file_version, execute_wor
 from .plugin_lifecycle import PluginLifecycleStore, _reject_secret_fields
 from .plugin_runtime import PluginRuntime
 from .builtin_plugins import register_builtin_workspace_plugin
+from .local_tool_discovery import discover_local_tools
 
 # Load local provider credentials from the project root without overriding
 # environment variables explicitly supplied by the launching process.
@@ -219,6 +220,8 @@ class SovereignAPI:
         self.workspaces.ensure_default_workspaces()
         self.plugins = PluginLifecycleStore(self.db_path)
         self.plugin_runtime = PluginRuntime(self.plugins, approval_store=self.workspaces.tasks)
+        # Inventory-only local discovery runs when the API starts; no application is launched.
+        self.local_tool_inventory = discover_local_tools()
         register_builtin_workspace_plugin(self.plugins, self.plugin_runtime, self.db_path)
         self.router = router
         with sqlite3.connect(self.db_path) as db:
@@ -2619,6 +2622,11 @@ def create_app(
             return {"plugin": plugin, "runtime_available": False}
         except ValueError as exc:
             raise HTTPException(409, str(exc))
+
+    @app.get("/api/v1/local-tools", dependencies=[Depends(authorize)])
+    def local_tool_inventory():
+        """Return the startup inventory; discovery never executes or trusts tools."""
+        return state.local_tool_inventory
 
     @app.get("/api/v1/workspaces/{workspace_id}/plugins", dependencies=[Depends(authorize)])
     def list_workspace_plugins(workspace_id: str):
