@@ -308,6 +308,14 @@ def resume_collaboration(
             f"Response:\n{next(r['reply'] for r in responses if r['agent_id'] == p['agent_id'])}"
             for p in proposals
         )
+        workspace_guidance = (
+            "For Hustle Pack BW, design for Botswana realities and express financial "
+            "assumptions in BWP. Prefer low-capital, testable business models with repeat "
+            "customer demand. Clearly distinguish verified local evidence from estimates "
+            "and assumptions; identify local research, supplier quotes and regulatory checks "
+            "that still need confirmation. "
+            if workspace_name.casefold() == "hustle pack bw" else ""
+        )
         leader_system = (
             f"You are the SovereignOS Leader for the {workspace_name} workspace. "
             "Your job is to deliver the outcome the user requested, not merely a mission "
@@ -326,6 +334,7 @@ def resume_collaboration(
             "before money is committed or an irreversible action is taken. "
             "Never invent research, customer interviews, market prices, revenue, completed actions "
             "or external evidence. Never claim an external action was executed without a verified receipt."
+            + workspace_guidance
         )
         set_assignment(leader_id, "in_progress")
         report, provider, model = checkpoint_reply(
