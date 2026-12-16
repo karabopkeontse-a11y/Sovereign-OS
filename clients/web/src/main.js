@@ -342,6 +342,24 @@ async function loadLocalToolRequests(){
   });
  }catch(error){const note=document.createElement("p");note.className="muted";note.textContent="Integration requests unavailable: "+error.message;host.append(note);}
 }
+async function loadTrustedLocalAdapters(){
+ const host=el("trusted-local-adapters");if(!host||!active)return;
+ host.replaceChildren();
+ try{
+  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/local-tool-adapters");
+  (result.adapters||[]).forEach(adapter=>{
+   const card=document.createElement("article");card.className="plugin-card";
+   const title=document.createElement("h4");title.textContent=adapter.name||adapter.capability_id;
+   const status=document.createElement("span");status.className="status-tag "+(adapter.adapter_available?"status-safe":"status-idle");status.textContent=adapter.adapter_available?"ADAPTER SHIPPED":"UNAVAILABLE";
+   const detail=document.createElement("p");detail.textContent=adapter.description||"";
+   const capability=document.createElement("small");capability.className="muted";capability.textContent=adapter.plugin_id+" · "+adapter.capability_id+" · "+adapter.risk_level+" risk";
+   const match=document.createElement("p");match.textContent=adapter.matched_local_apps?.length?"Detected app: "+adapter.matched_local_apps.map(item=>item.name).join(", "):"No exact supported local app match reported.";
+   const policy=document.createElement("small");policy.className="muted";policy.textContent=adapter.note||"Workspace installation, permission and action approval are separate requirements.";
+   card.append(title,status,detail,capability,match,policy);host.append(card);
+  });
+  if(!result.adapters?.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="No trusted local adapters are currently registered.";host.append(empty);}
+ }catch(error){const note=document.createElement("p");note.className="muted";note.textContent="Trusted adapter catalogue unavailable: "+error.message;host.append(note);}
+}
 async function loadLocalTools(){
  const host=el("local-tool-list"),summary=el("local-tool-summary");if(!host||!summary)return;
  host.replaceChildren();summary.textContent="Scanning local application inventory…";
@@ -378,6 +396,7 @@ async function loadLocalTools(){
   });
  }catch(error){summary.textContent="Local tool inventory unavailable: "+error.message;const note=document.createElement("p");note.className="muted";note.textContent="Reconnect the local engine and try again.";host.append(note);}
  await loadLocalToolRequests();
+ await loadTrustedLocalAdapters();
 }
 el("refresh-local-tools")?.addEventListener("click",()=>loadLocalTools());
 function view(name){document.querySelectorAll(".view").forEach(x=>x.classList.add("hidden"));el("view-"+name).classList.remove("hidden");document.querySelectorAll(".nav").forEach(x=>x.classList.toggle("active",x.dataset.view===name));el("title").textContent=titles[name][0];el("header-sub").textContent=titles[name][1];if(name==="call")updateCallSupport();if(name==="files"){const focusPath=requestedWorkspaceFile,launch=launchRequestedWorkspaceFile;requestedWorkspaceFile=null;launchRequestedWorkspaceFile=false;loadWorkspaceFiles(focusPath,launch);}if(name==="agent"){loadAgentTasks();loadCollaborationHistory();loadAgentCouncil();if(!el("specialist-list").querySelector("input"))loadSpecialists();}if(name==="briefing")loadWorkspaceBriefing();if(name==="plugins")loadPlugins().catch(error=>notice("Plugin catalogue unavailable: "+error.message,"error"));if(name==="security")loadLocalTools();if(name==="approvals")approvals().catch(error=>notice(error.message,"error"));if(name==="settings")bindPreferences();}
