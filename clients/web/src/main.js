@@ -324,6 +324,24 @@ el("open-workspace-file-paint")?.addEventListener("click",async()=>{
  }catch(error){notice("Paint could not open the workspace illustration: "+error.message,"error");}
  finally{setBusy(button,false);}
 });
+async function loadLocalToolRequests(){
+ const host=el("local-tool-requests");if(!host)return;
+ host.replaceChildren();
+ try{
+  const data=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/local-tool-requests");
+  const requests=data.requests||[];
+  if(!requests.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="No integration requests for this workspace yet.";host.append(empty);return;}
+  requests.forEach(request=>{
+   const card=document.createElement("article");card.className="panel";
+   const heading=document.createElement("h3");heading.textContent=request.candidate_name;
+   const status=document.createElement("span");status.className="status-tag status-idle";status.textContent=request.status.replaceAll("_"," ").toUpperCase();
+   const workflow=document.createElement("p");workflow.textContent=request.requested_workflow;
+   const meta=document.createElement("small");meta.className="muted";meta.textContent="Request "+request.id+" · "+new Date(request.created_at).toLocaleString();
+   const note=document.createElement("small");note.className="muted";note.textContent="No adapter execution or workspace permission is enabled by this request.";
+   card.append(heading,status,workflow,meta,note);host.append(card);
+  });
+ }catch(error){const note=document.createElement("p");note.className="muted";note.textContent="Integration requests unavailable: "+error.message;host.append(note);}
+}
 async function loadLocalTools(){
  const host=el("local-tool-list"),summary=el("local-tool-summary");if(!host||!summary)return;
  host.replaceChildren();summary.textContent="Scanning local application inventory…";
@@ -331,7 +349,7 @@ async function loadLocalTools(){
   const inventory=await api("/api/v1/local-tools/scan",{method:"POST",body:JSON.stringify({})});
   summary.textContent=(inventory.count||0)+" application candidates detected · "+String(inventory.platform||"platform")+" · inventory only";
   const tools=inventory.tools||[];
-  if(!tools.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="No supported local applications were detected. You can still register trusted integrations when available.";host.append(empty);return;}
+  if(!tools.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="No supported local applications were detected. You can still request a trusted integration.";host.append(empty);}
   tools.forEach(item=>{
    const card=document.createElement("article");card.className="panel";
    const heading=document.createElement("h3");heading.textContent=item.name||"Unidentified application";
@@ -340,9 +358,26 @@ async function loadLocalTools(){
    const path=document.createElement("small");path.className="muted";path.textContent=item.path||"Path unavailable";
    const caps=document.createElement("p");caps.textContent=(item.capabilities||[]).length?"Candidate capabilities: "+item.capabilities.join(", "):"No capabilities assigned.";
    const footer=document.createElement("small");footer.className="muted";footer.textContent="Not connected · Review and trusted adapter required";
-   card.append(heading,status,category,path,caps,footer);host.append(card);
+   card.append(heading,status,category,path,caps,footer);
+   if(item.trust_state==="unknown_unverified"){
+    const requestButton=document.createElement("button");requestButton.type="button";requestButton.className="secondary";requestButton.textContent="Request integration";
+    requestButton.addEventListener("click",async()=>{
+     const workflow=window.prompt("Describe what SovereignOS should be able to do with "+(item.name||"this application")+". This request grants no access:");
+     if(workflow===null)return;
+     if(workflow.trim().length<10){notice("Please describe the requested workflow in at least 10 characters.","warning");return;}
+     requestButton.disabled=true;
+     try{
+      await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/local-tool-requests",{method:"POST",body:JSON.stringify({candidate_id:item.id,requested_workflow:workflow.trim()})});
+      requestButton.textContent="Request submitted";footer.textContent="Request pending trusted adapter review · no permissions granted";
+      await loadLocalToolRequests();notice("Integration request saved for this workspace. The application remains disabled.");
+     }catch(error){notice("Could not save integration request: "+error.message,"error");requestButton.disabled=false;}
+    });
+    card.append(requestButton);
+   }
+   host.append(card);
   });
  }catch(error){summary.textContent="Local tool inventory unavailable: "+error.message;const note=document.createElement("p");note.className="muted";note.textContent="Reconnect the local engine and try again.";host.append(note);}
+ await loadLocalToolRequests();
 }
 el("refresh-local-tools")?.addEventListener("click",()=>loadLocalTools());
 function view(name){document.querySelectorAll(".view").forEach(x=>x.classList.add("hidden"));el("view-"+name).classList.remove("hidden");document.querySelectorAll(".nav").forEach(x=>x.classList.toggle("active",x.dataset.view===name));el("title").textContent=titles[name][0];el("header-sub").textContent=titles[name][1];if(name==="call")updateCallSupport();if(name==="files"){const focusPath=requestedWorkspaceFile,launch=launchRequestedWorkspaceFile;requestedWorkspaceFile=null;launchRequestedWorkspaceFile=false;loadWorkspaceFiles(focusPath,launch);}if(name==="agent"){loadAgentTasks();loadCollaborationHistory();loadAgentCouncil();if(!el("specialist-list").querySelector("input"))loadSpecialists();}if(name==="briefing")loadWorkspaceBriefing();if(name==="plugins")loadPlugins().catch(error=>notice("Plugin catalogue unavailable: "+error.message,"error"));if(name==="security")loadLocalTools();if(name==="approvals")approvals().catch(error=>notice(error.message,"error"));if(name==="settings")bindPreferences();}
