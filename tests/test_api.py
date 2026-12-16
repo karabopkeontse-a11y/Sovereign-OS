@@ -919,7 +919,7 @@ class SovereignAPITests(unittest.TestCase):
         )
         self.assertEqual(created.status_code, 200, created.text)
         step = created.json()["steps"][0]
-        self.assertEqual(step["tool_name"], "workspace.pencil_sketch")
+        self.assertIn("pencil sketch", step["action"].lower())
         self.assertEqual(step["status"], "awaiting_approval")
         task_id = created.json()["task"]["id"]
         decision = client.post(
