@@ -365,8 +365,8 @@ async function previewWorkspaceFile(path){
  heading.append(title,meta);panel.append(heading);
  if(path.toLowerCase().endsWith(".bmp")){
   const note=document.createElement("p");note.className="muted";note.textContent="Paint illustration · saved in this workspace.";
-  const open=document.createElement("button");open.type="button";open.className="primary";open.textContent="Open latest workspace illustration in Paint";
-  open.onclick=async()=>{setBusy(open,true,"Opening Paint…");try{const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/desktop/paint/open-latest",{method:"POST",body:"{}"});notice("Opened "+result.file_name+" in Paint.");}catch(error){notice(error.message,"error");}finally{setBusy(open,false);}};
+  const open=document.createElement("button");open.type="button";open.className="primary";open.textContent="Open this illustration in Paint";
+  open.onclick=async()=>{setBusy(open,true,"Opening Paint…");try{const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/desktop/paint/open",{method:"POST",body:JSON.stringify({path})});notice("Opened "+result.file_name+" in Paint.");}catch(error){notice(error.message,"error");}finally{setBusy(open,false);}};
   panel.append(note,open);return;
  }
  try{
