@@ -24,6 +24,77 @@ def _content(response):
 MIN_COLLABORATION_REPLY_CHARS = 80
 
 
+def _task_requests_workspace_deliverable(task: str) -> bool:
+    """Only write an artifact when the mission asks for useful output, not read-only analysis."""
+    normalized = " ".join((task or "").casefold().split())
+    read_only_markers = (
+        "read-only", "read only", "do not modify files", "don't modify files",
+        "do not create files", "don't create files", "no file creation",
+        "without creating files", "do not write files", "don't write files",
+    )
+    if any(marker in normalized for marker in read_only_markers):
+        return False
+    deliverable_markers = (
+        "business idea", "business plan", "launch plan", "launch package",
+        "proposal", "deliverable", "create", "build", "develop", "design",
+        "draft", "prepare", "produce", "write", "make", "generate",
+        "come up with", "turn this into", "strategy", "roadmap",
+    )
+    return any(marker in normalized for marker in deliverable_markers)
+
+
+def _save_collaboration_deliverable(store, workspace_id: str, run_id: str,
+                                    workspace_name: str, task: str, report: str):
+    """Save a requested, reversible Markdown deliverable inside its owning workspace."""
+    if not _task_requests_workspace_deliverable(task):
+        return None
+    if not getattr(store, "db_path", None):
+        return None
+    import os
+    import re
+    from pathlib import Path
+    from uuid import uuid4
+    from .agent_tools import workspace_root
+
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", str(run_id or "")):
+        raise ValueError("The collaboration run identifier is not safe for a workspace filename.")
+    root = workspace_root(store.db_path, workspace_id)
+    folder = root / "deliverables"
+    if folder.is_symlink():
+        raise ValueError("The workspace deliverables folder cannot be a symbolic link.")
+    folder.mkdir(parents=True, exist_ok=True)
+    resolved_folder = folder.resolve()
+    resolved_folder.relative_to(root.resolve())
+    target = resolved_folder / ("mission-" + run_id + ".md")
+    if target.is_symlink():
+        raise ValueError("A deliverable path cannot be a symbolic link.")
+    content = (
+        "# Mission deliverable\n\n"
+        f"- Mission ID: {run_id}\n"
+        f"- Workspace: {workspace_name}\n"
+        f"- Requested outcome: {task.strip()}\n\n"
+        "---\n\n"
+        + report.strip() + "\n"
+    )
+    temporary = resolved_folder / ("." + target.name + "." + uuid4().hex + ".tmp")
+    try:
+        with temporary.open("x", encoding="utf-8", newline="\n") as handle:
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        # A retry may refresh this same mission's generated artifact, but never
+        # follows a symlink or writes outside the workspace root.
+        os.replace(temporary, target)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return {
+        "path": target.relative_to(root.resolve()).as_posix(),
+        "bytes": target.stat().st_size,
+        "sha256": __import__("hashlib").sha256(target.read_bytes()).hexdigest(),
+        "created": True,
+    }
+
+
 def resume_collaboration(
     store, router, workspace, run_id: str, discussion_id: str,
     task: str, conversation_id: str | None = None,
@@ -321,6 +392,15 @@ def resume_collaboration(
             "leader_synthesis", leader_id, "leader", leader_system,
             context + "\n\nAgent discussion:\n" + team_record, 0,
         )
+        deliverable = _save_collaboration_deliverable(
+            store, workspace_id, run_id, workspace_name, task, report
+        )
+        if deliverable:
+            store.append_agent_message(
+                workspace_id, discussion_id, "leader",
+                "Saved mission deliverable to workspace: " + deliverable["path"],
+                leader_id,
+            )
 
         for proposal in proposals:
             agent_id = proposal["agent_id"]
@@ -353,7 +433,8 @@ def resume_collaboration(
             "proposals": proposals, "peer_reviews": reviews,
             "agent_responses": responses,
             "assignments": store.list_agent_assignments(workspace_id, discussion_id),
-            "report": report, "status": "completed",
+            "report": report, "deliverable": deliverable,
+            "status": "completed",
         }
     except Exception as exc:
         store.update_agent_collaboration_run(
