@@ -483,6 +483,14 @@ class DurableOrchestrationRecoveryTests(unittest.TestCase):
             self.assertIn("# Mission deliverable", saved)
             self.assertIn("practical launch package", saved)
             self.assertIn(result["report"], saved)
+            messages = store.list_agent_messages(workspace.id, discussion["id"])
+            self.assertTrue(any(item["speaker_type"] == "user" for item in messages))
+            self.assertTrue(any(item["speaker_type"] == "leader" for item in messages))
+            agent_ids = {
+                item["agent_id"] for item in messages
+                if item["speaker_type"] == "agent" and item.get("agent_id")
+            }
+            self.assertGreaterEqual(len(agent_ids), 2)
             document = target.with_suffix(".odt")
             self.assertTrue(document.is_file())
             self.assertEqual(
