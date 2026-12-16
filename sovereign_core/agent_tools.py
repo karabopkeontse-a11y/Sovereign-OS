@@ -17,7 +17,7 @@ from .paint_canvas import render_workspace_illustration, validate_drawing_spec
 
 MAX_TEXT_BYTES = 1_000_000
 ALLOWED_READ_EXTENSIONS = {".md", ".txt", ".json", ".csv"}
-ALLOWED_LIST_EXTENSIONS = ALLOWED_READ_EXTENSIONS | {".bmp"}
+ALLOWED_LIST_EXTENSIONS = ALLOWED_READ_EXTENSIONS | {".bmp", ".odt"}
 TOOLS = {
     "workspace.list_files": "read_only",
     "workspace.search_files": "read_only",
