@@ -439,7 +439,13 @@ class BuiltinImageEditorPluginTests(unittest.TestCase):
         folder = root / "paint"
         folder.mkdir(parents=True, exist_ok=True)
         original = folder / "sample.bmp"
-        original.write_bytes(b"BM" + b"verified-fixture")
+        import struct
+        bmp_header = struct.pack("<2sIHHI", b"BM", 58, 0, 0, 54)
+        dib_header = struct.pack(
+            "<IiiHHIIiiII", 40, 1, 1, 1, 24, 0, 4, 2835, 2835, 0, 0
+        )
+        original_bytes = bmp_header + dib_header + bytes(4)
+        original.write_bytes(original_bytes)
         fake_process = type("Process", (), {"pid": 321})()
         with patch.object(WorkspaceImageEditorAdapter, "_executable",
                           return_value="C:/Program Files/GIMP/bin/gimp.exe"):
@@ -450,7 +456,7 @@ class BuiltinImageEditorPluginTests(unittest.TestCase):
         self.assertEqual(result["status"], "opened")
         self.assertEqual(result["application"], "GIMP")
         self.assertTrue(result["original_preserved"])
-        self.assertEqual(original.read_bytes(), b"BM" + b"verified-fixture")
+        self.assertEqual(original.read_bytes(), original_bytes)
         self.assertTrue((root / result["editable_copy_path"]).is_file())
         launch.assert_called_once()
         self.assertFalse(launch.call_args.kwargs["shell"])
