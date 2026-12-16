@@ -1114,3 +1114,31 @@ body:has(#view-chat:not(.hidden)) header {
 .agent-chat-turn--leader .agent-chat-bubble{border-color:#92733f;background:#201e1a}
 .agent-chat-turn--leader .agent-chat-avatar{background:#6d552b;border-color:#c9a15c}
 @media(max-width:640px){.agent-chat-bubble{max-width:calc(100% - 44px);padding:9px 10px}.agent-live-chat{max-height:560px}}
+
+
+/* Workspace file browser — compact, readable 2050 workspace surface */
+.workspace-file-toolbar{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:0 0 14px}
+.workspace-file-toolbar input{width:min(440px,100%);min-height:42px}
+.workspace-files-layout{display:grid;grid-template-columns:minmax(230px,.72fr) minmax(0,1.6fr);gap:16px;align-items:start}
+.workspace-file-list{display:grid;gap:7px;max-height:560px;overflow:auto;padding:8px;border:1px solid #1c456b;border-radius:17px;background:#061326}
+.workspace-file-item{display:flex;align-items:center;gap:12px;width:100%;min-width:0;padding:12px;text-align:left;border:1px solid transparent;border-radius:12px;background:#0c1e35;color:#dcecff}
+.workspace-file-item:hover,.workspace-file-item.active{border-color:#1d8dc3;background:#10304b}
+.workspace-file-icon{display:grid;place-items:center;flex:0 0 34px;height:34px;border-radius:10px;background:#123b59;color:#64e4ed;font-size:18px}
+.workspace-file-item-copy{display:grid;gap:3px;min-width:0}
+.workspace-file-item-copy b,.workspace-file-item-copy small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.workspace-file-item-copy b{font-size:12px}
+.workspace-file-item-copy small{font-size:10px;color:#85a4c4}
+.workspace-file-preview{min-height:310px;padding:clamp(16px,2.4vw,28px);overflow:hidden}
+.workspace-file-preview-heading{display:grid;gap:5px;padding-bottom:14px;margin-bottom:14px;border-bottom:1px solid #1b3c5d}
+.workspace-file-preview-heading h3{margin:0;font-size:18px}
+.workspace-file-content{max-height:520px;overflow:auto;color:#d6e4f6;font-size:13px;line-height:1.75;overflow-wrap:anywhere}
+.workspace-file-content pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.workspace-file-actions{display:flex;gap:9px;margin-top:16px}
+.workspace-file-create{display:grid;grid-template-columns:minmax(180px,.65fr) minmax(0,1.35fr);gap:22px;margin-top:16px;padding:22px}
+.workspace-file-create h3{margin:0 0 6px}
+.workspace-file-create p{margin:0;color:#8fa8c4;font-size:11px;line-height:1.6}
+.workspace-file-create form{display:grid;gap:9px}
+.workspace-file-create form label{font-size:11px;color:#a9c4e2}
+.workspace-file-create form input,.workspace-file-create form textarea{width:100%;min-width:0}
+.workspace-file-create form button{justify-self:start}
+@media(max-width:760px){.workspace-files-layout{grid-template-columns:1fr}.workspace-file-list{max-height:250px}.workspace-file-create{grid-template-columns:1fr}.workspace-file-toolbar{align-items:stretch;flex-direction:column}}
