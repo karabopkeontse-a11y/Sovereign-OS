@@ -17,12 +17,13 @@ from .paint_canvas import render_workspace_illustration, validate_drawing_spec
 
 MAX_TEXT_BYTES = 1_000_000
 ALLOWED_READ_EXTENSIONS = {".md", ".txt", ".json", ".csv"}
-ALLOWED_LIST_EXTENSIONS = ALLOWED_READ_EXTENSIONS | {".bmp"}
+ALLOWED_LIST_EXTENSIONS = ALLOWED_READ_EXTENSIONS | {".bmp", ".odt"}
 TOOLS = {
     "workspace.list_files": "read_only",
     "workspace.search_files": "read_only",
     "workspace.read_file": "read_only",
     "workspace.create_note": "external_effect",
+    "workspace.create_document": "external_effect",
     "workspace.update_note": "external_effect",
     "workspace.delete_note": "external_effect",
     "workspace.draw_illustration": "external_effect",
@@ -82,6 +83,19 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
             raise ValueError("Note content must be non-empty and no larger than 50 KB.")
         if "\x00" in content:
             raise ValueError("Note content contains an invalid null character.")
+        return {"filename": filename, "content": content}
+    if tool_name == "workspace.create_document":
+        if set(arguments) != {"filename", "content"}:
+            raise ValueError("workspace.create_document requires filename and content only.")
+        filename, content = arguments["filename"], arguments["content"]
+        if not isinstance(filename, str) or not re.fullmatch(
+            r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.odt", filename
+        ):
+            raise ValueError("Document filename must be a simple .odt filename.")
+        if not isinstance(content, str) or not content.strip() or len(content.encode("utf-8")) > 50_000:
+            raise ValueError("Document content must be non-empty and no larger than 50 KB.")
+        if "\x00" in content:
+            raise ValueError("Document content contains an invalid null character.")
         return {"filename": filename, "content": content}
     if tool_name == "workspace.update_note":
         if set(arguments) - {"path", "content", "expected_sha256"} or not {"path", "content"}.issubset(arguments):
@@ -252,6 +266,53 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
             handle.write(args["content"])
         return {"tool": tool_name, "path": args["filename"],
                 "bytes": target.stat().st_size, "created": True}
+    if tool_name == "workspace.create_document":
+        import zipfile
+        from xml.sax.saxutils import escape
+        folder = root / "documents"
+        if folder.is_symlink():
+            raise ValueError("The workspace documents folder cannot be a symbolic link.")
+        folder.mkdir(parents=True, exist_ok=True)
+        folder = folder.resolve()
+        folder.relative_to(root)
+        target = folder / args["filename"]
+        if target.is_symlink():
+            raise ValueError("A workspace document cannot be a symbolic link.")
+        paragraphs = "".join(
+            "<text:p>" + escape(line) + "</text:p>"
+            for line in (args["content"].splitlines() or [args["content"]])
+        )
+        document_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<office:document-content '
+            'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
+            'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" '
+            'office:version="1.2"><office:body><office:text>'
+            + paragraphs + '</office:text></office:body></office:document-content>'
+        )
+        manifest_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<manifest:manifest '
+            'xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" '
+            'manifest:version="1.2">'
+            '<manifest:file-entry manifest:full-path="/" '
+            'manifest:media-type="application/vnd.oasis.opendocument.text"/>'
+            '<manifest:file-entry manifest:full-path="content.xml" '
+            'manifest:media-type="text/xml"/></manifest:manifest>'
+        )
+        with zipfile.ZipFile(target, "x") as archive:
+            archive.writestr(
+                "mimetype", "application/vnd.oasis.opendocument.text",
+                compress_type=zipfile.ZIP_STORED,
+            )
+            archive.writestr("content.xml", document_xml, compress_type=zipfile.ZIP_DEFLATED)
+            archive.writestr("META-INF/manifest.xml", manifest_xml, compress_type=zipfile.ZIP_DEFLATED)
+        data = target.read_bytes()
+        return {
+            "tool": tool_name, "path": "documents/" + target.name,
+            "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest(),
+            "created": True, "format": "ODT",
+        }
     if tool_name == "workspace.update_note":
         target = _existing_note(root, args["path"])
         current = target.read_bytes()
@@ -315,6 +376,29 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
         target = _inside_root(root, arguments["filename"])
         passed = target.is_file() and target.read_text(encoding="utf-8") == arguments["content"]
         return passed, "The new note was read back and matched the approved content.", arguments["filename"]
+    if tool_name == "workspace.create_document":
+        import zipfile
+        relative = result.get("path", "")
+        target = (root / relative).resolve()
+        try:
+            target.relative_to(root)
+        except ValueError:
+            return False, "The document escaped the workspace.", ""
+        try:
+            with zipfile.ZipFile(target, "r") as archive:
+                valid = (
+                    archive.read("mimetype") == b"application/vnd.oasis.opendocument.text"
+                    and b"<office:document-content" in archive.read("content.xml")
+                    and archive.testzip() is None
+                )
+        except (OSError, KeyError, zipfile.BadZipFile):
+            valid = False
+        passed = (
+            valid and target.is_file()
+            and hashlib.sha256(target.read_bytes()).hexdigest() == result.get("sha256")
+            and result.get("created") is True
+        )
+        return passed, "The ODT document package was read back and verified inside the active workspace.", relative
     if tool_name == "workspace.update_note":
         target = _existing_note(root, arguments["path"])
         backup = (root / result.get("backup_path", "")).resolve()
