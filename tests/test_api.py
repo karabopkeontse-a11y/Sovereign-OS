@@ -269,6 +269,19 @@ class SovereignAPITests(unittest.TestCase):
             client.close()
         self.client.close()
         self.temp.cleanup()
+    def test_local_tool_inventory_is_authenticated_and_inventory_only(self):
+        denied = self.client.get("/api/v1/local-tools")
+        self.assertEqual(denied.status_code, 401)
+        response = self.client.get("/api/v1/local-tools", headers=self.headers)
+        self.assertEqual(response.status_code, 200, response.text)
+        inventory = response.json()
+        self.assertEqual(inventory["status"], "inventory_only")
+        self.assertFalse(inventory["policy"]["launched_anything"])
+        self.assertFalse(inventory["policy"]["granted_permissions"])
+        self.assertFalse(inventory["policy"]["loaded_plugin_code"])
+        self.assertFalse(inventory["policy"]["unknown_tools_enabled"])
+        self.assertEqual(inventory["count"], len(inventory["tools"]))
+
     def test_local_desktop_apps_open_only_selected_workspace_artifacts(self):
         from sovereign_core.agent_tools import execute_workspace_tool, workspace_root
 
