@@ -7,6 +7,7 @@ Microsoft Graph read-only inbox scopes are supported by this first implementatio
 from __future__ import annotations
 
 import base64
+from collections.abc import Mapping
 import hashlib
 import html
 import json
@@ -417,7 +418,7 @@ class MailboxConnectionManager:
         return {"provider": provider, "count": len(messages), "messages": messages, "read_only": True, "content_trust": "untrusted_external_email"}
 
     def read(self, workspace_id: str, provider: str, message_id: str) -> dict:
-        if provider not in PROVIDERS or not isinstance(message_id, str) or not message_id or len(message_id) > 512 or not re.fullmatch(r"[A-Za-z0-9_\-+=./]+", message_id):
+        if provider not in PROVIDERS or not isinstance(message_id, str) or not re.fullmatch(r"[A-Za-z0-9_+=-]{1,512}", message_id):
             raise ValueError("A valid provider message ID is required.")
         from urllib.parse import quote
         if provider == "gmail":
@@ -476,8 +477,9 @@ def mailbox_adapter(manager: MailboxConnectionManager):
         execution_targets = frozenset({"local"})
 
         def execute(self, context, payload):
-            if not isinstance(payload, dict):
+            if not isinstance(payload, Mapping):
                 raise ValueError("Mailbox capability payload must be an object.")
+            payload = dict(payload)
             operation = context.capability_id
             provider = payload.get("provider")
             context.check_cancelled()
