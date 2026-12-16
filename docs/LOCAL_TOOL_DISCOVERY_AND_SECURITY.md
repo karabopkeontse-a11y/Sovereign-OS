@@ -10,7 +10,7 @@ remain unclassified with no capabilities. A detected path is not proof of publis
 identity or safety; integration requires a separate review and trusted adapter.
 
 ## Initial capability catalogue
-- Browsers: open a user-approved URL (not unrestricted browsing or credential access).
+- Browsers: the first-party `sovereign.browser` plugin can open one user-approved HTTP/HTTPS URL in the system default browser. It is medium risk and requires the workspace grant plus a durable human approval for each launch. It cannot read page contents, click controls, submit forms or access browser credentials.
 - Paint and image editors: open a workspace-owned image for manual editing.
 - Office applications: open a workspace-owned document for manual editing.
 - Communication applications: application presence only until a provider-specific,
@@ -25,7 +25,7 @@ automatically. Plugin manifests remain descriptive data; only application-shippe
 reviewed adapters can execute.
 
 ## Known limitations
-This initial scanner is an inventory foundation, not a universal plugin installer.
+Local tool discovery is an inventory foundation, not a universal plugin installer. The browser URL opener is a narrow working adapter, not a full browser agent.
 It does not claim that Facebook, Blogger, YouTube, WhatsApp, email, or game automation
 is available merely because a browser or application is installed. Those integrations
 need explicit provider adapters, account consent, narrow scopes, and user approval for
