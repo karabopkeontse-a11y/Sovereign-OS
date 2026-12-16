@@ -519,18 +519,66 @@ async function loadSpecialists(){
   if(!data.specialists.length){const empty=document.createElement("p");empty.textContent="No configured model candidates yet. Add provider credentials in the local API environment and restart SovereignOS.";list.append(empty);run.disabled=true;return;}
   let saved=null;
   try{saved=JSON.parse(sessionStorage.getItem("so-collab-pending:"+active)||"null");}catch(error){}
-  if(saved?.mission)el("group-mission").value=saved.mission;
-  data.specialists.forEach((sp,index)=>{const label=document.createElement("label");label.className="specialist-option";const input=document.createElement("input");input.type="checkbox";input.value=sp.id;input.checked=saved?.selected?.length?saved.selected.includes(sp.id):index<Math.min(2,data.specialists.length);const copy=document.createElement("span");const name=document.createElement("b");name.textContent=sp.title;const detail=document.createElement("small");detail.textContent=sp.provider+" · "+sp.model+" · "+sp.status;copy.append(name,detail);label.append(input,copy);list.append(label);input.onchange=()=>{const checked=list.querySelectorAll("input:checked");if(checked.length>4){input.checked=false;notice("A group can include up to four Specialists.","warning");}run.disabled=list.querySelectorAll("input:checked").length<2;};});
+  if(saved?.mission)el("agent-goal").value=saved.mission;
+  const workspaceName=workspaces.find(item=>item.id===active)?.name||"";
+  const defaultTeamSize=workspaceName==="Hustle Pack BW"?4:2;
+  data.specialists.forEach((sp,index)=>{const label=document.createElement("label");label.className="specialist-option";const input=document.createElement("input");input.type="checkbox";input.value=sp.id;input.dataset.runtime=sp.runtime||"unknown";input.checked=saved?.selected?.length?saved.selected.includes(sp.id):index<Math.min(defaultTeamSize,data.specialists.length);const copy=document.createElement("span");const name=document.createElement("b");name.textContent=sp.title;const detail=document.createElement("small");detail.textContent=sp.provider+" · "+sp.model+" · "+sp.status;copy.append(name,detail);label.append(input,copy);list.append(label);input.onchange=()=>{const checked=list.querySelectorAll("input:checked");if(checked.length>4){input.checked=false;notice("A group can include up to four Specialists.","warning");}run.disabled=list.querySelectorAll("input:checked").length<2;};});
   run.disabled=list.querySelectorAll("input:checked").length<2;
   if(saved?.mission)notice("An unfinished collaboration was restored. Select Run Specialists to reconnect to its saved run without creating a duplicate.");
  }catch(error){list.textContent="Specialist roster unavailable: "+error.message;run.disabled=true;}
 }
-async function runSpecialistGroup(){
- const mission=el("group-mission").value.trim();
- const selected=[...el("specialist-list").querySelectorAll("input:checked")].map(x=>x.value);
- const button=el("run-group-chat"),output=el("group-chat-output");
- if(!mission||selected.length<2)return;
- setBusy(button,true,"Queueing mission...");
+let pendingMissionForIntake="",pendingMissionIntakeStage="";
+function missionNeedsBusinessInterview(mission){
+ return /business.{0,30}idea|idea.{0,30}business|start.{0,20}business|business model|business plan|side hustle|small business|startup|microbusiness|business opportunity|new business|new venture|launch.{0,20}business/i.test(mission);
+}
+function missionHasOutcome(mission){
+ return /quick (?:side )?income|side income|part.?time income|full.?time income|scalable|long.?term business|steady income|monthly income|growth target|profit target|extra income/i.test(mission);
+}
+function missionHasCapital(mission){
+ return /\b(?:capital|budget|funding|investment|bootstrapped|no money|no capital|zero capital|low capital|P\s?\d|BWP\s?\d|\d+\s?(?:pula|rand|dollars?))\b/i.test(mission);
+}
+function beginMissionIntake(stage,mission){
+ pendingMissionForIntake=mission;pendingMissionIntakeStage=stage;
+ el("mission-intake-question").textContent=stage==="outcome"
+  ?"What result should the team optimise for: quick side income, dependable full-time income, or a scalable long-term business?"
+  :"What starting capital should the team work within? A rough range is enough; if you are unsure, Sovereign can use a conservative low-capital assumption.";
+ el("mission-intake-answer").value="";
+ el("mission-intake").classList.remove("hidden");el("mission-intake-answer").focus();
+}
+function advanceMissionIntake(answer,assume=false){
+ let mission=pendingMissionForIntake||el("agent-goal").value.trim();
+ if(pendingMissionIntakeStage==="outcome"){
+  mission+="\n\nUser's desired business outcome: "+(assume?"prioritise a low-risk, low-capital business with a realistic path to first paid customers":answer)+".";
+  if(!missionHasCapital(mission)){beginMissionIntake("capital",mission);return;}
+ }else if(pendingMissionIntakeStage==="capital"){
+  mission+="\n\nStarting-capital constraint: "+(assume?"assume minimal capital, no debt, and label all cost and revenue estimates clearly":answer)+".";
+ }
+ pendingMissionForIntake="";pendingMissionIntakeStage="";el("mission-intake").classList.add("hidden");
+ runSpecialistGroup(mission);
+}
+async function runSpecialistGroup(missionOverride=null){
+  const mission=String(missionOverride||el("agent-goal").value||"").trim();
+  const selectedInputs=[...el("specialist-list").querySelectorAll("input:checked")];
+  const selected=selectedInputs.map(x=>x.value);
+  const button=el("run-group-chat"),output=el("group-chat-output");
+  if(!mission||selected.length<2)return;
+  if(!missionOverride&&missionNeedsBusinessInterview(mission)){
+   if(!missionHasOutcome(mission)){beginMissionIntake("outcome",mission);return;}
+   if(!missionHasCapital(mission)){beginMissionIntake("capital",mission);return;}
+  }
+  el("mission-intake").classList.add("hidden");
+  const selectedCloud=selectedInputs.some(input=>input.dataset.runtime==="cloud");
+  let allowCloudProcessing=false;
+  if(selectedCloud){
+   const approved=await inAppConfirm({
+    title:"Approve cloud processing for this mission?",
+    message:"At least one selected specialist uses a cloud model. Mission content, workspace context and specialist discussion may be sent to the configured cloud providers. If you decline, choose at least two local specialists instead. No paid-provider upgrade is implied.",
+    confirmLabel:"Allow cloud models for this mission"
+   });
+   if(!approved)return;
+   allowCloudProcessing=true;
+  }
+  setBusy(button,true,"Queueing mission...");
  output.replaceChildren();
  const status=document.createElement("p");
  status.textContent="Submitting your mission to the durable Agent Collaboration queue...";
@@ -636,7 +684,7 @@ async function runSpecialistGroup(){
   const queued=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/orchestrate",{
    method:"POST",
    headers:{"Idempotency-Key":pending.key},
-   body:JSON.stringify({message:mission,conversation_id:collaborationConversation,specialist_ids:selected,max_agents:selected.length}),
+   body:JSON.stringify({message:mission,conversation_id:collaborationConversation,specialist_ids:selected,max_agents:selected.length,allow_cloud_processing:allowCloudProcessing}),
    timeoutMs:20000
   });
   runId=queued.run_id;
@@ -646,7 +694,7 @@ async function runSpecialistGroup(){
   const roster=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agents");
   const identities=Object.fromEntries((roster.agents||[]).map(agent=>[agent.id,agent]));
   let snapshot=null;
-  for(let attempt=0;attempt<900;attempt++){
+  for(let attempt=0;attempt<1800;attempt++){
    snapshot=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent-collaboration-runs/"+encodeURIComponent(runId),{timeoutMs:15000});
    const run=snapshot.run;
    status.textContent="Mission "+runId.slice(0,8)+" · "+(run.current_stage||run.status).replaceAll("_"," ")+" · attempt "+(run.attempts||0);
@@ -1599,7 +1647,13 @@ window.setInterval(()=>{const panel=el('view-agent');if(apiConnected&&active&&pa
  bindPreferences();if(window.speechSynthesis)window.speechSynthesis.onvoiceschanged=populateVoiceOptions;
 document.querySelectorAll("[data-prompt]").forEach(b=>b.onclick=()=>{const field=el("message");field.value=b.dataset.prompt;field.dispatchEvent(new Event("input",{bubbles:true}));field.focus();});
 el("model-activate").onclick=activateModel;el("agent-plan-button").onclick=createAgentPlan;
-el("run-group-chat").onclick=runSpecialistGroup;
+el("run-group-chat").onclick=()=>runSpecialistGroup();
+el("mission-intake-continue").onclick=()=>{
+ const answer=el("mission-intake-answer").value.trim();
+ if(!answer){notice("Add a short answer or choose conservative assumptions.","warning");return;}
+ advanceMissionIntake(answer,false);
+};
+el("mission-intake-assume").onclick=()=>advanceMissionIntake("",true);
 el("refresh-models").onclick=async()=>{setBusy(el("refresh-models"),true,"Refreshing…");try{await models();notice("Model health refreshed.");}finally{setBusy(el("refresh-models"),false);}};
 el("chatform").onsubmit=async e=>{e.preventDefault();const msg=el("message").value.trim()||(pendingImages.length?"Please examine the attached image(s).":"");if(!msg)return;const images=pendingImages.slice();const selected=routerData?.providers?.find(p=>p.active);const cloudProviders=(routerData?.providers||[]).filter(p=>p.runtime==="cloud");const providerName=selected?(selected.provider+" · "+selected.model):"the selected AI provider";const cloudNames=cloudProviders.map(p=>p.provider+" · "+p.model).join(", ");const approvalKey=active+"|"+cloudProviders.map(p=>p.provider+"|"+p.model).sort().join(";");if(cloudProviders.length&&cloudSessionApproval!==approvalKey){if(!await inAppConfirm({title:"External AI processing",message:"This workspace request may be sent outside this computer to a configured cloud AI model: "+cloudNames+". The router may use a different model from the one manually selected, including for image understanding or availability fallback. Text and attached images may be processed under the provider’s terms. Do not send passwords, identity documents, financial records or confidential material. Allow cloud processing for this workspace session?",confirmLabel:"Allow cloud processing"}))return;cloudSessionApproval=approvalKey;}if(images.length&&!await inAppConfirm({title:"Image privacy check",message:"The attached images will be sent to the vision-capable model selected by SovereignOS. It may differ from your manually selected chat model. Continue only if you are authorised to share these images and they contain no sensitive information.",confirmLabel:"Share images"}))return;addBubble("user",msg,pendingImages);el("message").value="";fitMessageComposer();const button=el("send-button");setBusy(button,true,"Thinking…");setCoreState("thinking");const pending=addBubble("assistant","Sovereign is thinking…");pending.classList.add("thinking-bubble");try{const reply=await sendMessage(msg,{images,onDelta:(_delta,full)=>{pending.textContent=full;pending.classList.remove("thinking-bubble");}});pending.remove();addBubble("assistant",reply);pendingImages=[];renderAttachmentPreview();}catch(err){pending.textContent="I couldn't complete that request: "+err.message;pending.classList.remove("thinking-bubble");notice(err.message,"error");setCoreState("error");}finally{setBusy(button,false);}};
 function renderAttachmentPreview(){const box=el("attachment-preview");if(!box)return;box.replaceChildren();box.classList.toggle("hidden",!pendingImages.length);pendingImages.forEach((src,index)=>{const item=document.createElement("div");item.className="attachment-thumb";const img=document.createElement("img");img.src=src;img.alt="Image attachment "+(index+1);const remove=document.createElement("button");remove.type="button";remove.textContent="×";remove.setAttribute("aria-label","Remove image");remove.onclick=()=>{pendingImages.splice(index,1);renderAttachmentPreview();};item.append(img,remove);box.append(item);});}
