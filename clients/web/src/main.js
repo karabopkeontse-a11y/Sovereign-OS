@@ -521,21 +521,46 @@ async function loadSpecialists(){
   if(saved?.mission)notice("An unfinished collaboration was restored. Select Run Specialists to reconnect to its saved run without creating a duplicate.");
  }catch(error){list.textContent="Specialist roster unavailable: "+error.message;run.disabled=true;}
 }
+let pendingMissionForIntake="",pendingMissionIntakeStage="";
+function missionNeedsBusinessInterview(mission){
+ const workspaceName=workspaces.find(item=>item.id===active)?.name||"";
+ return /business idea|start a business|business model|side hustle|hustle|small business|startup|microbusiness/i.test(mission)||workspaceName==="Hustle Pack BW";
+}
+function missionHasOutcome(mission){
+ return /quick (?:side )?income|side income|part.?time income|full.?time income|scalable|long.?term business|steady income|monthly income|growth target|profit target|extra income/i.test(mission);
+}
+function missionHasCapital(mission){
+ return /\b(?:capital|budget|funding|investment|bootstrapped|no money|zero capital|low capital|P\s?\d|BWP\s?\d|\d+\s?(?:pula|rand|dollars?))\b/i.test(mission);
+}
+function beginMissionIntake(stage,mission){
+ pendingMissionForIntake=mission;pendingMissionIntakeStage=stage;
+ el("mission-intake-question").textContent=stage==="outcome"
+  ?"What result should the team optimise for: quick side income, dependable full-time income, or a scalable long-term business?"
+  :"What starting capital should the team work within? A rough range is enough; if you are unsure, Sovereign can use a conservative low-capital assumption.";
+ el("mission-intake-answer").value="";
+ el("mission-intake").classList.remove("hidden");el("mission-intake-answer").focus();
+}
+function advanceMissionIntake(answer,assume=false){
+ let mission=pendingMissionForIntake||el("agent-goal").value.trim();
+ if(pendingMissionIntakeStage==="outcome"){
+  mission+="\n\nUser's desired business outcome: "+(assume?"prioritise a low-risk, low-capital business with a realistic path to first paid customers":answer)+".";
+  if(!missionHasCapital(mission)){beginMissionIntake("capital",mission);return;}
+ }else if(pendingMissionIntakeStage==="capital"){
+  mission+="\n\nStarting-capital constraint: "+(assume?"assume minimal capital, no debt, and label all cost and revenue estimates clearly":answer)+".";
+ }
+ pendingMissionForIntake="";pendingMissionIntakeStage="";el("mission-intake").classList.add("hidden");
+ runSpecialistGroup(mission);
+}
 async function runSpecialistGroup(missionOverride=null){
  const mission=String(missionOverride||el("agent-goal").value||"").trim();
  const selected=[...el("specialist-list").querySelectorAll("input:checked")].map(x=>x.value);
  const button=el("run-group-chat"),output=el("group-chat-output");
  if(!mission||selected.length<2)return;
- const workspaceName=workspaces.find(item=>item.id===active)?.name||"";
- const businessMission=/business idea|start a business|business model|side hustle|hustle|small business|startup|microbusiness/i.test(mission)||workspaceName==="Hustle Pack BW";
- const capitalSpecified=/\b(?:capital|budget|funding|investment|bootstrapped|no money|zero capital|low capital|P\s?\d|BWP\s?\d|\d+\s?(?:pula|rand|dollars?))\b/i.test(mission);
- if(!missionOverride&&businessMission&&!capitalSpecified){
-  el("mission-intake-question").textContent="What starting capital should the team work within? A rough range is enough; if you are unsure, Sovereign can build a conservative low-capital option.";
-  el("mission-intake").classList.remove("hidden");
-  el("mission-intake-answer").focus();
-  return;
+ if(!missionOverride&&missionNeedsBusinessInterview(mission)){
+  if(!missionHasOutcome(mission)){beginMissionIntake("outcome",mission);return;}
+  if(!missionHasCapital(mission)){beginMissionIntake("capital",mission);return;}
  }
- el("mission-intake").classList.add("hidden");
+el("mission-intake").classList.add("hidden");
  setBusy(button,true,"Queueing mission...");
  output.replaceChildren();
  const status=document.createElement("p");
@@ -1594,13 +1619,9 @@ el("run-group-chat").onclick=()=>runSpecialistGroup();
 el("mission-intake-continue").onclick=()=>{
  const answer=el("mission-intake-answer").value.trim();
  if(!answer){notice("Add a short answer or choose conservative assumptions.","warning");return;}
- const mission=el("agent-goal").value.trim()+"\n\nUser outcome clarification — starting capital: "+answer+". Treat this as a constraint, not a verified market fact.";
- el("mission-intake").classList.add("hidden");runSpecialistGroup(mission);
+ advanceMissionIntake(answer,false);
 };
-el("mission-intake-assume").onclick=()=>{
- const mission=el("agent-goal").value.trim()+"\n\nOutcome assumption: design a conservative, low-capital launch that avoids debt, clearly labels all cost and revenue estimates, and identifies validation steps before spending.";
- el("mission-intake").classList.add("hidden");runSpecialistGroup(mission);
-};
+el("mission-intake-assume").onclick=()=>advanceMissionIntake("",true);
 el("refresh-workspace-files").onclick=loadWorkspaceFiles;
 el("open-workspace-folder").onclick=async()=>{
  const button=el("open-workspace-folder");setBusy(button,true,"Opening folder…");
