@@ -523,8 +523,7 @@ async function loadSpecialists(){
 }
 let pendingMissionForIntake="",pendingMissionIntakeStage="";
 function missionNeedsBusinessInterview(mission){
- const workspaceName=workspaces.find(item=>item.id===active)?.name||"";
- return /business idea|start a business|business model|side hustle|hustle|small business|startup|microbusiness/i.test(mission)||workspaceName==="Hustle Pack BW";
+ return /business.{0,30}idea|idea.{0,30}business|start.{0,20}business|business model|business plan|side hustle|small business|startup|microbusiness|business opportunity|new business|new venture|launch.{0,20}business/i.test(mission);
 }
 function missionHasOutcome(mission){
  return /quick (?:side )?income|side income|part.?time income|full.?time income|scalable|long.?term business|steady income|monthly income|growth target|profit target|extra income/i.test(mission);
