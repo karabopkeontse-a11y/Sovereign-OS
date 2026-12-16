@@ -135,3 +135,64 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BuiltinBrowserPluginTests(unittest.TestCase):
+    def setUp(self):
+        from sovereign_core.builtin_plugins import (
+            BROWSER_PLUGIN_ID, register_builtin_browser_plugin,
+        )
+        self.temp = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.temp.name) / "browser.sqlite3"
+        self.workspaces = WorkspaceService(self.db_path)
+        self.workspaces.ensure_default_workspaces()
+        self.tasks = TaskStore(self.db_path)
+        self.lifecycle = PluginLifecycleStore(self.db_path)
+        self.runtime = PluginRuntime(self.lifecycle, approval_store=self.tasks)
+        self.workspace = self.workspaces.list_workspaces()[0]
+        self.plugin_id = BROWSER_PLUGIN_ID
+        self.assertTrue(register_builtin_browser_plugin(self.lifecycle, self.runtime))
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_browser_plugin_is_first_party_medium_risk_and_not_auto_installed(self):
+        metadata = self.lifecycle.get_registry_plugin(self.plugin_id)
+        self.assertEqual(metadata["source_type"], "builtin")
+        self.assertEqual(metadata["capabilities"][0]["capability_id"], "browser.open_url")
+        self.assertEqual(metadata["capabilities"][0]["risk_level"], "medium")
+        self.assertIsNone(self.lifecycle.get_workspace_plugin(self.workspace.id, self.plugin_id))
+
+    def test_browser_url_validation_and_open_are_narrow(self):
+        from unittest.mock import patch
+        from sovereign_core.builtin_plugins import BrowserOpenUrlAdapter
+        from sovereign_core.plugin_runtime import PluginExecutionContext
+        context = PluginExecutionContext(
+            workspace_id=self.workspace.id, plugin_id=self.plugin_id,
+            capability_id="browser.open_url", actor="test", request_id="test",
+            version="1", execution_target="local", risk_level="medium",
+            contract={},
+        )
+        adapter = BrowserOpenUrlAdapter()
+        with patch("webbrowser.open_new_tab", return_value=True) as opened:
+            result = adapter.execute(context, {"url": "https://example.com/path?q=1"})
+        self.assertEqual(result["status"], "opened")
+        self.assertFalse(result["page_access"])
+        opened.assert_called_once_with("https://example.com/path?q=1")
+        for url in (
+            "javascript:alert(1)", "file:///C:/secret.txt",
+            "https://user:password@example.com", "https://example.com\\n",
+            "https://", "ftp://example.com",
+        ):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                adapter.execute(context, {"url": url})
+        with self.assertRaises(ValueError):
+            adapter.execute(context, {"url": "https://example.com", "extra": "ignored"})
+
+    def test_browser_invocation_is_blocked_without_workspace_grant(self):
+        from sovereign_core.plugin_runtime import PluginExecutionDenied
+        with self.assertRaises(PluginExecutionDenied):
+            self.runtime.invoke(
+                self.workspace.id, self.plugin_id, "browser.open_url",
+                {"url": "https://example.com"},
+            )
