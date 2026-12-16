@@ -1351,11 +1351,26 @@ def create_app(
             workspace = state.workspaces.get_workspace(workspace_id)
             root = workspace_root(state.db_path, workspace.id)
             result = execute_workspace_tool("workspace.list_files", {}, root)
-            return {"workspace_id": workspace.id, **result}
+            return {"workspace_id": workspace.id, "root_path": str(root), **result}
         except ValueError as exc:
             if "Workspace" in str(exc):
                 raise HTTPException(404, "Workspace not found")
             raise HTTPException(400, str(exc))
+
+    @app.post("/api/v1/workspaces/{workspace_id}/files/open-folder",
+              dependencies=[Depends(authorize)])
+    def open_workspace_folder(workspace_id: str):
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+            root = workspace_root(state.db_path, workspace.id)
+            if os.name != "nt" or not hasattr(os, "startfile"):
+                raise HTTPException(503, "Opening a workspace folder is available from the Windows desktop runtime.")
+            os.startfile(str(root))
+            return {"opened": True, "root_path": str(root)}
+        except HTTPException:
+            raise
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
 
     @app.get("/api/v1/workspaces/{workspace_id}/files/read",
              dependencies=[Depends(authorize)])
