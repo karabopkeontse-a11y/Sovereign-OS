@@ -42,11 +42,9 @@ class SafeWebReaderBoundaryTests(unittest.TestCase):
         request.assert_called_once()
 
     def test_redirect_target_is_revalidated_before_any_second_connection(self):
-        import socket
         public = [(2, 1, 6, "", ("93.184.216.34", 443))]
         private = [(2, 1, 6, "", ("127.0.0.1", 443))]
-        with patch("sovereign_core.safe_web_reader.socket.getaddrinfo", side_effect=[public, private]), \\
-             patch("sovereign_core.safe_web_reader._request") as request:
+        with patch("sovereign_core.safe_web_reader.socket.getaddrinfo", side_effect=[public, private]) as dns, patch("sovereign_core.safe_web_reader._request") as request:
             request.return_value = (
                 type("Connection", (), {"close": lambda self: None})(),
                 type("Response", (), {
