@@ -277,7 +277,7 @@ async function openWorkspaceFile(path,button){
   selectedWorkspaceFile={path,binary:true};
   el("download-workspace-file").disabled=true;
   el("open-workspace-file-libreoffice").disabled=true;
-  el("open-workspace-file-paint").disabled=!/\.bmp$/i.test(path);
+  el("open-workspace-file-paint").disabled=!/\.(?:bmp|png|jpe?g)$/i.test(path);
   try{
    const encoded=path.split("/").map(encodeURIComponent).join("/");
    const response=await fetch(base.replace(/\/$/,"")+"/api/v1/workspaces/"+encodeURIComponent(active)+"/images/"+encoded,{
@@ -339,14 +339,15 @@ el("open-workspace-file-libreoffice")?.addEventListener("click",async()=>{
  finally{setBusy(button,false);}
 });
 el("open-workspace-file-paint")?.addEventListener("click",async()=>{
- if(!selectedWorkspaceFile||!selectedWorkspaceFile.path.endsWith(".bmp"))return;
- const button=el("open-workspace-file-paint");setBusy(button,true,"Opening…");
+ if(!selectedWorkspaceFile||!selectedWorkspaceFile.binary||!/\.(?:bmp|png|jpe?g)$/i.test(selectedWorkspaceFile.path))return;
+ const button=el("open-workspace-file-paint");setBusy(button,true,"Requesting approval…");
  try{
-  await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/desktop/paint/open-latest",{
-   method:"POST",body:JSON.stringify({path:selectedWorkspaceFile.path})
+  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins/sovereign.paint/request-approval",{
+   method:"POST",body:JSON.stringify({capability_id:"paint.open_workspace_image",payload:{path:selectedWorkspaceFile.path}})
   });
-  notice("Opened "+selectedWorkspaceFile.path+" in Paint.");
- }catch(error){notice("Paint could not open the workspace illustration: "+error.message,"error");}
+  notice(result.note||"Paint editing request submitted for your approval.");
+  view("approvals");await approvals();
+ }catch(error){notice("Paint approval request failed: "+error.message+". Install and enable Sovereign Paint and grant its image-editing permission in Plugins first.","error");}
  finally{setBusy(button,false);}
 });
 async function loadLocalToolRequests(){

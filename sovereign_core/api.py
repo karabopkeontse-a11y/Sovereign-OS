@@ -1252,28 +1252,13 @@ def create_app(
     @app.post("/api/v1/workspaces/{workspace_id}/desktop/paint/open-latest",
               dependencies=[Depends(authorize)])
     def paint_open_latest(workspace_id: str, payload: dict | None = None):
-        try:
-            workspace = state.workspaces.get_workspace(workspace_id)
-        except ValueError:
-            raise HTTPException(404, "Workspace not found")
-        if payload is not None and (
-            not isinstance(payload, dict) or set(payload) != {"path"}
-        ):
-            raise HTTPException(422, "Provide only the selected workspace image path.")
-        try:
-            result = open_latest_paint_image(
-                workspace_root(state.db_path, workspace.id),
-                relative_path=payload.get("path") if payload else None,
-            )
-            return {"status": "opened" if result["opened"] else "created", **result}
-        except FileNotFoundError as exc:
-            raise HTTPException(404, str(exc))
-        except ValueError as exc:
-            raise HTTPException(400, str(exc))
-        except RuntimeError as exc:
-            raise HTTPException(503, str(exc))
-        except Exception as exc:
-            raise HTTPException(500, "Paint could not open the workspace illustration: " + type(exc).__name__)
+        # Legacy endpoint retained only to tell older clients how to migrate.
+        # No desktop process is launched through this route.
+        raise HTTPException(
+            410,
+            "Direct Paint launching is disabled. Install Sovereign Paint, "
+            "grant paint.open_workspace_image, then request approval in the Approval Centre.",
+        )
 
     @app.get(
         "/api/v1/workspaces/{workspace_id}/images/{relative_path:path}",

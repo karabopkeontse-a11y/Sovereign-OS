@@ -551,6 +551,13 @@ class SovereignAPITests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 410)
         self.assertIn("Approval Centre", response.json()["detail"])
+        paint_response = self.client.post(
+            f"/api/v1/workspaces/{workspace['id']}/desktop/paint/open-latest",
+            headers=self.headers,
+            json={"path": "paint/example.bmp"},
+        )
+        self.assertEqual(paint_response.status_code, 410)
+        self.assertIn("Approval Centre", paint_response.json()["detail"])
 
     def test_local_desktop_apps_open_only_selected_workspace_artifacts(self):
         from sovereign_core.agent_tools import execute_workspace_tool, workspace_root
