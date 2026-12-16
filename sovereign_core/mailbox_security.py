@@ -131,17 +131,32 @@ class MailboxTokenVault:
         return workspace_id + ":" + provider
 
     def put(self, workspace_id: str, provider: str, value: dict) -> None:
-        if not isinstance(value, dict) or not value.get("access_token"):
+        access_token = value.get("access_token") if isinstance(value, dict) else None
+        refresh_token = value.get("refresh_token") if isinstance(value, dict) else None
+        if (
+            not isinstance(access_token, str) or not re.fullmatch(r"[!-~]{1,8192}", access_token)
+            or (refresh_token is not None and (
+                not isinstance(refresh_token, str) or not re.fullmatch(r"[!-~]{1,8192}", refresh_token)
+            ))
+        ):
             raise ValueError("A valid OAuth token response is required.")
-        self.keyring.set_password(
-            _SERVICE, self._account(workspace_id, provider),
-            json.dumps(value, separators=(",", ":"), sort_keys=True),
-        )
+        encoded = json.dumps(value, separators=(",", ":"), sort_keys=True)
+        if len(encoded.encode("utf-8")) > 16384:
+            raise MailboxSecurityError("Mailbox credential metadata exceeds the native vault limit.")
+        try:
+            self.keyring.set_password(_SERVICE, self._account(workspace_id, provider), encoded)
+        except Exception as exc:
+            raise MailboxSecurityError("The operating-system credential vault could not store mailbox credentials.") from exc
 
     def get(self, workspace_id: str, provider: str) -> dict | None:
-        raw = self.keyring.get_password(_SERVICE, self._account(workspace_id, provider))
+        try:
+            raw = self.keyring.get_password(_SERVICE, self._account(workspace_id, provider))
+        except Exception as exc:
+            raise MailboxSecurityError("The operating-system credential vault is unavailable.") from exc
         if not raw:
             return None
+        if not isinstance(raw, str) or len(raw.encode("utf-8")) > 16384:
+            raise MailboxSecurityError("The stored mailbox credential exceeds the native vault limit.")
         try:
             value = json.loads(raw)
         except (TypeError, ValueError) as exc:
@@ -156,6 +171,8 @@ class MailboxTokenVault:
             self.keyring.delete_password(_SERVICE, account)
         except self.keyring.errors.PasswordDeleteError:
             pass
+        except Exception as exc:
+            raise MailboxSecurityError("The operating-system credential vault could not delete the mailbox credential.") from exc
 
 
 class MailboxConnectionManager:
@@ -259,6 +276,12 @@ class MailboxConnectionManager:
         except (URLError, TimeoutError, ValueError, UnicodeError) as exc:
             raise MailboxSecurityError("The mailbox provider could not be reached safely.") from exc
 
+    def cancel(self, state: str | None) -> None:
+        if not isinstance(state, str) or not state:
+            return
+        with self._lock:
+            self._pending.pop(state, None)
+
     def complete(self, code: str, state: str) -> dict:
         if not isinstance(code, str) or not code or len(code) > 4096 or not isinstance(state, str) or len(state) > 256:
             raise MailboxSecurityError("The OAuth callback is invalid.")
@@ -278,7 +301,10 @@ class MailboxConnectionManager:
         })
         if not token.get("access_token") or not token.get("refresh_token"):
             raise MailboxSecurityError("The provider did not issue persistent offline mailbox access. Reconnect and grant offline access.")
-        granted_scopes = set(str(token.get("scope", config["scope"])).split())
+        scope_value = token.get("scope")
+        if not isinstance(scope_value, str) or not scope_value.strip():
+            raise MailboxSecurityError("The provider did not confirm the granted mailbox scopes.")
+        granted_scopes = set(scope_value.split())
         required_scope = (
             "https://www.googleapis.com/auth/gmail.readonly"
             if provider == "gmail" else "Mail.Read"

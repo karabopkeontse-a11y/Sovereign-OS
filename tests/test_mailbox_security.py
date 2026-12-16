@@ -82,7 +82,8 @@ class MailboxSecurityTests(unittest.TestCase):
         self.assertEqual(start["token_storage"], "operating_system_credential_vault")
         with patch.dict(os.environ, {"SOVEREIGN_GMAIL_CLIENT_ID": "public-client-id"}), \
              patch.object(self.manager, "_request_json", side_effect=[
-                 {"access_token": "access", "refresh_token": "refresh", "expires_in": 3600},
+                 {"access_token": "access", "refresh_token": "refresh", "expires_in": 3600,
+                  "scope": "openid email https://www.googleapis.com/auth/gmail.readonly"},
                  {"email": "owner@example.com", "name": "Mailbox Owner", "verified_email": True},
              ]) as request:
             connected = self.manager.complete("authorization-code", query["state"][0])
@@ -93,6 +94,33 @@ class MailboxSecurityTests(unittest.TestCase):
         self.assertFalse(self.manager.status("workspace-b")[0]["connected"])
         with self.assertRaisesRegex(MailboxSecurityError, "already used"):
             self.manager.complete("authorization-code", query["state"][0])
+
+    def test_oauth_fails_closed_when_provider_does_not_confirm_scopes(self):
+        with patch.dict(os.environ, {"SOVEREIGN_GMAIL_CLIENT_ID": "public-client-id"}):
+            start = self.manager.start("workspace-a", "gmail")
+        state = parse_qs(urlsplit(start["authorization_url"]).query)["state"][0]
+        with patch.dict(os.environ, {"SOVEREIGN_GMAIL_CLIENT_ID": "public-client-id"}), \\
+             patch.object(self.manager, "_request_json", return_value={
+                 "access_token": "access", "refresh_token": "refresh", "expires_in": 3600,
+             }):
+            with self.assertRaisesRegex(MailboxSecurityError, "did not confirm"):
+                self.manager.complete("authorization-code", state)
+        self.assertFalse(self.manager.status("workspace-a")[0]["connected"])
+
+    def test_oauth_cancel_consumes_pending_state(self):
+        with patch.dict(os.environ, {"SOVEREIGN_GMAIL_CLIENT_ID": "public-client-id"}):
+            start = self.manager.start("workspace-a", "gmail")
+        state = parse_qs(urlsplit(start["authorization_url"]).query)["state"][0]
+        self.manager.cancel(state)
+        with self.assertRaisesRegex(MailboxSecurityError, "already used"):
+            self.manager.complete("authorization-code", state)
+
+    def test_native_vault_write_failure_fails_closed(self):
+        broken = FakeKeyring()
+        broken.set_password = lambda *args: (_ for _ in ()).throw(OSError("vault locked"))
+        vault = MailboxTokenVault(broken)
+        with self.assertRaisesRegex(MailboxSecurityError, "could not store"):
+            vault.put("workspace-a", "gmail", {"access_token": "token"})
 
     def test_oauth_redirect_must_be_exact_loopback_callback(self):
         for uri in (
