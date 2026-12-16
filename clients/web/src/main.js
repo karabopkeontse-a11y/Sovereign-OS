@@ -914,11 +914,17 @@ async function queuePluginCapability(plugin,cap,pathInput,button){
  }
  setBusy(button,true,"Queueing…");
  try{
-  const key=crypto.randomUUID?crypto.randomUUID():String(Date.now())+"-"+Math.random().toString(36).slice(2);
-  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins/"+encodeURIComponent(plugin.plugin_id)+"/invoke",{
-   method:"POST",headers:{"Idempotency-Key":key},
-   body:JSON.stringify({capability_id:cap.capability_id,payload})
-  });
+  const elevated=cap.risk_level!=="low";
+  const endpoint=elevated?"request-approval":"invoke";
+  const requestOptions={method:"POST",body:JSON.stringify({capability_id:cap.capability_id,payload})};
+  if(!elevated)requestOptions.headers={"Idempotency-Key":crypto.randomUUID?crypto.randomUUID():String(Date.now())+"-"+Math.random().toString(36).slice(2)};
+  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins/"+encodeURIComponent(plugin.plugin_id)+"/"+endpoint,requestOptions);
+  if(elevated){
+   await loadPlugins();
+   view("approvals");
+   notice("Approval request created. Sovereign has not opened the browser; review the exact URL in the Approval Centre.");
+   return;
+  }
   let mission=result.mission;
   if(result.worker_enabled){
    for(let attempt=0;attempt<15;attempt++){
