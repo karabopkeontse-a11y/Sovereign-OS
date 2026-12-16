@@ -575,6 +575,8 @@ class SovereignAPITests(unittest.TestCase):
         self.assertFalse(opened_document["opened"])
         self.assertEqual(opened_document["path"], "documents/selected-launch-kit.odt")
         with self.assertRaises(ValueError):
+            open_workspace_document(root, "documents/unsupported.docm", launch=False)
+        with self.assertRaises(ValueError):
             open_workspace_document(root, "../outside.odt", launch=False)
 
         drawing = {

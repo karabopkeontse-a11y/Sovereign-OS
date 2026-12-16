@@ -261,7 +261,7 @@ async function loadWorkspaceFiles(focusPath=null,launchNative=false){
   });
   if(focusPath){
    const target=[...host.querySelectorAll(".workspace-file-entry")].find(item=>item.dataset.path===focusPath);
-   if(target){await openWorkspaceFile(focusPath,target);if(launchNative&&/\.odt$/i.test(focusPath))el("open-workspace-file-libreoffice").click();else if(launchNative&&/\.bmp$/i.test(focusPath))el("open-workspace-file-paint").click();}
+   if(target){await openWorkspaceFile(focusPath,target);if(launchNative&&/\.(?:odt|docx|xlsx|pptx)$/i.test(focusPath))el("open-workspace-file-libreoffice").click();else if(launchNative&&/\.(?:bmp|png|jpe?g)$/i.test(focusPath))el("open-workspace-file-paint").click();}
   }
  }catch(error){
   const message=document.createElement("p");message.className="muted";message.textContent="Workspace files unavailable: "+error.message;host.append(message);
@@ -297,9 +297,9 @@ async function openWorkspaceFile(path,button){
   selectedWorkspaceFile={path,binary:true};el("download-workspace-file").disabled=true;
   el("open-workspace-file-libreoffice").disabled=true;el("open-workspace-file-paint").disabled=false;return;
  }
- if(/\.odt$/i.test(path)){
-  title.textContent=path;meta.textContent="OpenDocument text · created inside this workspace.";
-  preview.textContent="This document is saved in the active workspace. Open it in LibreOffice Writer to read, edit or export it.";
+ if(/\.(?:odt|docx|xlsx|pptx)$/i.test(path)){
+  title.textContent=path;meta.textContent="Office document · created or saved inside this workspace.";
+  preview.textContent="This document is saved in the active workspace. Open it in LibreOffice to read, edit or export it.";
   selectedWorkspaceFile={path,binary:true};el("download-workspace-file").disabled=true;
   el("open-workspace-file-libreoffice").disabled=false;el("open-workspace-file-paint").disabled=true;return;
  }
@@ -327,7 +327,7 @@ el("download-workspace-file")?.addEventListener("click",()=>{
  document.body.append(link);link.click();link.remove();URL.revokeObjectURL(url);
 });
 el("open-workspace-file-libreoffice")?.addEventListener("click",async()=>{
- if(!selectedWorkspaceFile||!selectedWorkspaceFile.path.endsWith(".odt"))return;
+ if(!selectedWorkspaceFile||! /\.(?:odt|docx|xlsx|pptx)$/i.test(selectedWorkspaceFile.path))return;
  const button=el("open-workspace-file-libreoffice");setBusy(button,true,"Requesting approval…");
  try{
   const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins/sovereign.documents/request-approval",{
@@ -971,7 +971,7 @@ function renderPluginCapabilities(container,plugin,installed,allowRun=true){
      row.append(pathInput);
     }else if(cap.capability_id==="documents.open_workspace_odt"){
      pathInput=pluginElement("input","plugin-path-input");
-     pathInput.type="text";pathInput.placeholder="documents/report.odt";pathInput.setAttribute("aria-label","Workspace ODT document path");
+     pathInput.type="text";pathInput.placeholder="documents/report.odt · .docx/.xlsx/.pptx also supported";pathInput.setAttribute("aria-label","Workspace ODT document path");
      row.append(pathInput);
     }
     const actionLabel=cap.risk_level==="medium"?(cap.capability_id==="browser.open_url"?"Request approval & open":cap.capability_id==="paint.open_workspace_image"?"Request approval & edit copy":cap.capability_id==="documents.open_workspace_odt"?"Request approval & open document":"Request approval & run"):"Run";

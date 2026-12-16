@@ -389,7 +389,7 @@ DOCUMENTS_CAPABILITIES = [{
     "contract": {
         "input": "object",
         "required": ["path"],
-        "description": "Open one integrity-checked ODT document inside the active workspace in LibreOffice. Does not grant the editor access to other workspace files.",
+        "description": "Open one integrity-checked ODT, DOCX, XLSX or PPTX document inside the active workspace in LibreOffice. Macro-enabled and legacy formats are rejected.",
         "human_approval_required": True,
         "workspace_confined": True,
     },
@@ -397,7 +397,7 @@ DOCUMENTS_CAPABILITIES = [{
 
 
 class OpenWorkspaceOdtAdapter(PluginAdapter):
-    """Open one verified workspace-owned ODT in LibreOffice."""
+    """Open one verified workspace-owned, macro-free office document in LibreOffice."""
 
     execution_targets = frozenset({"local"})
 
@@ -409,7 +409,7 @@ class OpenWorkspaceOdtAdapter(PluginAdapter):
             raise ValueError("documents.open_workspace_odt requires exactly one path field.")
         relative_path = payload.get("path")
         if not isinstance(relative_path, str) or not relative_path:
-            raise ValueError("Choose a workspace-relative ODT document path.")
+            raise ValueError("Choose a workspace-relative ODT, DOCX, XLSX or PPTX document path.")
         context.check_cancelled()
         from .api import open_workspace_document
         root = workspace_root(self.db_path, context.workspace_id)

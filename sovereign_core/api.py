@@ -556,18 +556,25 @@ def create_libreoffice_test_document(workspace_root: Path):
 
 
 def open_workspace_document(workspace_root: Path, relative_path: str, *, launch: bool = True):
-    """Open one verified ODT document from the active workspace in LibreOffice."""
+    """Open one integrity-checked, macro-free office document from this workspace."""
     root = Path(workspace_root).resolve()
     if (
         not isinstance(relative_path, str) or not relative_path
-        or "\x00" in relative_path or "\\" in relative_path
+        or "\\x00" in relative_path or "\\\\" in relative_path
     ):
-        raise ValueError("Choose a valid workspace-relative ODT path.")
+        raise ValueError("Choose a valid workspace-relative document path.")
     relative = Path(relative_path)
     if relative.is_absolute() or any(part in {"", ".", ".."} for part in relative.parts):
         raise ValueError("Absolute paths and parent-directory traversal are not allowed.")
-    if relative.suffix.casefold() != ".odt":
-        raise ValueError("Only ODT documents can be opened through LibreOffice.")
+    extension = relative.suffix.casefold()
+    formats = {
+        ".odt": ("application/vnd.oasis.opendocument.text", "mimetype", None),
+        ".docx": (None, "word/document.xml", "--writer"),
+        ".xlsx": (None, "xl/workbook.xml", "--calc"),
+        ".pptx": (None, "ppt/presentation.xml", "--impress"),
+    }
+    if extension not in formats:
+        raise ValueError("Supported formats are ODT, DOCX, XLSX and PPTX. Macro-enabled and legacy formats are not accepted.")
     current = root
     for part in relative.parts:
         current = current / part
@@ -580,19 +587,37 @@ def open_workspace_document(workspace_root: Path, relative_path: str, *, launch:
         raise ValueError("The selected document resolves outside this workspace.") from exc
     if not target.is_file():
         raise FileNotFoundError("The selected workspace document does not exist.")
+    if target.stat().st_size > 50 * 1024 * 1024:
+        raise ValueError("Workspace documents are limited to 50 MB.")
+    expected_mime, required_member, _launch_mode = formats[extension]
     try:
         with zipfile.ZipFile(target, "r") as archive:
-            if archive.read("mimetype") != b"application/vnd.oasis.opendocument.text":
+            members = archive.infolist()
+            if len(members) > 10000 or sum(item.file_size for item in members) > 200 * 1024 * 1024:
+                raise ValueError("The office document exceeds safe archive limits.")
+            for item in members:
+                member_path = Path(item.filename)
+                if member_path.is_absolute() or any(part in {"..", ""} for part in member_path.parts):
+                    raise ValueError("The office document contains an unsafe archive path.")
+                if (item.external_attr >> 16) & 0o170000 == 0o120000:
+                    raise ValueError("Symbolic links are not accepted inside office documents.")
+            names = {item.filename for item in members}
+            if required_member not in names:
+                raise ValueError("The selected file is not a valid supported office document.")
+            if expected_mime is not None and archive.read("mimetype") != expected_mime.encode("ascii"):
                 raise ValueError("The selected file is not a valid ODT document.")
+            if extension != ".odt" and "[Content_Types].xml" not in names:
+                raise ValueError("The selected OOXML document is missing its content type manifest.")
             if archive.testzip() is not None:
-                raise ValueError("The selected ODT document failed its integrity check.")
+                raise ValueError("The selected office document failed its integrity check.")
     except (OSError, KeyError, zipfile.BadZipFile) as exc:
-        raise ValueError("The selected ODT document is invalid or unreadable.") from exc
+        raise ValueError("The selected office document is invalid or unreadable.") from exc
     if not launch:
         return {
             "opened": False,
             "file_name": target.name,
             "path": relative.as_posix(),
+            "format": extension.lstrip(".").upper(),
             "scope": "Active SovereignOS workspace only",
         }
     candidates = [shutil.which("soffice"), shutil.which("libreoffice")]
@@ -607,14 +632,16 @@ def open_workspace_document(workspace_root: Path, relative_path: str, *, launch:
     executable = next((item for item in candidates if item and Path(item).is_file()), None)
     if not executable:
         raise FileNotFoundError("LibreOffice was not found. Install it or add soffice to PATH.")
+    launch_mode = formats[extension][2] or "--writer"
     process = subprocess.Popen(
-        [executable, "--writer", "--norestore", "--nodefault", str(target)],
+        [executable, launch_mode, "--norestore", "--nodefault", str(target)],
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         shell=False, close_fds=(os.name != "nt"),
     )
     return {
         "opened": True, "file_name": target.name,
-        "path": relative.as_posix(), "process_id": process.pid,
+        "path": relative.as_posix(), "format": extension.lstrip(".").upper(),
+        "process_id": process.pid,
         "scope": "Active SovereignOS workspace only",
     }
 

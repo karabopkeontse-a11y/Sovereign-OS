@@ -332,6 +332,35 @@ class BuiltinPaintPluginTests(unittest.TestCase):
         self.assertTrue(raised.exception.approval_id)
 
 
+    def test_document_helper_accepts_valid_macro_free_ooxml_formats(self):
+        import zipfile
+        from sovereign_core.api import open_workspace_document
+        root = self.temp.name
+        documents = Path(root) / "documents"
+        documents.mkdir(exist_ok=True)
+        fixtures = {
+            "report.docx": ("word/document.xml", b"<document/>"),
+            "budget.xlsx": ("xl/workbook.xml", b"<workbook/>"),
+            "slides.pptx": ("ppt/presentation.xml", b"<presentation/>"),
+        }
+        for filename, (member, payload) in fixtures.items():
+            target = documents / filename
+            with zipfile.ZipFile(target, "w") as archive:
+                archive.writestr("[Content_Types].xml", b"<Types/>")
+                archive.writestr(member, payload)
+            with self.subTest(filename=filename):
+                result = open_workspace_document(Path(root), "documents/" + filename, launch=False)
+                self.assertFalse(result["opened"])
+                self.assertEqual(result["format"], filename.rsplit(".", 1)[1].upper())
+
+    def test_document_helper_rejects_macro_enabled_and_invalid_office_files(self):
+        from sovereign_core.api import open_workspace_document
+        with self.assertRaisesRegex(ValueError, "Supported formats"):
+            open_workspace_document(Path(self.temp.name), "documents/macro.docm", launch=False)
+        with self.assertRaisesRegex(ValueError, "Supported formats"):
+            open_workspace_document(Path(self.temp.name), "documents/legacy.doc", launch=False)
+
+
 
 class BuiltinDocumentsPluginTests(unittest.TestCase):
     def setUp(self):
