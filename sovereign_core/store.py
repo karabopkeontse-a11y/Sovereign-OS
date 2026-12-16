@@ -663,6 +663,7 @@ class TaskStore:
             return None
         result = dict(row)
         result["specialist_ids"] = json.loads(result.pop("specialist_ids_json"))
+        result["allow_cloud_processing"] = bool(result.get("allow_cloud_processing", 0))
         return result
 
     def get_agent_collaboration_run(
@@ -695,6 +696,7 @@ class TaskStore:
         for row in rows:
             item = dict(row)
             item["specialist_ids"] = json.loads(item.pop("specialist_ids_json"))
+            item["allow_cloud_processing"] = bool(item.get("allow_cloud_processing", 0))
             results.append(item)
         return results
 
