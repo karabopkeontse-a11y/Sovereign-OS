@@ -552,7 +552,7 @@ def run_collaboration(
     if not roster:
         raise RuntimeError("No worker agents could be assigned.")
 
-    leader_info = candidates[0].info
+    leader_info = roster[0][1].info
     leader = ensure_identity(
         "leader", "Sovereign Lead",
         "Coordinate agents, resolve disagreements and verify the final report.",
@@ -569,6 +569,7 @@ def run_collaboration(
             specialist["mission"], candidate.info,
         )
         specialists.append((specialist, identity))
+    selected_candidate_indices = [specialist["index"] for specialist, _ in specialists]
 
     discussion = store.create_agent_discussion(
         workspace_id=workspace_id,
@@ -638,6 +639,7 @@ def run_collaboration(
             response, info, used_index = router.invoke(
                 [SystemMessage(content=system), HumanMessage(content=context)],
                 start_index=specialist["index"],
+                candidate_indices=selected_candidate_indices,
             )
             reply = _content(response)
         except Exception as exc:
@@ -677,6 +679,7 @@ def run_collaboration(
                     HumanMessage(content=context + "\n\nColleagues' proposals:\n" + peers),
                 ],
                 start_index=specialist["index"],
+                candidate_indices=selected_candidate_indices,
             )
             reply = _content(response)
         except Exception as exc:
@@ -740,6 +743,7 @@ def run_collaboration(
             response, info, used_index = router.invoke(
                 [SystemMessage(content=system), HumanMessage(content=prompt)],
                 start_index=specialist["index"],
+                candidate_indices=selected_candidate_indices,
             )
             reply = _content(response)
         except Exception as exc:
@@ -806,7 +810,8 @@ def run_collaboration(
                 SystemMessage(content=leader_system),
                 HumanMessage(content=context + "\n\nAgent discussion:\n" + team_record),
             ],
-            start_index=0,
+            start_index=selected_candidate_indices[0],
+            candidate_indices=selected_candidate_indices,
         )
         report = _content(final_response)
     except Exception as exc:
