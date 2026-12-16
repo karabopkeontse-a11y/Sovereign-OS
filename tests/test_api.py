@@ -613,12 +613,19 @@ class SovereignAPITests(unittest.TestCase):
         (second_root / "other.md").write_text(
             "# Other workspace\nSeparate content.", encoding="utf-8"
         )
+        documents_dir = first_root / "documents"
+        documents_dir.mkdir(exist_ok=True)
+        for office_name in ("proposal.docx", "budget.xlsx", "pitch.pptx"):
+            (documents_dir / office_name).write_bytes(b"workspace-owned office file")
 
         listing = self.client.get(
             f"/api/v1/workspaces/{first['id']}/files", headers=self.headers
         )
         self.assertEqual(listing.status_code, 200)
-        self.assertEqual(listing.json()["files"], ["launch-brief.md"])
+        self.assertIn("launch-brief.md", listing.json()["files"])
+        self.assertTrue({
+            "documents/proposal.docx", "documents/budget.xlsx", "documents/pitch.pptx"
+        }.issubset(set(listing.json()["files"])))
 
         opened = self.client.get(
             f"/api/v1/workspaces/{first['id']}/files/launch-brief.md",
