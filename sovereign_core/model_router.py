@@ -185,10 +185,10 @@ class ModelRouter:
             self.retry_max_seconds = 8.0
         try:
             self.total_deadline_seconds = max(1.0, float(
-                self.env.get("SOVEREIGN_MODEL_TOTAL_DEADLINE_SECONDS", "60")
+                self.env.get("SOVEREIGN_MODEL_TOTAL_DEADLINE_SECONDS", "180")
             ))
         except (TypeError, ValueError):
-            self.total_deadline_seconds = 60.0
+            self.total_deadline_seconds = 180.0
         self.request_timeout = min(self.request_timeout, self.total_deadline_seconds)
         self._provider_cooldowns: dict[str, tuple[float, str]] = {}
         self._candidate_cooldowns: dict[str, tuple[float, str]] = {}
