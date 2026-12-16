@@ -14,7 +14,7 @@ from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
 MAX_BODY = 1_000_000
-MAX_TEXT = 20_000
+MAX_TEXT = 12_000
 TIMEOUT = 8
 MAX_REDIRECTS = 3
 
@@ -52,6 +52,8 @@ class _TextExtractor(HTMLParser):
 
 
 def _validated_target(url: str):
+    if not isinstance(url, str) or not url or len(url) > 2048:
+        raise ValueError("Page URLs must be no longer than 2048 characters.")
     parsed = urlsplit(url)
     if parsed.scheme.casefold() not in {"http", "https"} or not parsed.hostname:
         raise ValueError("Only public HTTP and HTTPS pages can be read.")
