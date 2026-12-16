@@ -196,3 +196,18 @@ class BuiltinBrowserPluginTests(unittest.TestCase):
                 self.workspace.id, self.plugin_id, "browser.open_url",
                 {"url": "https://example.com"},
             )
+
+    def test_browser_launch_creates_durable_approval_after_workspace_grant(self):
+        from sovereign_core.plugin_runtime import PluginApprovalRequired
+        self.lifecycle.install(self.workspace.id, self.plugin_id)
+        self.lifecycle.set_permission(
+            self.workspace.id, self.plugin_id, "browser.open_url", True,
+            note="Workspace owner granted browser URL opening",
+        )
+        self.lifecycle.set_enabled(self.workspace.id, self.plugin_id, True)
+        with self.assertRaises(PluginApprovalRequired) as raised:
+            self.runtime.invoke(
+                self.workspace.id, self.plugin_id, "browser.open_url",
+                {"url": "https://example.com"},
+            )
+        self.assertTrue(raised.exception.approval_id)
