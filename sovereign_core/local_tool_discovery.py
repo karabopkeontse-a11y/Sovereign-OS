@@ -22,7 +22,7 @@ KNOWN_TOOLS = {
     "browser": {
         "names": {"msedge", "chrome", "firefox", "brave", "opera"},
         "category": "browser",
-        "capabilities": ["open_user_approved_url"],
+        "capabilities": ["open_user_approved_url", "read_public_page_text_without_browser_credentials"],
         "risk": "medium",
     },
     "image_editor": {

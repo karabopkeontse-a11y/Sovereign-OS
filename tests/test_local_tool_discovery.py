@@ -13,6 +13,7 @@ def test_classification_is_explicit_and_unknown_is_not_capable():
 def test_windows_display_names_classify_to_known_safe_candidates():
     assert _classify("Microsoft Paint")[0] == "paint"
     assert _classify("Google Chrome")[0] == "browser"
+    assert "read_public_page_text_without_browser_credentials" in _classify("Google Chrome")[1]["capabilities"]
     assert _classify("Microsoft Word")[0] == "office"
     assert _classify("Visual Studio Code")[0] == "development"
     assert _classify("Unfamiliar App")[0] == "unknown"
