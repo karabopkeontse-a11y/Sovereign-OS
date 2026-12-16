@@ -20,7 +20,7 @@ function fitMessageComposer(){
  field.style.setProperty("height","auto","important");field.style.setProperty("height",Math.min(120,Math.max(40,field.scrollHeight))+"px","important");
 }
 let base="",token="",workspaces=[],active="",intelligenceConversation=null,callConversation=null,collaborationConversation=null,routerData=null,callActive=false,voiceBusy=false,apiConnected=false,listenTimer=null,voiceWaitTimer=null,callSession=0,pendingImages=[],cloudSessionApproval="",voiceCapabilities=null;
-let requestedWorkspaceFile=null;
+let requestedWorkspaceFile=null,launchRequestedWorkspaceFile=false;
 let micStream=null,micRecorder=null,micAudioContext=null,micAnalyser=null,micFrame=null,micChunks=[],micDiscard=false,micFinalizing=false,micSpeechStartedAt=0,micLastVoiceAt=0,micNoiseFloor=0.003,micCalibrationStartedAt=0,micAboveCount=0,voiceTranscriptionController=null;
 const prefs={sound:true,noticeSeconds:10,voiceRate:1.14,voiceLanguage:"en-ZA",voiceName:""};
 try{Object.assign(prefs,JSON.parse(localStorage.getItem("sovereign-ui-preferences")||"{}"));}catch(e){}
@@ -235,7 +235,7 @@ async function loadWorkspaceBriefing(){
 }
 el("refresh-briefing")?.addEventListener("click",loadWorkspaceBriefing);
 let selectedWorkspaceFile=null;
-async function loadWorkspaceFiles(focusPath=null){
+async function loadWorkspaceFiles(focusPath=null,launchNative=false){
  const host=el("workspace-files-list"),count=el("workspace-file-count");
  if(!host)return;
  host.replaceChildren();
@@ -259,7 +259,7 @@ async function loadWorkspaceFiles(focusPath=null){
   });
   if(focusPath){
    const target=[...host.querySelectorAll(".workspace-file-entry")].find(item=>item.dataset.path===focusPath);
-   if(target)await openWorkspaceFile(focusPath,target);
+   if(target){await openWorkspaceFile(focusPath,target);if(launchNative&&/\.odt$/i.test(focusPath))el("open-workspace-file-libreoffice").click();else if(launchNative&&/\.bmp$/i.test(focusPath))el("open-workspace-file-paint").click();}
   }
  }catch(error){
   const message=document.createElement("p");message.className="muted";message.textContent="Workspace files unavailable: "+error.message;host.append(message);
@@ -345,7 +345,7 @@ async function loadLocalTools(){
  }catch(error){summary.textContent="Local tool inventory unavailable: "+error.message;const note=document.createElement("p");note.className="muted";note.textContent="Reconnect the local engine and try again.";host.append(note);}
 }
 el("refresh-local-tools")?.addEventListener("click",()=>loadLocalTools());
-function view(name){document.querySelectorAll(".view").forEach(x=>x.classList.add("hidden"));el("view-"+name).classList.remove("hidden");document.querySelectorAll(".nav").forEach(x=>x.classList.toggle("active",x.dataset.view===name));el("title").textContent=titles[name][0];el("header-sub").textContent=titles[name][1];if(name==="call")updateCallSupport();if(name==="files"){const focusPath=requestedWorkspaceFile;requestedWorkspaceFile=null;loadWorkspaceFiles(focusPath);}if(name==="agent"){loadAgentTasks();loadCollaborationHistory();loadAgentCouncil();if(!el("specialist-list").querySelector("input"))loadSpecialists();}if(name==="briefing")loadWorkspaceBriefing();if(name==="plugins")loadPlugins().catch(error=>notice("Plugin catalogue unavailable: "+error.message,"error"));if(name==="security")loadLocalTools();if(name==="approvals")approvals().catch(error=>notice(error.message,"error"));if(name==="settings")bindPreferences();}
+function view(name){document.querySelectorAll(".view").forEach(x=>x.classList.add("hidden"));el("view-"+name).classList.remove("hidden");document.querySelectorAll(".nav").forEach(x=>x.classList.toggle("active",x.dataset.view===name));el("title").textContent=titles[name][0];el("header-sub").textContent=titles[name][1];if(name==="call")updateCallSupport();if(name==="files"){const focusPath=requestedWorkspaceFile,launch=launchRequestedWorkspaceFile;requestedWorkspaceFile=null;launchRequestedWorkspaceFile=false;loadWorkspaceFiles(focusPath,launch);}if(name==="agent"){loadAgentTasks();loadCollaborationHistory();loadAgentCouncil();if(!el("specialist-list").querySelector("input"))loadSpecialists();}if(name==="briefing")loadWorkspaceBriefing();if(name==="plugins")loadPlugins().catch(error=>notice("Plugin catalogue unavailable: "+error.message,"error"));if(name==="security")loadLocalTools();if(name==="approvals")approvals().catch(error=>notice(error.message,"error"));if(name==="settings")bindPreferences();}
 document.querySelectorAll(".nav").forEach(b=>b.onclick=()=>view(b.dataset.view));
 document.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>view(b.dataset.go));
 const workspaceProfiles={
@@ -1321,7 +1321,7 @@ async function loadAgentTasks(){
       const outputName=document.createElement("strong");outputName.textContent=output.path;
       const outputMeta=document.createElement("small");outputMeta.textContent=(output.bytes==null?"File output":"File output · "+output.bytes+" bytes")+" · "+(output.verified?"read-back verified":"verification needs review");
       const openOutput=document.createElement("button");openOutput.type="button";openOutput.className="secondary";openOutput.textContent="Open this output";
-      openOutput.onclick=()=>{requestedWorkspaceFile=output.path;view("files");};
+      openOutput.onclick=()=>{requestedWorkspaceFile=output.path;launchRequestedWorkspaceFile=true;view("files");};
       outputItem.append(outputName,outputMeta,openOutput);
       if(output.verification_evidence){
        const evidence=document.createElement("small");evidence.textContent="Evidence: "+output.verification_evidence;outputItem.append(evidence);
