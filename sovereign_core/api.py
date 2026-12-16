@@ -560,7 +560,7 @@ def open_workspace_document(workspace_root: Path, relative_path: str, *, launch:
     root = Path(workspace_root).resolve()
     if (
         not isinstance(relative_path, str) or not relative_path
-        or "\\x00" in relative_path or "\\\\" in relative_path
+        or "\x00" in relative_path or "\\" in relative_path
     ):
         raise ValueError("Choose a valid workspace-relative document path.")
     relative = Path(relative_path)
@@ -597,7 +597,7 @@ def open_workspace_document(workspace_root: Path, relative_path: str, *, launch:
                 raise ValueError("The office document exceeds safe archive limits.")
             for item in members:
                 member_path = Path(item.filename)
-                if member_path.is_absolute() or any(part in {"..", ""} for part in member_path.parts):
+                if "\\" in item.filename or member_path.is_absolute() or any(part in {"..", ""} for part in member_path.parts):
                     raise ValueError("The office document contains an unsafe archive path.")
                 if (item.external_attr >> 16) & 0o170000 == 0o120000:
                     raise ValueError("Symbolic links are not accepted inside office documents.")

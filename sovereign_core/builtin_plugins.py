@@ -417,8 +417,8 @@ class OpenWorkspaceOdtAdapter(PluginAdapter):
         return {
             **result,
             "status": "opened",
-            "application": "LibreOffice Writer",
-            "scope": "one integrity-checked ODT in the active workspace",
+            "application": "LibreOffice",
+            "scope": "one integrity-checked office document in the active workspace",
             "workspace_file_access_granted": False,
         }
 
