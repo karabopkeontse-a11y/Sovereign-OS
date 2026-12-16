@@ -188,7 +188,7 @@ BROWSER_CAPABILITIES = [{
     "contract": {
         "input": "object",
         "required": ["url"],
-        "description": "Open one user-approved HTTP or HTTPS URL in the local default browser. Does not read pages, click controls, submit forms or access browser credentials.",
+        "description": "Open one user-approved HTTP or HTTPS URL, or retrieve sanitized text from one public page in read-only mode. Never clicks controls, submits forms or accesses browser credentials.",
         "max_url_length": 2048,
         "human_approval_required": True,
     },
@@ -196,7 +196,7 @@ BROWSER_CAPABILITIES = [{
 
 
 class BrowserOpenUrlAdapter(PluginAdapter):
-    """Open a validated web URL in the user's local default browser."""
+    """Open an approved URL or safely retrieve read-only public page text."""
 
     execution_targets = frozenset({"local"})
 
@@ -204,9 +204,12 @@ class BrowserOpenUrlAdapter(PluginAdapter):
         import webbrowser
         from urllib.parse import urlsplit
 
-        if not isinstance(payload, dict) or set(payload) != {"url"}:
-            raise ValueError("browser.open_url requires exactly one url field.")
+        if not isinstance(payload, dict) or set(payload) not in ({"url"}, {"url", "mode"}):
+            raise ValueError("browser.open_url accepts url and optional mode only.")
         url = payload.get("url")
+        mode = payload.get("mode", "open")
+        if mode not in {"open", "read_only"}:
+            raise ValueError("Browser mode must be open or read_only.")
         if not isinstance(url, str) or not url or len(url) > 2048:
             raise ValueError("URL must be a non-empty string no longer than 2048 characters.")
         if url != url.strip() or "\\" in url or any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in url):
@@ -214,7 +217,6 @@ class BrowserOpenUrlAdapter(PluginAdapter):
         try:
             parsed = urlsplit(url)
             hostname = parsed.hostname
-            # Accessing port also validates malformed port syntax.
             _ = parsed.port
         except ValueError as exc:
             raise ValueError("URL is malformed.") from exc
@@ -226,6 +228,21 @@ class BrowserOpenUrlAdapter(PluginAdapter):
         ):
             raise ValueError("Only credential-free HTTP and HTTPS URLs are permitted.")
         context.check_cancelled()
+        if mode == "read_only":
+            from .safe_web_reader import fetch_public_page_text
+            result = fetch_public_page_text(url)
+            context.check_cancelled()
+            return {
+                "status": "read",
+                "url": result["url"],
+                "title": result["title"],
+                "text": result["text"],
+                "read_only": True,
+                "browser_credentials_accessed": False,
+                "cookies_sent": False,
+                "scripts_executed": False,
+                "scope": "one explicitly approved public HTTP(S) page; text extraction only",
+            }
         opened = bool(webbrowser.open_new_tab(url))
         if not opened:
             raise RuntimeError("The operating system did not confirm that a browser opened the URL.")
@@ -237,115 +254,6 @@ class BrowserOpenUrlAdapter(PluginAdapter):
             "page_access": False,
         }
 
-
-PAINT_PLUGIN_ID = "sovereign.paint"
-PAINT_CAPABILITIES = [{
-    "capability_id": "paint.open_workspace_image",
-    "version": "1",
-    "execution_target": "local",
-    "risk_level": "medium",
-    "contract": {
-        "input": "object",
-        "required": ["path"],
-        "description": "Open one integrity-checked BMP, PNG or JPEG inside the active workspace paint folder in Microsoft Paint using a separate editable copy. The original is preserved.",
-        "human_approval_required": True,
-        "workspace_confined": True,
-    },
-}]
-
-
-class PaintOpenWorkspaceImageAdapter(PluginAdapter):
-    """Launch Microsoft Paint with one integrity-checked workspace image copy."""
-
-    execution_targets = frozenset({"local"})
-
-    def __init__(self, db_path: str | Path):
-        self.db_path = Path(db_path)
-
-    def execute(self, context: PluginExecutionContext, payload) -> dict:
-        if not isinstance(payload, dict) or set(payload) != {"path"}:
-            raise ValueError("paint.open_workspace_image requires exactly one path field.")
-        relative_path = payload.get("path")
-        if not isinstance(relative_path, str) or not relative_path:
-            raise ValueError("Choose a workspace-relative image path.")
-        context.check_cancelled()
-        source = _verified_workspace_editor_image(
-            self.db_path, context.workspace_id, relative_path
-        )
-        root = workspace_root(self.db_path, context.workspace_id)
-        source_path = root / source["path"]
-        editable_name = (
-            source_path.stem + "-paint-edit-" + uuid4().hex[:10] + source_path.suffix
-        )
-        editable_path = source_path.with_name(editable_name)
-        # Exclusive creation prevents overwriting an existing file or following
-        # a pre-existing symlink. The validated source is never opened for write.
-        with editable_path.open("xb") as output:
-            output.write(source["data"])
-        context.check_cancelled()
-        executable = shutil.which("mspaint.exe") or shutil.which("mspaint")
-        if not executable:
-            windows_dir = Path(__import__("os").environ.get("WINDIR", r"C:\Windows"))
-            candidate = windows_dir / "System32" / "mspaint.exe"
-            if candidate.is_file():
-                executable = str(candidate)
-        if not executable:
-            raise FileNotFoundError("Microsoft Paint was not found on this Windows installation.")
-        process = subprocess.Popen(
-            [executable, str(editable_path)],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            shell=False,
-            close_fds=False,
-        )
-        return {
-            "status": "opened",
-            "application": "Microsoft Paint",
-            "source_path": source["path"],
-            "editable_copy_path": editable_path.relative_to(root).as_posix(),
-            "image_format": source["format"],
-            "image_dimensions": {"width": source["width"], "height": source["height"]},
-            "process_id": process.pid,
-            "original_preserved": True,
-            "scope": "one verified BMP, PNG or JPEG in the active workspace paint folder",
-            "workspace_file_access_granted": False,
-        }
-
-
-def register_builtin_paint_plugin(
-    lifecycle: PluginLifecycleStore,
-    runtime: PluginRuntime,
-    db_path: str | Path,
-) -> bool:
-    """Register the fixed Paint adapter; each desktop launch requires approval."""
-    existing = lifecycle.get_registry_plugin(PAINT_PLUGIN_ID)
-    if existing is None:
-        existing = lifecycle.register(
-            plugin_id=PAINT_PLUGIN_ID,
-            name="Sovereign Paint",
-            version="1.0.0",
-            source_type="builtin",
-            capabilities=PAINT_CAPABILITIES,
-            manifest={"publisher": "SovereignOS", "trust": "first_party",
-                      "execution": "approved_workspace_image_open"},
-        )
-    capability_id = "paint.open_workspace_image"
-    actual = {item["capability_id"]: item for item in existing.get("capabilities", [])}
-    expected = PAINT_CAPABILITIES[0]
-    if (
-        existing.get("source_type") != "builtin"
-        or existing.get("version") != "1.0.0"
-        or set(actual) != {capability_id}
-        or actual[capability_id].get("execution_target") != "local"
-        or actual[capability_id].get("risk_level") != "medium"
-        or actual[capability_id].get("version") != expected["version"]
-    ):
-        return False
-    runtime.register_builtin(
-        PAINT_PLUGIN_ID, capability_id, PaintOpenWorkspaceImageAdapter(db_path)
-    )
-    return True
 
 
 def register_builtin_browser_plugin(

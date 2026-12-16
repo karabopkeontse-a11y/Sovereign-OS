@@ -189,6 +189,27 @@ class BuiltinBrowserPluginTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             adapter.execute(context, {"url": "https://example.com", "extra": "ignored"})
 
+
+    def test_browser_read_only_mode_uses_safe_text_reader_without_launching_browser(self):
+        from unittest.mock import patch
+        from sovereign_core.builtin_plugins import BrowserOpenUrlAdapter
+        from sovereign_core.plugin_runtime import PluginExecutionContext
+        context = PluginExecutionContext(
+            workspace_id=self.workspace.id, plugin_id=self.plugin_id,
+            capability_id="browser.open_url", actor="test", request_id="test",
+            version="1", execution_target="local", risk_level="medium", contract={},
+        )
+        expected = {"url": "https://example.com", "title": "Example", "text": "Read-only page", "truncated": False}
+        with patch("sovereign_core.safe_web_reader.fetch_public_page_text", return_value=expected) as reader, patch("webbrowser.open_new_tab") as opened:
+            result = BrowserOpenUrlAdapter().execute(context, {"url": "https://example.com", "mode": "read_only"})
+        reader.assert_called_once_with("https://example.com")
+        opened.assert_not_called()
+        self.assertTrue(result["read_only"])
+        self.assertFalse(result["browser_credentials_accessed"])
+        self.assertFalse(result["cookies_sent"])
+        self.assertEqual(result["text"], "Read-only page")
+
+
     def test_browser_invocation_is_blocked_without_workspace_grant(self):
         with self.assertRaisesRegex(ValueError, "not installed"):
             self.runtime.invoke(
