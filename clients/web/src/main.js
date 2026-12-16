@@ -1304,6 +1304,15 @@ async function loadAgentTasks(){
     item.append(action,meta);steps.append(item);
    });
    card.append(heading,status,description,progress,steps);
+   if(verifiedCount>0){
+    const deliverables=document.createElement("section");deliverables.className="agent-deliverables";
+    const deliverableTitle=document.createElement("strong");deliverableTitle.textContent="Verified work · workspace deliverables";
+    const deliverableNote=document.createElement("p");deliverableNote.className="muted";
+    deliverableNote.textContent="This task has verified steps. Files created by its tools are saved inside this workspace and can be opened from the file browser.";
+    const openFiles=document.createElement("button");openFiles.type="button";openFiles.className="secondary";openFiles.textContent="Open workspace deliverables ↗";
+    openFiles.onclick=()=>view("files");
+    deliverables.append(deliverableTitle,deliverableNote,openFiles);card.append(deliverables);
+   }
    const activity=entry.activity||[];
    if(activity.length){
     const activitySection=document.createElement("section");activitySection.className="agent-activity";
