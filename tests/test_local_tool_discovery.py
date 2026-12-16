@@ -10,6 +10,14 @@ def test_classification_is_explicit_and_unknown_is_not_capable():
     assert unknown_spec is None
 
 
+def test_windows_display_names_classify_to_known_safe_candidates():
+    assert _classify("Microsoft Paint")[0] == "paint"
+    assert _classify("Google Chrome")[0] == "browser"
+    assert _classify("Microsoft Word")[0] == "office"
+    assert _classify("Visual Studio Code")[0] == "development"
+    assert _classify("Unfamiliar App")[0] == "unknown"
+
+
 def test_discovery_is_inventory_only_and_never_auto_grants():
     result = discover_local_tools()
     assert result["status"] == "inventory_only"

@@ -58,10 +58,29 @@ KNOWN_TOOLS = {
 }
 
 
+DISPLAY_NAME_ALIASES = {
+    "microsoft paint": "paint",
+    "microsoft edge": "msedge",
+    "google chrome": "chrome",
+    "mozilla firefox": "firefox",
+    "brave browser": "brave",
+    "adobe photoshop": "photoshop",
+    "microsoft word": "winword",
+    "microsoft excel": "excel",
+    "microsoft powerpoint": "powerpnt",
+    "microsoft outlook": "outlook",
+    "visual studio code": "code",
+    "vlc media player": "vlc",
+    "obs studio": "obs",
+}
+
+
 def _classify(executable: str) -> tuple[str, dict | None]:
-    stem = Path(executable).name.casefold()
+    display = str(executable).strip().casefold()
+    stem = Path(display).name
     if stem.endswith(".exe"):
         stem = stem[:-4]
+    stem = DISPLAY_NAME_ALIASES.get(display, DISPLAY_NAME_ALIASES.get(stem, stem))
     for tool_id, spec in KNOWN_TOOLS.items():
         if stem in spec["names"]:
             return tool_id, spec
