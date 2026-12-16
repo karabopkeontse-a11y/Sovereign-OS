@@ -240,6 +240,7 @@ async function loadWorkspaceFiles(){
  host.replaceChildren();
  selectedWorkspaceFile=null;
  const download=el("download-workspace-file");if(download)download.disabled=true;
+ el("open-workspace-file-libreoffice").disabled=true;el("open-workspace-file-paint").disabled=true;
  el("workspace-file-title").textContent="File preview";
  el("workspace-file-meta").textContent="Choose a text document to preview it here.";
  el("workspace-file-preview").textContent="Workspace files are private to the selected workspace.";
