@@ -385,8 +385,28 @@ def resume_collaboration(
             "answered and unanswered criticisms, resolve disagreements only where "
             "evidence permits, disclose unresolved issues, separate facts from "
             "assumptions, identify unverified claims and required human approvals. "
-            "Never claim external actions were completed without evidence."
+            "Never claim external actions were completed without evidence. "
+            "When the user's request asks to create, build, draft, design, develop, "
+            "prepare or produce something, deliver the actual copy-ready work product "
+            "inside the report, not merely a mission briefing, plan or list of advice. "
+            "Make the output usable without requiring the user to rewrite it. "
+            "For business-building work, include the recommended concept and why it "
+            "is the strongest fit, target customer, customer problem, offer, revenue "
+            "model, pricing assumptions, startup requirements, low-cost validation, "
+            "first 30 days of execution, launch copy and operational checklist. "
+            "Separate researched facts from estimates and assumptions; never invent "
+            "market evidence, customer demand, supplier quotes or guaranteed revenue. "
+            "If essential information is missing, state the one most important "
+            "question that must be answered before committing money or irreversible work."
         )
+        if "hustle pack" in (workspace_name + " " + workspace_purpose).casefold():
+            leader_system += (
+                " This is the Hustle Pack BW business-building workspace. Prioritise "
+                "practical, low-capital and locally testable Botswana opportunities. "
+                "Consider local customer access, mobile-first selling, realistic "
+                "operations and affordability, but mark any Botswana market details "
+                "that have not been independently verified as assumptions."
+            )
         set_assignment(leader_id, "in_progress")
         report, provider, model = checkpoint_reply(
             "leader_synthesis", leader_id, "leader", leader_system,
