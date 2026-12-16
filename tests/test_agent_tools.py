@@ -217,6 +217,31 @@ class AgentWorkspaceToolTests(unittest.TestCase):
         listing = execute_workspace_tool("workspace.list_files", {}, self.root)
         self.assertIn("paint/workspace-canvas.bmp", listing["files"])
 
+    def test_agent_pencil_sketch_creates_and_verifies_workspace_deliverable(self):
+        spec = {
+            "filename": "portrait-source.bmp", "width": 320, "height": 240,
+            "background": "#FFFFFF",
+            "shapes": [{"type": "line", "x1": 20, "y1": 20, "x2": 280,
+                        "y2": 220, "color": "#202020", "thickness": 5}],
+        }
+        created = execute_workspace_tool("workspace.draw_illustration", spec, self.root)
+        args = {"path": created["path"], "filename": "portrait-pencil.bmp"}
+        result = execute_workspace_tool("workspace.pencil_sketch", args, self.root)
+        self.assertTrue(result["created"])
+        self.assertTrue(result["original_preserved"])
+        self.assertTrue(verify_workspace_tool(
+            "workspace.pencil_sketch", args, result, self.root
+        )[0])
+        self.assertTrue((self.root / "paint" / "portrait-pencil.bmp").is_file())
+
+    def test_pencil_sketch_rejects_unsafe_source_and_filename(self):
+        for args in (
+            {"path": "../outside.bmp", "filename": "sketch.bmp"},
+            {"path": "paint/source.bmp", "filename": "../sketch.bmp"},
+        ):
+            with self.assertRaises(ValueError):
+                validate_tool_input("workspace.pencil_sketch", args)
+
     def test_unknown_tools_and_unsafe_note_names_are_rejected(self):
         with self.assertRaises(ValueError):
             validate_tool_input("shell.execute", {"command": "whoami"})
