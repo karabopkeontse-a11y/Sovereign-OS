@@ -50,6 +50,16 @@ class FakeCollaborationRouter(FakeRouter):
         })()})(),
     ]
 
+    def invoke(self, messages, **kwargs):
+        class Reply:
+            content = (
+                "The specialist completed a substantive review of the mission. "
+                "This response records the key constraints, evidence gaps, risks, "
+                "recommended next actions and a practical verification approach."
+            )
+        index = kwargs.get("start_index", 0) or 0
+        return Reply(), self.candidates[index].info, index
+
 
 class FakeQwenOnlyRouter(FakeRouter):
     candidates = [type("Candidate", (), {
