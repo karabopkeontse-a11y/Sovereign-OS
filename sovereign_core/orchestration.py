@@ -821,6 +821,9 @@ def run_collaboration(
         )
         raise
 
+    deliverable = _save_collaboration_deliverable(
+        store, workspace_id, discussion_id, workspace_name, task, report
+    )
     record("leader", report, leader_id)
 
     for proposal in proposals:
