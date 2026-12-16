@@ -520,11 +520,71 @@ async function loadSpecialists(){
   if(saved?.mission)notice("An unfinished collaboration was restored. Select Run Specialists to reconnect to its saved run without creating a duplicate.");
  }catch(error){list.textContent="Specialist roster unavailable: "+error.message;run.disabled=true;}
 }
+async function requestOutcomeIntake(goal){
+ if(!routerData?.providers?.length)throw Error("No configured model is available for outcome discovery.");
+ const eligibleCloud=(routerData.providers||[]).filter(provider=>provider.runtime==="cloud");
+ const approvalKey=active+"|agent-planner|"+eligibleCloud.map(provider=>provider.provider+"|"+provider.model).sort().join(";");
+ if(eligibleCloud.length&&cloudSessionApproval!==approvalKey){
+  if(!await inAppConfirm({
+   title:"External AI outcome interview",
+   message:"Sovereign can ask the outcome questions using configured cloud models: "+eligibleCloud.map(provider=>provider.provider+" · "+provider.model).join(", ")+". Your mission and answers may be sent to these providers. Allow cloud processing for this workspace session?",
+   confirmLabel:"Allow cloud outcome interview"
+  }))throw Error("Cloud outcome interview was not approved. Choose a local model or explicitly allow cloud processing.");
+  cloudSessionApproval=approvalKey;
+ }
+ const allowCloudProcessing=eligibleCloud.length>0&&cloudSessionApproval===approvalKey;
+ return api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent/plan",{
+  method:"POST",
+  body:JSON.stringify({goal,allow_cloud_processing:allowCloudProcessing,intake_only:true}),
+  timeoutMs:90000
+ });
+}
+function showCollaborationOutcomeQuestions(goal,questions){
+ const host=el("collaboration-intake-questions");if(!host)return;
+ host.replaceChildren();host.classList.remove("hidden");
+ const heading=document.createElement("h3");heading.textContent="Let's define the outcome first";
+ const intro=document.createElement("p");intro.textContent="Hustle Pack BW needs these details before the Agent Council chooses a business direction. No mission has been queued yet.";
+ host.append(heading,intro);
+ const fields=[];
+ questions.forEach(question=>{
+  const label=document.createElement("label");label.className="agent-intake-question";
+  const title=document.createElement("span");title.textContent=question;
+  const input=document.createElement("textarea");input.rows=2;input.maxLength=800;input.placeholder="Your answer…";
+  label.append(title,input);host.append(label);fields.push(input);
+ });
+ const actions=document.createElement("div");actions.className="agent-intake-actions";
+ const submit=document.createElement("button");submit.type="button";submit.className="primary";submit.textContent="Continue with my answers ↗";
+ submit.onclick=()=>{
+  const answers=fields.map((field,index)=>({question:questions[index],answer:field.value.trim()}));
+  if(answers.some(item=>!item.answer)){notice("Please answer each essential outcome question before continuing.","error");return;}
+  const additions=answers.map(item=>"Sovereign asked: "+item.question+"\nMy answer: "+item.answer).join("\n\n");
+  el("group-mission").value=goal+"\n\nOutcome interview:\n"+additions;
+  host.classList.add("hidden");runSpecialistGroup();
+ };
+ actions.append(submit);host.append(actions);
+ host.scrollIntoView({behavior:"smooth",block:"nearest"});
+}
 async function runSpecialistGroup(){
  const mission=el("group-mission").value.trim();
  const selected=[...el("specialist-list").querySelectorAll("input:checked")].map(x=>x.value);
  const button=el("run-group-chat"),output=el("group-chat-output");
  if(!mission||selected.length<2)return;
+ const activeWorkspace=workspaces.find(workspace=>workspace.id===active);
+ if(activeWorkspace?.name==="Hustle Pack BW"&&!/outcome interview:/i.test(mission)){
+  setBusy(button,true,"Understanding the outcome…");
+  try{
+   const intake=await requestOutcomeIntake(mission);
+   if(intake.status==="needs_clarification"){
+    showCollaborationOutcomeQuestions(mission,intake.questions||[]);
+    return;
+   }
+   if(intake.status!=="ready")throw Error("Outcome discovery did not return a ready state.");
+   el("collaboration-intake-questions")?.classList.add("hidden");
+  }catch(error){
+   notice("Hustle Pack needs an outcome interview before the mission can start: "+error.message,"error");
+   return;
+  }finally{setBusy(button,false);}
+ }
  setBusy(button,true,"Queueing mission...");
  output.replaceChildren();
  const status=document.createElement("p");
