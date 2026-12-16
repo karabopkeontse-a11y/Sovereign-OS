@@ -2019,7 +2019,11 @@ def create_app(
                 "a new Markdown draft in that folder; it requires approval and never overwrites. Set tool_name "
                 "to null when no listed tool fits. Never invent a path, shell command, code, script, network "
                 "request, publishing action, payment, transfer, permanent deletion or physical control. Include "
-                "verification_criterion for every tool step. The server assigns permissions independently."
+                "verification_criterion for every tool step. When the user explicitly requests a visual asset, "
+                "brand illustration, poster, flyer or diagram, include a real workspace.draw_illustration step "
+                "with a meaningful composition and a new BMP filename; do not merely tell the user to open Paint "
+                "or claim a visual exists before the tool is approved, executed and verified. For text deliverables, "
+                "prefer the collaboration's verified Markdown and ODT outputs. The server assigns permissions independently."
             )
             planner_router = state.get_router()
             candidate_indices = None
