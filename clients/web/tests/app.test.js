@@ -264,5 +264,7 @@ test("browser plugin UI collects a URL and makes medium-risk approval explicit",
  assert.match(js,/Approved website URL/);
  assert.match(js,/Request approval & open/);
  assert.match(js,/payload\.url=url/);
+ assert.match(js,/request-approval/);
+ assert.match(js,/view\("approvals"\)/);
  assert.match(js,/\["low","medium"\]\.includes\(cap\.risk_level\)/);
 });
