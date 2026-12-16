@@ -65,6 +65,16 @@ class MailboxSecurityTests(unittest.TestCase):
         # A 302 to another host must be surfaced as an HTTP error, never followed.
         self.assertIsNone(handler.redirect_request(None, None, 302, "Found", {}, "https://attacker.example/collect"))
 
+    def test_provider_requests_use_the_no_redirect_handler(self):
+        with patch("sovereign_core.mailbox_security.build_opener") as build_opener:
+            response = build_opener.return_value.open.return_value.__enter__.return_value
+            response.read.return_value = b"{}"
+            self.assertEqual(
+                MailboxConnectionManager._request_json("https://provider.example/token"), {}
+            )
+            self.assertIsInstance(build_opener.call_args.args[0], _NoRedirect)
+            build_opener.return_value.open.assert_called_once()
+
     def test_only_native_os_vault_backends_are_accepted(self):
         insecure = FakeKeyring()
         class PlaintextBackend:
