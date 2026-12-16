@@ -51,6 +51,17 @@ class FakeCollaborationRouter(FakeRouter):
     ]
 
 
+class FakeMixedCollaborationRouter(FakeCollaborationRouter):
+    candidates = [
+        type("Candidate", (), {"info": type("Info", (), {
+            "provider": "Local", "model": "local-strategist", "runtime": "local"
+        })()})(),
+        type("Candidate", (), {"info": type("Info", (), {
+            "provider": "Cloud", "model": "cloud-researcher", "runtime": "cloud"
+        })()})(),
+    ]
+
+
 class FakeQwenOnlyRouter(FakeRouter):
     candidates = [type("Candidate", (), {
         "info": type("Info", (), {"provider": "Groq", "model": "qwen/qwen3.8-27b", "runtime": "local"})()
@@ -392,6 +403,31 @@ class SovereignAPITests(unittest.TestCase):
             headers=self.headers,
         ).json()["discussions"]
         self.assertEqual(len(discussions), 1)
+
+    def test_collaboration_rejects_cloud_specialists_without_explicit_consent(self):
+        client = TestClient(create_app(
+            Path(self.temp.name) / "cloud-consent.sqlite3",
+            router=FakeMixedCollaborationRouter(), token="test-secret",
+        ))
+        workspaces = client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
+        workspace = next(item for item in workspaces if item["name"] == "Nikolai Creative Studio")
+        response = client.post(
+            f"/api/v1/workspaces/{workspace['id']}/orchestrate",
+            headers={**self.headers, "Idempotency-Key": "cloud-consent-required"},
+            json={
+                "message": "Prepare a useful launch strategy with independent reviews.",
+                "specialist_ids": ["specialist-0", "specialist-1"],
+                "max_agents": 2,
+                "allow_cloud_processing": False,
+            },
+        )
+        self.assertEqual(response.status_code, 403)
+        history = client.get(
+            f"/api/v1/workspaces/{workspace['id']}/agent-collaboration-runs",
+            headers=self.headers,
+        )
+        self.assertEqual(history.status_code, 200)
+        self.assertEqual(history.json()["runs"], [])
 
     def test_edge_tts_voice_respects_selected_locale(self):
         from sovereign_core.api import edge_tts_voice_for_language
