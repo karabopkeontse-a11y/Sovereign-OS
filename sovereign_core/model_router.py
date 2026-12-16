@@ -209,11 +209,10 @@ class ModelRouter:
                 break
             assembled += addition
         if assembled != self._response_text(response):
-            try:
-                return AIMessage(
-                    content=assembled,
-                    response_metadata=getattr(latest, "response_metadata", {}) or {},
-                )
+            return AIMessage(
+                content=assembled,
+                response_metadata=getattr(latest, "response_metadata", {}) or {},
+            )
         return response
 
     def __init__(self, max_tokens: int = 4096, temperature: float = 0.7,
