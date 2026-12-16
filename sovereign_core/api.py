@@ -612,6 +612,40 @@ def open_workspace_paint_image(workspace_root: Path, relative_path: str) -> dict
     }
 
 
+def open_workspace_odt(workspace_root: Path, relative_path: str) -> dict:
+    root = Path(workspace_root).resolve()
+    if not isinstance(relative_path, str) or not relative_path or "\\" in relative_path:
+        raise ValueError("Use a valid relative workspace document path.")
+    relative = Path(relative_path)
+    if relative.is_absolute() or any(part in {"", ".", ".."} for part in relative.parts):
+        raise ValueError("Absolute paths and parent-directory traversal are not allowed.")
+    if relative.suffix.casefold() != ".odt":
+        raise ValueError("Only verified workspace ODT documents can be opened by this action.")
+    current = root
+    for part in relative.parts:
+        current = current / part
+        if current.is_symlink():
+            raise ValueError("Symbolic links cannot be opened from the workspace.")
+    target = (root / relative).resolve()
+    target.relative_to(root)
+    if not target.is_file():
+        raise FileNotFoundError("The selected workspace ODT does not exist.")
+    executable = find_libreoffice_executable()
+    if not executable:
+        raise FileNotFoundError("LibreOffice was not found on this Windows installation.")
+    process = subprocess.Popen(
+        [executable, "--writer", "--norestore", "--nodefault", str(target)],
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL, shell=False, close_fds=(os.name != "nt"),
+    )
+    return {
+        "path": target.relative_to(root).as_posix(),
+        "file_name": target.name,
+        "opened": True,
+        "process_id": process.pid,
+    }
+
+
 def find_libreoffice_executable():
     candidates = [shutil.which("soffice"), shutil.which("libreoffice")]
     if os.name == "nt":
@@ -1314,6 +1348,19 @@ def create_app(
             raise HTTPException(503, str(exc))
         except Exception as exc:
             raise HTTPException(500, "Paint could not open the workspace illustration: " + type(exc).__name__)
+
+    @app.post("/api/v1/workspaces/{workspace_id}/desktop/libreoffice/open",
+              dependencies=[Depends(authorize)])
+    def libreoffice_open_workspace_file(workspace_id: str, payload: WorkspaceFileOpenInput):
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+            return open_workspace_odt(
+                workspace_root(state.db_path, workspace.id), payload.path
+            )
+        except FileNotFoundError as exc:
+            raise HTTPException(404, str(exc))
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
 
     @app.post("/api/v1/workspaces/{workspace_id}/desktop/libreoffice/export",
               dependencies=[Depends(authorize)])
