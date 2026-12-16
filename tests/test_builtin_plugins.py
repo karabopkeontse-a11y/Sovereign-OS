@@ -413,7 +413,7 @@ class BuiltinEmailPluginTests(unittest.TestCase):
         for payload in (
             {"to": "not-an-email", "subject": "Hi", "body": "Body"},
             {"to": "person@example.com", "subject": "Hi", "body": "x" * 4001},
-            {"to": "person@example.com\\r\\nBcc:evil@example.com", "subject": "Hi", "body": "Body"},
+            {"to": "person@example.com" + chr(13) + chr(10) + "Bcc:evil@example.com", "subject": "Hi", "body": "Body"},
         ):
             with self.subTest(payload=payload), self.assertRaises(ValueError):
                 EmailComposeDraftAdapter().execute(context, payload)
