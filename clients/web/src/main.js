@@ -639,13 +639,22 @@ async function runSpecialistGroup(){
   sessionStorage.setItem("so-collab-active:"+active,JSON.stringify({runId,mission,key:pending.key}));
   status.textContent="Mission "+runId.slice(0,8)+" queued. Sovereign is saving each completed stage as it works...";
   const roster=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agents");
-  const identities=Object.fromEntries((roster.agents||[]).map(agent=>[agent.id,agent]));
+  let identities=Object.fromEntries((roster.agents||[]).map(agent=>[agent.id,agent]));
+  let identitiesRefreshed=false;
   let snapshot=null;
   for(let attempt=0;attempt<900;attempt++){
    snapshot=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent-collaboration-runs/"+encodeURIComponent(runId),{timeoutMs:15000});
    const run=snapshot.run;
    status.textContent="Mission "+runId.slice(0,8)+" · "+(run.current_stage||run.status).replaceAll("_"," ")+" · attempt "+(run.attempts||0);
    renderCheckpointFeed(snapshot.checkpoints||[],identities);
+   // The API queues the worker before specialist identities are created. Refresh
+   // once checkpoints appear so the persisted agent IDs resolve to real names/roles.
+   if(!identitiesRefreshed&&(snapshot.checkpoints||[]).length){
+    const updatedRoster=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agents");
+    identities=Object.fromEntries((updatedRoster.agents||[]).map(agent=>[agent.id,agent]));
+    identitiesRefreshed=true;
+    renderCheckpointFeed(snapshot.checkpoints||[],identities);
+   }
    if(run.discussion_id){
     try{
      const discussion=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent-discussions/"+encodeURIComponent(run.discussion_id)+"/messages",{timeoutMs:8000});
