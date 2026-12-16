@@ -124,6 +124,7 @@ class OrchestrationInput(BaseModel):
     specialist_ids: list[str] | None = Field(
         default=None, min_length=2, max_length=4
     )
+    allow_cloud_processing: bool = False
 
 class MissionScheduleInput(BaseModel):
     title: str = Field(min_length=1, max_length=240)
@@ -795,6 +796,22 @@ def open_latest_paint_image(workspace_root: Path, *, launch: bool = True) -> dic
 
 
 
+class CandidateScopedRouter:
+    """Restrict a durable mission to the model candidates explicitly permitted for it."""
+    def __init__(self, router, candidate_indices):
+        self._router = router
+        self.candidates = router.candidates
+        self.active_index = getattr(router, "active_index", 0)
+        self.candidate_indices = tuple(sorted(set(candidate_indices)))
+
+    def __getattr__(self, name):
+        return getattr(self._router, name)
+
+    def invoke(self, messages, **kwargs):
+        kwargs["candidate_indices"] = list(self.candidate_indices)
+        return self._router.invoke(messages, **kwargs)
+
+
 def _schedule_collaboration_run(background_tasks, state, workspace_id, run_id):
     with _collaboration_active_lock:
         if run_id in _collaboration_active_runs:
@@ -818,10 +835,36 @@ def _execute_collaboration_run(state, workspace_id: str, run_id: str) -> None:
             return
         try:
             workspace = state.workspaces.get_workspace(workspace_id)
+            router_instance = state.get_router()
+            if not bool(run.get("allow_cloud_processing", False)):
+                local_indices = [
+                    index for index, candidate in enumerate(router_instance.candidates)
+                    if getattr(candidate.info, "runtime", "") == "local"
+                ]
+                selected_ids = run.get("specialist_ids") or []
+                selected_indices = [
+                    int(item.removeprefix("specialist-"))
+                    for item in selected_ids
+                    if isinstance(item, str) and item.startswith("specialist-")
+                    and item.removeprefix("specialist-").isdigit()
+                ]
+                if (not local_indices
+                        or len(selected_indices) != len(selected_ids)
+                        or any(index not in local_indices for index in selected_indices)):
+                    tasks.update_agent_collaboration_run(
+                        workspace_id, run_id, status="retryable",
+                        last_error=(
+                            "This mission is restricted to local models, but its selected "
+                            "specialists are unavailable locally. Choose local specialists or "
+                            "explicitly approve cloud processing for a new mission."
+                        ),
+                    )
+                    return
+                router_instance = CandidateScopedRouter(router_instance, local_indices)
             from .orchestration import run_collaboration
             run_collaboration(
                 store=tasks,
-                router=state.get_router(),
+                router=router_instance,
                 workspace=workspace,
                 task=run["task"],
                 conversation_id=run.get("conversation_id"),
@@ -1508,6 +1551,8 @@ def create_app(
                         or run.get("conversation_id") != conversation_id
                         or run.get("specialist_ids", []) != (payload.specialist_ids or [])
                         or run.get("max_agents") != payload.max_agents
+                        or bool(run.get("allow_cloud_processing", False))
+                        != payload.allow_cloud_processing
                     ):
                         raise HTTPException(
                             409, "Idempotency key was already used for a different mission."
@@ -1517,6 +1562,39 @@ def create_app(
                     candidates = getattr(router_instance, "candidates", [])
                     if not candidates:
                         raise HTTPException(503, "No configured model candidates are available.")
+                    local_indices = [
+                        index for index, candidate in enumerate(candidates)
+                        if getattr(candidate.info, "runtime", "") == "local"
+                    ]
+                    selected_indices = []
+                    for specialist_id in payload.specialist_ids or []:
+                        if (not isinstance(specialist_id, str)
+                                or not specialist_id.startswith("specialist-")
+                                or not specialist_id.removeprefix("specialist-").isdigit()):
+                            raise HTTPException(400, "Invalid specialist identity.")
+                        selected_index = int(specialist_id.removeprefix("specialist-"))
+                        if selected_index >= len(candidates):
+                            raise HTTPException(400, "A selected specialist is not configured.")
+                        selected_indices.append(selected_index)
+                    if len(set(selected_indices)) != len(selected_indices):
+                        raise HTTPException(400, "Select each specialist only once.")
+                    if not payload.allow_cloud_processing:
+                        if not local_indices:
+                            raise HTTPException(
+                                403, "No local model is configured. Cloud processing requires your explicit approval."
+                            )
+                        if any(index not in local_indices for index in selected_indices):
+                            raise HTTPException(
+                                403, "One or more selected specialists use cloud models. Explicitly approve cloud processing or select local specialists."
+                            )
+                    selected_specialist_ids = payload.specialist_ids or [
+                        f"specialist-{index}"
+                        for index in (range(len(candidates)) if payload.allow_cloud_processing else local_indices)
+                    ][:payload.max_agents]
+                    if payload.max_agents < 2 or len(selected_specialist_ids) < 2:
+                        raise HTTPException(422, "At least two configured specialists are required.")
+                    if len(selected_specialist_ids) > payload.max_agents:
+                        raise HTTPException(422, "max_agents cannot be lower than the selected specialist count.")
                     identities = tasks.list_agent_identities(workspace.id)
                     leader = next((
                         item for item in identities
@@ -1542,9 +1620,10 @@ def create_app(
                         task=payload.message,
                         conversation_id=conversation_id,
                         memory_context=memory_context,
-                        specialist_ids=payload.specialist_ids,
-                        max_agents=payload.max_agents,
+                        specialist_ids=selected_specialist_ids,
+                        max_agents=min(payload.max_agents, len(selected_specialist_ids)),
                         request_key=request_key,
+                        allow_cloud_processing=payload.allow_cloud_processing,
                     )
             if run["status"] in {"queued", "retryable"}:
                 with _collaboration_active_lock:
