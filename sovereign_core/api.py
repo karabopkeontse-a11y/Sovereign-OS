@@ -1798,8 +1798,21 @@ def create_app(
                     raise ValueError("The planner returned invalid task metadata.")
                 title = title_value.strip()[:120]
                 description = description_value.strip()[:2000]
-                proposed = plan.get("steps")
-                if not title or not isinstance(proposed, list) or not 2 <= len(proposed) <= 8:
+                proposed = plan.get("steps", [])
+                questions = plan.get("clarifying_questions", [])
+                if not title or not isinstance(proposed, list):
+                    raise ValueError("The planner returned incomplete task metadata.")
+                if not isinstance(questions, list) or len(questions) > 2:
+                    raise ValueError("The planner returned invalid outcome questions.")
+                questions = [
+                    item.strip() for item in questions
+                    if isinstance(item, str) and item.strip() and len(item.strip()) <= 400
+                ]
+                if questions:
+                    if proposed:
+                        raise ValueError("The planner must not create speculative steps while clarification is required.")
+                    return title, description, [], questions
+                if not 2 <= len(proposed) <= 8:
                     raise ValueError("The planner returned an incomplete plan.")
                 actions = []
                 for item in proposed:
@@ -1851,7 +1864,7 @@ def create_app(
                             permission = "external_effect"
                         arguments = {}
                     actions.append((action, permission, tool_name, arguments, criterion))
-                return title, description, actions
+                return title, description, actions, []
 
             planner_candidates = getattr(planner_router, "candidates", None)
             if isinstance(planner_candidates, list) and planner_candidates:
@@ -1892,14 +1905,32 @@ def create_app(
                         503,
                         "No permitted model could produce a valid structured plan. Your goal was not saved or executed. Check Model health and retry; Sovereign preserved your request.",
                     )
-                title, description, actions = selected_plan
+                title, description, actions, questions = selected_plan
+                if questions:
+                    return {
+                        "status": "needs_clarification",
+                        "title": title,
+                        "description": description,
+                        "questions": questions,
+                        "execution_started": False,
+                        "note": "No task or tool steps were saved. Answer these outcome questions to continue planning.",
+                    }
             else:
                 try:
                     response, info, used_index = planner_router.invoke(
                         planning_messages, max_tokens=900,
                         candidate_indices=candidate_indices,
                     )
-                    title, description, actions = validate_planner_response(response)
+                    title, description, actions, questions = validate_planner_response(response)
+                    if questions:
+                        return {
+                            "status": "needs_clarification",
+                            "title": title,
+                            "description": description,
+                            "questions": questions,
+                            "execution_started": False,
+                            "note": "No task or tool steps were saved. Answer these outcome questions to continue planning.",
+                        }
                 except HTTPException:
                     raise
                 except Exception as exc:
