@@ -628,7 +628,7 @@ def find_libreoffice_executable():
 def create_libreoffice_test_document(workspace_root: Path):
     """Create one fixed, harmless ODT inside the dedicated agent workspace."""
     workspace_root = Path(workspace_root).resolve()
-    target_dir = workspace_root / "agent_workspace" / "libreoffice"
+    target_dir = workspace_root / "deliverables" / "libreoffice"
     target_dir.mkdir(parents=True, exist_ok=True)
     target_dir = target_dir.resolve()
     try:
@@ -1250,13 +1250,19 @@ def create_app(
     @app.get("/api/v1/health")
     def health():
         return {"status": "ok", "service": "SovereignOS API", "version": "1.0.0"}
-    @app.post("/api/v1/desktop/libreoffice/test", dependencies=[Depends(authorize)])
-    def libreoffice_test():
+    @app.post("/api/v1/workspaces/{workspace_id}/desktop/libreoffice/test",
+              dependencies=[Depends(authorize)])
+    def libreoffice_test(workspace_id: str):
         try:
-            result = create_libreoffice_test_document(state.db_path.parent)
-            return {"status": "opened", **result}
+            workspace = state.workspaces.get_workspace(workspace_id)
+            result = create_libreoffice_test_document(
+                workspace_root(state.db_path, workspace.id)
+            )
+            return {"status": "opened", "workspace_id": workspace.id, **result}
         except FileNotFoundError as exc:
             raise HTTPException(503, str(exc))
+        except ValueError as exc:
+            raise HTTPException(404, "Workspace not found: " + str(exc))
         except Exception as exc:
             raise HTTPException(500, "LibreOffice test failed: " + type(exc).__name__ + ": " + str(exc))
 
