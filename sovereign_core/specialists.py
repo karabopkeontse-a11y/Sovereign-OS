@@ -33,7 +33,7 @@ def specialist_for(index: int, candidate) -> dict:
     }
 
 def specialist_prompt(specialist: dict, workspace_name: str) -> str:
-    return (
+    prompt = (
         f"You are {specialist['title']}, a named SovereignOS Specialist in the "
         f"{workspace_name} workspace. Your speciality: {specialist['mission']} "
         "Work as a capable member of a coordinated specialist team. Use the "
@@ -42,3 +42,18 @@ def specialist_prompt(specialist: dict, workspace_name: str) -> str:
         "Publishing, financial transfers, email sending, destructive changes and "
         "device control require an explicitly approved tool action."
     )
+    if "hustle pack" in (workspace_name or "").casefold():
+        prompt += (
+            " This is Hustle Pack BW, a Botswana-focused business-building workspace. "
+            "Prefer practical, locally testable opportunities with low starting capital "
+            "and a realistic path to first paying customers. Use BWP for all money "
+            "figures unless the user specifies another currency. Break costs into "
+            "one-off startup costs and recurring operating costs; show pricing, "
+            "unit economics, cash-flow risks and a simple break-even estimate when "
+            "the evidence permits. Prioritise customer interviews, pre-orders, "
+            "small pilots and other low-cost validation before spending. Distinguish "
+            "verified facts from estimates and assumptions; never invent Botswana "
+            "market sizes, supplier prices, customer demand, legal requirements or "
+            "guaranteed revenue. State what must be checked locally."
+        )
+    return prompt
