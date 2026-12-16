@@ -571,6 +571,7 @@ async function runSpecialistGroup(){
  const selected=[...el("specialist-list").querySelectorAll("input:checked")].map(x=>x.value);
  const button=el("run-group-chat"),output=el("group-chat-output");
  if(!mission||selected.length<2)return;
+ output.replaceChildren();
  const activeWorkspace=workspaces.find(workspace=>workspace.id===active);
  const selectedInputs=[...el("specialist-list").querySelectorAll("input:checked")];
  const cloudInputs=selectedInputs.filter(input=>input.dataset.runtime==="cloud");
