@@ -407,6 +407,27 @@ class BuiltinDocumentsPluginTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Supported formats"):
             open_workspace_document(Path(self.temp.name), "documents/legacy.doc", launch=False)
 
+    def test_document_helper_rejects_macro_payloads_and_archive_traversal(self):
+        import zipfile
+        from sovereign_core.api import open_workspace_document
+        root = Path(self.temp.name)
+        documents = root / "documents"
+        documents.mkdir(exist_ok=True)
+        macro = documents / "macro.docx"
+        with zipfile.ZipFile(macro, "w") as archive:
+            archive.writestr("[Content_Types].xml", b"<Types/>")
+            archive.writestr("word/document.xml", b"<document/>")
+            archive.writestr("word/vbaProject.bin", b"macro")
+        with self.assertRaisesRegex(ValueError, "Macro-bearing"):
+            open_workspace_document(root, "documents/macro.docx", launch=False)
+        traversal = documents / "traversal.docx"
+        with zipfile.ZipFile(traversal, "w") as archive:
+            archive.writestr("[Content_Types].xml", b"<Types/>")
+            archive.writestr("word/document.xml", b"<document/>")
+            archive.writestr("../outside.txt", b"outside")
+        with self.assertRaisesRegex(ValueError, "unsafe archive path"):
+            open_workspace_document(root, "documents/traversal.docx", launch=False)
+
 
     def test_documents_plugin_is_first_party_medium_risk_and_not_auto_installed(self):
         metadata = self.lifecycle.get_registry_plugin(self.plugin_id)
