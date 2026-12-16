@@ -107,6 +107,7 @@
  <article class="security-domain-card"><small>02 / AUTHORIZATION</small><strong>Workspace least privilege</strong><p>Explicit capability grants, deny-by-default installation and permission checks again at dispatch.</p><span>SCOPED · REVOCABLE</span></article>
  <article class="security-domain-card"><small>03 / EXECUTION INTEGRITY</small><strong>Trusted adapter boundary</strong><p>Plugin metadata cannot execute code. Only registered adapters run; elevated actions use durable approval.</p><span>ALLOWLIST · HUMAN CONTROL</span></article>
  <article class="security-domain-card"><small>04 / DATA &amp; TELEMETRY</small><strong>Untrusted input isolation</strong><p>External messages remain untrusted evidence. Security events retain metadata, not credentials or message bodies.</p><span>REDACTED · WORKSPACE-LOCAL</span></article>
+ <article class="security-domain-card"><small>05 / NETWORK &amp; EGRESS</small><strong>Controlled external boundary</strong><p>Mailbox calls use fixed provider HTTPS APIs. Public-page reading validates DNS and redirects, blocks private/reserved IPs, and sends no browser cookies.</p><span>HTTPS · SSRF DEFENCE · NO SESSION COOKIES</span></article>
 </div>
 <div class="security-trust-path"><span>TRUST BOUNDARY</span><b>USER CONSENT</b><i>→</i><b>WORKSPACE GRANT</b><i>→</i><b>RUNTIME POLICY</b><i>→</i><b>TRUSTED ADAPTER</b><i>→</i><b>EXTERNAL SERVICE</b></div>
 <article class="panel mailbox-security-panel">
