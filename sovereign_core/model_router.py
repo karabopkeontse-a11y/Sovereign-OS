@@ -699,7 +699,15 @@ class ModelRouter:
                     stream_method = getattr(model, "stream", None)
                     if not callable(stream_method):
                         raise TypeError(f"{candidate.info.label} does not support streaming.")
+                    finish_reason = ""
                     for chunk in stream_method(request_messages):
+                        metadata = getattr(chunk, "response_metadata", {}) or {}
+                        additional = getattr(chunk, "additional_kwargs", {}) or {}
+                        finish_reason = (
+                            metadata.get("finish_reason") or metadata.get("stop_reason")
+                            or metadata.get("termination_reason")
+                            or additional.get("finish_reason") or finish_reason
+                        )
                         candidate_emitted = True
                         if isinstance(chunk, str):
                             assembled_text += chunk
@@ -715,6 +723,38 @@ class ModelRouter:
                         elif isinstance(getattr(chunk, "text", None), str):
                             assembled_text += chunk.text
                         yield chunk, candidate.info, index
+                    continuation_count = 0
+                    while (
+                        self._response_was_token_limited(
+                            type("StreamFinish", (), {
+                                "response_metadata": {"finish_reason": finish_reason},
+                                "content": assembled_text,
+                            })()
+                        )
+                        and continuation_count < 3
+                        and self._clock() < deadline
+                    ):
+                        from langchain_core.messages import AIMessage, HumanMessage
+                        continuation_messages = list(request_messages) + [
+                            AIMessage(content=assembled_text),
+                            HumanMessage(content=(
+                                "Your previous response was stopped by the output-token limit. "
+                                "Continue from the exact point where it ended. Do not repeat, "
+                                "summarize, or restart. Complete all remaining requested content."
+                            )),
+                        ]
+                        continuation = model.invoke(continuation_messages)
+                        addition = self._response_text(continuation)
+                        if not addition.strip():
+                            break
+                        assembled_text += addition
+                        finish_reason = (
+                            (getattr(continuation, "response_metadata", {}) or {}).get("finish_reason")
+                            or (getattr(continuation, "response_metadata", {}) or {}).get("stop_reason")
+                            or ""
+                        )
+                        continuation_count += 1
+                        yield addition, candidate.info, index
                     if len(assembled_text) == candidate_start_length:
                         failures.append(
                             f"{candidate.info.label}: completed without returning response text"
