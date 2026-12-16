@@ -880,8 +880,12 @@ function renderPluginCapabilities(container,plugin,installed,allowRun=true){
      pathInput=pluginElement("input","plugin-path-input");
      pathInput.type="url";pathInput.placeholder="https://example.com";pathInput.setAttribute("aria-label","Approved website URL");
      row.append(pathInput);
+    }else if(cap.capability_id==="paint.open_workspace_image"){
+     pathInput=pluginElement("input","plugin-path-input");
+     pathInput.type="text";pathInput.placeholder="paint/image-name.bmp";pathInput.setAttribute("aria-label","Workspace Paint image path");
+     row.append(pathInput);
     }
-    const actionLabel=cap.risk_level==="medium"?"Request approval & open":"Run";
+    const actionLabel=cap.risk_level==="medium"?"Request approval & run":"Run";
     row.append(pluginAction(actionLabel,button=>queuePluginCapability(plugin,cap,pathInput,button),{className:"primary plugin-run-action"}));
     if(cap.risk_level==="low"){
      const scheduleFields=pluginElement("div","plugin-schedule-fields");
@@ -911,6 +915,10 @@ async function queuePluginCapability(plugin,cap,pathInput,button){
   const url=pathInput?.value.trim();
   if(!url){notice("Enter the website URL you want Sovereign to open.","warning");pathInput?.focus();return;}
   payload.url=url;
+ }else if(cap.capability_id==="paint.open_workspace_image"){
+  const path=pathInput?.value.trim();
+  if(!path){notice("Enter an image path from this workspace's paint folder.","warning");pathInput?.focus();return;}
+  payload.path=path;
  }
  setBusy(button,true,"Queueing…");
  try{
@@ -922,7 +930,7 @@ async function queuePluginCapability(plugin,cap,pathInput,button){
   if(elevated){
    await loadPlugins();
    view("approvals");
-   notice("Approval request created. Sovereign has not opened the browser; review the exact URL in the Approval Centre.");
+   notice("Approval request created. No local application action has run yet; review the details in the Approval Centre.");
    return;
   }
   let mission=result.mission;
