@@ -957,11 +957,7 @@ function renderPluginCapabilities(container,plugin,installed,allowRun=true){
    const runnable=installed.status==="enabled"&&granted&&cap.enabled!==false&&cap.runtime_available&&["low","medium"].includes(cap.risk_level);
    if(runnable&&allowRun){
     let pathInput=null;
-    if(cap.capability_id==="email.compose_draft"){
-  const to=pathInput?.emailTo?.value.trim(),subject=pathInput?.emailSubject?.value.trim(),body=pathInput?.emailBody?.value;
-  if(!to||!subject||!body?.trim()){notice("Enter the recipient, subject and draft message first.","warning");return;}
-  payload.to=to;payload.subject=subject;payload.body=body;
- }else if(cap.capability_id==="workspace.read_file"){
+    if(cap.capability_id==="workspace.read_file"){
      pathInput=pluginElement("input","plugin-path-input");
      pathInput.type="text";pathInput.placeholder="Workspace-relative file path";pathInput.setAttribute("aria-label","Workspace-relative file path");
      row.append(pathInput);
@@ -1010,7 +1006,11 @@ function renderPluginCapabilities(container,plugin,installed,allowRun=true){
 }
 async function queuePluginCapability(plugin,cap,pathInput,button){
  const payload={};
- if(cap.capability_id==="workspace.read_file"){
+ if(cap.capability_id==="email.compose_draft"){
+  const to=pathInput?.emailTo?.value.trim(),subject=pathInput?.emailSubject?.value.trim(),body=pathInput?.emailBody?.value;
+  if(!to||!subject||!body?.trim()){notice("Enter the recipient, subject and draft message first.","warning");return;}
+  payload.to=to;payload.subject=subject;payload.body=body;
+ }else if(cap.capability_id==="workspace.read_file"){
   const path=pathInput?.value.trim();
   if(!path){notice("Enter a workspace-relative file path first.","warning");pathInput?.focus();return;}
   payload.path=path;
