@@ -869,15 +869,20 @@ function renderPluginCapabilities(container,plugin,installed,allowRun=true){
     ()=>api("/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins/"+encodeURIComponent(plugin.plugin_id)+"/permissions/"+encodeURIComponent(cap.capability_id),{method:"PUT",body:JSON.stringify({granted:!granted,note:"Changed by workspace owner in SovereignOS Plugins."})}),
     cap.capability_id+(granted?" permission revoked.":" permission granted.")
    ),{className:granted?"plugin-permission granted":"plugin-permission",disabled:!granted&&cap.enabled===false}));
-   const runnable=installed.status==="enabled"&&granted&&cap.enabled!==false&&cap.runtime_available&&cap.risk_level==="low";
+   const runnable=installed.status==="enabled"&&granted&&cap.enabled!==false&&cap.runtime_available&&["low","medium"].includes(cap.risk_level);
    if(runnable&&allowRun){
     let pathInput=null;
     if(cap.capability_id==="workspace.read_file"){
      pathInput=pluginElement("input","plugin-path-input");
      pathInput.type="text";pathInput.placeholder="Workspace-relative file path";pathInput.setAttribute("aria-label","Workspace-relative file path");
      row.append(pathInput);
+    }else if(cap.capability_id==="browser.open_url"){
+     pathInput=pluginElement("input","plugin-path-input");
+     pathInput.type="url";pathInput.placeholder="https://example.com";pathInput.setAttribute("aria-label","Approved website URL");
+     row.append(pathInput);
     }
-    row.append(pluginAction("Run",button=>queuePluginCapability(plugin,cap,pathInput,button),{className:"primary plugin-run-action"}));
+    const actionLabel=cap.risk_level==="medium"?"Request approval & open":"Run";
+    row.append(pluginAction(actionLabel,button=>queuePluginCapability(plugin,cap,pathInput,button),{className:"primary plugin-run-action"}));
     const scheduleFields=pluginElement("div","plugin-schedule-fields");
     const whenInput=pluginElement("input","plugin-schedule-input");
     whenInput.type="datetime-local";whenInput.setAttribute("aria-label","Schedule date and time");
@@ -900,6 +905,10 @@ async function queuePluginCapability(plugin,cap,pathInput,button){
   const path=pathInput?.value.trim();
   if(!path){notice("Enter a workspace-relative file path first.","warning");pathInput?.focus();return;}
   payload.path=path;
+ }else if(cap.capability_id==="browser.open_url"){
+  const url=pathInput?.value.trim();
+  if(!url){notice("Enter the website URL you want Sovereign to open.","warning");pathInput?.focus();return;}
+  payload.url=url;
  }
  setBusy(button,true,"Queueing…");
  try{
