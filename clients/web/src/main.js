@@ -125,6 +125,11 @@ function renderScheduledMissionCards(items){
    " · "+String(item.run_at_utc||"time unavailable")+
    " · "+String(item.timezone_name||"timezone unavailable");
   card.append(heading,copy);
+  if(item.id){
+   const inspect=document.createElement("button");inspect.type="button";inspect.className="secondary";
+   inspect.textContent="Inspect schedule";inspect.dataset.scheduleInspectId=String(item.id);
+   card.append(inspect);
+  }
   if(item.status==="scheduled"){
    const button=document.createElement("button");button.type="button";button.className="secondary";
    button.textContent="Cancel schedule";button.dataset.scheduleId=String(item.id||"");
@@ -132,6 +137,37 @@ function renderScheduledMissionCards(items){
   }
   host.append(card);
  });
+}
+async function inspectScheduledMissionTimeline(scheduleId,button){
+ const panel=el("briefing-schedule-timeline");if(!panel||!active||!scheduleId)return;
+ panel.classList.remove("hidden");panel.replaceChildren();
+ const heading=document.createElement("h3");heading.textContent="Scheduled mission history";
+ const loading=document.createElement("p");loading.className="muted";loading.textContent="Loading saved schedule events…";
+ panel.append(heading,loading);setBusy(button,true,"Loading…");
+ try{
+  const data=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/mission-schedules/"+encodeURIComponent(scheduleId));
+  const schedule=data.schedule||{},events=Array.isArray(data.events)?data.events:[];
+  panel.replaceChildren();
+  const title=document.createElement("h3");title.textContent=schedule.title||"Scheduled mission";
+  const summary=document.createElement("p");summary.textContent=
+   "Status: "+String(schedule.status||"unknown").replaceAll("_"," ")+
+   " · Run at: "+String(schedule.run_at_utc||"time unavailable")+
+   " · Timezone: "+String(schedule.timezone_name||"timezone unavailable");
+  panel.append(title,summary);
+  if(!events.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="No schedule events have been recorded.";panel.append(empty);}
+  else{
+   const list=document.createElement("ol");list.className="mission-timeline";
+   events.slice(-100).reverse().forEach(event=>{
+    const item=document.createElement("li");
+    const name=document.createElement("strong");name.textContent=String(event.event_type||"event").replaceAll("_"," ");
+    const meta=document.createElement("p");meta.textContent=String(event.created_at||"time unavailable");
+    item.append(name,meta);list.append(item);
+   });
+   panel.append(list);
+  }
+ }catch(error){
+  panel.replaceChildren();const message=document.createElement("p");message.textContent="Schedule history unavailable: "+error.message;panel.append(message);
+ }finally{setBusy(button,false);}
 }
 async function cancelMissionSchedule(scheduleId,button){
  if(!active||!scheduleId)return;
@@ -145,6 +181,8 @@ async function cancelMissionSchedule(scheduleId,button){
  finally{setBusy(button,false);}
 }
 el("briefing-schedules")?.addEventListener("click",event=>{
+ const inspect=event.target.closest("button[data-schedule-inspect-id]");
+ if(inspect){inspectScheduledMissionTimeline(inspect.dataset.scheduleInspectId,inspect);return;}
  const button=event.target.closest("button[data-schedule-id]");if(!button)return;
  cancelMissionSchedule(button.dataset.scheduleId,button);
 });
@@ -198,7 +236,7 @@ el("briefing-missions")?.addEventListener("click",event=>{
  inspectMissionTimeline(button.dataset.missionId,button);
 });
 async function loadWorkspaceBriefing(){
- const targets=["briefing-summary","briefing-attention","briefing-approvals","briefing-missions","briefing-activity","briefing-schedules"];
+ const targets=["briefing-summary","briefing-attention","briefing-approvals","briefing-missions","briefing-activity","briefing-schedules","briefing-schedule-timeline"];
  if(!active){targets.forEach(id=>{const host=el(id);if(host)host.textContent="Select a workspace to load its briefing.";});return;}
  const button=el("refresh-briefing");setBusy(button,true,"Refreshing…");
  try{
