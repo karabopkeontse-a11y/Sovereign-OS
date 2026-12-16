@@ -118,6 +118,15 @@ MORN-001 intentionally reports persisted records only. It does not infer opportu
 
 FILE-001 searches filenames only; it does not index or inspect document contents. Results are limited to 50, filesystem traversal is bounded, and resolved paths outside the workspace are excluded. It is not counted toward the verified capability total until end-to-end acceptance passes.
 
+## Local tools and security
+
+| Stable ID | Capability | User outcome | Permissions | Connectivity | Dependencies | Verification / tests | Status |
+|---|---|---|---|---|---|---|---|
+| TOOL-001 | Safe local application discovery | Inventory known and unknown local applications at startup and on demand, with candidate capabilities and explicit unverified trust state | Authenticated local API; read-only discovery; no auto-launch, package installation, code loading or permission grants | Offline-capable | Platform-specific bounded discovery; trusted plugin runtime | Unit tests cover classification and inventory-only guarantees; API tests cover authentication and safe rescanning; Windows acceptance pending | TESTING |
+| SEC-001 | Sovereign Security Centre inventory | Inspect detected local tools, trust state and capability candidates from a dedicated security destination | Authenticated local API; read-only UI | Offline-capable | TOOL-001; plugin lifecycle and audit | Frontend tests cover inventory and unknown-disabled display; consolidated security acceptance pending | TESTING |
+
+TOOL-001 is a discovery inventory, not proof of application identity or safety. Unknown tools receive no capabilities. Detection alone never installs, launches, imports, configures or authorizes an application. Provider-specific account integrations and interactive desktop automation remain separate capabilities requiring their own trusted adapters and approval policies.
+
 ## Backlog policy
 
 - Add a stable ID before implementation; never recycle IDs.
