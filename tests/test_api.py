@@ -542,6 +542,16 @@ class SovereignAPITests(unittest.TestCase):
         )
         self.assertEqual(denied_detail.status_code, 404)
 
+    def test_legacy_libreoffice_endpoint_cannot_bypass_document_approval(self):
+        workspace = self.client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"][0]
+        response = self.client.post(
+            f"/api/v1/workspaces/{workspace['id']}/desktop/libreoffice/open",
+            headers=self.headers,
+            json={"path": "documents/report.odt"},
+        )
+        self.assertEqual(response.status_code, 410)
+        self.assertIn("Approval Centre", response.json()["detail"])
+
     def test_local_desktop_apps_open_only_selected_workspace_artifacts(self):
         from sovereign_core.agent_tools import execute_workspace_tool, workspace_root
 

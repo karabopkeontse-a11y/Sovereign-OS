@@ -1224,22 +1224,13 @@ def create_app(
     @app.post("/api/v1/workspaces/{workspace_id}/desktop/libreoffice/open",
               dependencies=[Depends(authorize)])
     def libreoffice_open_workspace_document(workspace_id: str, payload: dict):
-        try:
-            workspace = state.workspaces.get_workspace(workspace_id)
-            if not isinstance(payload, dict) or set(payload) != {"path"}:
-                raise HTTPException(422, "A workspace-relative document path is required.")
-            result = open_workspace_document(
-                workspace_root(state.db_path, workspace.id), payload["path"]
-            )
-            return result
-        except HTTPException:
-            raise
-        except FileNotFoundError as exc:
-            raise HTTPException(404, str(exc))
-        except ValueError as exc:
-            raise HTTPException(400, str(exc))
-        except Exception as exc:
-            raise HTTPException(503, "LibreOffice could not open the workspace document: " + type(exc).__name__)
+        # Migration response for older clients. Desktop execution must go
+        # through the installed, permissioned plugin and durable approval flow.
+        raise HTTPException(
+            410,
+            "Direct document launching is disabled. Install Sovereign Documents, "
+            "grant documents.open_workspace_odt, then request approval in the Approval Centre.",
+        )
 
     @app.post("/api/v1/workspaces/{workspace_id}/desktop/paint/test", dependencies=[Depends(authorize)])
     def paint_test(workspace_id: str):

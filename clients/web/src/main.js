@@ -328,13 +328,14 @@ el("download-workspace-file")?.addEventListener("click",()=>{
 });
 el("open-workspace-file-libreoffice")?.addEventListener("click",async()=>{
  if(!selectedWorkspaceFile||!selectedWorkspaceFile.path.endsWith(".odt"))return;
- const button=el("open-workspace-file-libreoffice");setBusy(button,true,"Opening…");
+ const button=el("open-workspace-file-libreoffice");setBusy(button,true,"Requesting approval…");
  try{
-  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/desktop/libreoffice/open",{
-   method:"POST",body:JSON.stringify({path:selectedWorkspaceFile.path})
+  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins/sovereign.documents/request-approval",{
+   method:"POST",body:JSON.stringify({capability_id:"documents.open_workspace_odt",payload:{path:selectedWorkspaceFile.path}})
   });
-  notice("Opened "+result.file_name+" in LibreOffice. The original remains in this workspace.");
- }catch(error){notice("LibreOffice could not open the selected document: "+error.message,"error");}
+  notice(result.note||"Document opening request submitted for your approval.");
+  view("approvals");await approvals();
+ }catch(error){notice("Document approval request failed: "+error.message+". Install and enable Sovereign Documents and grant its document-opening permission in Plugins first.","error");}
  finally{setBusy(button,false);}
 });
 el("open-workspace-file-paint")?.addEventListener("click",async()=>{
@@ -965,10 +966,14 @@ function renderPluginCapabilities(container,plugin,installed,allowRun=true){
      row.append(pathInput);
     }else if(cap.capability_id==="paint.open_workspace_image"){
      pathInput=pluginElement("input","plugin-path-input");
-     pathInput.type="text";pathInput.placeholder="paint/image-name.bmp";pathInput.setAttribute("aria-label","Workspace Paint image path");
+     pathInput.type="text";pathInput.placeholder="paint/image-name.png";pathInput.setAttribute("aria-label","Workspace Paint image path");
+     row.append(pathInput);
+    }else if(cap.capability_id==="documents.open_workspace_odt"){
+     pathInput=pluginElement("input","plugin-path-input");
+     pathInput.type="text";pathInput.placeholder="documents/report.odt";pathInput.setAttribute("aria-label","Workspace ODT document path");
      row.append(pathInput);
     }
-    const actionLabel=cap.risk_level==="medium"?(cap.capability_id==="browser.open_url"?"Request approval & open":cap.capability_id==="paint.open_workspace_image"?"Request approval & edit copy":"Request approval & run"):"Run";
+    const actionLabel=cap.risk_level==="medium"?(cap.capability_id==="browser.open_url"?"Request approval & open":cap.capability_id==="paint.open_workspace_image"?"Request approval & edit copy":cap.capability_id==="documents.open_workspace_odt"?"Request approval & open document":"Request approval & run"):"Run";
     row.append(pluginAction(actionLabel,button=>queuePluginCapability(plugin,cap,pathInput,button),{className:"primary plugin-run-action"}));
     if(cap.risk_level==="low"){
      const scheduleFields=pluginElement("div","plugin-schedule-fields");
@@ -998,9 +1003,9 @@ async function queuePluginCapability(plugin,cap,pathInput,button){
   const url=pathInput?.value.trim();
   if(!url){notice("Enter the website URL you want Sovereign to open.","warning");pathInput?.focus();return;}
   payload.url=url;
- }else if(cap.capability_id==="paint.open_workspace_image"){
+ }else if(cap.capability_id==="paint.open_workspace_image"||cap.capability_id==="documents.open_workspace_odt"){
   const path=pathInput?.value.trim();
-  if(!path){notice("Enter an image path from this workspace's paint folder.","warning");pathInput?.focus();return;}
+  if(!path){notice(cap.capability_id==="documents.open_workspace_odt"?"Enter a workspace-relative ODT document path first.":"Enter an image path from this workspace's paint folder first.","warning");pathInput?.focus();return;}
   payload.path=path;
  }
  setBusy(button,true,"Queueing…");
