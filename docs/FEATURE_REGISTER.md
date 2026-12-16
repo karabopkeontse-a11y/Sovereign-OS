@@ -128,6 +128,10 @@ FILE-001 searches filenames only; it does not index or inspect document contents
 
 TOOL-001 is a discovery inventory, not proof of application identity or safety. Unknown tools receive no capabilities. Detection alone never installs, launches, imports, configures or authorizes an application. Provider-specific account integrations and interactive desktop automation remain separate capabilities requiring their own trusted adapters and approval policies.
 
+
+| TOOL-003 | Approval-gated Paint workspace image opening | Open a verified workspace BMP in Microsoft Paint for manual editing | Workspace-local install, capability grant, and durable human approval per launch; image must be a valid BMP inside `paint/`; original is preserved | Windows desktop only; Paint must be installed | First-party adapter reusing existing path confinement and BMP integrity validation | Adapter tests cover approval gate, exact path payload, helper reuse and original-preservation metadata; Windows local acceptance pending | TESTING |
+| TOOL-004 | Non-destructive workspace pencil sketch generation | Turn a supported workspace BMP into a monochrome pencil-style edge sketch saved as a separate editable BMP | Workspace-confined source and output; approved agent tool; no overwrite; original preserved | Offline-capable; Windows Paint optional for manual follow-up | Dependency-free bounded 24-bit BMP decoder and sketch renderer; registered workspace agent tool | Tests cover BMP bounds/format, path confinement, no-overwrite behavior, output hash/readback verification and source preservation; Windows acceptance pending | TESTING |
+
 ## Backlog policy
 
 - Add a stable ID before implementation; never recycle IDs.
