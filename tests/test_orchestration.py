@@ -300,6 +300,11 @@ class DurableOrchestrationRecoveryTests(unittest.TestCase):
                 for item in messages if item["speaker_type"] == "leader"
             ))
             self.assertEqual(sum(m["speaker_type"] == "user" for m in messages), 1)
+            self.assertEqual(sum(m["speaker_type"] == "agent" for m in messages), 6)
+            self.assertEqual(sum(m["speaker_type"] == "leader" for m in messages), 2)
+            self.assertEqual(len({
+                m["agent_id"] for m in messages if m["speaker_type"] == "agent"
+            }), 2)
             self.assertEqual(router.calls, 8)
 
 
