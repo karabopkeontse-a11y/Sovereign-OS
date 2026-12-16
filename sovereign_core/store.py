@@ -377,7 +377,7 @@ class TaskStore:
 
 
     def _migrate_agent_collaboration_recovery(self, db) -> None:
-        """Persist collaboration runs and per-agent stage checkpoints (schema v4)."""
+        """Persist collaboration runs, checkpoints and execution privacy (schema v6)."""
         db.executescript("""
             CREATE TABLE IF NOT EXISTS agent_collaboration_runs (
                 id TEXT PRIMARY KEY,
@@ -388,6 +388,7 @@ class TaskStore:
                 memory_context TEXT NOT NULL DEFAULT '',
                 specialist_ids_json TEXT NOT NULL DEFAULT '[]',
                 max_agents INTEGER NOT NULL DEFAULT 4 CHECK(max_agents BETWEEN 1 AND 4),
+                allow_cloud_processing INTEGER NOT NULL DEFAULT 0 CHECK(allow_cloud_processing IN (0,1)),
                 status TEXT NOT NULL DEFAULT 'queued'
                     CHECK(status IN ('queued','running','retryable','completed','failed','cancelled')),
                 current_stage TEXT NOT NULL DEFAULT 'queued',
@@ -471,6 +472,26 @@ class TaskStore:
                 VALUES (5, 'idempotent_agent_collaboration_requests', ?)
             """, (_now(),))
 
+        version = db.execute(
+            "SELECT COALESCE(MAX(version), 0) FROM schema_migrations"
+        ).fetchone()[0]
+        if version < 6:
+            columns = {
+                row[1] for row in db.execute(
+                    "PRAGMA table_info(agent_collaboration_runs)"
+                ).fetchall()
+            }
+            if "allow_cloud_processing" not in columns:
+                db.execute(
+                    "ALTER TABLE agent_collaboration_runs "
+                    "ADD COLUMN allow_cloud_processing INTEGER NOT NULL DEFAULT 0 "
+                    "CHECK(allow_cloud_processing IN (0,1))"
+                )
+            db.execute("""
+                INSERT INTO schema_migrations(version, name, applied_at)
+                VALUES (6, 'durable_collaboration_cloud_consent', ?)
+            """, (_now(),))
+
     def create_agent_collaboration_run(
         self, workspace_id: str, discussion_id: str, task: str,
         conversation_id: str | None = None, memory_context: str = "",
@@ -550,7 +571,7 @@ class TaskStore:
         self, workspace_id: str, leader_agent_id: str, task: str,
         conversation_id: str | None = None, memory_context: str = "",
         specialist_ids: list[str] | None = None, max_agents: int = 4,
-        request_key: str = ""
+        request_key: str = "", allow_cloud_processing: bool = False,
     ) -> dict:
         """Atomically create one discussion and its idempotent collaboration run."""
         import json
@@ -574,7 +595,8 @@ class TaskStore:
                 if (existing["task"] != task
                     or existing["conversation_id"] != conversation_id
                     or existing["specialist_ids_json"] != selected_json
-                    or existing["max_agents"] != int(max_agents)):
+                    or existing["max_agents"] != int(max_agents)
+                    or bool(existing["allow_cloud_processing"]) != bool(allow_cloud_processing)):
                     raise ValueError(
                         "Idempotency key was already used for a different mission"
                     )
@@ -599,14 +621,14 @@ class TaskStore:
             db.execute("""
                 INSERT INTO agent_collaboration_runs (
                     id, workspace_id, discussion_id, task, conversation_id,
-                    memory_context, specialist_ids_json, max_agents, status,
-                    current_stage, attempts, last_error, created_at, updated_at,
-                    request_key
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'queued', 'queued', 0, '', ?, ?, ?)
+                    memory_context, specialist_ids_json, max_agents,
+                    allow_cloud_processing, status, current_stage, attempts,
+                    last_error, created_at, updated_at, request_key
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 'queued', 0, '', ?, ?, ?)
             """, (
                 run_id, workspace_id, discussion_id, task, conversation_id,
                 memory_context or "", selected_json, int(max_agents),
-                now, now, request_key,
+                int(bool(allow_cloud_processing)), now, now, request_key,
             ))
             row = db.execute("""
                 SELECT * FROM agent_collaboration_runs
@@ -641,6 +663,7 @@ class TaskStore:
             return None
         result = dict(row)
         result["specialist_ids"] = json.loads(result.pop("specialist_ids_json"))
+        result["allow_cloud_processing"] = bool(result.get("allow_cloud_processing", 0))
         return result
 
     def get_agent_collaboration_run(
@@ -673,6 +696,7 @@ class TaskStore:
         for row in rows:
             item = dict(row)
             item["specialist_ids"] = json.loads(item.pop("specialist_ids_json"))
+            item["allow_cloud_processing"] = bool(item.get("allow_cloud_processing", 0))
             results.append(item)
         return results
 
