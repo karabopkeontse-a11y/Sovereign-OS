@@ -193,6 +193,26 @@ class ModelRouterTests(unittest.TestCase):
         self.assertEqual(len(client.received_messages), 1)
         self.assertIn("First streamed section.", client.received_messages[0][-2].content)
 
+    def test_invoke_marks_answer_incomplete_when_continuation_budget_is_exhausted(self):
+        from types import SimpleNamespace
+
+        limited = lambda text: SimpleNamespace(
+            content=text, response_metadata={"finish_reason": "length"}
+        )
+        client = SequenceInvokeClient([limited("First segment."), limited("Second segment.")])
+        router = ModelRouter(
+            environ={"SOVEREIGN_MAX_RESPONSE_CONTINUATIONS": "1"}
+        )
+        router.candidates = [
+            ModelCandidate(ModelInfo("Provider A", "model-a", "cloud"), client)
+        ]
+
+        result, _, _ = router.invoke([], tools=[])
+
+        self.assertIn("First segment.Second segment.", result.content)
+        self.assertIn("[Response incomplete:", result.content)
+        self.assertTrue(result.response_metadata["sovereign_incomplete"])
+
     def test_invoke_retries_transient_failure_with_injected_backoff(self):
         clock = FakeClock()
         waits = []
