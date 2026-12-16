@@ -168,6 +168,24 @@ class ModelRouterTests(unittest.TestCase):
         self.assertEqual(result.content, "Fallback completed.")
         self.assertIn("Primary partial.", str(fallback.received_messages[0]))
 
+    def test_stream_fails_over_after_output_limit_with_partial_context(self):
+        from types import SimpleNamespace
+        primary = SequencedFinishClient([
+            [SimpleNamespace(content="Primary partial.", response_metadata={"finish_reason": "length"})],
+        ])
+        fallback = SequencedFinishClient([
+            [SimpleNamespace(content="Fallback completed.", response_metadata={"finish_reason": "stop"})],
+        ])
+        router = ModelRouter(environ={"SOVEREIGN_MODEL_MAX_OUTPUT_CONTINUATIONS": "0"})
+        router.candidates = [
+            ModelCandidate(ModelInfo("Provider A", "limited", "cloud"), primary),
+            ModelCandidate(ModelInfo("Provider B", "complete", "cloud"), fallback),
+        ]
+        chunks = list(router.stream([{"role": "user", "content": "Write a full report"}]))
+        self.assertEqual("".join(chunk.content for chunk, _, _ in chunks), "Primary partial.Fallback completed.")
+        self.assertTrue(all(index == 1 for _, _, index in chunks[-1:]))
+        self.assertIn("Primary partial.", str(fallback.received_messages[0]))
+
     def test_stream_continues_when_provider_reports_output_limit(self):
         from types import SimpleNamespace
         client = SequencedFinishClient([
