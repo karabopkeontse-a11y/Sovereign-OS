@@ -292,7 +292,7 @@ class EmailComposeDraftAdapter(PluginAdapter):
             raise ValueError("Email draft fields exceed their safe limits.")
         if any(ord(char) < 32 or ord(char) == 127 for char in recipients + subject):
             raise ValueError("Email recipients and subject cannot contain control characters.")
-        if any((ord(char) < 32 and char not in "\\t\\r\\n") or ord(char) == 127 for char in body):
+        if any((ord(char) < 32 and char not in "\t\r\n") or ord(char) == 127 for char in body):
             raise ValueError("Email body contains unsupported control characters.")
         parsed = getaddresses([recipients])
         addresses = [address for _name, address in parsed if address]

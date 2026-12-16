@@ -394,7 +394,7 @@ class BuiltinEmailPluginTests(unittest.TestCase):
         )
         with patch("webbrowser.open", return_value=True) as opened:
             result = EmailComposeDraftAdapter().execute(context, {
-                "to": "Person <person@example.com>", "subject": "Hello", "body": "A draft\\nWith a second line"
+                "to": "Person <person@example.com>", "subject": "Hello", "body": "A draft\nWith a second line"
             })
         self.assertEqual(result["status"], "draft_opened")
         self.assertFalse(result["message_sent"])
