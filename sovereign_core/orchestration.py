@@ -330,7 +330,7 @@ def resume_collaboration(
                             f"{fallback_index}: unusable response ({len(fallback_reply)} chars) from "
                             f"{fallback_info.provider}/{fallback_info.model}"
                         )
-                if not reply:
+                if len(reply) < MIN_COLLABORATION_REPLY_CHARS:
                     attempted = (
                         " Fallback attempts: " + ", ".join(fallback_failures) + "."
                         if fallback_failures else ""
