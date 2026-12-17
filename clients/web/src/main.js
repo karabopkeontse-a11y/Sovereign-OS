@@ -2721,7 +2721,8 @@ function updateCallSupport(){
   else if(!active)routeBadge.textContent="WORKSPACE REQUIRED";
   else if(!modelReady)routeBadge.textContent="NO HEALTHY ROUTE";
   else if(!activeModel)routeBadge.textContent="AUTO ROUTING";
-  else routeBadge.textContent=(activeModel.runtime==="local"?"LOCAL MODEL":"CLOUD MODEL")+(activeModel.status==="ready"?" · VERIFIED":" · NOT TESTED");
+  else if(["offline","cooldown"].includes(activeModel.status))routeBadge.textContent="FALLBACK ROUTING";
+  else routeBadge.textContent=(activeModel.runtime==="local"?"LOCAL MODEL":"CLOUD MODEL")+(activeModel.status==="ready"?" · VERIFIED":activeModel.status==="stale"?" · HEALTH STALE":" · NOT TESTED");
  }
  const voiceReady=!!voiceCapabilities?.available&& (!!window.speechSynthesis||voiceCapabilities?.speech_output_available===true);
  el("call-start").disabled=!supported||!ready||!modelReady||!voiceReady||callActive;
