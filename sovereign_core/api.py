@@ -1423,6 +1423,11 @@ def create_app(
         import re
         import warnings
         from PIL import Image, ImageOps, UnidentifiedImageError
+        try:
+            from pillow_heif import register_heif_opener
+            register_heif_opener()
+        except ImportError:
+            pass
 
         if not isinstance(filename, str) or not filename.strip() or len(filename) > 240:
             raise HTTPException(422, "Provide a valid image filename.")
