@@ -356,6 +356,35 @@ class ModelRouterTests(unittest.TestCase):
         self.assertTrue(is_capacity_error(HttpError(429, "rate limited")))
         self.assertTrue(is_capacity_error(HttpError(503, "service unavailable")))
 
+    def test_interrupted_stream_only_cools_the_failed_model_not_its_provider(self):
+        clock = FakeClock()
+        router = ModelRouter(environ={}, clock=clock)
+        router.candidates = [
+            ModelCandidate(
+                ModelInfo("Provider A", "interrupted-model", "cloud"),
+                FakeStreamClient(["partial answer", RuntimeError(
+                    "stream ended before completion event"
+                )]),
+            ),
+            ModelCandidate(
+                ModelInfo("Provider A", "healthy-sibling", "cloud"),
+                FakeStreamClient([" continued answer"]),
+            ),
+        ]
+        chunks = list(router.stream([]))
+        self.assertEqual(
+            "".join(item if isinstance(item, str) else getattr(item, "content", "")
+                    for item, _, _ in chunks),
+            "partial answer continued answer",
+        )
+        health = router.health_snapshot()
+        self.assertEqual(health[0]["status"], "cooldown")
+        self.assertEqual(health[1]["status"], "ready")
+        self.assertTrue(health[0]["cooldown_reason"].startswith("model cooldown"))
+        self.assertEqual(router._provider_cooldowns, {})
+        clock.advance(8.1)
+        self.assertTrue(router._eligible(router.candidates[0])[0])
+
     def test_model_specific_failure_does_not_cool_down_entire_provider(self):
         class HttpError(Exception):
             status_code = 404
