@@ -1020,6 +1020,33 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(result.status_code, 200, result.text)
         self.assertEqual(router.candidate_indices, [0])
 
+    def test_chat_stream_provider_failure_emits_a_valid_sse_error_event(self):
+        class BrokenStreamRouter(FakeRouter):
+            def stream(self, messages, **kwargs):
+                raise RuntimeError("simulated provider stream interruption")
+                yield
+
+        client = TestClient(create_app(
+            Path(self.temp.name) / "broken-stream.sqlite3",
+            router=BrokenStreamRouter(), token="test-secret",
+        ))
+        self._extra_clients.append(client)
+        client.__enter__()
+        workspace = next(
+            item for item in client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
+            if item["name"] == "SovereignOS"
+        )
+        result = client.post(
+            f"/api/v1/workspaces/{workspace['id']}/chat/stream",
+            headers=self.headers, json={"message": "Test interrupted stream"},
+        )
+        self.assertEqual(result.status_code, 200)
+        self.assertIn("event: error\\n", result.text)
+        self.assertIn("data: {", result.text)
+        self.assertNotIn("event: error\\\\n", result.text)
+        events = [line for line in result.text.splitlines() if line.startswith("event: ")]
+        self.assertEqual(events[-1], "event: error")
+
     def test_chat_stream_requires_auth(self):
         result = self.client.post(
             "/api/v1/workspaces/test-workspace/chat/stream",
