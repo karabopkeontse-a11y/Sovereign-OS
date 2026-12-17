@@ -1421,6 +1421,7 @@ def create_app(
     ):
         """Decode a bounded image and store a normalized PNG in this workspace."""
         import re
+        import warnings
         from PIL import Image, ImageOps, UnidentifiedImageError
 
         if not isinstance(filename, str) or not filename.strip() or len(filename) > 240:
@@ -1447,16 +1448,20 @@ def create_app(
             # Pillow identifies the actual file format; the filename and MIME
             # header are never trusted as proof of image content.
             Image.MAX_IMAGE_PIXELS = 40_000_000
-            with Image.open(io.BytesIO(raw)) as source:
-                source.seek(0)  # Animated formats are safely normalised to their first frame.
-                source.load()
-                normalized = ImageOps.exif_transpose(source)
-                has_alpha = normalized.mode in ("RGBA", "LA") or "transparency" in normalized.info
-                normalized = normalized.convert("RGBA" if has_alpha else "RGB")
-                output = io.BytesIO()
-                normalized.save(output, format="PNG", optimize=True)
-                png_data = output.getvalue()
-                width, height = normalized.size
+            with warnings.catch_warnings():
+                warnings.simplefilter("error", Image.DecompressionBombWarning)
+                source_context = Image.open(io.BytesIO(raw))
+                with source_context as source:
+                    source_format = source.format
+                    source.seek(0)  # Animated formats are safely normalised to their first frame.
+                    source.load()
+                    normalized = ImageOps.exif_transpose(source)
+                    has_alpha = normalized.mode in ("RGBA", "LA") or "transparency" in normalized.info
+                    normalized = normalized.convert("RGBA" if has_alpha else "RGB")
+                    output = io.BytesIO()
+                    normalized.save(output, format="PNG", optimize=True)
+                    png_data = output.getvalue()
+                    width, height = normalized.size
         except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError) as exc:
             raise HTTPException(415, "This image format is not supported or the image is damaged. Choose a decodable image file.") from exc
         except Image.DecompressionBombWarning as exc:
@@ -1494,7 +1499,7 @@ def create_app(
             "bytes": len(png_data),
             "original_bytes": len(raw),
             "format": "PNG",
-            "source_format": getattr(source, "format", None),
+            "source_format": source_format,
             "dimensions": {"width": width, "height": height},
             "note": "The uploaded image was normalized to PNG and stored in this workspace only. The original upload was not modified.",
         }
