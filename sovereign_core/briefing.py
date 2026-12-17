@@ -116,7 +116,8 @@ def build_workspace_briefing(
                 "id": _value(problem, "id"),
                 "title": str(_value(problem, "title", "Untitled task"))[:240],
                 "status": status,
-                "updated_at": _value(problem, "updated_at"),\n                "recovery": _recovery_plan(_failure_category(_value(problem, "last_error")), status),
+                "updated_at": _value(problem, "updated_at"),
+                "recovery": _recovery_plan(_failure_category(_value(problem, "last_error")), status),
             })
 
     actionable.sort(
