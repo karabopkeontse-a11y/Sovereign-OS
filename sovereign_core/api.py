@@ -258,6 +258,10 @@ class SovereignAPI:
         register_builtin_email_plugin(self.plugins, self.plugin_runtime)
         register_builtin_mailbox_plugin(self.plugins, self.plugin_runtime, self.mailbox_manager)
         self.router = router
+        # Model clients are comparatively expensive to construct. Multiple
+        # first-use requests (for example Model Health and Council roster)
+        # must not build duplicate routers concurrently on low-memory devices.
+        self._router_lock = threading.Lock()
         with sqlite3.connect(self.db_path) as db:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS api_conversations (
@@ -280,8 +284,12 @@ class SovereignAPI:
 
     def get_router(self):
         if self.router is None:
-            from .model_router import ModelRouter
-            self.router = ModelRouter(max_tokens=int(os.getenv("SOVEREIGN_MAX_OUTPUT_TOKENS", "4096")))
+            with self._router_lock:
+                if self.router is None:
+                    from .model_router import ModelRouter
+                    self.router = ModelRouter(
+                        max_tokens=int(os.getenv("SOVEREIGN_MAX_OUTPUT_TOKENS", "4096"))
+                    )
         return self.router
 
     @staticmethod
@@ -1869,10 +1877,11 @@ def create_app(
     @app.get("/api/v1/models/health", dependencies=[Depends(authorize)])
     def model_health():
         router_instance = state.get_router()
-        return {"providers": router_instance.health_snapshot(),
+        providers = router_instance.health_snapshot()
+        return {"providers": providers,
                 "warnings": router_instance.configuration_warnings,
                 "active_model": next(({"provider": p["provider"], "model": p["model"]}
-                    for p in router_instance.health_snapshot() if p.get("active")), None),
+                    for p in providers if p.get("active")), None),
                 "configuration_mode": "backend-environment"}
     @app.post("/api/v1/models/select", dependencies=[Depends(authorize)])
     def select_model(payload: ModelSelectInput):
