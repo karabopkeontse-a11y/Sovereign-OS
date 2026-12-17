@@ -374,6 +374,17 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(preview.headers["content-type"], "image/png")
         self.assertTrue(preview.content.startswith(b"\x89PNG\r\n\x1a\n"))
         self.assertEqual(preview.headers["cache-control"], "private, no-store")
+        media_preview = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/media/paint/upload.png",
+            headers=self.headers,
+        )
+        self.assertEqual(media_preview.status_code, 200, media_preview.text)
+        self.assertEqual(media_preview.headers["content-type"], "image/png")
+        self.assertEqual(media_preview.content, preview.content)
+        denied_media_preview = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/media/paint/upload.png",
+        )
+        self.assertEqual(denied_media_preview.status_code, 401)
         cross_workspace_preview = self.client.get(
             f"/api/v1/workspaces/{workspaces[-1]['id']}/images/paint/upload.png",
             headers=self.headers,
