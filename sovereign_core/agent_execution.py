@@ -65,7 +65,7 @@ def execute_registered_step(
         if selected_index is None:
             raise AgentStepExecutionError(404, "Plan step not found in this task")
         selected = steps[selected_index]
-        if any(item.status != "verified" for item in steps[:selected_index]):
+        if any(item.status not in {"verified", "cancelled"} for item in steps[:selected_index]):
             raise AgentStepExecutionError(
                 409, "Earlier plan steps must be verified before this step can execute."
             )
@@ -75,7 +75,7 @@ def execute_registered_step(
         # missing tool, pending approval, or failed state is a hard boundary:
         # never skip forward to a later step.
         for candidate in steps:
-            if candidate.status == "verified":
+            if candidate.status in {"verified", "cancelled"}:
                 continue
             candidate_spec = store.get_step_spec(candidate.id)
             candidate_receipt = (
@@ -169,7 +169,7 @@ def execute_registered_step(
                 if not passed:
                     raise AgentStepExecutionError(500, "Recovered tool effect failed verification.")
                 remaining = store.list_steps(problem.id)
-                if remaining and all(item.status == "verified" for item in remaining):
+                if remaining and all(item.status in {"verified", "cancelled"} for item in remaining):
                     store.complete_problem(problem.id)
                 return {
                     "task_id": problem.id, "step": store.get_step(selected.id).__dict__,
@@ -450,12 +450,12 @@ def registered_agent_step_executor(store, db_path, plugin_runtime=None):
             None,
         )
         if current_index is not None and all(
-            item.status == "verified" for item in ordered_steps[:current_index + 1]
+            item.status in {"verified", "cancelled"} for item in ordered_steps[:current_index + 1]
         ):
-            next_step = (
-                ordered_steps[current_index + 1]
-                if current_index + 1 < len(ordered_steps) else None
-            )
+            next_step = next((
+                item for item in ordered_steps[current_index + 1:]
+                if item.status not in {"verified", "cancelled"}
+            ), None)
             if next_step and next_step.status in {"planned", "approved"}:
                 next_spec = store.get_step_spec(next_step.id)
                 if (
