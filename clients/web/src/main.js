@@ -419,6 +419,31 @@ el("workspace-media-ask")?.addEventListener("click",async()=>{
  view("chat");el("message").value=message;renderAttachmentPreview();el("message").focus();el("workspace-media-dialog")?.close();
 });
 el("refresh-workspace-files")?.addEventListener("click",loadWorkspaceFiles);
+el("upload-workspace-media")?.addEventListener("click",()=>el("workspace-media-upload-input")?.click());
+el("workspace-media-upload-input")?.addEventListener("change",async event=>{
+ const file=event.target.files?.[0];event.target.value="";
+ if(!file)return;
+ if(!active||!apiConnected){notice("Connect the API and select a workspace first.","warning");return;}
+ const isImage=file.type.startsWith("image/"),isVideo=file.type.startsWith("video/");
+ if(!isImage&&!isVideo){notice("Choose an image or supported video file.","warning");return;}
+ const limit=isImage?25:100;
+ if(file.size<1||file.size>limit*1024*1024){notice("The selected "+(isImage?"image":"video")+" exceeds the "+limit+" MB limit.","warning");return;}
+ const workspaceAtStart=active,button=el("upload-workspace-media");
+ setBusy(button,true,"Uploading…");
+ try{
+  const route=isImage?"/images":"/media";
+  const response=await fetch(base.replace(/\/$/,"")+"/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+route,{
+   method:"POST",headers:{"Authorization":"Bearer "+token,"Content-Type":file.type||"application/octet-stream","X-File-Name":file.name},
+   body:file,signal:AbortSignal.timeout(120000)
+  });
+  const result=await response.json().catch(()=>({detail:"Invalid upload response"}));
+  if(!response.ok)throw Error(result.detail||("HTTP "+response.status));
+  if(active!==workspaceAtStart)throw Error("Workspace changed during upload. The file was saved only to its original workspace.");
+  notice(isImage?"Image converted to PNG and saved in this workspace.":"Video saved in this workspace.");
+  await loadWorkspaceFiles(result.path);
+ }catch(error){notice("Workspace media upload failed: "+error.message,"error");}
+ finally{setBusy(button,false);}
+});
 el("download-workspace-file")?.addEventListener("click",()=>{
  if(!selectedWorkspaceFile)return;
  const blob=new Blob([selectedWorkspaceFile.content],{type:"text/plain;charset=utf-8"});
