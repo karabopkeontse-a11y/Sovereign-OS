@@ -298,6 +298,32 @@ class AgentWorkspaceToolTests(unittest.TestCase):
             "mailbox.read_message", read_args, read_result, self.root
         )[0])
 
+    def test_public_web_reader_input_and_untrusted_result_are_verified(self):
+        args = validate_tool_input(
+            "browser.read_public_page", {"url": "https://example.com/reports"}
+        )
+        self.assertEqual(args["url"], "https://example.com/reports")
+        for url in (
+            "file:///etc/passwd", "https://user:pass@example.com/",
+            "https://example.com:8443/", "https://example.com/\\n",
+        ):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                validate_tool_input("browser.read_public_page", {"url": url})
+        result = {
+            "status": "read", "url": "https://example.com/reports",
+            "title": "Report", "text": "Quarterly report",
+            "read_only": True, "browser_credentials_accessed": False,
+            "cookies_sent": False, "scripts_executed": False,
+            "content_trust": "untrusted_external_web_content",
+        }
+        self.assertTrue(verify_workspace_tool(
+            "browser.read_public_page", args, result, self.root
+        )[0])
+        result["content_trust"] = "trusted"
+        self.assertFalse(verify_workspace_tool(
+            "browser.read_public_page", args, result, self.root
+        )[0])
+
     def test_mailbox_tools_cannot_bypass_plugin_runtime(self):
         with self.assertRaisesRegex(ValueError, "authenticated Sovereign Mailbox"):
             execute_workspace_tool(
