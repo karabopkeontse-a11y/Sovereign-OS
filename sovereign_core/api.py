@@ -552,9 +552,9 @@ class SovereignAPI:
                         "Sovereign could not complete the response. Any partial text "
                         "remains visible. Check the local connection and Model health."
                     )
-                yield "event: error\\ndata: " + json.dumps({
+                yield "event: error\ndata: " + json.dumps({
                     "message": message
-                }) + "\\n\\n"
+                }) + "\n\n"
 
         return events()
 
