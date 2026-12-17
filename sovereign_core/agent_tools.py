@@ -6,18 +6,20 @@ No shell, process, network, or arbitrary host-filesystem tools are registered he
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Mapping
 import os
 import re
 import time
 from pathlib import Path
 from uuid import uuid4
+from urllib.parse import urlsplit
 
-from .paint_canvas import render_workspace_illustration, validate_drawing_spec
+from .paint_canvas import create_pencil_sketch, render_workspace_illustration, validate_drawing_spec
 
 
 MAX_TEXT_BYTES = 1_000_000
 ALLOWED_READ_EXTENSIONS = {".md", ".txt", ".json", ".csv"}
-ALLOWED_LIST_EXTENSIONS = ALLOWED_READ_EXTENSIONS | {".bmp", ".odt"}
+ALLOWED_LIST_EXTENSIONS = ALLOWED_READ_EXTENSIONS | {".bmp", ".png", ".jpg", ".jpeg", ".odt", ".docx", ".xlsx", ".pptx"}
 TOOLS = {
     "workspace.list_files": "read_only",
     "workspace.search_files": "read_only",
@@ -27,6 +29,10 @@ TOOLS = {
     "workspace.update_note": "external_effect",
     "workspace.delete_note": "external_effect",
     "workspace.draw_illustration": "external_effect",
+    "workspace.pencil_sketch": "external_effect",
+    "mailbox.search_inbox": "read_only",
+    "mailbox.read_message": "read_only",
+    "browser.read_public_page": "read_only",
 }
 
 
@@ -52,8 +58,54 @@ def workspace_root(db_path: str | Path, workspace_id: str) -> Path:
 def validate_tool_input(tool_name: str, arguments: object) -> dict:
     if tool_name not in TOOLS:
         raise ValueError("This agent tool is not registered.")
-    if not isinstance(arguments, dict):
+    if not isinstance(arguments, Mapping):
         raise ValueError("Tool arguments must be an object.")
+    arguments = dict(arguments)
+    if tool_name == "browser.read_public_page":
+        if set(arguments) != {"url"}:
+            raise ValueError("browser.read_public_page requires a single public URL.")
+        url = arguments["url"]
+        if (
+            not isinstance(url, str) or not url or len(url) > 2048
+            or url != url.strip() or "\\" in url
+            or any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in url)
+        ):
+            raise ValueError("Public page URL must be a clean HTTP(S) URL no longer than 2048 characters.")
+        try:
+            parsed = urlsplit(url)
+            hostname = parsed.hostname
+            port = parsed.port
+        except ValueError as exc:
+            raise ValueError("Public page URL is malformed.") from exc
+        expected_port = 443 if parsed.scheme.casefold() == "https" else 80
+        if (
+            parsed.scheme.casefold() not in {"http", "https"} or not hostname
+            or parsed.username is not None or parsed.password is not None
+            or (port is not None and port != expected_port)
+        ):
+            raise ValueError("Only credential-free public HTTP(S) URLs on standard ports are supported.")
+        return {"url": url}
+    if tool_name == "mailbox.search_inbox":
+        if set(arguments) - {"provider", "query", "limit"} or not {"provider", "query"}.issubset(arguments):
+            raise ValueError("mailbox.search_inbox requires provider and query; limit is optional.")
+        provider, query = arguments["provider"], arguments["query"]
+        limit = arguments.get("limit", 10)
+        if provider not in {"gmail", "microsoft"}:
+            raise ValueError("Mailbox provider must be gmail or microsoft.")
+        if not isinstance(query, str) or not query.strip() or len(query) > 500 or any(ord(c) < 32 for c in query):
+            raise ValueError("Mailbox search query must contain 1 to 500 safe characters.")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 25:
+            raise ValueError("Mailbox result limit must be an integer from 1 to 25.")
+        return {"provider": provider, "query": query.strip(), "limit": limit}
+    if tool_name == "mailbox.read_message":
+        if set(arguments) != {"provider", "message_id"}:
+            raise ValueError("mailbox.read_message requires provider and message_id only.")
+        provider, message_id = arguments["provider"], arguments["message_id"]
+        if provider not in {"gmail", "microsoft"}:
+            raise ValueError("Mailbox provider must be gmail or microsoft.")
+        if not isinstance(message_id, str) or not re.fullmatch(r"[A-Za-z0-9_+=/-]{1,512}", message_id):
+            raise ValueError("Mailbox message ID is invalid.")
+        return {"provider": provider, "message_id": message_id}
     if tool_name == "workspace.list_files":
         if arguments:
             raise ValueError("workspace.list_files takes no arguments.")
@@ -133,6 +185,19 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
         return result
     if tool_name == "workspace.draw_illustration":
         return validate_drawing_spec(arguments)
+    if tool_name == "workspace.pencil_sketch":
+        if not isinstance(arguments, dict) or set(arguments) != {"path", "filename"}:
+            raise ValueError("workspace.pencil_sketch requires path and filename.")
+        path, filename = arguments["path"], arguments["filename"]
+        if not isinstance(path, str) or not re.fullmatch(
+            r"paint/[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.bmp", path
+        ):
+            raise ValueError("Source must be a BMP directly inside the workspace paint folder.")
+        if not isinstance(filename, str) or not re.fullmatch(
+            r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.bmp", filename
+        ):
+            raise ValueError("Sketch filename must be a simple .bmp filename.")
+        return {"path": path, "filename": filename}
     raise ValueError("This agent tool is not registered.")
 
 
@@ -201,6 +266,8 @@ def _inside_root(root: Path, relative_path: str) -> Path:
 def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
     args = validate_tool_input(tool_name, arguments)
     root = Path(root).resolve()
+    if tool_name in {"mailbox.search_inbox", "mailbox.read_message"}:
+        raise ValueError("Mailbox tools must execute through the authenticated Sovereign Mailbox plugin runtime.")
     if tool_name == "workspace.list_files":
         files = []
         for item in root.rglob("*"):
@@ -350,11 +417,48 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
                 "sha256": current_hash, "deleted": True, "recoverable": True}
     if tool_name == "workspace.draw_illustration":
         return render_workspace_illustration(root, args)
+    if tool_name == "workspace.pencil_sketch":
+        return create_pencil_sketch(root, args)
     raise ValueError("This agent tool is not registered.")
 
 
 def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: Path) -> tuple[bool, str, str]:
     root = Path(root).resolve()
+    if tool_name == "browser.read_public_page":
+        text = result.get("text")
+        passed = (
+            result.get("status") == "read"
+            and result.get("read_only") is True
+            and result.get("content_trust") == "untrusted_external_web_content"
+            and result.get("browser_credentials_accessed") is False
+            and result.get("cookies_sent") is False
+            and result.get("scripts_executed") is False
+            and isinstance(result.get("url"), str)
+            and isinstance(result.get("title"), str)
+            and isinstance(text, str) and len(text) <= 12000
+        )
+        return passed, "One public page was read as bounded, untrusted text without browser state or active content.", "public-page:" + hashlib.sha256(str(result.get("url", "")).encode()).hexdigest()[:16]
+    if tool_name == "mailbox.search_inbox":
+        messages = result.get("messages")
+        passed = (
+            result.get("read_only") is True
+            and result.get("content_trust") == "untrusted_external_email"
+            and isinstance(messages, list)
+            and len(messages) <= arguments.get("limit", 10)
+            and result.get("count") == len(messages)
+            and all(isinstance(item, dict) and isinstance(item.get("id"), str) for item in messages)
+        )
+        return passed, "Mailbox search returned bounded, read-only message metadata.", "mailbox-search-count:" + str(result.get("count", 0))
+    if tool_name == "mailbox.read_message":
+        body = result.get("body")
+        passed = (
+            result.get("read_only") is True
+            and result.get("content_trust") == "untrusted_external_email"
+            and result.get("attachments_included") is False
+            and result.get("id") == arguments.get("message_id")
+            and isinstance(body, str) and len(body) <= 12000
+        )
+        return passed, "One selected mailbox message was read without downloading attachments or changing the mailbox.", "mailbox-message:" + hashlib.sha256(str(arguments.get("message_id", "")).encode()).hexdigest()[:16]
     if tool_name == "workspace.list_files":
         passed = isinstance(result.get("files"), list) and result.get("count") == len(result["files"])
         return passed, "A scoped file listing was returned.", "file-count:" + str(result.get("count", 0))
@@ -427,6 +531,26 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
             and result.get("recoverable") is True
         )
         return passed, "The approved note was moved to the workspace recovery folder.", result.get("trash_path", "")
+    if tool_name == "workspace.pencil_sketch":
+        target = root / result.get("path", "")
+        source = root / arguments["path"]
+        try:
+            target.resolve().relative_to((root / "paint").resolve())
+            source.resolve().relative_to((root / "paint").resolve())
+        except ValueError:
+            return False, "The sketch or source escaped the workspace Paint folder.", ""
+        try:
+            data = target.read_bytes()
+            valid = (
+                target.is_file() and not target.is_symlink()
+                and data[:2] == b"BM" and len(data) == result.get("bytes")
+                and hashlib.sha256(data).hexdigest() == result.get("sha256")
+                and source.is_file() and result.get("original_preserved") is True
+                and result.get("created") is True
+            )
+        except OSError:
+            valid = False
+        return valid, "The pencil sketch was read back and verified; the source image was preserved.", result.get("path", "")
     if tool_name == "workspace.draw_illustration":
         target = (root / result.get("path", "")).resolve()
         try:

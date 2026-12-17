@@ -544,6 +544,7 @@ if __name__ == "__main__":
     unittest.main()
 
 
+
 class DurableShortReplyRejectionTests(unittest.TestCase):
     def test_short_replies_from_every_provider_never_complete_a_checkpoint(self):
         with tempfile.TemporaryDirectory() as directory:

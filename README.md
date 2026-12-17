@@ -50,6 +50,17 @@ py -3.11 -m uvicorn sovereign_core.api:app --host 127.0.0.1 --port 8765
 
 The API refuses authenticated routes until `SOVEREIGN_API_TOKEN` is configured. CORS is disabled unless `SOVEREIGN_API_CORS_ORIGINS` is explicitly set. Do not expose it directly to the public internet.
 
+### Live mailbox provider setup
+
+The mailbox integration uses public OAuth clients; **do not create or paste a client secret**. Configure only the provider(s) you intend to test:
+
+- **Gmail:** create an OAuth client of type Desktop app, enable the Gmail API, configure the OAuth consent screen and add your Google account as a test user if the app is in Testing. Copy the client ID to `SOVEREIGN_GMAIL_CLIENT_ID`. The requested delegated scope is `https://www.googleapis.com/auth/gmail.readonly` (plus OpenID identity scopes).
+- **Microsoft 365:** register an application in Microsoft Entra ID, add a Mobile and desktop applications redirect URI matching `SOVEREIGN_MAILBOX_REDIRECT_URI` (default `http://localhost:8765/api/v1/mailbox/oauth/callback`), enable **Allow public client flows**, and copy the Application (client) ID to `SOVEREIGN_MICROSOFT_CLIENT_ID`. The requested delegated scopes are `User.Read` and `Mail.Read` with `offline_access` for refresh.
+
+Keep the API bound to loopback (`127.0.0.1`). The callback must remain on loopback and use the exact `/api/v1/mailbox/oauth/callback` path. After sign-in, verify the connected provider identity in Security Centre, then explicitly enable agent access in that workspace. Test inbox search and selected-message reading only; send, forward, delete, move and attachment operations are intentionally unavailable. If the OS credential vault is unavailable, the connection must fail closed rather than storing tokens in a file or database.
+
+Official setup references: [Google OAuth for desktop apps](https://developers.google.com/identity/protocols/oauth2/native-app) and [Microsoft desktop app registration](https://learn.microsoft.com/en-us/entra/identity-platform/scenario-desktop-app-registration).
+
 ## Core principles
 
 - Free/open-source-first and no automatic paid model calls.

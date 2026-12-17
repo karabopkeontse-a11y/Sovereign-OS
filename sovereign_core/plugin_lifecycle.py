@@ -482,6 +482,36 @@ class PluginLifecycleStore:
         return result
 
 
+    def record_security_event(self, workspace_id: str, plugin_id: str,
+                              event_type: str, actor: str = "user",
+                              details: dict | None = None) -> None:
+        """Record redacted security lifecycle events without account or message content."""
+        allowed_events = {"mailbox_connected", "mailbox_disconnected", "mailbox_agent_access_revoked"}
+        safe_details = details or {}
+        if event_type not in allowed_events or not isinstance(safe_details, dict):
+            raise ValueError("Unsupported security lifecycle event.")
+        if event_type in {"mailbox_connected", "mailbox_disconnected"}:
+            if not set(safe_details).issubset({"provider", "credential_store"}):
+                raise ValueError("Security lifecycle event contains unsupported fields.")
+            if safe_details.get("provider") not in {"gmail", "microsoft"}:
+                raise ValueError("Security lifecycle event provider is invalid.")
+            if safe_details.get("credential_store") != "os_vault":
+                raise ValueError("Security lifecycle event must identify the native OS vault.")
+        else:
+            if set(safe_details) != {"credentials_retained", "capabilities_revoked"}:
+                raise ValueError("Mailbox access revocation event metadata is incomplete.")
+            if safe_details.get("credentials_retained") is not True or safe_details.get("capabilities_revoked") is not True:
+                raise ValueError("Mailbox access revocation event metadata is invalid.")
+        with self._db() as db:
+            workspace = db.execute(
+                "SELECT status FROM workspace_metadata WHERE workspace_id=?",
+                (workspace_id,),
+            ).fetchone()
+            if not workspace or workspace["status"] != "active":
+                raise ValueError("Workspace does not exist or is not active.")
+            self._audit(db, workspace_id, plugin_id, event_type,
+                        (actor or "user")[:120], safe_details)
+
     def record_runtime_event(self, workspace_id: str, plugin_id: str,
                              event_type: str, actor: str = "runtime",
                              details: dict | None = None) -> None:

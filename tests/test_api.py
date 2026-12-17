@@ -14,8 +14,11 @@ except ImportError:
 
 class FakeRouter:
     configuration_warnings = []
+    candidates = [type("Candidate", (), {"info": type("Info", (), {
+        "provider": "Test", "model": "fake-local", "runtime": "local"
+    })()})()]
     def health_snapshot(self):
-        return [{"provider":"Test","model":"fake","runtime":"cloud","status":"ready",
+        return [{"provider":"Test","model":"fake","runtime":"local","status":"ready",
                  "cooldown_reason":"","failures":0,"successes":0}]
     def select_model(self, provider, model):
         if provider != "Test" or model != "fake":
@@ -28,7 +31,7 @@ class FakeRouter:
         class Info:
             provider = "Test"
             model = "fake"
-            runtime = "cloud"
+            runtime = "local"
         yield Chunk("First "), Info(), 0
         yield Chunk("streamed answer."), Info(), 0
     def invoke(self, messages, **kwargs):
@@ -37,7 +40,7 @@ class FakeRouter:
         class Info:
             provider = "Test"
             model = "fake"
-            runtime = "cloud"
+            runtime = "local"
         return Reply(), Info(), 0
 
 class FakeCollaborationRouter(FakeRouter):
@@ -165,6 +168,27 @@ class FakePaintPlanningRouter(FakeRouter):
         return Reply(), Info(), 0
 
 
+class FakePencilSketchPlanningRouter(FakeRouter):
+    def invoke(self, messages, **kwargs):
+        class Reply:
+            content = (
+                '{"title":"Create a pencil sketch",'
+                '"description":"Create and verify a separate pencil-style image in the active workspace.",'
+                '"steps":[{"action":"Create a pencil sketch from the approved workspace BMP",'
+                '"tool_name":"workspace.pencil_sketch",'
+                '"arguments":{"path":"paint/source.bmp","filename":"source-sketch.bmp"},'
+                '"verification_criterion":"A separate BMP sketch is saved and checksum-verified; the source remains unchanged."},{'
+                '"action":"Confirm the generated sketch is present in the workspace",'
+                '"tool_name":"workspace.list_files","arguments":{},'
+                '"verification_criterion":"The active workspace file inventory includes the generated sketch."}]}'
+            )
+        class Info:
+            provider = "Test"
+            model = "pencil-sketch-planner"
+            runtime = "local"
+        return Reply(), Info(), 0
+
+
 class FakeUpdatePlanningRouter(FakeRouter):
     def invoke(self, messages, **kwargs):
         class Reply:
@@ -258,11 +282,30 @@ class FakeSequencingRouter(FakeRouter):
 
 class FakeCloudOnlyRouter(FakePlanningRouter):
     calls = 0
+    stream_calls = 0
     candidates = [type("Candidate", (), {
         "info": type("Info", (), {"provider": "Test Cloud", "model": "safe-cloud-model", "runtime": "cloud"})()
     })()]
     def invoke(self, messages, **kwargs):
         self.calls += 1
+        return super().invoke(messages, **kwargs)
+    def stream(self, messages, **kwargs):
+        self.stream_calls += 1
+        yield from super().stream(messages, **kwargs)
+
+
+class FakeMixedChatRouter(FakeRouter):
+    candidates = [
+        type("Candidate", (), {"info": type("Info", (), {
+            "provider": "Test Local", "model": "local-chat", "runtime": "local"
+        })()})(),
+        type("Candidate", (), {"info": type("Info", (), {
+            "provider": "Test Cloud", "model": "cloud-fallback", "runtime": "cloud"
+        })()})(),
+    ]
+    candidate_indices = None
+    def invoke(self, messages, **kwargs):
+        self.candidate_indices = kwargs.get("candidate_indices")
         return super().invoke(messages, **kwargs)
 
 
@@ -273,12 +316,281 @@ class SovereignAPITests(unittest.TestCase):
         self._extra_clients = []
         self.client = TestClient(create_app(Path(self.temp.name)/"api.sqlite3",
                                              router=FakeRouter(), token="test-secret"))
+        self.client.__enter__()
         self.headers = {"Authorization":"Bearer test-secret"}
     def tearDown(self):
         for client in self._extra_clients:
             client.close()
-        self.client.close()
+        self.client.__exit__(None, None, None)
         self.temp.cleanup()
+    def test_workspace_image_upload_is_authenticated_validated_and_workspace_scoped(self):
+        import struct
+        import zlib
+        workspaces = self.client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
+        workspace_id = workspaces[0]["id"]
+        denied = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/images",
+            headers={"X-File-Name": "upload.png", "Content-Type": "image/png"},
+            content=b"not authenticated",
+        )
+        self.assertEqual(denied.status_code, 401)
+        header = (
+            b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR"
+            + struct.pack(">II", 2, 3) + bytes([8, 2, 0, 0, 0])
+        )
+        png = header + struct.pack(">I", zlib.crc32(header[12:]) & 0xFFFFFFFF)
+        response = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/images",
+            headers={**self.headers, "X-File-Name": "upload.png", "Content-Type": "image/png"},
+            content=png,
+        )
+        self.assertEqual(response.status_code, 201, response.text)
+        self.assertEqual(response.json()["path"], "paint/upload.png")
+        listed_images = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/files",
+            headers=self.headers,
+        )
+        self.assertEqual(listed_images.status_code, 200, listed_images.text)
+        self.assertIn("paint/upload.png", listed_images.json()["files"])
+        self.assertEqual(response.json()["dimensions"], {"width": 2, "height": 3})
+        preview = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/images/paint/upload.png",
+            headers=self.headers,
+        )
+        self.assertEqual(preview.status_code, 200, preview.text)
+        self.assertEqual(preview.headers["content-type"], "image/png")
+        self.assertEqual(preview.content, png)
+        self.assertEqual(preview.headers["cache-control"], "private, no-store")
+        cross_workspace_preview = self.client.get(
+            f"/api/v1/workspaces/{workspaces[-1]['id']}/images/paint/upload.png",
+            headers=self.headers,
+        )
+        self.assertEqual(cross_workspace_preview.status_code, 404)
+        denied_preview = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/images/paint/upload.png",
+        )
+        self.assertEqual(denied_preview.status_code, 401)
+        other = self.client.get(
+            f"/api/v1/workspaces/{workspaces[-1]['id']}/files",
+            headers=self.headers,
+        )
+        self.assertNotIn("upload.png", str(other.json()))
+        invalid = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/images",
+            headers={**self.headers, "X-File-Name": "bad.png", "Content-Type": "image/png"},
+            content=b"not a png",
+        )
+        self.assertEqual(invalid.status_code, 422)
+        self.assertFalse((Path(self.temp.name) / "agent_workspace" / workspace_id / "paint" / "bad.png").exists())
+
+    def test_local_tool_inventory_is_authenticated_and_inventory_only(self):
+        denied = self.client.get("/api/v1/local-tools")
+        self.assertEqual(denied.status_code, 401)
+        response = self.client.get("/api/v1/local-tools", headers=self.headers)
+        self.assertEqual(response.status_code, 200, response.text)
+        inventory = response.json()
+        self.assertEqual(inventory["status"], "inventory_only")
+        self.assertFalse(inventory["policy"]["launched_anything"])
+        self.assertFalse(inventory["policy"]["granted_permissions"])
+        self.assertFalse(inventory["policy"]["loaded_plugin_code"])
+        self.assertFalse(inventory["policy"]["unknown_tools_enabled"])
+        self.assertEqual(inventory["count"], len(inventory["tools"]))
+        refreshed = self.client.post("/api/v1/local-tools/scan", headers=self.headers, json={})
+        self.assertEqual(refreshed.status_code, 200, refreshed.text)
+        self.assertEqual(refreshed.json()["status"], "inventory_only")
+
+    def test_local_tool_integration_requests_are_workspace_scoped_and_non_executable(self):
+        workspaces = self.client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
+        workspace_id = workspaces[0]["id"]
+        denied = self.client.get(f"/api/v1/workspaces/{workspace_id}/local-tool-requests")
+        self.assertEqual(denied.status_code, 401)
+        self.client.app.state.sovereign.local_tool_inventory = {
+            "tools": [{"id": "local.unknown.1", "name": "Unknown Studio"}]
+        }
+        created = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/local-tool-requests",
+            headers=self.headers,
+            json={"candidate_id": "local.unknown.1",
+                  "requested_workflow": "Use this app to edit uploaded images."},
+        )
+        self.assertEqual(created.status_code, 202, created.text)
+        body = created.json()
+        self.assertEqual(body["request"]["status"], "pending_review")
+        self.assertFalse(body["execution_enabled"])
+        self.assertFalse(body["permissions_granted"])
+        other = self.client.get(
+            f"/api/v1/workspaces/{workspaces[-1]['id']}/local-tool-requests",
+            headers=self.headers,
+        )
+        self.assertEqual(other.json()["requests"], [])
+        missing = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/local-tool-requests",
+            headers=self.headers,
+            json={"candidate_id": "not-in-inventory",
+                  "requested_workflow": "Use this app to edit uploaded images."},
+        )
+        self.assertEqual(missing.status_code, 404)
+
+    def test_trusted_local_adapter_catalog_is_read_only_and_does_not_trust_unknown_apps(self):
+        workspaces = self.client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
+        workspace_id = workspaces[0]["id"]
+        denied = self.client.get(f"/api/v1/workspaces/{workspace_id}/local-tool-adapters")
+        self.assertEqual(denied.status_code, 401)
+        self.client.app.state.sovereign.local_tool_inventory = {
+            "tools": [
+                {"id": "local.paint.1", "name": "Microsoft Paint"},
+                {"id": "local.unknown.2", "name": "Unknown Studio"},
+            ]
+        }
+        response = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/local-tool-adapters",
+            headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        self.assertTrue(body["policy"]["catalog_is_read_only"])
+        self.assertFalse(body["policy"]["unknown_apps_executable"])
+        paint = next(item for item in body["adapters"]
+                     if item["capability_id"] == "paint.open_workspace_image")
+        self.assertTrue(paint["adapter_available"])
+        self.assertEqual(paint["matched_local_apps"], [
+            {"candidate_id": "local.paint.1", "name": "Microsoft Paint"}
+        ])
+        self.assertTrue(paint["human_approval_required"])
+        self.assertFalse(paint["execution_enabled"])
+        self.assertNotIn("Unknown Studio", str(body))
+
+    def test_elevated_browser_plugin_uses_approval_centre_before_launch(self):
+        workspaces = self.client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
+        workspace_id = workspaces[0]["id"]
+        plugin_id = "sovereign.browser"
+        capability_id = "browser.open_url"
+        installed = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/plugins/{plugin_id}/install",
+            headers=self.headers, json={},
+        )
+        self.assertEqual(installed.status_code, 200, installed.text)
+        denied = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/plugins/{plugin_id}/request-approval",
+            headers=self.headers,
+            json={"capability_id": capability_id, "payload": {"url": "https://example.com"}},
+        )
+        self.assertEqual(denied.status_code, 403, denied.text)
+        granted = self.client.put(
+            f"/api/v1/workspaces/{workspace_id}/plugins/{plugin_id}/permissions/{capability_id}",
+            headers=self.headers,
+            json={"granted": True, "note": "API regression test"},
+        )
+        self.assertEqual(granted.status_code, 200, granted.text)
+        enabled = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/plugins/{plugin_id}/enable",
+            headers=self.headers,
+        )
+        self.assertEqual(enabled.status_code, 200, enabled.text)
+        request = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/plugins/{plugin_id}/request-approval",
+            headers=self.headers,
+            json={"capability_id": capability_id, "payload": {"url": "https://example.com"}},
+        )
+        self.assertEqual(request.status_code, 202, request.text)
+        body = request.json()
+        self.assertEqual(body["status"], "awaiting_approval")
+        self.assertTrue(body["approval_id"])
+        approvals = self.client.get(
+            f"/api/v1/approvals?workspace_id={workspace_id}",
+            headers=self.headers,
+        )
+        self.assertEqual(approvals.status_code, 200, approvals.text)
+        self.assertTrue(any(item["approval_id"] == body["approval_id"] for item in approvals.json()["approvals"]))
+
+    def test_paint_plugin_requires_workspace_grant_and_approval_centre(self):
+        workspaces = self.client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
+        workspace = next(item for item in workspaces if item["name"] == "Nikolai Creative Studio")
+        workspace_id = workspace["id"]
+        plugin_id = "sovereign.paint"
+        capability_id = "paint.open_workspace_image"
+        installed = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/plugins/{plugin_id}/install",
+            headers=self.headers, json={},
+        )
+        self.assertEqual(installed.status_code, 200, installed.text)
+        payload = {"capability_id": capability_id, "payload": {"path": "paint/source.bmp"}}
+        denied = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/plugins/{plugin_id}/request-approval",
+            headers=self.headers, json=payload,
+        )
+        self.assertEqual(denied.status_code, 403, denied.text)
+        granted = self.client.put(
+            f"/api/v1/workspaces/{workspace_id}/plugins/{plugin_id}/permissions/{capability_id}",
+            headers=self.headers,
+            json={"granted": True, "note": "Paint integration regression test"},
+        )
+        self.assertEqual(granted.status_code, 200, granted.text)
+        enabled = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/plugins/{plugin_id}/enable",
+            headers=self.headers,
+        )
+        self.assertEqual(enabled.status_code, 200, enabled.text)
+        request = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/plugins/{plugin_id}/request-approval",
+            headers=self.headers, json=payload,
+        )
+        self.assertEqual(request.status_code, 202, request.text)
+        approval_id = request.json()["approval_id"]
+        approvals = self.client.get(
+            f"/api/v1/approvals?workspace_id={workspace_id}", headers=self.headers,
+        )
+        self.assertEqual(approvals.status_code, 200, approvals.text)
+        approval = next(item for item in approvals.json()["approvals"]
+                        if item["approval_id"] == approval_id)
+        self.assertEqual(approval["capability_id"], capability_id)
+        self.assertEqual(approval["requested_details"]["path"], "paint/source.bmp")
+        decision = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/plugins/approvals/{approval_id}/decision",
+            headers=self.headers,
+            json={"approved": True, "note": "Approve this exact workspace image."},
+        )
+        self.assertEqual(decision.status_code, 200, decision.text)
+        mission = decision.json()["mission"]
+        self.assertTrue(mission["id"])
+        self.assertEqual(mission["status"], "queued")
+        self.assertEqual(mission["payload"]["kind"], "plugin_runtime_invocation")
+        self.assertEqual(mission["payload"]["plugin_id"], plugin_id)
+        self.assertEqual(mission["payload"]["capability_id"], capability_id)
+        self.assertEqual(mission["payload"]["approval_id"], approval_id)
+        self.assertEqual(mission["payload"]["payload"], {"path": "paint/source.bmp"})
+        detail = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/missions/{mission['id']}",
+            headers=self.headers,
+        )
+        self.assertEqual(detail.status_code, 200, detail.text)
+        self.assertEqual(detail.json()["mission"]["id"], mission["id"])
+        other_workspace = next(item for item in self.client.get(
+            "/api/v1/workspaces", headers=self.headers
+        ).json()["workspaces"] if item["id"] != workspace_id)
+        denied_detail = self.client.get(
+            f"/api/v1/workspaces/{other_workspace['id']}/missions/{mission['id']}",
+            headers=self.headers,
+        )
+        self.assertEqual(denied_detail.status_code, 404)
+
+    def test_legacy_libreoffice_endpoint_cannot_bypass_document_approval(self):
+        workspace = self.client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"][0]
+        response = self.client.post(
+            f"/api/v1/workspaces/{workspace['id']}/desktop/libreoffice/open",
+            headers=self.headers,
+            json={"path": "documents/report.odt"},
+        )
+        self.assertEqual(response.status_code, 410)
+        self.assertIn("Approval Centre", response.json()["detail"])
+        paint_response = self.client.post(
+            f"/api/v1/workspaces/{workspace['id']}/desktop/paint/open-latest",
+            headers=self.headers,
+            json={"path": "paint/example.bmp"},
+        )
+        self.assertEqual(paint_response.status_code, 410)
+        self.assertIn("Approval Centre", paint_response.json()["detail"])
+
     def test_local_desktop_apps_open_only_selected_workspace_artifacts(self):
         from sovereign_core.agent_tools import execute_workspace_tool, workspace_root
 
@@ -294,6 +606,8 @@ class SovereignAPITests(unittest.TestCase):
         )
         self.assertFalse(opened_document["opened"])
         self.assertEqual(opened_document["path"], "documents/selected-launch-kit.odt")
+        with self.assertRaises(ValueError):
+            open_workspace_document(root, "documents/unsupported.docm", launch=False)
         with self.assertRaises(ValueError):
             open_workspace_document(root, "../outside.odt", launch=False)
 
@@ -331,12 +645,19 @@ class SovereignAPITests(unittest.TestCase):
         (second_root / "other.md").write_text(
             "# Other workspace\nSeparate content.", encoding="utf-8"
         )
+        documents_dir = first_root / "documents"
+        documents_dir.mkdir(exist_ok=True)
+        for office_name in ("proposal.docx", "budget.xlsx", "pitch.pptx"):
+            (documents_dir / office_name).write_bytes(b"workspace-owned office file")
 
         listing = self.client.get(
             f"/api/v1/workspaces/{first['id']}/files", headers=self.headers
         )
         self.assertEqual(listing.status_code, 200)
-        self.assertEqual(listing.json()["files"], ["launch-brief.md"])
+        self.assertIn("launch-brief.md", listing.json()["files"])
+        self.assertTrue({
+            "documents/proposal.docx", "documents/budget.xlsx", "documents/pitch.pptx"
+        }.issubset(set(listing.json()["files"])))
 
         opened = self.client.get(
             f"/api/v1/workspaces/{first['id']}/files/launch-brief.md",
@@ -562,6 +883,70 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(own.status_code,200)
         self.assertEqual(len(own.json()["messages"]),2)
         self.assertEqual(other.status_code,404)
+    def test_chat_cloud_only_provider_requires_server_verified_consent(self):
+        router = FakeCloudOnlyRouter()
+        client = TestClient(create_app(
+            Path(self.temp.name) / "cloud-chat.sqlite3",
+            router=router, token="test-secret",
+        ))
+        self._extra_clients.append(client)
+        client.__enter__()
+        workspace = next(
+            item for item in client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
+            if item["name"] == "SovereignOS"
+        )
+        path = f"/api/v1/workspaces/{workspace['id']}/chat"
+        denied = client.post(path, headers=self.headers, json={"message": "A safe provider smoke test"})
+        self.assertEqual(denied.status_code, 403)
+        self.assertEqual(router.calls, 0)
+        allowed = client.post(path, headers=self.headers, json={
+            "message": "A safe provider smoke test", "allow_cloud_processing": True,
+        })
+        self.assertEqual(allowed.status_code, 200, allowed.text)
+        self.assertEqual(router.calls, 1)
+
+    def test_chat_stream_cloud_only_provider_requires_server_verified_consent(self):
+        router = FakeCloudOnlyRouter()
+        client = TestClient(create_app(
+            Path(self.temp.name) / "cloud-stream.sqlite3",
+            router=router, token="test-secret",
+        ))
+        self._extra_clients.append(client)
+        client.__enter__()
+        workspace = next(
+            item for item in client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
+            if item["name"] == "SovereignOS"
+        )
+        path = f"/api/v1/workspaces/{workspace['id']}/chat/stream"
+        denied = client.post(path, headers=self.headers, json={"message": "A safe provider stream test"})
+        self.assertEqual(denied.status_code, 403)
+        self.assertEqual(router.stream_calls, 0)
+        allowed = client.post(path, headers=self.headers, json={
+            "message": "A safe provider stream test", "allow_cloud_processing": True,
+        })
+        self.assertEqual(allowed.status_code, 200, allowed.text)
+        self.assertIn("event: done", allowed.text)
+        self.assertEqual(router.stream_calls, 1)
+
+    def test_chat_without_cloud_consent_limits_router_to_local_candidates(self):
+        router = FakeMixedChatRouter()
+        client = TestClient(create_app(
+            Path(self.temp.name) / "mixed-chat.sqlite3",
+            router=router, token="test-secret",
+        ))
+        self._extra_clients.append(client)
+        client.__enter__()
+        workspace = next(
+            item for item in client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
+            if item["name"] == "SovereignOS"
+        )
+        result = client.post(
+            f"/api/v1/workspaces/{workspace['id']}/chat",
+            headers=self.headers, json={"message": "Stay on-device for this request"},
+        )
+        self.assertEqual(result.status_code, 200, result.text)
+        self.assertEqual(router.candidate_indices, [0])
+
     def test_chat_stream_requires_auth(self):
         result = self.client.post(
             "/api/v1/workspaces/test-workspace/chat/stream",
@@ -648,6 +1033,68 @@ class SovereignAPITests(unittest.TestCase):
             headers=self.headers,
         )
         self.assertEqual(tasks.json()["tasks"], [])
+
+    def test_agent_planner_exposes_public_web_reader_only_after_workspace_grant(self):
+        class PublicReaderPlanningRouter(FakeRouter):
+            def __init__(self):
+                self.last_prompt = ""
+            def invoke(self, messages, **kwargs):
+                self.last_prompt = "\\n".join(
+                    str(getattr(message, "content", message)) for message in messages
+                )
+                class Reply:
+                    content = (
+                        '{"title":"Review a public report",'
+                        '"description":"Read and summarize a public report.",'
+                        '"clarifying_questions":[],"steps":['
+                        '{"action":"Read the public report","tool_name":"browser.read_public_page",'
+                        '"arguments":{"url":"https://example.com/report"},'
+                        '"verification_criterion":"A bounded untrusted page result is returned."},'
+                        '{"action":"Summarize the report findings","tool_name":null,"arguments":{},'
+                        '"verification_criterion":"The report findings are summarized."}]}'
+                    )
+                class Info:
+                    provider = "Test"
+                    model = "public-reader-planner"
+                    runtime = "local"
+                return Reply(), Info(), 0
+
+        router = PublicReaderPlanningRouter()
+        app = create_app(
+            Path(self.temp.name) / "public-reader-plan.sqlite3",
+            router=router, token="test-secret",
+        )
+        with TestClient(app) as client:
+            workspace = client.get(
+                "/api/v1/workspaces", headers=self.headers
+            ).json()["workspaces"][0]
+            denied = client.post(
+                f"/api/v1/workspaces/{workspace['id']}/agent/plan",
+                headers=self.headers,
+                json={"goal":"Read and summarize the public report at example.com."},
+            )
+            self.assertEqual(denied.status_code, 403)
+            self.assertIn("No public-web reading tool is available", router.last_prompt)
+
+            state = app.state.sovereign
+            state.plugins.install(workspace["id"], "sovereign.browser.reader")
+            state.plugins.set_permission(
+                workspace["id"], "sovereign.browser.reader",
+                "browser.read_public_page", True,
+                note="Workspace owner explicitly enabled public web reading",
+            )
+            state.plugins.set_enabled(workspace["id"], "sovereign.browser.reader", True)
+            allowed = client.post(
+                f"/api/v1/workspaces/{workspace['id']}/agent/plan",
+                headers=self.headers,
+                json={"goal":"Read and summarize the public report at example.com."},
+            )
+            self.assertEqual(allowed.status_code, 200, allowed.text)
+            self.assertIn("browser.read_public_page", router.last_prompt)
+            saved = client.get(
+                f"/api/v1/workspaces/{workspace['id']}/agent/tasks", headers=self.headers
+            ).json()["tasks"]
+            self.assertEqual(saved[0]["tool_specs"][0]["tool_name"], "browser.read_public_page")
 
     def test_agent_planner_interviews_before_saving_an_underspecified_business_mission(self):
         client = TestClient(create_app(
@@ -778,6 +1225,56 @@ class SovereignAPITests(unittest.TestCase):
         opened = open_latest_paint_image(root, launch=False)
         self.assertEqual(opened["file_name"], "mountain-sunrise.bmp")
         self.assertTrue((root / opened["path"]).is_file())
+
+    def test_agent_planner_executes_and_verifies_approved_pencil_sketch(self):
+        from sovereign_core.paint_canvas import render_workspace_illustration
+
+        db_path = Path(self.temp.name) / "pencil-plan.sqlite3"
+        app = create_app(db_path, router=FakePencilSketchPlanningRouter(), token="test-secret")
+        client = TestClient(app)
+        workspaces = client.get(
+            "/api/v1/workspaces", headers=self.headers
+        ).json()["workspaces"]
+        workspace = next(w for w in workspaces if w["name"] == "SovereignOS")
+        root = Path(db_path).parent / "agent_workspace" / workspace["id"]
+        source = render_workspace_illustration(root, {
+            "filename": "source.bmp", "width": 320, "height": 240,
+            "background": "#FFFFFF",
+            "shapes": [{"type": "line", "x1": 20, "y1": 20, "x2": 280,
+                        "y2": 220, "color": "#202020", "thickness": 5}],
+        })
+        source_path = root / source["path"]
+        original_bytes = source_path.read_bytes()
+
+        created = client.post(
+            "/api/v1/workspaces/" + workspace["id"] + "/agent/plan",
+            headers=self.headers,
+            json={"goal": "Create a pencil sketch from paint/source.bmp."},
+        )
+        self.assertEqual(created.status_code, 200, created.text)
+        step = created.json()["steps"][0]
+        self.assertIn("pencil sketch", step["action"].lower())
+        self.assertEqual(step["status"], "awaiting_approval")
+        task_id = created.json()["task"]["id"]
+        decision = client.post(
+            "/api/v1/workspaces/" + workspace["id"] + "/agent/tasks/" + task_id +
+            "/steps/" + step["id"] + "/decision",
+            headers=self.headers,
+            json={"approved": True, "note": "Approved the separate pencil sketch."},
+        )
+        self.assertEqual(decision.status_code, 200, decision.text)
+        executed = client.post(
+            "/api/v1/workspaces/" + workspace["id"] + "/agent/tasks/" + task_id +
+            "/execute-next",
+            headers=self.headers,
+            json={},
+        )
+        self.assertEqual(executed.status_code, 200, executed.text)
+        self.assertTrue(executed.json()["verified"])
+        self.assertEqual(source_path.read_bytes(), original_bytes)
+        sketch_path = root / "paint" / "source-sketch.bmp"
+        self.assertTrue(sketch_path.is_file())
+        self.assertNotEqual(sketch_path.read_bytes(), original_bytes)
 
     def test_agent_plan_is_persisted_and_sensitive_steps_need_approval(self):
         client = TestClient(create_app(Path(self.temp.name)/"planner.sqlite3",
