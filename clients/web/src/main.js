@@ -1077,10 +1077,13 @@ async function runSpecialistGroup(missionTaskId=null,missionOverride=null,existi
  if(!mission){
   setBusy(button,true,"Loading saved mission…");
   try{
-   const tasks=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent/tasks");
-   const entry=(tasks.tasks||[]).find(item=>item.task?.id===taskId);
-   if(!entry)throw Error("The selected mission is no longer available in this workspace.");
-   mission=String(entry.task.description||entry.task.title||"").trim();
+   // Resolve the selected mission by its workspace-scoped resource URL.
+   // A list refresh can be stale or incomplete; it must not decide whether
+   // an already-selected mission exists.
+   const detail=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent/tasks/"+encodeURIComponent(taskId));
+   const task=detail.task;
+   if(!task||task.id!==taskId)throw Error("The selected mission is no longer available in this workspace.");
+   mission=String(task.description||task.title||"").trim();
   }catch(error){notice("Council review could not load the saved mission: "+error.message,"error");return;}
   finally{setBusy(button,false);}
  }
