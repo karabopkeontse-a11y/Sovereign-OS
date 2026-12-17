@@ -66,3 +66,25 @@ class WorkspaceBriefingTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_recovery_playbooks_offer_specific_steps_and_safe_destinations(self):
+        workspace = {"id": "w1", "name": "Studio"}
+        problems = [
+            {"id": "p1", "title": "Permission blocked", "status": "blocked",
+             "last_error": "PermissionError: denied"},
+            {"id": "p2", "title": "Missing file", "status": "failed",
+             "last_error": "FileNotFoundError: missing"},
+        ]
+        missions = [
+            {"id": "m1", "title": "Provider timeout", "status": "failed",
+             "last_error": "TimeoutError: timed out"},
+        ]
+        result = build_workspace_briefing(workspace, missions, problems, [], [])
+        blocked = next(item for item in result["attention"] if item["id"] == "p1")
+        missing = next(item for item in result["attention"] if item["id"] == "p2")
+        self.assertEqual(blocked["recovery"]["destination"], "agent")
+        self.assertIn("Security Centre", blocked["recovery"]["steps"][0])
+        self.assertEqual(missing["recovery"]["destination"], "files")
+        self.assertIn("Workspace Files", missing["recovery"]["steps"][0])
+        self.assertEqual(result["recent_missions"][0]["next_action"]["destination"], "models")
+        self.assertIn("duplicate", result["recent_missions"][0]["next_action"]["tip"])
