@@ -216,7 +216,7 @@ class CollaborationRecoveryStoreTests(unittest.TestCase):
             self.workspace.id, "leader", "Sovereign Lead"
         )
         council_run = self.store.create_agent_collaboration_run_with_discussion(
-            self.workspace.id, leader["id"], "Council review for launch plan",
+            self.workspace.id, leader["id"], "Prepare a practical launch plan.",
             request_key="council-review-for-launch-plan",
             mission_task_id=problem.id,
         )
