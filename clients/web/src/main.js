@@ -281,7 +281,7 @@ el("briefing-missions")?.addEventListener("click",event=>{
  inspectMissionTimeline(button.dataset.missionId,button);
 });
 function setAgentTab(name){
- const allowed=["plan","queue","council"],selected=allowed.includes(name)?name:"plan";
+ const allowed=["plan","council"],selected=allowed.includes(name)?name:"plan";
  document.querySelectorAll("[data-agent-tab]").forEach(button=>{const activeTab=button.dataset.agentTab===selected;button.classList.toggle("active",activeTab);button.setAttribute("aria-selected",String(activeTab));button.tabIndex=activeTab?0:-1;});
  document.querySelectorAll("[data-agent-panel]").forEach(panel=>panel.classList.toggle("hidden",panel.dataset.agentPanel!==selected));
 }
@@ -2027,31 +2027,7 @@ async function loadAgentTasks(){
     meta.textContent=step.permission_level.replaceAll("_"," ")+" · "+step.status.replaceAll("_"," ")+(spec?" · "+spec.tool_name:"")+(mission?" · mission "+mission.status.replaceAll("_"," "):"");
     item.append(action,meta);steps.append(item);
    });
-   card.append(heading,status,description,progress,steps);
-   const taskDeliverables=entry.deliverables||[];
-   if(!["completed","failed","blocked","cancelled"].includes(entry.task.status)){
-    const execution=document.createElement("section");execution.className="agent-deliverables";
-    const executionStatus=document.createElement("p");executionStatus.className="muted";
-    executionStatus.textContent="Next action: execute registered steps in saved order. Execution pauses at approval or unregistered-tool boundaries.";
-    const continueButton=document.createElement("button");continueButton.type="button";continueButton.className="primary";continueButton.textContent="Continue safe steps";
-    continueButton.onclick=async()=>{
-     setBusy(continueButton,true,"Executing and verifying…");
-     executionStatus.textContent="Sovereign is executing eligible steps and checking their results. This task card will retain the outcome.";
-     try{
-      const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent/tasks/"+encodeURIComponent(entry.task.id)+"/run-safe",{method:"POST",body:"{}",timeoutMs:120000});
-      const count=Number(result.executed_count||0);
-      executionStatus.textContent=count+" step(s) executed. "+(result.verified?"Executed steps passed verification. ":"Verification needs review. ")+String(result.stop_reason||"Execution batch finished")+" Current status: "+String(result.task_status||"unknown").replaceAll("_"," ")+".";
-      if(result.stopped_at_approval){continueButton.textContent="Waiting for your approval";continueButton.disabled=true;}
-      else if(["completed","failed","blocked","cancelled"].includes(result.task_status)){continueButton.remove();}
-      else if(count===0){continueButton.textContent="No runnable next step";continueButton.disabled=true;}
-      else{continueButton.disabled=false;continueButton.textContent="Continue safe steps";}
-      if(!result.stopped_at_approval&&count>0)await loadAgentTasks();
-      await approvals();
-     }catch(error){executionStatus.textContent="No successful result was confirmed. "+error.message+" The saved task remains available; resolve the cause before retrying.";continueButton.disabled=false;continueButton.textContent="Retry safe steps";}
-    };
-    execution.append(executionStatus,continueButton);card.append(execution);
-   }
-   if(verifiedCount>0){
+   card.append(heading,status,progress);\n   const detailPanel=document.createElement("details");detailPanel.className="agent-task-details";\n   const detailSummary=document.createElement("summary");detailSummary.textContent="Mission details · "+entry.steps.length+" steps";\if(verifiedCount>0){
     const deliverables=document.createElement("section");deliverables.className="agent-deliverables";
     const deliverableTitle=document.createElement("strong");deliverableTitle.textContent="Verified work · task outputs";
     deliverables.append(deliverableTitle);
@@ -2082,7 +2058,7 @@ async function loadAgentTasks(){
      if(firstOutput){requestedWorkspaceFile=firstOutput.path;launchRequestedWorkspaceFile=false;}
      view("files");
     };
-    deliverables.append(openFiles);card.append(deliverables);
+    deliverables.append(openFiles);detailPanel.append(deliverables);
    }
    const activity=entry.activity||[];
    if(activity.length){
@@ -2114,7 +2090,7 @@ async function loadAgentTasks(){
      meta.textContent=details.filter(Boolean).join(" · ");
      item.append(label,meta);activityList.append(item);
     });
-    activitySection.append(activityHeading,activityList);card.append(activitySection);
+    activitySection.append(activityHeading,activityList);detailPanel.append(activitySection);
    }
    const nextStep=entry.steps.find((step,index)=>{
     if(entry.steps.slice(0,index).some(previous=>previous.status!=="verified"))return false;
@@ -2124,7 +2100,7 @@ async function loadAgentTasks(){
     return !!spec&&ready&&!mission;
    });
    if(nextStep&&!["blocked","failed","completed","cancelled"].includes(entry.task.status)){
-    const run=document.createElement("button");run.type="button";run.className="primary";run.textContent="Queue safe step ↗";
+    const run=document.createElement("button");run.type="button";run.className="primary";run.textContent="Execute / continue mission ↗";
     run.onclick=()=>runAgentStep(entry.task.id,nextStep.id,run);card.append(run);
 
     const scheduleToggle=document.createElement("button");scheduleToggle.type="button";scheduleToggle.className="secondary";
@@ -2145,11 +2121,11 @@ async function loadAgentTasks(){
     scheduleForm.append(scheduleLabel,zoneLabel,submit,cancel);
     scheduleToggle.onclick=()=>{const opening=scheduleForm.classList.contains("hidden");scheduleForm.classList.toggle("hidden",!opening);scheduleToggle.setAttribute("aria-expanded",String(opening));if(opening)scheduleTime.focus();};
     scheduleForm.addEventListener("submit",event=>{event.preventDefault();createScheduledAgentStep(entry.task,nextStep,scheduleTime,localZone,submit);});
-    card.append(scheduleToggle,scheduleForm);
+    detailPanel.append(scheduleToggle,scheduleForm);
    }
    if(!["completed","cancelled"].includes(entry.task.status)){
     const cancel=document.createElement("button");cancel.type="button";cancel.className="agent-cancel";cancel.textContent="Cancel task";
-    cancel.onclick=()=>cancelAgentTask(entry.task.id,cancel);card.append(cancel);
+    cancel.onclick=()=>cancelAgentTask(entry.task.id,cancel);detailPanel.append(cancel);
    }
    list.append(card);
   });
@@ -2261,96 +2237,9 @@ function showAgentOutcomeQuestions(goal,questions){
   const answers=fields.map((field,index)=>({question:questions[index],answer:field.value.trim()}));
   if(answers.some(item=>!item.answer)){el("agent-plan-feedback").textContent="Please answer each essential question, or refine the goal to remove the missing requirement.";return;}
   const additions=answers.map(item=>"Sovereign asked: "+item.question+"\nMy answer: "+item.answer).join("\n\n");
-  el("agent-goal").value=goal+"\n\nOutcome interview:\n"+additions;
-  host.classList.add("hidden");createAgentPlan();
- };
- actions.append(submit);host.append(actions);
- host.scrollIntoView({behavior:"smooth",block:"nearest"});
-}
-function collaborationFailureMessage(value){
- const detail=String(value||"").trim();
- if(!detail)return "The unfinished stages can be resumed after checking Model health.";
- if(/ModelRoutingError|No model returned a usable response|configured model candidates/i.test(detail)){
-  return "No available model completed this stage. Sovereign saved completed checkpoints and paused safely. Check Model health, select a verified Specialist team, then resume the unfinished stages. No unverified work was marked complete.";
- }
- return detail.replace(/\s+/g," ").slice(0,420);
-}
-function offerAgentPlanExecution(taskId){
- const host=el("agent-plan-actions");if(!host)return;
- host.replaceChildren();
- const button=document.createElement("button");button.type="button";button.className="primary";
- button.textContent="Execute saved plan ↗";
- button.onclick=async()=>{
-  setBusy(button,true,"Checking saved plan…");
-  try{
-   const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent/tasks");
-   const entry=(result.tasks||[]).find(item=>item.task?.id===taskId);
-   if(!entry)throw Error("The saved task was not found in this workspace. Refresh Agent Collaboration and try again.");
-   const steps=entry.steps||[];
-   const nextIndex=steps.findIndex(step=>!["verified","cancelled","failed","blocked"].includes(step.status));
-   if(nextIndex<0){
-    notice("Every saved plan step is already verified or closed. No duplicate work was queued.","info");
-    await loadAgentTasks();return;
-   }
-   if(steps.slice(0,nextIndex).some(step=>step.status!=="verified")){
-    throw Error("The previous plan step must be verified before the next step can run.");
-   }
-   const step=steps[nextIndex];
-   if(step.status==="awaiting_approval"){
-    notice("The next plan step is waiting for your approval. Review it in Approvals; execution has not started.","warning");
-    await approvals();return;
-   }
-   if(!((step.status==="planned"&&step.permission_level==="read_only")||step.status==="approved")){
-    throw Error("The next plan step is not ready to execute (current status: "+step.status+").");
-   }
-   const spec=(entry.tool_specs||[]).find(item=>item.step_id===step.id);
-   if(!spec){
-    notice("The next plan step has no registered tool. It cannot be executed automatically; the plan needs a supported tool mapping.","warning");
-    return;
-   }
-   await runAgentStep(taskId,step.id,button);
-  }catch(error){
-   el("agent-plan-feedback").textContent="Saved plan execution did not start: "+error.message;
-   notice("Saved plan execution was not queued: "+error.message,"error");
-  }finally{setBusy(button,false);}
- };
- const note=document.createElement("small");note.className="muted";
- note.textContent="This dispatches the next eligible registered step from this exact saved task to the durable workspace mission worker. After each verified result, the worker automatically advances to the next eligible step in plan order and pauses at approval or unsupported-tool boundaries. Agent Council discussion is separate and does not count as execution.";
- host.append(button,note);
-}
-async function createAgentPlan(){
- const field=el("agent-goal"),button=el("agent-plan-button"),feedback=el("agent-plan-feedback"),goal=field.value.trim();
- if(goal.length<10){feedback.textContent="Describe the goal in at least 10 characters.";return;}
- if(!apiConnected||!active){feedback.textContent="Connect the local API and choose a workspace first.";return;}
- if(!routerData?.providers?.length){feedback.textContent="No model is configured. Check Model health first.";return;}
- const eligibleCloud=(routerData.providers||[]).filter(p=>p.runtime==="cloud");
- const eligibleLocal=(routerData.providers||[]).filter(p=>p.runtime==="local");
- const cloudRequired=eligibleCloud.length>0&&eligibleLocal.length===0;
- const approvalKey=active+"|agent-planner|"+eligibleCloud.map(p=>p.provider+"|"+p.model).sort().join(";");
- if(cloudRequired&&cloudSessionApproval!==approvalKey){
-  if(!await inAppConfirm({title:"External AI planning",message:"Your goal and workspace name may be sent to these configured cloud models for planning: "+eligibleCloud.map(p=>p.provider+" · "+p.model).join(", ")+". This includes every provider in your configured model order. Do not include passwords, identity documents, financial records or confidential material. Allow cloud planning for this workspace session?",confirmLabel:"Allow cloud planning"}))return;
-  cloudSessionApproval=approvalKey;
- }
- setBusy(button,true,"Planning…");feedback.textContent="Sovereign is structuring the goal into a workspace-specific plan. Nothing is being executed.";
- try{
-  const allowCloudProcessing=cloudRequired&&cloudSessionApproval===approvalKey;
-  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent/plan",{method:"POST",body:JSON.stringify({goal,allow_cloud_processing:allowCloudProcessing}),timeoutMs:90000});
-  if(result.status==="needs_clarification"){
-   feedback.textContent="Sovereign needs a little more context before it can make a sound plan. No task or tool steps were saved.";
-   showAgentOutcomeQuestions(goal,result.questions||[]);return;
-  }
-  el("agent-intake-questions")?.classList.add("hidden");
-  let safeOutcome=null;
-  try{
-   safeOutcome=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent/tasks/"+encodeURIComponent(result.task.id)+"/run-safe",{method:"POST",body:"{}",timeoutMs:120000});
-  }catch(safeError){
-   safeOutcome={executed_count:0,stop_reason:"The plan is saved, but the first safe step could not be confirmed: "+safeError.message,task_status:"planned"};
-  }
-  const safeCount=Number(safeOutcome.executed_count||0);
-  feedback.textContent="Plan saved · "+result.steps.length+" ordered steps. "+safeCount+" registered safe step(s) executed. "+String(safeOutcome.stop_reason||"Safe-step batch finished")+" Next: review the saved task card, approve any gated action, or start Agent Council for the requested work product.";
-  offerAgentPlanExecution(result.task.id);
+  el("agent-goal").value=goal+"\n\nOutcome interview:\  feedback.textContent="Mission saved · "+result.steps.length+" ordered steps. Execution starts only when the durable worker confirms it.";\n  offerAgentPlanExecution(result.task.id);
   await loadAgentTasks();await approvals();
-  notice("Plan saved. "+safeCount+" safe step(s) executed; next action and any approval boundary are shown on the task card.");
+  notice("Mission saved. The Executor is ready to dispatch the next registered step.");
  }catch(error){feedback.textContent="Plan creation failed: "+error.message;notice("Agent planner failed: "+error.message,"error");}
  finally{setBusy(button,false);}
 }
