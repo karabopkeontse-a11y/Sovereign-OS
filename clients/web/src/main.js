@@ -2215,11 +2215,12 @@ async function runAgentStep(taskId,stepId,button){
   const mission=result.mission;
   const workerEnabled=!!result.worker_enabled;
   feedback.textContent=workerEnabled
-   ? "Mission "+mission.id.slice(0,8)+" is "+mission.status+". It is saved in the durable queue and the mission worker is enabled; approved safe steps can continue in the background."
-   : "Mission "+mission.id.slice(0,8)+" is saved as "+mission.status+". The mission worker is disabled, so it will wait in the durable queue until the desktop/API worker is enabled. It has not started executing.";
-  output.textContent="MISSION "+mission.id+"\nStatus: "+mission.status+"\nWorker: "+(workerEnabled?"enabled":"disabled — waiting in queue")+"\nWorkspace: "+(workspaces.find(w=>w.id===active)?.name||active)+"\nThe browser can disconnect without cancelling this saved mission.";
-  output.classList.remove("hidden");
+   ? "Mission queued · worker active. Verified steps advance automatically and pause at approval or unsupported tools."
+   : "Mission saved · worker disabled. It remains queued and has not started executing.";
+  output.textContent="MISSION "+mission.id+"\nStatus: "+mission.status+"\nWorker: "+(workerEnabled?"enabled":"disabled — waiting in queue")+"\nWorkspace: "+(workspaces.find(w=>w.id===active)?.name||active)+"\nThe durable queue persists if the browser closes.";
+  el("agent-execution-receipt").hidden=false;
   await loadAgentTasks();
+  const savedMissions=el("agent-task-list")?.closest("details");if(savedMissions)savedMissions.open=true;
   notice(workerEnabled?"Registered agent mission queued. The mission worker is enabled.":"Mission saved safely, but the worker is disabled; execution is waiting.",workerEnabled?"info":"warning");
  }catch(error){
   feedback.textContent="Mission could not be queued: "+error.message;
