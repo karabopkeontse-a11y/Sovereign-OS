@@ -747,8 +747,7 @@ def _verified_workspace_editor_image(db_path: str | Path, workspace_id: str, rel
     # Keep this to raster formats; vector/document formats are handled by their
     # appropriate editor instead of being mistaken for a bitmap.
     allowed_formats = {
-        "AVIF", "BMP", "BLP", "BUFR", "CUR", "DCX", "DDS", "DIB", "FIT",
-        "FITS", "FLI", "FTEX", "GBR", "GIF", "GRIB", "HDF5", "HEIF",
+        "AVIF", "BMP", "BLP", "BUFR", "CUR", "DCX", "DDS", "DIB", "FITS", "FLI", "FTEX", "GBR", "GIF", "GRIB", "HDF5", "HEIF",
         "ICNS", "ICO", "IM", "IPTC", "JPEG", "JPEG2000", "JPEGXL", "MCIDAS",
         "MPO", "MSP", "PCX", "PIXAR", "PNG", "PPM", "PSD", "QOI", "SGI",
         "SPIDER", "SUN", "TGA", "TIFF", "WEBP", "XBM", "XPM",
