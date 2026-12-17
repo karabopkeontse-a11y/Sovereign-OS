@@ -334,7 +334,7 @@ test("saved-plan execution queues the next registered step instead of launching 
  assert.match(js,/defaultSpecialistIds=preferredSpecialists\.slice/);
  assert.match(js,/agentTasksRefreshRequested=true/);
  assert.match(js,/Promise\.resolve\(\)\.then\(loadAgentTasks\)/);
- assert.ok(js.includes("function offerAgentPlanExecution(taskId,targetHost=null)"));
+ assert.ok(js.includes("function offerAgentPlanExecution(taskId,targetHost=null,completedCheck=false)"));
  assert.match(js,/steps\.findIndex\(step=>!\["verified","cancelled","failed","blocked"\]\.includes\(step\.status\)\)/);
  assert.match(js,/entry\.tool_specs\|\|\[\]/);
  assert.match(js,/runAgentStep\(taskId,step\.id,button\)/);
