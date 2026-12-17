@@ -234,3 +234,16 @@ test("Agent Collaboration shows bounded filename-search results in task activity
  assert.match(js,/event\.event_type==="tool_run"&&event\.output_summary/);
  assert.match(js,/details\.push\(event\.output_summary\)/);
 });
+
+test("agent planner connects saved plans to explicit Agent Council execution and health-aware defaults",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ const html=await readFile(new URL("index.html",root),"utf8");
+ assert.match(js,/const healthRank=\{ready:0,configured:1,stale:2,cooldown:3,offline:4\}/);
+ assert.match(js,/defaultSpecialistIds=preferredSpecialists\.slice/);
+ assert.match(js,/function offerAgentCouncilExecution\(goal\)/);
+ assert.match(js,/Start Agent Council execution/);
+ assert.match(js,/runSpecialistGroup\(\)/);
+ assert.match(js,/function collaborationFailureMessage\(value\)/);
+ assert.match(js,/No available model completed this stage/);
+ assert.match(html,/id="agent-plan-actions"/);
+});
