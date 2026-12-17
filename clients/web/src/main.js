@@ -1960,6 +1960,30 @@ async function loadAgentTasks(){
    api(workspacePath+"/missions")
   ]);
   const missions=missionData.missions||[];
+  const councilSelect=el("council-mission-select");
+  if(councilSelect){
+   const previousSelection=councilSelect.value;
+   councilSelect.replaceChildren();
+   const placeholder=document.createElement("option");placeholder.value="";
+   placeholder.textContent=data.tasks.length?"Choose a saved mission…":"Create a mission in Mission Executor first…";
+   councilSelect.append(placeholder);
+   data.tasks.forEach(entry=>{
+    const option=document.createElement("option");option.value=entry.task.id;
+    option.textContent=entry.task.title+(entry.task.status==="completed"?" · COMPLETED":"");
+    councilSelect.append(option);
+   });
+   if(data.tasks.some(entry=>entry.task.id===previousSelection))councilSelect.value=previousSelection;
+   else if(data.tasks.length)councilSelect.value=data.tasks[0].task.id;
+   if(!councilSelect.dataset.bound){
+    councilSelect.addEventListener("change",()=>{
+     const selectedCount=el("specialist-list")?.querySelectorAll("input:checked").length||0;
+     el("run-group-chat").disabled=selectedCount<2||!councilSelect.value;
+    });
+    councilSelect.dataset.bound="1";
+   }
+   const selectedCount=el("specialist-list")?.querySelectorAll("input:checked").length||0;
+   el("run-group-chat").disabled=selectedCount<2||!councilSelect.value;
+  }
   list.replaceChildren();
   if(!data.tasks.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="No agent plans in this workspace yet. Give SovereignOS a goal above to create the first plan.";list.append(empty);}
   data.tasks.forEach(entry=>{
@@ -1967,17 +1991,19 @@ async function loadAgentTasks(){
    const heading=document.createElement("h3");heading.textContent=entry.task.title;
    const status=document.createElement("span");status.className="status-tag "+(entry.task.status==="completed"?"status-safe":entry.task.status==="awaiting_approval"?"status-warn":"status-idle");status.textContent=entry.task.status.replaceAll("_"," ").toUpperCase();
    const description=document.createElement("p");description.textContent=entry.task.description;
-   const verifiedCount=entry.steps.filter(step=>step.status==="verified").length;
-   const approvalCount=entry.steps.filter(step=>step.status==="awaiting_approval").length;
-   const failedCount=entry.steps.filter(step=>["failed","blocked"].includes(step.status)).length;
+   const activeSteps=entry.steps.filter(step=>step.status!=="cancelled");
+   const archivedSteps=entry.steps.filter(step=>step.status==="cancelled");
+   const verifiedCount=activeSteps.filter(step=>step.status==="verified").length;
+   const approvalCount=activeSteps.filter(step=>step.status==="awaiting_approval").length;
+   const failedCount=activeSteps.filter(step=>["failed","blocked"].includes(step.status)).length;
    const progress=document.createElement("p");progress.className="muted agent-task-progress";
-   progress.textContent=verifiedCount+" of "+entry.steps.length+" steps verified"+
+   progress.textContent=verifiedCount+" of "+activeSteps.length+" steps verified"+
     (approvalCount?" · "+approvalCount+" awaiting your approval":"")+
     (failedCount?" · "+failedCount+" blocked or failed":"");
    const specs=entry.tool_specs||[];
    const taskMissions=missions.filter(job=>job.payload?.problem_id===entry.task.id);
    const steps=document.createElement("ol");steps.className="agent-step-list";
-   entry.steps.forEach(step=>{
+   activeSteps.forEach(step=>{
     const item=document.createElement("li");const action=document.createElement("span");action.textContent=step.action;
     const spec=specs.find(value=>value.step_id===step.id);
     const mission=taskMissions.find(value=>value.payload?.step_id===step.id);
@@ -1986,13 +2012,33 @@ async function loadAgentTasks(){
     item.append(action,meta);steps.append(item);
    });
    card.append(heading,status,progress);
-   const meter=document.createElement("div");meter.className="agent-progress-track";meter.setAttribute("role","progressbar");meter.setAttribute("aria-label","Verified mission steps");meter.setAttribute("aria-valuemin","0");meter.setAttribute("aria-valuemax",String(entry.steps.length));meter.setAttribute("aria-valuenow",String(verifiedCount));
-   const fill=document.createElement("span");fill.className="agent-progress-fill";fill.style.width=(entry.steps.length?Math.round(verifiedCount/entry.steps.length*100):0)+"%";meter.append(fill);card.append(meter);
+   const meter=document.createElement("div");meter.className="agent-progress-track";meter.setAttribute("role","progressbar");meter.setAttribute("aria-label","Verified mission steps");meter.setAttribute("aria-valuemin","0");meter.setAttribute("aria-valuemax",String(activeSteps.length));meter.setAttribute("aria-valuenow",String(verifiedCount));
+   const fill=document.createElement("span");fill.className="agent-progress-fill";fill.style.width=(activeSteps.length?Math.round(verifiedCount/activeSteps.length*100):0)+"%";meter.append(fill);card.append(meter);
    const detailPanel=document.createElement("details");detailPanel.className="agent-task-details";
-   const detailSummary=document.createElement("summary");detailSummary.textContent="Mission details · "+entry.steps.length+" steps";
-   detailPanel.append(detailSummary,description,steps);card.append(detailPanel);
+   const detailSummary=document.createElement("summary");detailSummary.textContent="Mission details · "+activeSteps.length+" active steps"+(archivedSteps.length?" · "+archivedSteps.length+" replaced":"");
+   detailPanel.append(detailSummary,description,steps);
+   if(archivedSteps.length){
+    const previous=document.createElement("details");previous.className="agent-previous-plan";
+    const previousSummary=document.createElement("summary");previousSummary.textContent="Previous plan · "+archivedSteps.length+" replaced steps";
+    const previousList=document.createElement("ol");previousList.className="agent-step-list";
+    archivedSteps.forEach(step=>{const item=document.createElement("li");const action=document.createElement("span");action.textContent=step.action;const meta=document.createElement("small");meta.textContent="REPLACED · "+step.permission_level.replaceAll("_"," ");item.append(action,meta);previousList.append(item);});
+    previous.append(previousSummary,previousList);detailPanel.append(previous);
+   }
+   card.append(detailPanel);
    const executionHost=document.createElement("div");executionHost.className="agent-plan-actions";card.append(executionHost);
-   if(!["completed","failed","blocked","cancelled"].includes(entry.task.status))offerAgentPlanExecution(entry.task.id,executionHost);
+   if(!["completed","failed","blocked","cancelled"].includes(entry.task.status)&&activeSteps.some(step=>!["verified","failed","blocked","cancelled"].includes(step.status))){
+    offerAgentPlanExecution(entry.task.id,executionHost);
+   }
+   if(!["completed","failed","blocked","cancelled"].includes(entry.task.status)){
+    const councilButton=document.createElement("button");councilButton.type="button";councilButton.className="secondary";
+    councilButton.textContent="Council review";
+    councilButton.onclick=()=>{
+     const select=el("council-mission-select");if(select)select.value=entry.task.id;
+     document.querySelector('[data-agent-tab="council"]')?.click();
+     runSpecialistGroup(entry.task.id,entry.task.description);
+    };
+    executionHost.append(councilButton);
+   }
    const taskDeliverables=entry.deliverables||[];
    if(verifiedCount>0){
     const deliverables=document.createElement("section");deliverables.className="agent-deliverables";
@@ -2241,7 +2287,7 @@ function offerAgentPlanExecution(taskId,targetHost=null){
     notice("Every saved plan step is already verified or closed. No duplicate work was queued.","info");
     await loadAgentTasks();return;
    }
-   if(steps.slice(0,nextIndex).some(step=>step.status!=="verified")){
+   if(steps.slice(0,nextIndex).some(step=>!["verified","cancelled"].includes(step.status))){
     throw Error("The previous plan step must be verified before the next step can run.");
    }
    const step=steps[nextIndex];
