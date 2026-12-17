@@ -392,10 +392,21 @@ class ModelRouter:
                     "openai/gpt-oss-120b",
                     "openai/gpt-oss-20b",
                 ]
+                paid_groq_enabled = self.env.get("SOVEREIGN_ENABLE_PAID_GROQ", "").casefold() in {"1", "true", "yes", "on"}
+                free_groq_models = {primary.casefold(), "openai/gpt-oss-120b", "openai/gpt-oss-20b"}
                 models = []
+                paid_groq_warning = False
                 for model in [primary, *free_fallbacks, *configured_fallbacks]:
-                    if model and model.casefold() not in {item.casefold() for item in models}:
-                        models.append(model)
+                    if not model or model.casefold() in {item.casefold() for item in models}:
+                        continue
+                    if model.casefold() not in free_groq_models and not paid_groq_enabled:
+                        if not paid_groq_warning:
+                            self.configuration_warnings.append(
+                                "Paid or unverified Groq models are skipped; set SOVEREIGN_ENABLE_PAID_GROQ=true only after reviewing billing."
+                            )
+                            paid_groq_warning = True
+                        continue
+                    models.append(model)
                 for model in models:
                     kwargs = dict(api_key=groq_key, model=model,
                                   max_tokens=self.max_tokens, temperature=self.temperature,
@@ -435,19 +446,30 @@ class ModelRouter:
             "google/gemma-4-31b-it:free",
             "recursive/flint-v1.1:free",
         ]
-        openrouter_models = [
-            self.env.get("OPENROUTER_MODEL", "openrouter/free").strip(),
+        openrouter_primary = self.env.get("OPENROUTER_MODEL", "openrouter/free").strip()
+        openrouter_fallbacks = [
             *free_openrouter_models,
             *[value.strip() for value in self.env.get(
                 "OPENROUTER_FALLBACK_MODELS", ""
             ).split(",") if value.strip()],
         ]
+        openrouter_models = [openrouter_primary, *openrouter_fallbacks]
+        paid_openrouter_enabled = self.env.get("SOVEREIGN_ENABLE_PAID_OPENROUTER", "").casefold() in {"1", "true", "yes", "on"}
         seen_openrouter = set()
-        for index, model in enumerate(openrouter_models):
+        paid_openrouter_warning = False
+        for model in openrouter_models:
             if not model or model.casefold() in seen_openrouter:
                 continue
             seen_openrouter.add(model.casefold())
-            if index == 0:
+            is_free_model = model.casefold() == "openrouter/free" or model.casefold().endswith(":free")
+            if not is_free_model and not paid_openrouter_enabled:
+                if not paid_openrouter_warning:
+                    self.configuration_warnings.append(
+                        "Paid OpenRouter models are skipped; set SOVEREIGN_ENABLE_PAID_OPENROUTER=true only after reviewing billing."
+                    )
+                    paid_openrouter_warning = True
+                continue
+            if model.casefold() == openrouter_primary.casefold():
                 self._add_compatible(groups, "OpenRouter Free", "OPENROUTER_API_KEY",
                     "OPENROUTER_MODEL", "openrouter/free", "https://openrouter.ai/api/v1",
                     headers={"X-Title": "SovereignOS"})
