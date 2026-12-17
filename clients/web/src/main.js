@@ -96,7 +96,7 @@ function stopVoicePlayback(){
 
 function notificationSound(){if(!prefs.sound)return;try{const Ctx=window.AudioContext||window.webkitAudioContext;if(!Ctx)return;audioContext=audioContext||new Ctx();if(audioContext.state==="suspended")audioContext.resume();const now=audioContext.currentTime;[660,880].forEach((hz,i)=>{const osc=audioContext.createOscillator(),gain=audioContext.createGain();osc.type="sine";osc.frequency.value=hz;gain.gain.setValueAtTime(0.0001,now+i*.13);gain.gain.exponentialRampToValueAtTime(.075,now+i*.13+.025);gain.gain.exponentialRampToValueAtTime(.0001,now+i*.13+.18);osc.connect(gain);gain.connect(audioContext.destination);osc.start(now+i*.13);osc.stop(now+i*.13+.2);});}catch(e){/* audio is optional */}}
 const providers=["Ollama","llama.cpp","LocalAI","vLLM","Groq","OpenRouter Free","Cloudflare Workers AI","Z.AI","SambaNova","NVIDIA NIM","Mistral API (paid opt-in)"];
-const titles={briefing:["Morning Intelligence","Evidence-backed workspace activity, outcomes and next actions."],plugins:["Plugin ecosystem","Manage trusted capabilities and workspace-local permissions."],security:["Sovereign Security Centre","Inspect local tools, trust boundaries and workspace protection."],agent:["Agent Collaboration","Mission Control, Agent Council, durable tasks and verified progress."],files:["Workspace files","Find, preview and save documents created in this workspace."],overview:["Command centre","Your intelligence. Your devices. Your control."],chat:["Workspace intelligence","A private intelligence workspace."],call:["Call your agent","Talk naturally. Hear Sovereign respond."],models:["Model health","Know which intelligence is ready and why."],iot:["IoT operations","Observe connected systems safely."],approvals:["Approval centre","Your permission is required for consequential actions."],settings:["Settings","Configure your local intelligence connection."]};
+const titles={briefing:["Morning Intelligence","Evidence-backed workspace activity, outcomes and next actions."],plugins:["Plugin ecosystem","Manage trusted capabilities and workspace-local permissions."],security:["Sovereign Security Centre","Inspect local tools, trust boundaries and workspace protection."],agent:["Agent Collaboration","Mission Control, Agent Council, durable tasks and verified progress."],files:["Workspace files","Find, preview and save documents created in this workspace."],"image-studio":["Workspace Image Studio","Preview, prepare and edit workspace media."],tools:["Local tools","Discover and connect trusted local capabilities."],overview:["Command centre","Your intelligence. Your devices. Your control."],chat:["Workspace intelligence","A private intelligence workspace."],call:["Call your agent","Talk naturally. Hear Sovereign respond."],models:["Model health","Know which intelligence is ready and why."],iot:["IoT operations","Observe connected systems safely."],approvals:["Approval centre","Your permission is required for consequential actions."],settings:["Settings","Configure your local intelligence connection."]};
 function notice(msg,kind="info"){const stack=el("notification-stack");if(!stack)return;const card=document.createElement("article");card.className="toast toast-"+(kind==="error"?"error":kind==="warning"?"warning":"info");const icon=document.createElement("span");icon.className="toast-icon";icon.textContent=kind==="error"?"!":kind==="warning"?"△":"✦";const copy=document.createElement("div");copy.className="toast-copy";const title=document.createElement("b");title.textContent=kind==="error"?"Needs attention":kind==="warning"?"System notice":"SovereignOS";const body=document.createElement("p");body.textContent=msg;copy.append(title,body);const close=document.createElement("button");close.className="toast-close";close.type="button";close.setAttribute("aria-label","Dismiss notification");close.textContent="×";close.onclick=()=>card.remove();card.append(icon,copy,close);stack.append(card);notificationSound();const duration=Math.max(6,Number(prefs.noticeSeconds)||10)*1000;window.setTimeout(()=>{card.classList.add("toast-leaving");window.setTimeout(()=>card.remove(),350);},kind==="error"?Math.max(duration,16000):duration);while(stack.children.length>5)stack.firstElementChild.remove();}
 function setBusy(button,busy,label){if(!button)return;button.disabled=busy;if(busy){button.dataset.label=button.textContent;button.textContent=label||"Working…";}else if(button.dataset.label){button.textContent=button.dataset.label;delete button.dataset.label;}}
 async function api(path,options={}){if(!base||!token)throw Error("The local SovereignOS session has not been established. Restart the desktop launcher and reconnect.");const {timeoutMs=45000,...request}=options;const signal=request.signal||AbortSignal.timeout(timeoutMs);const r=await fetch(base.replace(/\/$/,"")+path,{...request,signal,headers:{"Content-Type":"application/json","Authorization":"Bearer "+token,...request.headers}});const d=await r.json().catch(()=>({detail:"Invalid response"}));if(!r.ok)throw Error(d.detail||("HTTP "+r.status));return d;}
@@ -272,8 +272,15 @@ async function loadWorkspaceBriefing(){
  finally{setBusy(button,false);}
 }
 el("refresh-briefing")?.addEventListener("click",loadWorkspaceBriefing);
-let selectedWorkspaceFile=null,workspaceImagePreviewUrl=null;
-function clearWorkspaceImagePreview(){if(workspaceImagePreviewUrl){URL.revokeObjectURL(workspaceImagePreviewUrl);workspaceImagePreviewUrl=null;}const image=el("workspace-image-file-preview");if(image){image.hidden=true;image.removeAttribute("src");}}
+let selectedWorkspaceFile=null,workspaceImagePreviewUrl=null,workspaceVideoPreviewUrl=null;
+function clearWorkspaceImagePreview(){
+ if(workspaceImagePreviewUrl){URL.revokeObjectURL(workspaceImagePreviewUrl);workspaceImagePreviewUrl=null;}
+ if(workspaceVideoPreviewUrl){URL.revokeObjectURL(workspaceVideoPreviewUrl);workspaceVideoPreviewUrl=null;}
+ const image=el("workspace-image-file-preview"),video=el("workspace-video-file-preview");
+ if(image){image.hidden=true;image.removeAttribute("src");}
+ if(video){video.pause();video.hidden=true;video.removeAttribute("src");video.load();}
+ const dialog=el("workspace-media-dialog");if(dialog?.open)dialog.close();
+}
 async function loadWorkspaceFiles(focusPath=null,launchNative=false){
  const host=el("workspace-files-list"),count=el("workspace-file-count");
  clearWorkspaceImagePreview();
@@ -305,36 +312,61 @@ async function loadWorkspaceFiles(focusPath=null,launchNative=false){
   const message=document.createElement("p");message.className="muted";message.textContent="Workspace files unavailable: "+error.message;host.append(message);
  }
 }
+function openWorkspaceMediaDialog(path,kind,sourceUrl){
+ const dialog=el("workspace-media-dialog"),stage=el("workspace-media-stage");
+ if(!dialog||!stage||!sourceUrl)return;
+ stage.replaceChildren();
+ const media=kind==="video"?document.createElement("video"):document.createElement("img");
+ media.className="workspace-media-full";
+ media.src=sourceUrl;
+ if(kind==="video"){media.controls=true;media.autoplay=true;media.playsInline=true;}
+ else{media.alt=path;media.addEventListener("dblclick",()=>{}, {once:true});}
+ stage.append(media);
+ el("workspace-media-title").textContent=path;
+ el("workspace-media-meta").textContent=(kind==="video"?"Video":"Image")+" · private to "+(workspaces.find(item=>item.id===active)?.name||"the active workspace");
+ el("workspace-media-action-status").textContent="Original file remains unchanged.";
+ el("workspace-media-edit").hidden=kind!=="image";
+ el("workspace-media-edit").textContent="Open in Image Studio";
+ el("workspace-media-prompt").value="";
+ dialog.showModal();
+}
 async function openWorkspaceFile(path,button){
- const preview=el("workspace-file-preview"),title=el("workspace-file-title"),meta=el("workspace-file-meta"),imagePreview=el("workspace-image-file-preview");
+ const preview=el("workspace-file-preview"),title=el("workspace-file-title"),meta=el("workspace-file-meta"),imagePreview=el("workspace-image-file-preview"),videoPreview=el("workspace-video-file-preview");
  clearWorkspaceImagePreview();preview.hidden=false;
  document.querySelectorAll(".workspace-file-entry").forEach(item=>item.classList.toggle("active",item===button));
- if(/\.(?:png|jpe?g|bmp)$/i.test(path)){
-  title.textContent=path;meta.textContent="Verified image asset · private to the active workspace.";
+ const isImage=/\.(?:png|jpe?g|bmp|gif|webp|tiff?)$/i.test(path);
+ const isVideo=/\.(?:mp4|webm|ogg|ogv|mov|m4v)$/i.test(path);
+ if(isImage||isVideo){
+  title.textContent=path;meta.textContent=(isImage?"Image":"Video")+" · private to the active workspace.";
   preview.hidden=true;preview.textContent="";
-  selectedWorkspaceFile={path,binary:true};
+  selectedWorkspaceFile={path,binary:true,mediaType:isVideo?"video":"image"};
   el("download-workspace-file").disabled=true;
   el("open-workspace-file-libreoffice").disabled=true;
-  el("open-workspace-file-paint").disabled=!/\.(?:bmp|png|jpe?g)$/i.test(path);
+  el("open-workspace-file-paint").disabled=!isImage;
   try{
    const encoded=path.split("/").map(encodeURIComponent).join("/");
-   const response=await fetch(base.replace(/\/$/,"")+"/api/v1/workspaces/"+encodeURIComponent(active)+"/images/"+encoded,{
-    headers:{"Authorization":"Bearer "+token},signal:AbortSignal.timeout(30000)
+   const response=await fetch(base.replace(/\/$/,"")+"/api/v1/workspaces/"+encodeURIComponent(active)+"/media/"+encoded,{
+    headers:{"Authorization":"Bearer "+token},signal:AbortSignal.timeout(60000)
    });
-   if(!response.ok)throw Error("Image preview unavailable (HTTP "+response.status+").");
+   if(!response.ok)throw Error("Media preview unavailable (HTTP "+response.status+").");
    const blob=await response.blob();
-   if(!blob.type.startsWith("image/"))throw Error("The server did not return an image.");
-   workspaceImagePreviewUrl=URL.createObjectURL(blob);
-   imagePreview.src=workspaceImagePreviewUrl;imagePreview.hidden=false;
-   meta.textContent=blob.size+" bytes · verified workspace image";
-  }catch(error){preview.hidden=false;preview.textContent=error.message;meta.textContent="Image preview unavailable";}
+   if(isImage&&!blob.type.startsWith("image/"))throw Error("The server did not return an image.");
+   if(isVideo&&!blob.type.startsWith("video/")&&!["application/ogg"].includes(blob.type))throw Error("The server did not return a supported video.");
+   const url=URL.createObjectURL(blob);
+   if(isImage){
+    workspaceImagePreviewUrl=url;imagePreview.src=url;imagePreview.hidden=false;
+    imagePreview.ondblclick=()=>openWorkspaceMediaDialog(path,"image",workspaceImagePreviewUrl);
+    meta.textContent=blob.size+" bytes · double-click to open full-screen";
+   }else{
+    workspaceVideoPreviewUrl=url;videoPreview.src=url;videoPreview.hidden=false;videoPreview.load();
+    videoPreview.ondblclick=()=>openWorkspaceMediaDialog(path,"video",workspaceVideoPreviewUrl);
+    meta.textContent=blob.size+" bytes · double-click for full-screen playback";
+   }
+   button.ondblclick=()=>openWorkspaceMediaDialog(path,isVideo?"video":"image",isVideo?workspaceVideoPreviewUrl:workspaceImagePreviewUrl);
+  }catch(error){preview.hidden=false;preview.textContent=error.message;meta.textContent="Media preview unavailable";}
   return;
  }
- if(/\.bmp$/i.test(path)){
-  title.textContent=path;meta.textContent="Image asset · saved in the active workspace.";preview.textContent="This image is saved in the active workspace. Open it in Paint to inspect or edit it.";
-  selectedWorkspaceFile={path,binary:true};el("download-workspace-file").disabled=true;
-  el("open-workspace-file-libreoffice").disabled=true;el("open-workspace-file-paint").disabled=false;return;
- }
+ el("workspace-video-file-preview").hidden=true;
  if(/\.(?:odt|docx|xlsx|pptx)$/i.test(path)){
   title.textContent=path;meta.textContent="Office document · created or saved inside this workspace.";
   preview.textContent="This document is saved in the active workspace. Open it in LibreOffice to read, edit or export it.";
@@ -350,12 +382,42 @@ async function openWorkspaceFile(path,button){
   title.textContent=path;meta.textContent=file.bytes+" bytes · SHA-256 "+file.sha256;
   preview.textContent=file.content;
   el("download-workspace-file").disabled=false;
-  el("open-workspace-file-libreoffice").disabled=true;el("open-workspace-file-paint").disabled=true;
  }catch(error){
   selectedWorkspaceFile=null;el("download-workspace-file").disabled=true;
   title.textContent=path;meta.textContent="Preview unavailable";preview.textContent=error.message;
  }
 }
+el("workspace-media-close")?.addEventListener("click",()=>el("workspace-media-dialog")?.close());
+el("workspace-media-dialog")?.addEventListener("click",event=>{if(event.target===el("workspace-media-dialog"))el("workspace-media-dialog").close();});
+el("workspace-media-edit")?.addEventListener("click",async()=>{
+ const path=selectedWorkspaceFile?.path;if(!path||selectedWorkspaceFile.mediaType!=="image")return;
+ el("workspace-media-dialog")?.close();workspaceImageWorkspace=active;workspaceImageMeta={path};
+ view("image-studio");
+ await refreshSavedWorkspaceImages();
+ const select=el("workspace-image-existing");if(select)select.value=path;
+ await refreshWorkspaceImageEditors();
+});
+el("workspace-media-ask")?.addEventListener("click",async()=>{
+ const prompt=el("workspace-media-prompt")?.value.trim()||"Please inspect this workspace media.";
+ const path=selectedWorkspaceFile?.path||el("workspace-media-title")?.textContent||"";
+ const image=el("workspace-media-stage")?.querySelector("img");
+ let message=prompt+"\nWorkspace file: "+path;
+ if(image){
+  const canvas=document.createElement("canvas"),scale=Math.min(1,1600/Math.max(image.naturalWidth,image.naturalHeight));
+  canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));
+  canvas.getContext("2d").drawImage(image,0,0,canvas.width,canvas.height);
+  let quality=.82,blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg",quality));
+  while(blob&&blob.size>4*1024*1024&&quality>.48){quality-=.1;blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg",quality));}
+  if(blob&&blob.size<=4*1024*1024){
+   const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=reject;reader.readAsDataURL(blob);});
+   if(pendingImages.length<4)pendingImages.push(data);
+   else notice("The chat already has four image attachments. Remove one before adding this image.","warning");
+  }else notice("The image could not be prepared within the 4 MB chat attachment limit. You can still edit it in Image Studio.","warning");
+ }else if(selectedWorkspaceFile?.mediaType==="video"){
+  message+="\nNote: the video remains local and is not attached to this chat request.";
+ }
+ view("chat");el("message").value=message;renderAttachmentPreview();el("message").focus();el("workspace-media-dialog")?.close();
+});
 el("refresh-workspace-files")?.addEventListener("click",loadWorkspaceFiles);
 el("download-workspace-file")?.addEventListener("click",()=>{
  if(!selectedWorkspaceFile)return;
@@ -601,7 +663,7 @@ async function loadLocalTools(){
  await loadTrustedLocalAdapters();
 }
 el("refresh-local-tools")?.addEventListener("click",()=>loadLocalTools());
-function view(name){document.querySelectorAll(".view").forEach(x=>x.classList.add("hidden"));el("view-"+name).classList.remove("hidden");document.querySelectorAll(".nav").forEach(x=>x.classList.toggle("active",x.dataset.view===name));el("title").textContent=titles[name][0];el("header-sub").textContent=titles[name][1];if(name==="call")updateCallSupport();if(name==="files"){const focusPath=requestedWorkspaceFile,launch=launchRequestedWorkspaceFile;requestedWorkspaceFile=null;launchRequestedWorkspaceFile=false;loadWorkspaceFiles(focusPath,launch);}if(name==="agent"){loadAgentTasks();loadCollaborationHistory();loadAgentCouncil();if(!el("specialist-list").querySelector("input"))loadSpecialists();}if(name==="briefing")loadWorkspaceBriefing();if(name==="plugins")loadPlugins().catch(error=>notice("Plugin catalogue unavailable: "+error.message,"error"));if(name==="security"){loadLocalTools();loadMailboxConnections();loadSecurityOverview();refreshSavedWorkspaceImages().catch(error=>notice(error.message,"error"));refreshWorkspaceImageEditors().catch(error=>notice(error.message,"error"));}if(name==="approvals")approvals().catch(error=>notice(error.message,"error"));if(name==="settings")bindPreferences();}
+function view(name){document.querySelectorAll(".view").forEach(x=>x.classList.add("hidden"));el("view-"+name).classList.remove("hidden");document.querySelectorAll(".nav").forEach(x=>x.classList.toggle("active",x.dataset.view===name));el("title").textContent=titles[name][0];el("header-sub").textContent=titles[name][1];if(name==="call")updateCallSupport();if(name==="files"){const focusPath=requestedWorkspaceFile,launch=launchRequestedWorkspaceFile;requestedWorkspaceFile=null;launchRequestedWorkspaceFile=false;loadWorkspaceFiles(focusPath,launch);}if(name==="agent"){loadAgentTasks();loadCollaborationHistory();loadAgentCouncil();if(!el("specialist-list").querySelector("input"))loadSpecialists();}if(name==="briefing")loadWorkspaceBriefing();if(name==="plugins")loadPlugins().catch(error=>notice("Plugin catalogue unavailable: "+error.message,"error"));if(name==="security"){loadMailboxConnections();loadSecurityOverview();}if(name==="tools")loadLocalTools();if(name==="image-studio"){refreshSavedWorkspaceImages().catch(error=>notice(error.message,"error"));refreshWorkspaceImageEditors().catch(error=>notice(error.message,"error"));}if(name==="approvals")approvals().catch(error=>notice(error.message,"error"));if(name==="settings")bindPreferences();}
 document.querySelectorAll(".nav").forEach(b=>b.onclick=()=>view(b.dataset.view));
 document.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>view(b.dataset.go));
 const workspaceProfiles={
@@ -1489,13 +1551,13 @@ async function refreshWorkspaceImageEditors(){
 async function saveWorkspaceImage(){
  const input=el("workspace-image-input"),button=el("workspace-image-upload"),file=input?.files?.[0];
  if(!active||!apiConnected){notice("Connect the API and select a workspace first.","warning");return;}
- if(!file){notice("Choose a PNG or JPEG image first.","warning");return;}
- if(!["image/png","image/jpeg"].includes(file.type)||file.size>25*1024*1024){notice("Choose a PNG or JPEG image no larger than 25 MB.","warning");return;}
+ if(!file){notice("Choose an image file first.","warning");return;}
+ if(!file.type.startsWith("image/")||file.size>25*1024*1024){notice("Choose a decodable image no larger than 25 MB. SVG and non-image files are not accepted.","warning");return;}
  const workspaceAtStart=active;
  setBusy(button,true,"Saving…");
  try{
   const response=await fetch(base.replace(/\/$/,"")+"/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/images",{
-   method:"POST",headers:{"Authorization":"Bearer "+token,"Content-Type":file.type,"X-File-Name":file.name},
+   method:"POST",headers:{"Authorization":"Bearer "+token,"Content-Type":file.type||"application/octet-stream","X-File-Name":file.name},
    body:file,signal:AbortSignal.timeout(45000)
   });
   const result=await response.json().catch(()=>({detail:"Invalid upload response"}));
@@ -1504,7 +1566,7 @@ async function saveWorkspaceImage(){
   workspaceImageWorkspace=workspaceAtStart;workspaceImageMeta=result;
   await refreshSavedWorkspaceImages();
   const existing=el("workspace-image-existing");if(existing)existing.value=result.path;
-  notice("Image saved inside the active workspace. The original has not been opened or modified.");
+  notice("Image converted to PNG and saved inside the active workspace. The original upload was not modified.");
   await refreshWorkspaceImageEditors();
  }catch(error){notice("Workspace image upload failed: "+error.message,"error");}
  finally{setBusy(button,false);}
