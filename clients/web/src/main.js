@@ -2294,7 +2294,8 @@ async function createAgentPlan(){
    showAgentOutcomeQuestions(goal,result.questions||[]);return;
   }
   el("agent-intake-questions")?.classList.add("hidden");
-  feedback.textContent="Mission saved · "+result.steps.length+" ordered steps. The Executor is ready to dispatch the next registered step.";\n  offerAgentPlanExecution(result.task.id);
+  feedback.textContent="Mission saved · "+result.steps.length+" ordered steps. The Executor is ready to dispatch the next registered step.";
+  offerAgentPlanExecution(result.task.id);
   await loadAgentTasks();await approvals();
   notice("Mission saved. The Executor is ready for the next registered step.");
  }catch(error){feedback.textContent="Plan creation failed: "+error.message;notice("Agent planner failed: "+error.message,"error");}
