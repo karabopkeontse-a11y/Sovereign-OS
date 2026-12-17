@@ -240,6 +240,8 @@ test("agent planner connects saved plans to explicit Agent Council execution and
  const html=await readFile(new URL("index.html",root),"utf8");
  assert.match(js,/const healthRank=\{ready:0,configured:1,stale:2,cooldown:3,offline:4\}/);
  assert.match(js,/defaultSpecialistIds=preferredSpecialists\.slice/);
+ assert.match(js,/agentTasksRefreshRequested=true/);
+ assert.match(js,/Promise\.resolve\(\)\.then\(loadAgentTasks\)/);
  assert.match(js,/function offerAgentCouncilExecution\(goal\)/);
  assert.match(js,/Start Agent Council execution/);
  assert.match(js,/runSpecialistGroup\(\)/);
