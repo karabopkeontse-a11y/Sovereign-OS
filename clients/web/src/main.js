@@ -1114,15 +1114,14 @@ async function runSpecialistGroup(missionTaskId=null,missionOverride=null,existi
   const node=document.createElement("section");node.className="specialist-report-section";
   const heading=document.createElement("h3");heading.textContent=headingText;node.append(heading);output.append(node);return node;
  };
- const soloMission=selected.length===1;
  const stageTitles={
-  proposals:soloMission?"Selected agent · Initial analysis":"Independent specialist proposals",
-  reviews:soloMission?"Selected agent · Critical self-review":"Peer reviews and challenges",
-  responses:soloMission?"Selected agent · Refined response":"Direct agent-to-agent replies",
+  proposals:"Independent specialist proposals",
+  reviews:"Peer reviews and challenges",
+  responses:"Direct agent-to-agent replies",
   leader_synthesis:"Sovereign Lead · Final synthesis"
  };
  const stageSections=new Map(),checkpointCards=new Map();
- const liveSection=section(soloMission?"SINGLE SPECIALIST REVIEW":"AGENT COUNCIL DISCUSSION");
+ const liveSection=section("AGENT COUNCIL DISCUSSION");
  const liveChatStatus=document.createElement("small");
  liveChatStatus.className="agent-live-chat-status";
  liveChatStatus.textContent="Live transcript · waiting for the first agent turn";
@@ -1163,7 +1162,7 @@ async function runSpecialistGroup(missionTaskId=null,missionOverride=null,existi
    if(view.lastContent!==bodyText){renderAssistantMarkdown(view.body,bodyText);view.lastContent=bodyText;}
   });
   if(messages&&messages.length){
-   liveChatStatus.textContent="LIVE TRANSCRIPT · "+messages.length+" persisted turns · "+(soloMission?"single-agent session":"distinct agent identities");
+   liveChatStatus.textContent="LIVE TRANSCRIPT · "+messages.length+" persisted turns · "+"distinct agent identities";
    const nearBottom=liveChatFeed.scrollHeight-liveChatFeed.scrollTop-liveChatFeed.clientHeight<72;
    if(nearBottom)liveChatFeed.scrollTop=liveChatFeed.scrollHeight;
   }
