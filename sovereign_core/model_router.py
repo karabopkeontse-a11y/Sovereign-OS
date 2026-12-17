@@ -485,15 +485,19 @@ class ModelRouter:
         # Cerebras hosts open-weight models at very high inference speed. Its
         # developer offer is a one-time trial credit, not a production free tier;
         # require a separate explicit opt-in and keep it behind all free providers.
-        self._add_compatible(groups, "Cerebras Inference (paid opt-in)", "CEREBRAS_API_KEY",
-            "CEREBRAS_MODEL", "qwen-3.8-27b",
-            "https://api.cerebras.ai/v1", require_opt_in="SOVEREIGN_ENABLE_PAID_CEREBRAS")
-        self._add_compatible(groups, "Cerebras Inference (paid opt-in)", "CEREBRAS_API_KEY",
-            "CEREBRAS_FALLBACK_MODEL", "gpt-oss-120b",
-            "https://api.cerebras.ai/v1", require_opt_in="SOVEREIGN_ENABLE_PAID_CEREBRAS")
-        self._add_compatible(groups, "Cerebras Inference (paid opt-in)", "CEREBRAS_API_KEY",
-            "CEREBRAS_SECONDARY_MODEL", "inkling-2-small",
-            "https://api.cerebras.ai/v1", require_opt_in="SOVEREIGN_ENABLE_PAID_CEREBRAS")
+        cerebras_key = self.env.get("CEREBRAS_API_KEY", "").strip()
+        cerebras_opt_in = self.env.get("SOVEREIGN_ENABLE_PAID_CEREBRAS", "").casefold() in {"1", "true", "yes", "on"}
+        if cerebras_key and not cerebras_opt_in:
+            self.configuration_warnings.append(
+                "Cerebras key is present but disabled; set SOVEREIGN_ENABLE_PAID_CEREBRAS=true only after reviewing its usage and billing terms."
+            )
+        elif cerebras_key:
+            self._add_compatible(groups, "Cerebras Inference (paid opt-in)", "CEREBRAS_API_KEY",
+                "CEREBRAS_MODEL", "qwen-3.8-27b", "https://api.cerebras.ai/v1")
+            self._add_compatible(groups, "Cerebras Inference (paid opt-in)", "CEREBRAS_API_KEY",
+                "CEREBRAS_FALLBACK_MODEL", "gpt-oss-120b", "https://api.cerebras.ai/v1")
+            self._add_compatible(groups, "Cerebras Inference (paid opt-in)", "CEREBRAS_API_KEY",
+                "CEREBRAS_SECONDARY_MODEL", "inkling-2-small", "https://api.cerebras.ai/v1")
 
         ollama_model = self.env.get("OLLAMA_MODEL", "").strip()
         if ollama_model:
