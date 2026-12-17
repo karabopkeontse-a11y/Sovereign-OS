@@ -127,7 +127,7 @@
 </section>
 <section id="view-plugins" class="view hidden">
 <div class="section-intro"><div><h2>Plugin ecosystem</h2><p>Discover registered capabilities and manage each installation inside the active workspace.</p></div><span class="status-tag status-safe">WORKSPACE SCOPED</span></div>
-<div class="notice warning">Installing a plugin does not grant permissions or execute code. Each installation starts disabled. Only trusted adapters registered inside SovereignOS can run; plugin manifests cannot load arbitrary packages or scripts. Review each capability before granting it.</div>
+<div class="notice warning">Metadata registration never installs code or grants access. Only trusted adapters can execute, and each workspace permission is explicit.</div>
 <details class="panel plugin-register-panel">
 <summary>Register plugin metadata <small>Operator action · no code execution</small></summary>
 <form id="plugin-register-form">
@@ -147,7 +147,7 @@
 <article class="panel"><div class="panelhead"><h3>Registered catalog</h3><span class="status-tag status-idle">METADATA</span></div><div id="plugin-registry-list"><p class="muted">Connect the API to load registered plugins.</p></div></article>
 <article class="panel"><div class="panelhead"><h3>Installed in this workspace</h3><span class="status-tag status-safe">ISOLATED</span></div><div id="plugin-installed-list"><p class="muted">Connect the API and choose a workspace.</p></div></article>
 </div>
-<article class="panel plugin-audit-panel"><div class="panelhead"><h3 id="plugin-audit-heading">Plugin audit history</h3><span class="muted">WORKSPACE LOCAL</span></div><div id="plugin-audit-list"><p class="muted">Select Audit on an installed plugin to inspect its workspace-scoped history.</p></div></article>
+<details class="plugin-audit-panel"><summary><span id="plugin-audit-heading">Plugin audit history</span><small>WORKSPACE LOCAL</small></summary><div id="plugin-audit-list"><p class="muted">Select Audit on an installed plugin to inspect its workspace-scoped history.</p></div></details>
 </section>
 <section id="view-security" class="view hidden">
 <div class="section-intro security-heading"><div><span class="eyebrow">ZERO-TRUST CONTROL PLANE / 2027</span><h2>Sovereign Security Centre</h2><p>Identity, privilege, execution integrity and threat-surface visibility for the active workspace.</p></div><span class="status-tag status-safe">POLICY ENFORCED</span></div>
