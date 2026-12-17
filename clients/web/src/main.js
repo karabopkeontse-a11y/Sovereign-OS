@@ -857,7 +857,7 @@ async function models(){
    :configured.length+" configured · choose a model to activate";
   el("model-summary").textContent=(activeModel
    ?"Selected: "+activeModel.provider+" · "+activeModel.model
-   :"No active selection")+" · "+ready+" ready · "+configuredCount+" configured/untested · "+
+   :"No active selection")+" · "+ready+" ready · "+configuredCount+" configured/not yet tested · "+
    stale+" stale · "+offline+" offline · "+cooldown+" cooling down";
   el("model-badge").textContent=activeModel
    ?activeModel.provider+" · "+activeModel.model+" · "+statusLabel(activeModel.status)
