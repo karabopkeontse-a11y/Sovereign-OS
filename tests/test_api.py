@@ -381,6 +381,23 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(media_preview.status_code, 200, media_preview.text)
         self.assertEqual(media_preview.headers["content-type"], "image/png")
         self.assertEqual(media_preview.content, preview.content)
+
+        webm = b"\\x1aE\\xdf\\xa3" + b"bounded-test-container"
+        video_upload = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/media",
+            headers={**self.headers, "X-File-Name": "sample.webm", "Content-Type": "video/webm"},
+            content=webm,
+        )
+        self.assertEqual(video_upload.status_code, 201, video_upload.text)
+        self.assertEqual(video_upload.json()["path"], "media/sample.webm")
+        video_preview = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/media/media/sample.webm",
+            headers=self.headers,
+        )
+        self.assertEqual(video_preview.status_code, 200, video_preview.text)
+        self.assertEqual(video_preview.headers["content-type"], "video/webm")
+        self.assertEqual(video_preview.content, webm)
+
         denied_media_preview = self.client.get(
             f"/api/v1/workspaces/{workspace_id}/media/paint/upload.png",
         )
