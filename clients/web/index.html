@@ -60,26 +60,40 @@
 <div id="briefing-panel-activity" class="briefing-tab-panel hidden" role="tabpanel" aria-labelledby="briefing-tab-activity" data-briefing-panel="activity"><div class="briefing-panel-heading"><div><span class="eyebrow">THE RECORD</span><h3>Recent workspace activity</h3><p>A concise timeline of persisted task and mission events.</p></div></div><div id="briefing-activity" class="briefing-story-grid"></div></div>
 </section>
 <section id="view-agent" class="view hidden">
-<div class="section-intro"><div><h2>Agent Collaboration</h2><p>Mission Control, the Agent Council, coordinated discussion, task execution, evidence and approvals in one workspace.</p></div><span class="status-tag status-safe">PLAN FIRST · HUMAN CONTROL</span></div>
-<div class="agent-tabs" role="tablist" aria-label="Agent Collaboration workspace">
-<button class="agent-tab active" type="button" role="tab" aria-selected="true" aria-controls="agent-panel-plan" data-agent-tab="plan">Mission builder</button>
-<button class="agent-tab" type="button" role="tab" aria-selected="false" aria-controls="agent-panel-queue" data-agent-tab="queue">Mission queue</button>
-<button class="agent-tab" type="button" role="tab" aria-selected="false" aria-controls="agent-panel-council" data-agent-tab="council">Agent Council & history</button>
+<div class="section-intro"><div><h2>Mission Control</h2><p>One mission workspace. Council review and tool execution are distinct stages of the same outcome.</p></div><span class="status-tag status-safe">ONE MISSION · HUMAN CONTROL</span></div>
+<div class="agent-tabs" role="tablist" aria-label="Mission workspace">
+<button class="agent-tab active" type="button" role="tab" aria-selected="true" aria-controls="agent-panel-plan" data-agent-tab="plan">Mission Executor</button>
+<button class="agent-tab" type="button" role="tab" aria-selected="false" aria-controls="agent-panel-council" data-agent-tab="council">Agent Council</button>
 </div>
 <div id="agent-panel-plan" class="agent-tab-panel" data-agent-panel="plan">
 <article class="panel agent-planner">
-<label for="agent-goal">MISSION / GOAL</label>
-<textarea id="agent-goal" rows="4" maxlength="4000" placeholder="Describe the outcome you want SovereignOS to work towards…"></textarea>
-<div class="agent-plan-controls"><button id="agent-plan-button" class="primary" type="button">Build agent plan ↗</button><small id="agent-plan-feedback" aria-live="polite">Build a structured plan first. Then review safe tool steps or start the Agent Council to create the requested work product.</small></div>
+<label for="agent-goal">MISSION</label>
+<textarea id="agent-goal" rows="3" maxlength="4000" placeholder="What needs to be achieved?"></textarea>
+<div class="agent-plan-controls"><button id="agent-plan-button" class="primary" type="button">Create mission ↗</button><small id="agent-plan-feedback" aria-live="polite">Sovereign clarifies the outcome, prepares steps and executes only through approved tools.</small></div>
 <div id="agent-plan-actions" class="agent-plan-actions" aria-live="polite"></div>
 <pre id="agent-tool-result" class="agent-tool-result hidden" aria-live="polite"></pre><div id="agent-intake-questions" class="agent-intake-questions hidden" aria-live="polite"></div>
-</article></div>
-<div id="agent-panel-queue" class="agent-tab-panel hidden" data-agent-panel="queue">
-<div class="section-intro agent-task-heading"><div><h3>Mission and task queue</h3><p>Durable missions, registered tool steps, permission levels and verified progress. Safe-step controls appear when a task has an eligible registered tool.</p></div><span id="mission-worker-health" class="status-tag status-idle" role="status" title="Worker health has not been checked.">WORKER STATUS UNKNOWN</span></div>
-<div id="agent-task-list" class="agent-task-list"><p class="muted">Connect the API to load agent tasks.</p></div>
+</article>
+<details class="mission-queue-disclosure">
+<summary><span>Saved missions</span><span id="mission-worker-health" class="status-tag status-idle" role="status" title="Worker health has not been checked.">WORKER STATUS UNKNOWN</span></summary>
+<div id="agent-task-list" class="agent-task-list"><p class="muted">Connect the API to load saved missions.</p></div>
+</details>
 </div>
 <div id="agent-panel-council" class="agent-tab-panel hidden" data-agent-panel="council">
-<article class="panel specialist-panel"><div class="section-intro"><div><h3>Mission Control · Agent Council</h3><p>Choose one named Specialist for a single-agent mission, or two to four for a coordinated team. Sovereign Lead reviews the work and produces the final outcome. Watch each saved stage in the live mission feed.</p></div><span class="status-tag status-safe">MISSION CONTROL</span></div><div class="agent-council-roster" id="agent-council-roster"><small class="muted">Loading saved Agent Council identities…</small></div><div id="specialist-list" class="specialist-list"><small>Loading configured Specialists…</small></div><label class="specialist-mission-label" for="group-mission">MISSION BRIEF</label><textarea id="group-mission" rows="3" maxlength="12000" placeholder="Give your Specialist team a mission…"></textarea><div id="collaboration-intake-questions" class="agent-intake-questions hidden" aria-live="polite"></div><button id="run-group-chat" class="primary" disabled>Start mission with selected agent(s) ↗</button><div id="group-chat-output" class="group-chat-output" aria-live="polite"></div><div class="section-intro"><div><h3>Saved collaboration history</h3><p>Reopen completed Leader reports from this workspace after leaving or refreshing the page.</p></div><button id="refresh-agent-history" type="button">↻ Refresh history</button></div><div id="agent-run-history" class="agent-task-list"><p class="muted">Saved missions will appear here.</p></div><article id="agent-run-report" class="panel hidden" aria-live="polite"></article></article></div></section>
+<article class="panel specialist-panel">
+<div class="section-intro"><div><h3>Agent Council</h3><p>Specialists discuss a mission, challenge the approach and give Sovereign Lead a consolidated recommendation. Discussion is not tool execution; the Executor owns approvals and verified deliverables.</p></div><span class="status-tag status-safe">REVIEW · SYNTHESIS</span></div>
+<details class="mission-council-roster"><summary>Workspace Council identities</summary><div class="agent-council-roster" id="agent-council-roster"><small class="muted">Loading saved Agent Council identities…</small></div></details>
+<div id="specialist-list" class="specialist-list"><small>Loading configured Specialists…</small></div>
+<label class="specialist-mission-label" for="group-mission">MISSION FOR COUNCIL REVIEW</label>
+<textarea id="group-mission" rows="3" maxlength="12000" placeholder="Enter the mission to discuss with the Council…"></textarea>
+<div id="collaboration-intake-questions" class="agent-intake-questions hidden" aria-live="polite"></div>
+<button id="run-group-chat" class="primary" disabled>Discuss with Council ↗</button>
+<div id="group-chat-output" class="group-chat-output" aria-live="polite"></div>
+<details class="mission-history-disclosure"><summary>Saved Council discussions</summary>
+<div class="section-intro"><div><p>Reopen a saved Sovereign Lead report from this workspace.</p></div><button id="refresh-agent-history" type="button">Refresh</button></div>
+<div id="agent-run-history" class="agent-task-list"><p class="muted">Saved discussions will appear here.</p></div>
+<article id="agent-run-report" class="panel hidden" aria-live="polite"></article>
+</details>
+</article></div></section>
 <section id="view-files" class="view hidden">
 <div class="section-intro"><div><h2>Workspace files</h2><p>Browse, preview and save documents belonging only to the active workspace. Agent deliverables appear here.</p></div><div class="workspace-file-toolbar"><input id="workspace-media-upload-input" type="file" accept="image/*,video/mp4,video/webm,video/ogg,video/quicktime,video/x-m4v" hidden><button id="upload-workspace-media" class="secondary" type="button">＋ Upload image or video</button><button id="refresh-workspace-files" class="primary" type="button">Refresh files ↻</button></div></div>
 <div class="workspace-files-layout">
