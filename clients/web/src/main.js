@@ -1151,6 +1151,11 @@ function renderPluginCapabilities(container,plugin,installed,allowRun=true){
      [["open","Open in browser"],["read_only","Read page text (read-only)"]].forEach(([value,label])=>{const option=document.createElement("option");option.value=value;option.textContent=label;browserMode.append(option);});
      pathInput.browserModeSelect=browserMode;
      row.append(pathInput,browserMode);
+    }else if(cap.capability_id==="browser.read_public_page"){
+     pathInput=pluginElement("input","plugin-path-input");
+     pathInput.type="url";pathInput.placeholder="https://public.example/page";
+     pathInput.setAttribute("aria-label","Public page URL for read-only text extraction");
+     row.append(pathInput);
     }else if(cap.capability_id==="paint.open_workspace_image"){
      pathInput=pluginElement("input","plugin-path-input");
      pathInput.type="text";pathInput.placeholder="paint/image-name.png";pathInput.setAttribute("aria-label","Workspace Paint image path");
@@ -1195,6 +1200,10 @@ async function queuePluginCapability(plugin,cap,pathInput,button){
   if(!url){notice("Enter the website URL you want Sovereign to open.","warning");pathInput?.focus();return;}
   payload.url=url;
   const mode=pathInput?.browserModeSelect?.value;if(mode==="read_only")payload.mode="read_only";
+ }else if(cap.capability_id==="browser.read_public_page"){
+  const url=pathInput?.value.trim();
+  if(!url){notice("Enter the public page URL you want Sovereign to read.","warning");pathInput?.focus();return;}
+  payload.url=url;
  }else if(cap.capability_id==="paint.open_workspace_image"||cap.capability_id==="documents.open_workspace_odt"){
   const path=pathInput?.value.trim();
   if(!path){notice(cap.capability_id==="documents.open_workspace_odt"?"Enter a workspace-relative ODT document path first.":"Enter an image path from this workspace's paint folder first.","warning");pathInput?.focus();return;}
@@ -1256,6 +1265,10 @@ async function schedulePluginCapability(plugin,cap,pathInput,whenInput,zoneInput
   const path=pathInput?.value.trim();
   if(!path){notice("Enter a workspace-relative file path first.","warning");pathInput?.focus();return;}
   payload.path=path;
+ }else if(cap.capability_id==="browser.read_public_page"){
+  const url=pathInput?.value.trim();
+  if(!url){notice("Enter the public page URL you want Sovereign to read.","warning");pathInput?.focus();return;}
+  payload.url=url;
  }
  const zone=zoneInput?.value.trim();
  if(!zone){notice("Enter an IANA timezone such as Africa/Gaborone.","warning");zoneInput?.focus();return;}
