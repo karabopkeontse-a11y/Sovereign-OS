@@ -467,6 +467,9 @@ class BuiltinPaintPluginTests(unittest.TestCase):
                 return None
 
         with patch(
+            "sovereign_core.builtin_plugins.shutil.which",
+            return_value="mspaint.exe",
+        ), patch(
             "subprocess.Popen",
             return_value=type("Process", (), {"pid": 987})(),
         ):
