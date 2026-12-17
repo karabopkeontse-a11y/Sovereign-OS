@@ -2179,41 +2179,6 @@ async function loadAgentTasks(){
   if(agentTasksRefreshRequested){agentTasksRefreshRequested=false;Promise.resolve().then(loadAgentTasks);}
  }
 }
-function localDateTimeToOffsetIso(value){
- const date=new Date(value);
- if(Number.isNaN(date.getTime()))throw Error("Choose a valid local date and time.");
- const pad=number=>String(number).padStart(2,"0");
- const localStamp=date.getFullYear()+"-"+pad(date.getMonth()+1)+"-"+pad(date.getDate())+"T"+pad(date.getHours())+":"+pad(date.getMinutes());
- if(localStamp!==value.slice(0,16)){
-  throw Error("That local time does not exist because of a daylight-saving clock change. Choose another time.");
- }
- const offset=-date.getTimezoneOffset(),sign=offset>=0?"+":"-",absolute=Math.abs(offset);
- return localStamp+sign+pad(Math.floor(absolute/60))+":"+pad(absolute%60);
-}
-async function createScheduledAgentStep(task,step,timeInput,timezoneName,button){
- if(!active||!task?.id||!step?.id)return;
- const feedback=el("agent-plan-feedback");
- setBusy(button,true,"Saving schedule…");
- try{
-  const runAt=localDateTimeToOffsetIso(timeInput.value);
-  const idempotencyKey=(globalThis.crypto?.randomUUID?.()||("scheduled-agent-step:"+task.id+":"+step.id+":"+Date.now()));
-  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/mission-schedules",{
-   method:"POST",
-   body:JSON.stringify({
-    title:(task.title+": "+step.action).slice(0,240),
-    payload:{kind:"registered_agent_step",problem_id:task.id,step_id:step.id},
-    run_at:runAt,timezone_name:timezoneName,priority:0,max_attempts:1,idempotency_key:idempotencyKey
-   })
-  });
-  const schedule=result.schedule;
-  feedback.textContent="Scheduled "+(schedule.title||"task step")+" for "+schedule.run_at_utc+" ("+schedule.timezone_name+"). The worker rechecks workspace and approval state at dispatch.";
-  notice("Registered task step scheduled.");
-  await Promise.all([loadAgentTasks(),loadWorkspaceBriefing()]);
- }catch(error){
-  feedback.textContent="Could not schedule this step: "+error.message;
-  notice("Mission schedule was not saved: "+error.message,"error");
- }finally{setBusy(button,false);}
-}
 async function runAgentStep(taskId,stepId,button){
  const feedback=el("agent-plan-feedback"),output=el("agent-tool-result");
  setBusy(button,true,"Queueing mission…");
