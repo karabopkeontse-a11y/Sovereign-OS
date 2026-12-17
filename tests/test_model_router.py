@@ -263,6 +263,20 @@ class ModelRouterTests(unittest.TestCase):
         self.assertEqual(waits, [1.0])
 
 
+
+    def test_sambanova_requires_explicit_paid_opt_in(self):
+        env = {"SAMBANOVA_API_KEY": "test-key", "SAMBANOVA_MODEL": "GLM-5.3"}
+        with patch.object(ModelRouter, "_openai_compatible", return_value=object()):
+            disabled = ModelRouter(environ=env)
+            self.assertFalse(any(candidate.info.provider == "SambaNova"
+                                 for candidate in disabled.candidates))
+            self.assertTrue(any("SOVEREIGN_ENABLE_PAID_SAMBANOVA" in warning
+                                for warning in disabled.configuration_warnings))
+            enabled = ModelRouter(environ={**env, "SOVEREIGN_ENABLE_PAID_SAMBANOVA": "true"})
+        self.assertTrue(any(candidate.info.provider == "SambaNova"
+                            and candidate.info.model == "GLM-5.3"
+                            for candidate in enabled.candidates))
+
     def test_cerebras_requires_explicit_paid_opt_in_and_registers_open_models(self):
         env = {
             "CEREBRAS_API_KEY": "test-key",
