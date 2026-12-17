@@ -2,7 +2,7 @@ import test from "node:test";import assert from "node:assert/strict";import{read
  const js=await readFile(new URL("src/main.js",root),"utf8");
  const css=await readFile(new URL("src/style.css",root),"utf8");
  assert.match(js,/configured:"CONFIGURED · NOT YET TESTED"/);
- assert.match(js,/stale:"STALE"/);
+ assert.match(js,/stale:"HEALTH NOT RECENT"/);
  assert.match(js,/CONFIGURED · NOT YET TESTED = provider credentials and client are loaded/);
  assert.match(js,/NOT CONFIGURED = the API process has no credentials for that provider/);
  assert.match(js,/matches\.map\(candidate=>candidate\.model/);
@@ -35,18 +35,18 @@ test("Intelligence, Call Your Agent and voice retain separate conversation conte
  assert.match(js,/persistConversationContext\("collaboration",collaborationConversation\)/);
  assert.match(js,/el\("call-replay"\)\.onclick=\(\)=>\{if\(lastSpokenText\)speak\(lastSpokenText,callSession,true,true\);\}/);
 });
-test("Agent Collaboration can create approved Paint artwork and open the latest workspace BMP",async()=>{
+test("Workspace image editing requests require explicit Paint plugin approval",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
  const html=await readFile(new URL("index.html",root),"utf8");
- assert.match(js,/desktop\/paint\/open-latest/);
- assert.match(js,/open-latest-paint/);
- assert.match(html,/id="open-latest-paint"/);
- assert.match(html,/Ask Sovereign in Agent Collaboration to draw an illustration/);
+ assert.match(js,/plugins\\\/sovereign\.paint\\\/request-approval/);
+ assert.match(js,/capability_id:"paint\.open_workspace_image"/);
+ assert.match(html,/id="open-workspace-file-paint"/);
+ assert.doesNotMatch(js,/desktop\\\/paint\\\/open-latest/);
 });
 test("Agent Collaboration renders real persisted multi-speaker discussion turns",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
  const css=await readFile(new URL("src/style.css",root),"utf8");
- assert.match(js,/LIVE AI GROUP CHAT/);
+ assert.match(js,/AGENT COUNCIL DISCUSSION/);
  assert.match(js,/renderLiveMessages/);
  assert.match(js,/agent-discussions/);
  assert.match(js,/speaker_type/);
@@ -156,7 +156,7 @@ test("workspace plugins queue low-risk actions and expose mission results",async
  assert.match(js,/const \[catalog,workspace,missionData\]/);
  assert.match(js,/missions=missionData\.missions\|\|\[\]/);
  assert.match(js,/function renderInstalledPlugins\(installed,missions=\[\]\)/);
- assert.match(js,/Workspace plugin missions/);
+ assert.match(js,/Recent plugin missions/);
  assert.match(js,/job\.result\?\.result/);
 });
 
@@ -197,7 +197,7 @@ test("Morning Intelligence lists and safely cancels pending mission schedules",a
 
 test("Agent Collaboration can schedule an eligible registered task step in local time",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
- assert.match(js,/Schedule this step/);
+ assert.match(js,/Schedule next step/);
  assert.match(js,/scheduleTime\.type="datetime-local"/);
  assert.match(js,/Intl\.DateTimeFormat\(\)\.resolvedOptions\(\)\.timeZone/);
  assert.match(js,/function localDateTimeToOffsetIso/);
@@ -322,7 +322,7 @@ test("saved-plan execution queues the next registered step instead of launching 
  assert.match(js,/defaultSpecialistIds=preferredSpecialists\.slice/);
  assert.match(js,/agentTasksRefreshRequested=true/);
  assert.match(js,/Promise\.resolve\(\)\.then\(loadAgentTasks\)/);
- assert.match(js,/function offerAgentPlanExecution\(taskId\)/);
+ assert.match(js,/function offerAgentPlanExecution\\(taskId,targetHost=null\\)/);
  assert.match(js,/steps\.findIndex\(step=>!\["verified","cancelled","failed","blocked"\]\.includes\(step\.status\)\)/);
  assert.match(js,/entry\.tool_specs\|\|\[\]/);
  assert.match(js,/runAgentStep\(taskId,step\.id,button\)/);
