@@ -1462,3 +1462,11 @@ video.workspace-media-full{width:100%;height:100%}
 .briefing-subsection+.briefing-subsection{margin-top:18px;padding-top:14px;border-top:1px solid #27344b}
 .briefing-subsection>h3{font-size:13px;margin:0 0 8px;color:#9fb5d5}
 @media(max-width:650px){.briefing-section>summary{align-items:flex-start}.briefing-section>summary small{max-width:45%;text-align:right}}
+
+.plugin-audit-panel{margin-top:14px;border:1px solid #293750;border-radius:12px;padding:11px 13px;background:#10192b}
+.plugin-audit-panel>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer;list-style:none;font-weight:700;color:#dce7ff}
+.plugin-audit-panel>summary::-webkit-details-marker{display:none}
+.plugin-audit-panel>summary:after{content:"＋";font-size:18px;color:#83b7ff}
+.plugin-audit-panel[open]>summary:after{content:"−"}
+.plugin-audit-panel[open]>summary{margin-bottom:10px}
+.plugin-audit-panel>summary small{font-size:11px;color:#8798b5;font-weight:500}
