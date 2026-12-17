@@ -977,7 +977,7 @@ class SovereignAPITests(unittest.TestCase):
                 headers=self.headers,
                 json={"goal":"Read and summarize the public report at example.com."},
             )
-            self.assertEqual(denied.status_code, 422)
+            self.assertEqual(denied.status_code, 403)
             self.assertIn("No public-web reading tool is available", router.last_prompt)
 
             state = app.state.sovereign
