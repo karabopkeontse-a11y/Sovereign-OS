@@ -1881,6 +1881,7 @@ def create_app(
                     raise HTTPException(404, "Mission not found in this workspace.")
                 council_run = tasks.get_agent_collaboration_run(workspace.id, payload.council_run_id)
                 if (not council_run or council_run.get("mission_task_id") != existing_problem.id
+                        or council_run.get("task", "").strip() != existing_problem.description.strip()
                         or council_run.get("status") != "completed"):
                     raise HTTPException(409, "A completed Council review linked to this exact mission is required.")
                 synthesis = next((
