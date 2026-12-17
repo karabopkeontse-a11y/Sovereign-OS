@@ -1864,8 +1864,10 @@ async function loadAgentTasks(){
       executionStatus.textContent=count+" step(s) executed. "+(result.verified?"Executed steps passed verification. ":"Verification needs review. ")+String(result.stop_reason||"Execution batch finished")+" Current status: "+String(result.task_status||"unknown").replaceAll("_"," ")+".";
       if(result.stopped_at_approval){continueButton.textContent="Waiting for your approval";continueButton.disabled=true;}
       else if(["completed","failed","blocked","cancelled"].includes(result.task_status)){continueButton.remove();}
+      else if(count===0){continueButton.textContent="No runnable next step";continueButton.disabled=true;}
       else{continueButton.disabled=false;continueButton.textContent="Continue safe steps";}
-      await loadAgentTasks();await approvals();
+      if(!result.stopped_at_approval&&count>0)await loadAgentTasks();
+      await approvals();
      }catch(error){executionStatus.textContent="No successful result was confirmed. "+error.message+" The saved task remains available; resolve the cause before retrying.";continueButton.disabled=false;continueButton.textContent="Retry safe steps";}
     };
     execution.append(executionStatus,continueButton);card.append(execution);
