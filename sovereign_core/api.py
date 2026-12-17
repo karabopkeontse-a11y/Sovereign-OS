@@ -2199,6 +2199,8 @@ def create_app(
                     try:
                         selected_plan = validate_planner_response(response)
                         break
+                    except HTTPException:
+                        raise
                     except Exception as exc:
                         validation_failures.append(type(exc).__name__)
                         if used_index in remaining:
