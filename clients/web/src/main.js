@@ -1060,8 +1060,7 @@ async function loadSpecialists(){
   const preferredSpecialists=[...data.specialists].sort((a,b)=>(healthRank[a.status]??5)-(healthRank[b.status]??5));
   const defaultSpecialistIds=preferredSpecialists.slice(0,Math.min(3,data.specialists.length)).map(item=>item.id);
   data.specialists.forEach((sp,index)=>{const label=document.createElement("label");label.className="specialist-option";const input=document.createElement("input");input.type="checkbox";input.value=sp.id;input.dataset.runtime=sp.runtime||"unknown";input.dataset.provider=sp.provider||"";input.dataset.model=sp.model||"";input.dataset.status=sp.status||"unknown";input.checked=saved?.selected?.length?saved.selected.includes(sp.id):defaultSpecialistIds.includes(sp.id);const copy=document.createElement("span");const name=document.createElement("b");name.textContent=sp.title;const detail=document.createElement("small");detail.textContent=sp.provider+" · "+sp.model+" · "+String(sp.runtime||"unknown").toUpperCase()+" · "+sp.status;copy.append(name,detail);label.append(input,copy);list.append(label);input.onchange=()=>{const checked=list.querySelectorAll("input:checked");if(checked.length>4){input.checked=false;notice("A group can include up to four Specialists.","warning");}run.disabled=list.querySelectorAll("input:checked").length<2||!el("council-mission-select")?.value;};});
-  run.disabled=list.querySelectorAll("input:checked").length<1;
-  if(saved?.mission)notice("An unfinished collaboration was restored. Select Run Specialists to reconnect to its saved run without creating a duplicate.");
+  run.disabled=list.querySelectorAll("input:checked").length<2||!el("council-mission-select")?.value;
  }catch(error){list.textContent="Specialist roster unavailable: "+error.message;run.disabled=true;}
 }
 async function runSpecialistGroup(missionTaskId=null,missionOverride=null){
@@ -1966,15 +1965,15 @@ async function loadAgentTasks(){
    const previousSelection=councilSelect.value;
    councilSelect.replaceChildren();
    const placeholder=document.createElement("option");placeholder.value="";
-   placeholder.textContent=data.tasks.length?"Choose a saved mission…":"Create a mission in Mission Executor first…";
+   placeholder.textContent=data.tasks.some(entry=>!["completed","failed","blocked","cancelled"].includes(entry.task.status))?"Choose a saved mission…":"Create an open mission in Mission Executor first…";
    councilSelect.append(placeholder);
-   data.tasks.forEach(entry=>{
+   data.tasks.filter(entry=>!["completed","failed","blocked","cancelled"].includes(entry.task.status)).forEach(entry=>{
     const option=document.createElement("option");option.value=entry.task.id;
-    option.textContent=entry.task.title+(entry.task.status==="completed"?" · COMPLETED":"");
+    option.textContent=entry.task.title;
     councilSelect.append(option);
    });
-   if(data.tasks.some(entry=>entry.task.id===previousSelection))councilSelect.value=previousSelection;
-   else if(data.tasks.length)councilSelect.value=data.tasks[0].task.id;
+   if(data.tasks.some(entry=>entry.task.id===previousSelection&&!["completed","failed","blocked","cancelled"].includes(entry.task.status)))councilSelect.value=previousSelection;
+   else if(councilSelect.options.length>1)councilSelect.value=councilSelect.options[1].value;
    if(!councilSelect.dataset.bound){
     councilSelect.addEventListener("change",()=>{
      const selectedCount=el("specialist-list")?.querySelectorAll("input:checked").length||0;
