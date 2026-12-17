@@ -587,7 +587,10 @@ class BuiltinPaintPluginTests(unittest.TestCase):
                 mission, MissionContext()
             )
 
-        self.assertEqual(result["result"]["status"], "opened")
+        self.assertEqual(result["result"]["status"], "launch_pending")
+        self.assertEqual(result["result"]["launch_status"], "process_started")
+        self.assertFalse(result["result"]["window_verified"])
+        self.assertIsNone(result["result"]["window_title"])
         self.assertTrue(result["result"]["original_preserved"])
         self.assertTrue((root / result["result"]["editable_copy_path"]).is_file())
         completed_approval = self.tasks.get_plugin_approval_request(
