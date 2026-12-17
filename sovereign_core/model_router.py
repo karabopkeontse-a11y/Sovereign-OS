@@ -892,6 +892,13 @@ class ModelRouter:
                     raise
                 except Exception as exc:
                     if not is_capacity_error(exc):
+                        if _status_code(exc) in {401, 403}:
+                            failures.append(
+                                f"{candidate.info.label}: provider authentication was rejected; "
+                                "skipping this provider for the current session and trying another configured provider"
+                            )
+                            self._record_failure(candidate, exc)
+                            break
                         raise
                     failures.append(
                         f"{candidate.info.label} attempt {attempt}/{self.max_attempts}: "
@@ -987,6 +994,9 @@ class ModelRouter:
                         f"{type(exc).__name__}: {exc}"
                     )
                     if not is_capacity_error(exc):
+                        if _status_code(exc) in {401, 403}:
+                            self._record_failure(candidate, exc)
+                            break
                         raise
                     message = str(exc).casefold()
                     status = _status_code(exc)
