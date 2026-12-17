@@ -2482,6 +2482,8 @@ def create_app(
             raise HTTPException(403, "Only registered workspace-tool steps can be scheduled.")
         try:
             validate_tool_input(spec["tool_name"], json.loads(spec["input_json"]))
+            if not _workspace_agent_tool_granted(state.plugins, workspace.id, spec["tool_name"]):
+                raise HTTPException(403, "This tool is not enabled for the active workspace in Security Centre.")
         except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
             raise HTTPException(422, "Registered tool input is invalid: " + str(exc)) from exc
 
