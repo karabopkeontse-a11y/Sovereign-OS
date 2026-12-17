@@ -2081,8 +2081,10 @@ async function loadAgentTasks(){
    }
    card.append(detailPanel);
    const executionHost=document.createElement("div");executionHost.className="agent-plan-actions";card.append(executionHost);
-   if(!["completed","failed","blocked","cancelled"].includes(entry.task.status)&&activeSteps.some(step=>!["verified","failed","blocked","cancelled"].includes(step.status))){
-    offerAgentPlanExecution(entry.task.id,executionHost);
+   const terminalTask=["completed","failed","blocked","cancelled"].includes(entry.task.status);
+   const completedAndClosed=entry.task.status==="completed"&&entry.steps.length>0&&entry.steps.every(step=>["verified","cancelled","failed","blocked"].includes(step.status));
+   if((!terminalTask&&activeSteps.some(step=>!["verified","failed","blocked","cancelled"].includes(step.status)))||completedAndClosed){
+    offerAgentPlanExecution(entry.task.id,executionHost,completedAndClosed);
    }
    if(!["completed","failed","blocked","cancelled"].includes(entry.task.status)){
     const councilButton=document.createElement("button");councilButton.type="button";councilButton.className="secondary";
@@ -2381,11 +2383,11 @@ async function applyCouncilReviewToExecutor(taskId,mission,runId,button){
   notice("Council handoff did not change the mission: "+error.message,"error");
  }finally{setBusy(button,false);}
 }
-function offerAgentPlanExecution(taskId,targetHost=null){
+function offerAgentPlanExecution(taskId,targetHost=null,completedCheck=false){
  const host=targetHost||el("agent-plan-actions");if(!host)return;
  host.replaceChildren();
  const button=document.createElement("button");button.type="button";button.className="primary";
- button.textContent="Execute / continue mission ↗";
+ button.textContent=completedCheck?"Check completed mission ↗":"Execute / continue mission ↗";
  button.onclick=async()=>{
   setBusy(button,true,"Checking saved plan…");
   try{
