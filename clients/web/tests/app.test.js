@@ -38,10 +38,10 @@ test("Intelligence, Call Your Agent and voice retain separate conversation conte
 test("Workspace image editing requests require explicit Paint plugin approval",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
  const html=await readFile(new URL("index.html",root),"utf8");
- assert.match(js,/plugins\\\/sovereign\.paint\\\/request-approval/);
- assert.match(js,/capability_id:"paint\.open_workspace_image"/);
+ assert.ok(js.includes("/plugins/sovereign.paint/request-approval"));
+ assert.ok(js.includes('capability_id:"paint.open_workspace_image"'));
  assert.ok(html.includes('id="open-workspace-file-paint"'));
- assert.doesNotMatch(js,/desktop\\\/paint\\\/open-latest/);
+ assert.ok(!js.includes("/desktop/paint/open-latest"));
 });
 test("Agent Collaboration renders real persisted multi-speaker discussion turns",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
@@ -322,7 +322,7 @@ test("saved-plan execution queues the next registered step instead of launching 
  assert.match(js,/defaultSpecialistIds=preferredSpecialists\.slice/);
  assert.match(js,/agentTasksRefreshRequested=true/);
  assert.match(js,/Promise\.resolve\(\)\.then\(loadAgentTasks\)/);
- assert.match(js,/function offerAgentPlanExecution\\(taskId,targetHost=null\\)/);
+ assert.ok(js.includes("function offerAgentPlanExecution(taskId,targetHost=null)"));
  assert.match(js,/steps\.findIndex\(step=>!\["verified","cancelled","failed","blocked"\]\.includes\(step\.status\)\)/);
  assert.match(js,/entry\.tool_specs\|\|\[\]/);
  assert.match(js,/runAgentStep\(taskId,step\.id,button\)/);
