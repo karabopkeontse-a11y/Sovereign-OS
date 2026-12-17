@@ -739,6 +739,21 @@ def _workspace_agent_tool_granted(plugin_store, workspace_id: str, tool_name: st
     )
 
 
+def _agent_step_payload(tasks, workspace_id: str, problem):
+    values = []
+    for step in tasks.list_steps(problem.id):
+        item = step.__dict__.copy()
+        receipt = tasks.get_step_execution_receipt(workspace_id, step.id)
+        item["recovery_available"] = bool(
+            problem.status in {"running", "verifying", "blocked"}
+            and step.status in {"running", "verifying", "blocked"}
+            and receipt
+            and receipt.get("status") in {"prepared", "executing", "effect_applied", "unknown"}
+        )
+        values.append(item)
+    return values
+
+
 def create_app(
     db_path=None, router=None, token=None, *,
     enable_mission_worker=False, mission_worker_poll_seconds=1.0,
@@ -2263,24 +2278,10 @@ def create_app(
         except ValueError:
             raise HTTPException(404, "Workspace not found")
         tasks = state.workspaces.tasks
-        def _step_payload(problem):
-            values = []
-            for step in tasks.list_steps(problem.id):
-                item = step.__dict__.copy()
-                receipt = tasks.get_step_execution_receipt(workspace.id, step.id)
-                item["recovery_available"] = bool(
-                    problem.status in {"running", "verifying", "blocked"}
-                    and step.status in {"running", "verifying", "blocked"}
-                    and receipt
-                    and receipt.get("status") in {"prepared", "executing", "effect_applied", "unknown"}
-                )
-                values.append(item)
-            return values
-
         result = []
         for problem in tasks.list_problems(workspace.id):
             result.append({"task": problem.__dict__,
-                           "steps": _step_payload(problem),
+                           "steps": _agent_step_payload(tasks, workspace.id, problem),
                            "tool_specs": tasks.list_step_specs(problem.id),
                            "approval_events": tasks.list_approval_events(workspace.id, problem.id),
                            "activity": tasks.list_task_activity(workspace.id, problem.id),
