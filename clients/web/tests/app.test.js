@@ -272,10 +272,10 @@ test("browser plugin UI collects a URL and makes medium-risk approval explicit",
 
 test("workspace plugin UI exposes the separately granted public web reader for direct and scheduled reads",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
- assert.match(js,/browser\\.read_public_page/);
+ assert.match(js,/browser\.read_public_page/);
  assert.match(js,/Public page URL for read-only text extraction/);
+ assert.match(js,/else if\(cap\.capability_id==="browser\.read_public_page"\)/);
  assert.match(js,/Enter the public page URL you want Sovereign to read/);
- assert.match(js,/browser\\.read_public_page/);
  assert.match(js,/async function schedulePluginCapability/);
 });
 
