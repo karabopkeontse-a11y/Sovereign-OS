@@ -515,7 +515,10 @@ async function loadSpecialists(){
   let saved=null;
   try{saved=JSON.parse(sessionStorage.getItem("so-collab-pending:"+active)||"null");}catch(error){}
   if(saved?.mission)el("group-mission").value=saved.mission;
-  data.specialists.forEach((sp,index)=>{const label=document.createElement("label");label.className="specialist-option";const input=document.createElement("input");input.type="checkbox";input.value=sp.id;input.dataset.runtime=sp.runtime||"unknown";input.dataset.provider=sp.provider||"";input.dataset.model=sp.model||"";input.checked=saved?.selected?.length?saved.selected.includes(sp.id):index<Math.min(2,data.specialists.length);const copy=document.createElement("span");const name=document.createElement("b");name.textContent=sp.title;const detail=document.createElement("small");detail.textContent=sp.provider+" · "+sp.model+" · "+String(sp.runtime||"unknown").toUpperCase()+" · "+sp.status;copy.append(name,detail);label.append(input,copy);list.append(label);input.onchange=()=>{const checked=list.querySelectorAll("input:checked");if(checked.length>4){input.checked=false;notice("A group can include up to four Specialists.","warning");}run.disabled=list.querySelectorAll("input:checked").length<2;};});
+  const healthRank={ready:0,configured:1,stale:2,cooldown:3,offline:4};
+  const preferredSpecialists=[...data.specialists].sort((a,b)=>(healthRank[a.status]??5)-(healthRank[b.status]??5));
+  const defaultSpecialistIds=preferredSpecialists.slice(0,Math.min(2,data.specialists.length)).map(item=>item.id);
+  data.specialists.forEach((sp,index)=>{const label=document.createElement("label");label.className="specialist-option";const input=document.createElement("input");input.type="checkbox";input.value=sp.id;input.dataset.runtime=sp.runtime||"unknown";input.dataset.provider=sp.provider||"";input.dataset.model=sp.model||"";input.dataset.status=sp.status||"unknown";input.checked=saved?.selected?.length?saved.selected.includes(sp.id):defaultSpecialistIds.includes(sp.id);const copy=document.createElement("span");const name=document.createElement("b");name.textContent=sp.title;const detail=document.createElement("small");detail.textContent=sp.provider+" · "+sp.model+" · "+String(sp.runtime||"unknown").toUpperCase()+" · "+sp.status;copy.append(name,detail);label.append(input,copy);list.append(label);input.onchange=()=>{const checked=list.querySelectorAll("input:checked");if(checked.length>4){input.checked=false;notice("A group can include up to four Specialists.","warning");}run.disabled=list.querySelectorAll("input:checked").length<2;};});
   run.disabled=list.querySelectorAll("input:checked").length<2;
   if(saved?.mission)notice("An unfinished collaboration was restored. Select Run Specialists to reconnect to its saved run without creating a duplicate.");
  }catch(error){list.textContent="Specialist roster unavailable: "+error.message;run.disabled=true;}
@@ -745,7 +748,7 @@ async function runSpecialistGroup(){
     return;
    }
    if(["retryable","failed"].includes(run.status)){
-    status.textContent="Mission paused ("+run.status+"). Completed checkpoints are saved. "+(run.last_error||"You can safely retry the unfinished stages.");
+    status.textContent="Mission paused ("+run.status+"). Completed checkpoints are saved. "+collaborationFailureMessage(run.last_error);
     const retry=document.createElement("button");retry.type="button";retry.className="primary";retry.textContent="Resume unfinished stages";
     retry.onclick=async()=>{retry.disabled=true;try{await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent-collaboration-runs/"+encodeURIComponent(runId)+"/retry",{method:"POST",body:"{}"});status.textContent="Resuming from the last completed checkpoint...";await wait(1200);button.click();}catch(error){status.textContent="Retry could not be queued: "+error.message;retry.disabled=false;}};
     output.append(retry);return;
@@ -1409,6 +1412,31 @@ function showAgentOutcomeQuestions(goal,questions){
  actions.append(submit);host.append(actions);
  host.scrollIntoView({behavior:"smooth",block:"nearest"});
 }
+function collaborationFailureMessage(value){
+ const detail=String(value||"").trim();
+ if(!detail)return "The unfinished stages can be resumed after checking Model health.";
+ if(/ModelRoutingError|No model returned a usable response|configured model candidates/i.test(detail)){
+  return "No available model completed this stage. Sovereign saved completed checkpoints and paused safely. Check Model health, select a verified Specialist team, then resume the unfinished stages. No unverified work was marked complete.";
+ }
+ return detail.replace(/\s+/g," ").slice(0,420);
+}
+function offerAgentCouncilExecution(goal){
+ const host=el("agent-plan-actions");if(!host)return;
+ host.replaceChildren();
+ const button=document.createElement("button");button.type="button";button.className="primary";
+ button.textContent="Start Agent Council execution ↗";
+ button.onclick=()=>{
+  const mission=el("group-mission"),run=el("run-group-chat");
+  if(!mission||!run){notice("Agent Council controls are unavailable. Refresh the workspace and try again.","error");return;}
+  mission.value=goal;
+  document.querySelector(".specialist-panel")?.scrollIntoView({behavior:"smooth",block:"start"});
+  if(run.disabled){notice("At least two configured Specialists are required. Check Model health and refresh the Specialist roster.","warning");return;}
+  runSpecialistGroup();
+ };
+ const note=document.createElement("small");note.className="muted";
+ note.textContent="This starts a separate, durable multi-agent mission. Cloud processing still requires your approval. The Leader report is saved to this workspace when the mission completes.";
+ host.append(button,note);
+}
 async function createAgentPlan(){
  const field=el("agent-goal"),button=el("agent-plan-button"),feedback=el("agent-plan-feedback"),goal=field.value.trim();
  if(goal.length<10){feedback.textContent="Describe the goal in at least 10 characters.";return;}
@@ -1431,9 +1459,10 @@ async function createAgentPlan(){
    showAgentOutcomeQuestions(goal,result.questions||[]);return;
   }
   el("agent-intake-questions")?.classList.add("hidden");
-  field.value="";feedback.textContent="Plan saved. "+result.steps.length+" steps created. No tools or external actions were executed.";
+  feedback.textContent="Plan saved. "+result.steps.length+" steps created. No tools or external actions were executed yet. Review the registered steps below, then start the Agent Council to produce the requested work.";
+  offerAgentCouncilExecution(goal);
   await loadAgentTasks();await approvals();
-  notice("Agent plan saved to "+(workspaces.find(w=>w.id===active)?.name||"the active workspace")+".");
+  notice("Agent plan saved. Review its safe-step controls or start Agent Council execution.");
  }catch(error){feedback.textContent="Plan creation failed: "+error.message;notice("Agent planner failed: "+error.message,"error");}
  finally{setBusy(button,false);}
 }
