@@ -1056,68 +1056,34 @@ async function loadSpecialists(){
   if(!data.specialists.length){const empty=document.createElement("p");empty.textContent="No configured model candidates yet. Add provider credentials in the local API environment and restart SovereignOS.";list.append(empty);run.disabled=true;return;}
   let saved=null;
   try{saved=JSON.parse(sessionStorage.getItem("so-collab-pending:"+active)||"null");}catch(error){}
-  if(saved?.mission)el("group-mission").value=saved.mission;
   const healthRank={ready:0,configured:1,stale:2,cooldown:3,offline:4};
   const preferredSpecialists=[...data.specialists].sort((a,b)=>(healthRank[a.status]??5)-(healthRank[b.status]??5));
-  const defaultSpecialistIds=preferredSpecialists.slice(0,Math.min(1,data.specialists.length)).map(item=>item.id);
-  data.specialists.forEach((sp,index)=>{const label=document.createElement("label");label.className="specialist-option";const input=document.createElement("input");input.type="checkbox";input.value=sp.id;input.dataset.runtime=sp.runtime||"unknown";input.dataset.provider=sp.provider||"";input.dataset.model=sp.model||"";input.dataset.status=sp.status||"unknown";input.checked=saved?.selected?.length?saved.selected.includes(sp.id):defaultSpecialistIds.includes(sp.id);const copy=document.createElement("span");const name=document.createElement("b");name.textContent=sp.title;const detail=document.createElement("small");detail.textContent=sp.provider+" · "+sp.model+" · "+String(sp.runtime||"unknown").toUpperCase()+" · "+sp.status;copy.append(name,detail);label.append(input,copy);list.append(label);input.onchange=()=>{const checked=list.querySelectorAll("input:checked");if(checked.length>4){input.checked=false;notice("A group can include up to four Specialists.","warning");}run.disabled=list.querySelectorAll("input:checked").length<1;};});
+  const defaultSpecialistIds=preferredSpecialists.slice(0,Math.min(3,data.specialists.length)).map(item=>item.id);
+  data.specialists.forEach((sp,index)=>{const label=document.createElement("label");label.className="specialist-option";const input=document.createElement("input");input.type="checkbox";input.value=sp.id;input.dataset.runtime=sp.runtime||"unknown";input.dataset.provider=sp.provider||"";input.dataset.model=sp.model||"";input.dataset.status=sp.status||"unknown";input.checked=saved?.selected?.length?saved.selected.includes(sp.id):defaultSpecialistIds.includes(sp.id);const copy=document.createElement("span");const name=document.createElement("b");name.textContent=sp.title;const detail=document.createElement("small");detail.textContent=sp.provider+" · "+sp.model+" · "+String(sp.runtime||"unknown").toUpperCase()+" · "+sp.status;copy.append(name,detail);label.append(input,copy);list.append(label);input.onchange=()=>{const checked=list.querySelectorAll("input:checked");if(checked.length>4){input.checked=false;notice("A group can include up to four Specialists.","warning");}run.disabled=list.querySelectorAll("input:checked").length<2||!el("council-mission-select")?.value;};});
   run.disabled=list.querySelectorAll("input:checked").length<1;
   if(saved?.mission)notice("An unfinished collaboration was restored. Select Run Specialists to reconnect to its saved run without creating a duplicate.");
  }catch(error){list.textContent="Specialist roster unavailable: "+error.message;run.disabled=true;}
 }
-async function requestOutcomeIntake(goal){
- if(!routerData?.providers?.length)throw Error("No configured model is available for outcome discovery.");
- const eligibleCloud=(routerData.providers||[]).filter(provider=>provider.runtime==="cloud");
- const eligibleLocal=(routerData.providers||[]).filter(provider=>provider.runtime==="local");
- const cloudRequired=eligibleCloud.length>0&&eligibleLocal.length===0;
- const approvalKey=active+"|agent-planner|"+eligibleCloud.map(provider=>provider.provider+"|"+provider.model).sort().join(";");
- if(cloudRequired&&cloudSessionApproval!==approvalKey){
-  if(!await inAppConfirm({
-   title:"External AI outcome interview",
-   message:"Sovereign can ask the outcome questions using configured cloud models: "+eligibleCloud.map(provider=>provider.provider+" · "+provider.model).join(", ")+". Your mission and answers may be sent to these providers. Allow cloud processing for this workspace session?",
-   confirmLabel:"Allow cloud outcome interview"
-  }))throw Error("Cloud outcome interview was not approved. Choose a local model or explicitly allow cloud processing.");
-  cloudSessionApproval=approvalKey;
- }
- const allowCloudProcessing=cloudRequired&&cloudSessionApproval===approvalKey;
- return api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent/plan",{
-  method:"POST",
-  body:JSON.stringify({goal,allow_cloud_processing:allowCloudProcessing,intake_only:true}),
-  timeoutMs:90000
- });
-}
-function showCollaborationOutcomeQuestions(goal,questions){
- const host=el("collaboration-intake-questions");if(!host)return;
- host.replaceChildren();host.classList.remove("hidden");
- const heading=document.createElement("h3");heading.textContent="Let's define the outcome first";
- const intro=document.createElement("p");intro.textContent="Sovereign is clarifying the intended result and any essential constraints. No mission has been queued yet.";
- host.append(heading,intro);
- const fields=[];
- questions.forEach(question=>{
-  const label=document.createElement("label");label.className="agent-intake-question";
-  const title=document.createElement("span");title.textContent=question;
-  const input=document.createElement("textarea");input.rows=2;input.maxLength=800;input.placeholder="Your answer…";
-  label.append(title,input);host.append(label);fields.push(input);
- });
- const actions=document.createElement("div");actions.className="agent-intake-actions";
- const submit=document.createElement("button");submit.type="button";submit.className="primary";submit.textContent="Continue with my answers ↗";
- submit.onclick=()=>{
-  const answers=fields.map((field,index)=>({question:questions[index],answer:field.value.trim()}));
-  if(answers.some(item=>!item.answer)){notice("Please answer each essential outcome question before continuing.","error");return;}
-  const additions=answers.map(item=>"Sovereign asked: "+item.question+"\nMy answer: "+item.answer).join("\n\n");
-  el("group-mission").value=goal+"\n\nOutcome interview:\n"+additions;
-  host.classList.add("hidden");runSpecialistGroup();
- };
- actions.append(submit);host.append(actions);
- host.scrollIntoView({behavior:"smooth",block:"nearest"});
-}
-async function runSpecialistGroup(){
- const mission=el("group-mission").value.trim();
+async function runSpecialistGroup(missionTaskId=null,missionOverride=null){
  const selected=[...el("specialist-list").querySelectorAll("input:checked")].map(x=>x.value);
  const button=el("run-group-chat"),output=el("group-chat-output");
- if(!mission||selected.length<1)return;
+ const taskId=missionTaskId||el("council-mission-select")?.value;
+ if(!taskId){notice("Create or select a saved mission in Mission Executor before requesting Council review.","warning");return;}
+ if(selected.length<2){notice("Select at least two Specialists for an Agent Council review.","warning");return;}
+ let mission=String(missionOverride||"").trim();
+ if(!mission){
+  setBusy(button,true,"Loading saved mission…");
+  try{
+   const tasks=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent/tasks");
+   const entry=(tasks.tasks||[]).find(item=>item.task?.id===taskId);
+   if(!entry)throw Error("The selected mission is no longer available in this workspace.");
+   mission=String(entry.task.description||entry.task.title||"").trim();
+  }catch(error){notice("Council review could not load the saved mission: "+error.message,"error");return;}
+  finally{setBusy(button,false);}
+ }
+ if(!mission){notice("The selected mission has no usable brief. Reopen it in Mission Executor.","warning");return;}
+ if(el("council-mission-select"))el("council-mission-select").value=taskId;
  output.replaceChildren();
- const activeWorkspace=workspaces.find(workspace=>workspace.id===active);
  const selectedInputs=[...el("specialist-list").querySelectorAll("input:checked")];
  const cloudInputs=selectedInputs.filter(input=>input.dataset.runtime==="cloud");
  let allowCloudProcessing=false;
@@ -1132,21 +1098,6 @@ async function runSpecialistGroup(){
    cloudSessionApproval=approvalKey;
   }
   allowCloudProcessing=cloudSessionApproval===approvalKey;
- }
- if(activeWorkspace&&!/outcome interview:/i.test(mission)){
-  setBusy(button,true,"Understanding the outcome…");
-  try{
-   const intake=await requestOutcomeIntake(mission);
-   if(intake.status==="needs_clarification"){
-    showCollaborationOutcomeQuestions(mission,intake.questions||[]);
-    return;
-   }
-   if(intake.status!=="ready")throw Error("Outcome discovery did not return a ready state.");
-   el("collaboration-intake-questions")?.classList.add("hidden");
-  }catch(error){
-   notice("Sovereign could not complete the outcome interview, so the mission was not queued: "+error.message,"error");
-   return;
-  }finally{setBusy(button,false);}
  }
  setBusy(button,true,"Queueing mission...");
  output.replaceChildren();
@@ -1242,8 +1193,8 @@ async function runSpecialistGroup(){
  const pendingKey="so-collab-pending:"+active;
  let pending=null;
  try{pending=JSON.parse(sessionStorage.getItem(pendingKey)||"null");}catch(error){}
- if(!pending||pending.mission!==mission||JSON.stringify(pending.selected)!==JSON.stringify(selected)){
-  pending={mission,selected,key:(crypto.randomUUID?crypto.randomUUID():Date.now()+"-"+Math.random())};
+ if(!pending||pending.missionTaskId!==taskId||pending.mission!==mission||JSON.stringify(pending.selected)!==JSON.stringify(selected)){
+  pending={missionTaskId:taskId,mission,selected,key:(crypto.randomUUID?crypto.randomUUID():Date.now()+"-"+Math.random())};
   sessionStorage.setItem(pendingKey,JSON.stringify(pending));
  }
  let runId=null;
@@ -1251,7 +1202,7 @@ async function runSpecialistGroup(){
   const queued=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/orchestrate",{
    method:"POST",
    headers:{"Idempotency-Key":pending.key},
-   body:JSON.stringify({message:mission,conversation_id:collaborationConversation,specialist_ids:selected,max_agents:selected.length,allow_cloud_processing:allowCloudProcessing}),
+   body:JSON.stringify({message:mission,mission_task_id:taskId,conversation_id:collaborationConversation,specialist_ids:selected,max_agents:selected.length,allow_cloud_processing:allowCloudProcessing}),
    timeoutMs:20000
   });
   runId=queued.run_id;
@@ -1318,6 +1269,13 @@ async function runSpecialistGroup(){
     await openWorkspaceFile(deliverablePath,entry||null);
    };
    output.append(openFiles);
+  }
+  const synthesis=(snapshot.checkpoints||[]).find(item=>item.stage==="leader_synthesis"&&item.status==="completed"&&String(item.result||"").trim());
+  if(synthesis&&taskId){
+   const handoff=document.createElement("button");handoff.type="button";handoff.className="primary";
+   handoff.textContent="Send Council recommendation to Executor ↗";
+   handoff.onclick=()=>applyCouncilReviewToExecutor(taskId,mission,runId,handoff);
+   output.append(handoff);
   }
   sessionStorage.removeItem(pendingKey);
   notice(snapshot.run.deliverable
@@ -2228,6 +2186,43 @@ function collaborationFailureMessage(value){
   return "No available model completed this stage. Sovereign saved completed checkpoints and paused safely. Check Model health, select a verified Specialist team, then resume the unfinished stages. No unverified work was marked complete.";
  }
  return detail.replace(/\s+/g," ").slice(0,420);
+}
+async function applyCouncilReviewToExecutor(taskId,mission,runId,button){
+ if(!active||!taskId||!runId)return;
+ const feedback=el("agent-plan-feedback");
+ const eligibleCloud=(routerData?.providers||[]).filter(provider=>provider.runtime==="cloud");
+ const eligibleLocal=(routerData?.providers||[]).filter(provider=>provider.runtime==="local");
+ const cloudRequired=eligibleCloud.length>0&&eligibleLocal.length===0;
+ const approvalKey=active+"|agent-planner|"+eligibleCloud.map(provider=>provider.provider+"|"+provider.model).sort().join(";");
+ if(cloudRequired&&cloudSessionApproval!==approvalKey){
+  if(!await inAppConfirm({
+   title:"External AI plan revision",
+   message:"Sovereign will use the completed Council review to revise this mission. The mission brief, Council synthesis and workspace name may be sent to these configured cloud models: "+eligibleCloud.map(provider=>provider.provider+" · "+provider.model).join(", ")+". Allow cloud planning for this workspace session?",
+   confirmLabel:"Allow cloud plan revision"
+  }))return;
+  cloudSessionApproval=approvalKey;
+ }
+ setBusy(button,true,"Applying Council review…");
+ try{
+  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent/plan",{
+   method:"POST",
+   body:JSON.stringify({
+    goal:mission,
+    existing_task_id:taskId,
+    council_run_id:runId,
+    allow_cloud_processing:cloudRequired&&cloudSessionApproval===approvalKey
+   }),
+   timeoutMs:90000
+  });
+  if(!result.revised||result.task?.id!==taskId)throw Error("The server did not confirm a revision of the original mission.");
+  feedback.textContent="Council review applied to the same mission. Verified work was preserved; unstarted steps and old approvals were replaced.";
+  await loadAgentTasks();await approvals();
+  document.querySelector('[data-agent-tab="plan"]')?.click();
+  notice("Council recommendations are now part of the original mission's revised execution plan.");
+ }catch(error){
+  feedback.textContent="Council handoff was not applied: "+error.message;
+  notice("Council handoff did not change the mission: "+error.message,"error");
+ }finally{setBusy(button,false);}
 }
 function offerAgentPlanExecution(taskId,targetHost=null){
  const host=targetHost||el("agent-plan-actions");if(!host)return;
