@@ -2384,19 +2384,6 @@ async function copyMessageText(value){
   const copied=document.execCommand("copy");field.remove();if(!copied)throw Error("Clipboard access is unavailable.");notice("Copied to clipboard.");
  }catch(error){notice("Could not copy this text. Select it and copy manually.", "warning");}
 }
-function paintAgentAvatar(avatar,name,role,id,speaker="agent"){
- if(!avatar)return;
- const kind=speaker==="user"?"user":speaker==="leader"?"leader":"agent";
- avatar.className="agent-chat-avatar agent-chat-avatar--"+kind;
- const label=String(name||"Agent").trim();
- avatar.textContent=kind==="user"?"YOU":kind==="leader"?"SL":label.split(/\s+/).filter(Boolean).slice(0,2).map(part=>part[0]).join("").toUpperCase()||"AI";
- const roleText=String(role||"specialist").toLowerCase();
- const roleCode=roleText.includes("strateg")?"STR":roleText.includes("research")?"RES":roleText.includes("engineer")?"ENG":roleText.includes("creative")?"CRE":kind==="leader"?"LEAD":kind==="user"?"USER":"AGT";
- avatar.dataset.role=roleCode;
- let hash=0;for(const char of String(id||label))hash=(hash*31+char.charCodeAt(0))>>>0;
- avatar.style.setProperty("--agent-hue",String(kind==="leader"?38:kind==="user"?190:hash%360));
- avatar.setAttribute("aria-label",label+" · "+(role||kind));
-}
 function addBubble(role,text,images=[]){
  const box=el("messages");const welcome=box.querySelector(".chat-welcome");if(welcome)welcome.remove();
  if(box.childNodes.length===1&&box.firstChild.nodeType===3&&/No conversations|Connect the API/.test(box.textContent))box.replaceChildren();
