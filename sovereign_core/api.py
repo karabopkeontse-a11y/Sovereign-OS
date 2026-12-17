@@ -126,7 +126,7 @@ class OrchestrationInput(BaseModel):
     conversation_id: str | None = None
     max_agents: int = Field(default=4, ge=1, le=4)
     specialist_ids: list[str] | None = Field(
-        default=None, min_length=2, max_length=4
+        default=None, min_length=1, max_length=4
     )
     allow_cloud_processing: bool = False
 
@@ -1882,8 +1882,8 @@ def create_app(
         if unknown_specialists:
             raise HTTPException(422, "Unknown Specialist selection: " + ", ".join(sorted(unknown_specialists)))
         selected_candidates = [specialist_by_id[item] for item in dict.fromkeys(requested_ids)]
-        if len(selected_candidates) < 2:
-            raise HTTPException(422, "Select at least two configured Specialists.")
+        if len(selected_candidates) < 1:
+            raise HTTPException(422, "Select at least one configured Specialist.")
         selected_cloud = [
             candidate.info.model for candidate in selected_candidates
             if getattr(candidate.info, "runtime", "") == "cloud"
