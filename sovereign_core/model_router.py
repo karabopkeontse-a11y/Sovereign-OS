@@ -471,8 +471,12 @@ class ModelRouter:
         elif cf_key or account:
             self.configuration_warnings.append("Cloudflare requires both CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN.")
 
+        zai_model = self.env.get("ZAI_MODEL", "glm-4.7-flash").strip()
+        zai_free_models = {"glm-4.7-flash", "glm-4.5-flash", "glm-4.6v-flash"}
+        zai_opt_in = None if zai_model.casefold() in zai_free_models else "SOVEREIGN_ENABLE_PAID_ZAI"
         self._add_compatible(groups, "Z.AI", "ZAI_API_KEY", "ZAI_MODEL",
-            "glm-4.7-flash", self.env.get("ZAI_BASE_URL", "https://api.z.ai/api/paas/v4"))
+            "glm-4.7-flash", self.env.get("ZAI_BASE_URL", "https://api.z.ai/api/paas/v4"),
+            require_opt_in=zai_opt_in)
         # SambaCloud currently bills model usage per token; require an explicit
         # opt-in instead of treating a configured key as consent to spend.
         self._add_compatible(groups, "SambaNova", "SAMBANOVA_API_KEY", "SAMBANOVA_MODEL",
