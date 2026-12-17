@@ -69,6 +69,43 @@ class PluginAdapter:
         raise NotImplementedError
 
 
+def _safe_execution_failure_detail(plugin_id: str, capability_id: str, exc: Exception) -> dict[str, str]:
+    """Return a user-safe, non-sensitive explanation for known first-party actions.
+
+    Never persist arbitrary exception messages: they may contain private paths,
+    document names, credentials, or data supplied by an adapter.
+    """
+    if plugin_id == "sovereign.paint" and capability_id == "paint.open_workspace_image":
+        if isinstance(exc, FileNotFoundError):
+            return {
+                "diagnostic_code": "paint_editor_unavailable",
+                "user_message": "Microsoft Paint could not be located. Check that Paint is installed and available to this Windows account.",
+            }
+        if isinstance(exc, PermissionError):
+            return {
+                "diagnostic_code": "paint_access_denied",
+                "user_message": "Windows denied access to the selected image or its editable copy. Check workspace folder permissions.",
+            }
+        if isinstance(exc, ValueError):
+            message = str(exc).casefold()
+            if "outside the active workspace" in message or "symbolic link" in message:
+                code, explanation = "paint_workspace_boundary", "The image path was blocked because it points outside the active workspace or crosses a symbolic link."
+            elif "not a regular file" in message or "choose a" in message:
+                code, explanation = "paint_image_not_found", "Select an existing BMP, PNG or JPEG image from the active workspace."
+            elif "25 mb" in message or "dimensions" in message or "safety limit" in message:
+                code, explanation = "paint_image_limit", "The image exceeds the supported size or dimension limit. Choose a smaller image."
+            elif any(word in message for word in ("malformed", "truncated", "integrity", "header", "bitmap", "marker stream")):
+                code, explanation = "paint_image_invalid", "The selected image appears damaged or is not a valid BMP, PNG or JPEG. Try exporting it again."
+            else:
+                code, explanation = "paint_image_rejected", "SovereignOS could not verify this image. Choose a valid BMP, PNG or JPEG inside the active workspace."
+            return {"diagnostic_code": code, "user_message": explanation}
+        return {
+            "diagnostic_code": "paint_execution_failed",
+            "user_message": "SovereignOS could not complete the Paint handoff. Your original image was not intentionally modified; check that Paint is installed and retry.",
+        }
+    return {}
+
+
 ApprovalChecker = Callable[[PluginExecutionContext, Mapping[str, Any]], bool]
 
 
@@ -292,11 +329,14 @@ class PluginRuntime:
                     workspace_id, approval_request_id, "failed",
                     error_type=type(exc).__name__,
                 )
+            failure_detail = _safe_execution_failure_detail(
+                plugin_id, capability_id, exc
+            )
             self.lifecycle.record_runtime_event(
                 workspace_id, plugin_id, "execution_failed", actor,
                 {"capability_id": capability_id, "request_id": request_id,
                  "risk_level": context.risk_level, "adapter_key": adapter_key,
-                 "error_type": type(exc).__name__},
+                 "error_type": type(exc).__name__, **failure_detail},
             )
             raise
 
