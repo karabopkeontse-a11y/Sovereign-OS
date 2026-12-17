@@ -384,6 +384,7 @@ class TaskStore:
                 workspace_id TEXT NOT NULL,
                 discussion_id TEXT NOT NULL,
                 task TEXT NOT NULL,
+                mission_task_id TEXT,
                 conversation_id TEXT,
                 memory_context TEXT NOT NULL DEFAULT '',
                 specialist_ids_json TEXT NOT NULL DEFAULT '[]',
@@ -435,6 +436,20 @@ class TaskStore:
 
             CREATE INDEX IF NOT EXISTS idx_agent_collaboration_checkpoints_run
                 ON agent_collaboration_checkpoints(workspace_id, run_id, stage);
+        """)
+
+        run_columns = {
+            row["name"] for row in db.execute(
+                "PRAGMA table_info(agent_collaboration_runs)"
+            ).fetchall()
+        }
+        if "mission_task_id" not in run_columns:
+            db.execute(
+                "ALTER TABLE agent_collaboration_runs ADD COLUMN mission_task_id TEXT"
+            )
+        db.execute("""
+            CREATE INDEX IF NOT EXISTS idx_agent_collaboration_runs_mission
+            ON agent_collaboration_runs(workspace_id, mission_task_id, updated_at)
         """)
 
         version = db.execute(
@@ -550,7 +565,7 @@ class TaskStore:
         self, workspace_id: str, leader_agent_id: str, task: str,
         conversation_id: str | None = None, memory_context: str = "",
         specialist_ids: list[str] | None = None, max_agents: int = 4,
-        request_key: str = ""
+        request_key: str = "", mission_task_id: str | None = None,
     ) -> dict:
         """Atomically create one discussion and its idempotent collaboration run."""
         import json
@@ -566,12 +581,20 @@ class TaskStore:
         selected_json = json.dumps(specialist_ids or [])
         with self._connection() as db:
             db.execute("BEGIN IMMEDIATE")
+            if mission_task_id:
+                linked_task = db.execute(
+                    "SELECT id FROM problems WHERE id=? AND workspace_id=?",
+                    (mission_task_id, workspace_id),
+                ).fetchone()
+                if not linked_task:
+                    raise ValueError("Linked mission does not belong to this workspace")
             existing = db.execute("""
                 SELECT * FROM agent_collaboration_runs
                 WHERE workspace_id=? AND request_key=?
             """, (workspace_id, request_key)).fetchone()
             if existing:
                 if (existing["task"] != task
+                    or existing["mission_task_id"] != mission_task_id
                     or existing["conversation_id"] != conversation_id
                     or existing["specialist_ids_json"] != selected_json
                     or existing["max_agents"] != int(max_agents)):
@@ -598,15 +621,15 @@ class TaskStore:
             ))
             db.execute("""
                 INSERT INTO agent_collaboration_runs (
-                    id, workspace_id, discussion_id, task, conversation_id,
-                    memory_context, specialist_ids_json, max_agents, status,
-                    current_stage, attempts, last_error, created_at, updated_at,
-                    request_key
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'queued', 'queued', 0, '', ?, ?, ?)
+                    id, workspace_id, discussion_id, task, mission_task_id,
+                    conversation_id, memory_context, specialist_ids_json,
+                    max_agents, status, current_stage, attempts, last_error,
+                    created_at, updated_at, request_key
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 'queued', 0, '', ?, ?, ?)
             """, (
-                run_id, workspace_id, discussion_id, task, conversation_id,
-                memory_context or "", selected_json, int(max_agents),
-                now, now, request_key,
+                run_id, workspace_id, discussion_id, task, mission_task_id,
+                conversation_id, memory_context or "", selected_json,
+                int(max_agents), now, now, request_key,
             ))
             row = db.execute("""
                 SELECT * FROM agent_collaboration_runs
@@ -2443,6 +2466,129 @@ class TaskStore:
         with self._connection() as db:
             rows = db.execute("SELECT * FROM plan_steps WHERE problem_id=? ORDER BY step_number", (problem_id,)).fetchall()
         return [PlanStep(**dict(row)) for row in rows]
+
+    def revise_problem_plan(
+        self, workspace_id: str, problem_id: str, title: str, description: str,
+        actions: list[tuple], council_run_id: str,
+    ) -> tuple[Problem, list[PlanStep]]:
+        """Apply a completed Council review to the same mission without replaying work."""
+        import json
+
+        title = (title or "").strip()[:120]
+        description = (description or "").strip()[:2000]
+        if not title or not description or not actions or not council_run_id:
+            raise ValueError("A revised mission needs a title, description, plan and completed Council review.")
+        now = _now()
+        with self._connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            problem = db.execute(
+                "SELECT * FROM problems WHERE id=? AND workspace_id=?",
+                (problem_id, workspace_id),
+            ).fetchone()
+            if not problem:
+                raise ValueError("Mission not found in this workspace.")
+            if problem["status"] in {"completed", "failed", "blocked", "cancelled"}:
+                raise ValueError("This mission is closed. Create a new mission for follow-up work.")
+            steps = db.execute(
+                "SELECT * FROM plan_steps WHERE problem_id=? ORDER BY step_number",
+                (problem_id,),
+            ).fetchall()
+            unsafe_states = {"running", "verifying", "failed", "blocked"}
+            if any(item["status"] in unsafe_states for item in steps):
+                raise ValueError("A mission step is active or needs recovery. Finish or recover it before applying a Council revision.")
+            jobs = db.execute(
+                """SELECT payload_json FROM mission_jobs
+                   WHERE workspace_id=? AND status IN ('scheduled','queued','running','paused','retryable')""",
+                (workspace_id,),
+            ).fetchall()
+            for job in jobs:
+                try:
+                    payload = json.loads(job["payload_json"] or "{}")
+                except (TypeError, ValueError):
+                    continue
+                if payload.get("problem_id") == problem_id:
+                    raise ValueError("A mission worker job is active or queued. Let it reach a safe checkpoint before revising the plan.")
+            receipts = db.execute(
+                "SELECT step_id, status FROM agent_execution_receipts WHERE workspace_id=? AND problem_id=?",
+                (workspace_id, problem_id),
+            ).fetchall()
+            if any(item["status"] != "verified" for item in receipts):
+                raise ValueError("An execution receipt needs reconciliation. Recover it before applying a Council revision.")
+            verified_ids = {
+                item["step_id"] for item in receipts if item["status"] == "verified"
+            }
+            for step in steps:
+                if step["status"] == "verified" or step["id"] in verified_ids:
+                    continue
+                if step["status"] not in {"planned", "awaiting_approval", "approved", "cancelled"}:
+                    raise ValueError("The current plan contains a step that cannot safely be replaced.")
+                if step["status"] in {"awaiting_approval", "approved"}:
+                    db.execute(
+                        """INSERT INTO approval_events
+                           (id, workspace_id, problem_id, step_id, decision, note, created_at)
+                           VALUES (?, ?, ?, ?, 'cancelled', ?, ?)""",
+                        (
+                            str(uuid4()), workspace_id, problem_id, step["id"],
+                            "Previous approval invalidated by the revised Council-reviewed plan.",
+                            now,
+                        ),
+                    )
+                if step["status"] != "cancelled":
+                    db.execute(
+                        "UPDATE plan_steps SET status='cancelled' WHERE id=? AND problem_id=?",
+                        (step["id"], problem_id),
+                    )
+            next_number = max((item["step_number"] for item in steps), default=0) + 1
+            for offset, (action, permission, tool_name, arguments, criterion) in enumerate(actions):
+                step_id = str(uuid4())
+                step_number = next_number + offset
+                status = (
+                    "awaiting_approval"
+                    if permission in {"external_effect", "high_impact"}
+                    else "planned"
+                )
+                db.execute(
+                    """INSERT INTO plan_steps
+                       (id, problem_id, step_number, action, permission_level, status, created_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                    (step_id, problem_id, step_number, action, permission, status, now),
+                )
+                if tool_name:
+                    db.execute(
+                        """INSERT INTO agent_step_specs
+                           (step_id, tool_name, input_json, verification_criterion, created_at)
+                           VALUES (?, ?, ?, ?, ?)""",
+                        (
+                            step_id, tool_name,
+                            json.dumps(arguments, ensure_ascii=False, sort_keys=True),
+                            criterion, now,
+                        ),
+                    )
+            new_status = (
+                "awaiting_approval"
+                if any(permission in {"external_effect", "high_impact"}
+                       for _, permission, _, _, _ in actions)
+                else "planned"
+            )
+            db.execute(
+                "UPDATE problems SET title=?, description=?, status=?, updated_at=? WHERE id=? AND workspace_id=?",
+                (title, description, new_status, now, problem_id, workspace_id),
+            )
+            detail = (
+                "Council review " + council_run_id
+                + " applied to this mission. " + str(len(verified_ids))
+                + " verified step(s) preserved; unstarted steps and stale approvals were replaced."
+            )
+            db.execute(
+                """INSERT INTO task_events
+                   (id, workspace_id, problem_id, event_type, from_status, to_status, detail, created_at)
+                   VALUES (?, ?, ?, 'plan_revised', ?, ?, ?, ?)""",
+                (
+                    str(uuid4()), workspace_id, problem_id,
+                    problem["status"], new_status, detail, now,
+                ),
+            )
+        return self.get_problem(problem_id), self.list_steps(problem_id)
 
     def claim_step_execution(self, workspace_id: str, problem_id: str,
                              step_id: str, tool_name: str, input_json: str,
