@@ -207,7 +207,7 @@ def execute_registered_step(
             }
         elif spec["tool_name"] not in {
             "workspace.list_files", "workspace.search_files", "workspace.read_file",
-            "mailbox.search_inbox", "mailbox.read_message",
+            "mailbox.search_inbox", "mailbox.read_message", "browser.read_public_page",
         }:
             raise AgentStepExecutionError(409, "This execution receipt requires manual reconciliation; the tool will not be repeated.")
 
@@ -258,17 +258,22 @@ def execute_registered_step(
         started_at = _timestamp()
         started_clock = time.perf_counter()
 
-        if spec["tool_name"].startswith("mailbox."):
+        if spec["tool_name"].startswith(("mailbox.", "browser.")):
             if plugin_runtime is None:
-                raise RuntimeError("Authenticated mailbox plugin runtime is unavailable.")
+                raise RuntimeError("The authenticated workspace plugin runtime is unavailable.")
+            plugin_id = (
+                "sovereign.mailbox" if spec["tool_name"].startswith("mailbox.")
+                else "sovereign.browser.reader"
+            )
             try:
                 result = plugin_runtime.invoke(
-                    workspace.id, "sovereign.mailbox", spec["tool_name"], arguments,
+                    workspace.id, plugin_id, spec["tool_name"], arguments,
                     actor="agent_collaboration",
                 )
             except Exception as exc:
+                capability_label = "Mailbox" if plugin_id == "sovereign.mailbox" else "Public web reader"
                 raise PermissionError(
-                    "Mailbox access was denied by the workspace plugin policy."
+                    capability_label + " access was denied by the workspace plugin policy."
                 ) from exc
         else:
             result = execute_workspace_tool(spec["tool_name"], arguments, root)
