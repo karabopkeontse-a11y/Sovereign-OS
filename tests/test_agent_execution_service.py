@@ -161,6 +161,10 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
             event["event_type"] == "execution_completed"
             for event in lifecycle.audit(self.workspace.id, BROWSER_READER_PLUGIN_ID)
         ))
+        activity = self.store.list_task_activity(self.workspace.id, problem.id)
+        tool_event = next(item for item in activity if item["event_type"] == "tool_run")
+        self.assertIn("Read public page https://example.com/report", tool_event["output_summary"])
+        self.assertNotIn("Report contents", tool_event["output_summary"])
 
     def test_public_web_reader_agent_step_is_denied_without_workspace_grant(self):
         from sovereign_core.builtin_plugins import (
