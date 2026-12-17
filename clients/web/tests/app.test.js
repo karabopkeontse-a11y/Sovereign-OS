@@ -242,7 +242,9 @@ test("agent planner connects saved plans to explicit Agent Council execution and
  assert.match(js,/defaultSpecialistIds=preferredSpecialists\.slice/);
  assert.match(js,/agentTasksRefreshRequested=true/);
  assert.match(js,/Promise\.resolve\(\)\.then\(loadAgentTasks\)/);
- assert.match(js,/function offerAgentCouncilExecution\(goal\)/);
+ assert.match(js,/function offerAgentCouncilExecution\(goal,steps=\[\]\)/);
+ assert.match(js,/Saved plan steps to carry into the Agent Council mission/);
+ assert.match(js,/offerAgentCouncilExecution\(goal,result\.steps\|\|\[\]\)/);
  assert.match(js,/Start Agent Council execution/);
  assert.match(js,/runSpecialistGroup\(\)/);
  assert.match(js,/function collaborationFailureMessage\(value\)/);
