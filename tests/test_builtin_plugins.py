@@ -901,7 +901,9 @@ class BuiltinImageEditorPluginTests(unittest.TestCase):
 
 
     def test_gimp_adapter_accepts_png_and_jpeg_and_preserves_exact_original_bytes(self):
+        import io
         from unittest.mock import patch
+        from PIL import Image
         from sovereign_core.builtin_plugins import WorkspaceImageEditorAdapter
         from sovereign_core.plugin_runtime import PluginExecutionContext
         from sovereign_core.agent_tools import workspace_root
@@ -914,26 +916,17 @@ class BuiltinImageEditorPluginTests(unittest.TestCase):
         root = workspace_root(self.db_path, self.workspace.id)
         folder = root / "paint"
         folder.mkdir(parents=True, exist_ok=True)
-        import struct
-        import zlib
-        png_header = (
-            b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR"
-            + struct.pack(">II", 2, 3) + bytes([8, 2, 0, 0, 0])
-        )
-        png_bytes = png_header + struct.pack(">I", zlib.crc32(png_header[12:]) & 0xFFFFFFFF)
-        jpeg_bytes = (
-            b"\xff\xd8\xff\xc0" + struct.pack(">H", 17)
-            + bytes([8]) + struct.pack(">HH", 3, 2) + bytes([3, 1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0])
-            + b"\xff\xd9"
-        )
         with patch.object(WorkspaceImageEditorAdapter, "_executable",
                           return_value="C:/Program Files/GIMP/bin/gimp.exe"):
             with patch("subprocess.Popen", return_value=type("Process", (), {"pid": 321})()):
-                for filename, payload_bytes, expected_format in (
-                    ("photo.png", png_bytes, "PNG"),
-                    ("photo.jpg", jpeg_bytes, "JPG"),
+                for filename, image_format, expected_format in (
+                    ("photo.png", "PNG", "PNG"),
+                    ("photo.jpg", "JPEG", "JPG"),
                 ):
                     with self.subTest(filename=filename):
+                        buffer = io.BytesIO()
+                        Image.new("RGB", (2, 3), (24, 80, 160)).save(buffer, format=image_format)
+                        payload_bytes = buffer.getvalue()
                         original = folder / filename
                         original.write_bytes(payload_bytes)
                         result = WorkspaceImageEditorAdapter(
@@ -941,10 +934,10 @@ class BuiltinImageEditorPluginTests(unittest.TestCase):
                         ).execute(context, {"path": "paint/" + filename})
                         self.assertEqual(result["image_format"], expected_format)
                         self.assertTrue(result["original_preserved"])
+                        self.assertFalse(result["converted_to_png"])
                         self.assertEqual(original.read_bytes(), payload_bytes)
                         self.assertEqual(
-                            (root / result["editable_copy_path"]).read_bytes(),
-                            payload_bytes,
+                            (root / result["editable_copy_path"]).read_bytes(), payload_bytes
                         )
 
     def test_image_editor_rejects_mismatched_extension_and_oversized_dimensions(self):
