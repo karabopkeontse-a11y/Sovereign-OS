@@ -380,7 +380,15 @@ class SovereignAPI:
         except HTTPException:
             raise
         except Exception as exc:
-            raise HTTPException(503, "Model unavailable: " + type(exc).__name__ + ": " + str(exc))
+            if type(exc).__name__ == "ModelRoutingError":
+                raise HTTPException(
+                    503,
+                    "No configured model completed this response. Sovereign tried the available fallbacks without enabling paid providers. Check Model health or retry after a provider recovers.",
+                ) from exc
+            raise HTTPException(
+                503,
+                "Sovereign could not complete the response. Check the local connection and Model health.",
+            ) from exc
         db = self.connection()
         try:
             stamp = now()
