@@ -1504,6 +1504,65 @@ def create_app(
             "note": "The uploaded image was normalized to PNG and stored in this workspace only. The original upload was not modified.",
         }
 
+    @app.post(
+        "/api/v1/workspaces/{workspace_id}/media",
+        status_code=201, dependencies=[Depends(authorize)],
+    )
+    async def upload_workspace_video(
+        workspace_id: str, request: Request,
+        filename: str = Header(..., alias="X-File-Name"),
+    ):
+        """Store bounded video media as inert workspace data; never execute it."""
+        import re
+        if not isinstance(filename, str) or not filename.strip() or len(filename) > 240:
+            raise HTTPException(422, "Provide a valid video filename.")
+        suffix = Path(filename.replace("\\", "/")).suffix.casefold()
+        allowed = {".mp4", ".webm", ".ogg", ".ogv", ".mov", ".m4v"}
+        if suffix not in allowed:
+            raise HTTPException(415, "Supported video formats are MP4, WebM, OGG, OGV, MOV and M4V.")
+        declared = request.headers.get("content-length")
+        if declared:
+            try:
+                if int(declared) < 1 or int(declared) > 100 * 1024 * 1024:
+                    raise HTTPException(413, "Workspace videos must be no larger than 100 MB.")
+            except ValueError as exc:
+                raise HTTPException(400, "Invalid Content-Length header.") from exc
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        data = bytearray()
+        async for chunk in request.stream():
+            data.extend(chunk)
+            if len(data) > 100 * 1024 * 1024:
+                raise HTTPException(413, "Workspace videos must be no larger than 100 MB.")
+        valid_signature = (
+            (suffix in {".mp4", ".mov", ".m4v"} and len(data) >= 12 and data[4:8] == b"ftyp")
+            or (suffix == ".webm" and data.startswith(b"\\x1aE\\xdf\\xa3"))
+            or (suffix in {".ogg", ".ogv"} and data.startswith(b"OggS"))
+        )
+        if not valid_signature:
+            raise HTTPException(415, "The video content does not match a supported container format.")
+        root = workspace_root(state.db_path, workspace.id)
+        folder = root / "media"
+        if folder.is_symlink():
+            raise HTTPException(400, "The workspace media folder cannot be a symbolic link.")
+        folder.mkdir(parents=True, exist_ok=True)
+        stem = Path(filename.replace("\\", "/")).name.rsplit(".", 1)[0]
+        stem = re.sub(r"[^A-Za-z0-9._-]+", "_", stem).strip("._-")[:70] or "video"
+        destination = folder / (stem + suffix)
+        try:
+            with destination.open("xb") as output_file:
+                output_file.write(data)
+        except FileExistsError as exc:
+            raise HTTPException(409, "A video with that name already exists in this workspace. Rename it and try again.") from exc
+        return {
+            "status": "stored", "workspace_id": workspace.id,
+            "path": "media/" + destination.name, "file_name": destination.name,
+            "bytes": len(data), "media_type": "video",
+            "note": "Video stored as inert workspace data. It is not executed or sent to an AI provider by this upload.",
+        }
+
     @app.get(
         "/api/v1/workspaces/{workspace_id}/media/{relative_path:path}",
         dependencies=[Depends(authorize)],
