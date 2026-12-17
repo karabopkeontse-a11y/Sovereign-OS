@@ -12,14 +12,17 @@ Inventory requests are durable and workspace-scoped, but a request does not inst
 launch, import or authorize an application.
 
 ## Initial capability catalogue
-- Browsers: the first-party sovereign.browser plugin can open one user-approved
-  HTTP/HTTPS URL in the system default browser, or retrieve bounded text from one
-  publicly reachable page in read-only mode. Page retrieval resolves and validates all
-  DNS answers, pins the connection to a public IP, validates every redirect, limits
-  ports, bytes and redirects, and sends no cookies, credentials or browser-profile
-  data. It does not execute scripts, click controls, submit forms or access private
-  pages behind authentication. Each action requires workspace permission and durable
-  human approval.
+- Browsers: the first-party sovereign.browser plugin opens one user-approved
+  HTTP/HTTPS URL in the system default browser; each launch requires workspace
+  permission and durable human approval. A separate sovereign.browser.reader plugin
+  provides the low-risk browser.read_public_page agent capability after an explicit
+  workspace grant. Page retrieval resolves and validates all DNS answers, pins the
+  connection to a public IP, revalidates every redirect, blocks HTTPS downgrade,
+  restricts ports, bounds bytes and redirects, and sends no cookies, credentials or
+  browser-profile data. It does not execute scripts, click controls, submit forms or
+  access private pages behind authentication. Returned page text is labeled untrusted
+  and retained only in the authorized workspace execution receipt/result for recovery
+  and user review; task activity and security audit summaries do not include the text.
 - Microsoft Paint, GIMP and Krita: first-party adapters can open a verified BMP,
   PNG or JPEG from the active workspace paint folder. Each opens a uniquely named
   editable copy, preserves the source and requires approval for each launch.
