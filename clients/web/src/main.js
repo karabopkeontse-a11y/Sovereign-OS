@@ -1424,7 +1424,7 @@ function collaborationFailureMessage(value){
  }
  return detail.replace(/\s+/g," ").slice(0,420);
 }
-function offerAgentCouncilExecution(goal){
+function offerAgentCouncilExecution(goal,steps=[]){
  const host=el("agent-plan-actions");if(!host)return;
  host.replaceChildren();
  const button=document.createElement("button");button.type="button";button.className="primary";
@@ -1432,7 +1432,17 @@ function offerAgentCouncilExecution(goal){
  button.onclick=()=>{
   const mission=el("group-mission"),run=el("run-group-chat");
   if(!mission||!run){notice("Agent Council controls are unavailable. Refresh the workspace and try again.","error");return;}
-  mission.value=goal;
+  const planSteps=(steps||[]).map((step,index)=>(index+1)+". "+step.action+" [permission: "+step.permission_level+"; verification: "+(step.verification_criterion||"not specified")+"]").join("\n");
+  const plannedMission=goal+(planSteps?"\n\nSaved plan steps to carry into the Agent Council mission:\n"+planSteps:"");
+  const previous=(()=>{try{return JSON.parse(sessionStorage.getItem("so-collab-pending:"+active)||"null");}catch(error){return null;}})();
+  if(previous?.mission!==plannedMission){
+   const list=el("specialist-list");
+   const rank={ready:0,configured:1,stale:2,cooldown:3,offline:4};
+   const inputs=[...(list?.querySelectorAll("input[type=checkbox]")||[])].sort((a,b)=>(rank[a.dataset.status]??5)-(rank[b.dataset.status]??5));
+   inputs.forEach((input,index)=>{input.checked=index<Math.min(2,inputs.length);});
+   run.disabled=inputs.length<2;
+  }
+  mission.value=plannedMission;
   document.querySelector(".specialist-panel")?.scrollIntoView({behavior:"smooth",block:"start"});
   if(run.disabled){notice("At least two configured Specialists are required. Check Model health and refresh the Specialist roster.","warning");return;}
   runSpecialistGroup();
@@ -1464,7 +1474,7 @@ async function createAgentPlan(){
   }
   el("agent-intake-questions")?.classList.add("hidden");
   feedback.textContent="Plan saved. "+result.steps.length+" steps created. No tools or external actions were executed yet. Review the registered steps below, then start the Agent Council to produce the requested work.";
-  offerAgentCouncilExecution(goal);
+  offerAgentCouncilExecution(goal,result.steps||[]);
   await loadAgentTasks();await approvals();
   notice("Agent plan saved. Review its safe-step controls or start Agent Council execution.");
  }catch(error){feedback.textContent="Plan creation failed: "+error.message;notice("Agent planner failed: "+error.message,"error");}
