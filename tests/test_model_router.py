@@ -266,6 +266,28 @@ class ModelRouterTests(unittest.TestCase):
 
 
 
+
+    def test_cloudflare_requires_billing_mode_confirmation_and_paid_opt_in(self):
+        base = {"CLOUDFLARE_ACCOUNT_ID": "account", "CLOUDFLARE_API_TOKEN": "token"}
+        with patch.object(ModelRouter, "_openai_compatible", return_value=object()):
+            unconfirmed = ModelRouter(environ=base)
+            free = ModelRouter(environ={**base, "CLOUDFLARE_BILLING_MODE": "free"})
+            paid_disabled = ModelRouter(environ={**base, "CLOUDFLARE_BILLING_MODE": "paid"})
+            paid_enabled = ModelRouter(environ={
+                **base, "CLOUDFLARE_BILLING_MODE": "paid",
+                "SOVEREIGN_ENABLE_PAID_CLOUDFLARE": "true",
+            })
+        self.assertFalse(any(candidate.info.provider == "Cloudflare Workers AI"
+                             for candidate in unconfirmed.candidates))
+        self.assertTrue(any("billing mode is confirmed" in warning
+                            for warning in unconfirmed.configuration_warnings))
+        self.assertTrue(any(candidate.info.provider == "Cloudflare Workers AI"
+                            for candidate in free.candidates))
+        self.assertFalse(any(candidate.info.provider == "Cloudflare Workers AI"
+                             for candidate in paid_disabled.candidates))
+        self.assertTrue(any(candidate.info.provider == "Cloudflare Workers AI"
+                            for candidate in paid_enabled.candidates))
+
     def test_paid_openrouter_models_are_skipped_without_opt_in(self):
         env = {"OPENROUTER_API_KEY": "test-key", "OPENROUTER_MODEL": "vendor/paid-model"}
         with patch.object(ModelRouter, "_openai_compatible", return_value=object()):
