@@ -451,11 +451,12 @@ class ModelRouterTests(unittest.TestCase):
         self.assertIn("llama-3.3-70b-versatile", models)
 
     def test_openrouter_adds_current_free_models_and_preserves_custom_fallbacks(self):
-        router = ModelRouter(environ={
+        router = ModelRouter(environ={})
+        router.env = {
             "OPENROUTER_API_KEY": "test-key",
             "OPENROUTER_FALLBACK_MODELS": "custom/model:free",
             "SOVEREIGN_MODEL_ORDER": "openrouter",
-        })
+        }
         with patch.object(router, "_openai_compatible", return_value=FakeClient("stub")):
             router.candidates = router._build_candidates()
         models = [item.info.model for item in router.candidates]
@@ -476,7 +477,7 @@ class ModelRouterTests(unittest.TestCase):
     def test_groq_model_specific_rate_limit_does_not_disable_same_provider_fallback(self):
         router = ModelRouter(environ={})
         router.candidates = [
-            candidate("Groq", "qwen/qwen3.8-27b", HttpError(429, "rate limit")),
+            candidate("Groq", "qwen/qwen3.8-27b", FakeError("429 rate limit")),
             candidate("Groq", "openai/gpt-oss-120b", "Groq fallback response"),
         ]
         result, info, index = router.invoke([], tools=[])
