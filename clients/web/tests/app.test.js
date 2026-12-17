@@ -79,6 +79,12 @@ test("voice workspace exposes replay for the latest spoken answer",async()=>{
  assert.match(js,/!callActive&&!allowOutsideCall/);
 });
 
+test("Paint plugin selects an existing workspace image instead of requiring a manually typed path",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(js,/populateWorkspaceImageSelect\(pathInput\)/);
+ assert.match(js,/Choose an image from this workspace/);
+ assert.doesNotMatch(js,/pathInput\.type="text";pathInput\.placeholder="paint\/image-name\.png"/);
+});
 test("chat consumes authenticated server-sent text deltas",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
  assert.match(js,/\/chat\/stream/);
