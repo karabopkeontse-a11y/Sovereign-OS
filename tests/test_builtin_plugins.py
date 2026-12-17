@@ -361,11 +361,44 @@ class BuiltinPaintPluginTests(unittest.TestCase):
         self.assertTrue(result["original_preserved"])
         self.assertEqual(source_file.read_bytes(), original)
         self.assertEqual((root / result["editable_copy_path"]).read_bytes(), original)
-        self.assertTrue(result["editable_copy_path"].startswith("paint/source-paint-edit-"))
+        self.assertTrue(result["editable_copy_path"].startswith("paint-edits/so-paint-"))
         self.assertFalse(launch.call_args.kwargs["shell"])
         with self.assertRaises(ValueError):
             PaintOpenWorkspaceImageAdapter(self.db_path).execute(
                 context, {"path": "../outside.bmp"})
+
+    def test_paint_adapter_accepts_nested_workspace_image_paths_without_manual_paint_folder(self):
+        import struct
+        from unittest.mock import patch
+        from sovereign_core.agent_tools import workspace_root
+        from sovereign_core.builtin_plugins import PaintOpenWorkspaceImageAdapter
+        from sovereign_core.plugin_runtime import PluginExecutionContext
+        context = PluginExecutionContext(
+            workspace_id=self.workspace.id, plugin_id=self.plugin_id,
+            capability_id="paint.open_workspace_image", actor="test",
+            request_id="nested-path", version="1", execution_target="local",
+            risk_level="medium", contract={},
+        )
+        root = workspace_root(self.db_path, self.workspace.id)
+        folder = root / "campaign assets" / "final exports"
+        folder.mkdir(parents=True)
+        source = folder / "paint-canva.bmp"
+        original = (
+            struct.pack("<2sIHHI", b"BM", 58, 0, 0, 54)
+            + struct.pack("<IiiHHIIiiII", 40, 1, 1, 1, 24, 0, 4, 2835, 2835, 0, 0)
+            + bytes(4)
+        )
+        source.write_bytes(original)
+        with patch("shutil.which", return_value="mspaint.exe"), patch(
+            "subprocess.Popen", return_value=type("Process", (), {"pid": 987})()
+        ):
+            result = PaintOpenWorkspaceImageAdapter(self.db_path).execute(
+                context, {"path": "campaign assets/final exports/paint-canva.bmp"}
+            )
+        self.assertEqual(result["source_path"], "campaign assets/final exports/paint-canva.bmp")
+        self.assertTrue(result["editable_copy_path"].startswith("paint-edits/so-paint-"))
+        self.assertEqual((root / result["editable_copy_path"]).read_bytes(), original)
+        self.assertEqual(source.read_bytes(), original)
 
     def test_paint_adapter_accepts_png_and_jpeg_without_modifying_originals(self):
         from unittest.mock import patch
