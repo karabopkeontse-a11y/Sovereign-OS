@@ -383,7 +383,8 @@ test("Security Centre explains failed Paint actions and offers redacted diagnost
  assert.match(js,/diagnostic_code:/);
  assert.match(js,/request_id:event\.details/);
 });
-\ntest("Mission Control has two clear stages and keeps mission details collapsed",async()=>{
+
+test("Mission Control has two clear stages and keeps mission details collapsed",async()=>{
  const html=await readFile(new URL("index.html",root),"utf8");
  const js=await readFile(new URL("src/main.js",root),"utf8");
  const css=await readFile(new URL("src/style.css",root),"utf8");
