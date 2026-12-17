@@ -2145,10 +2145,17 @@ async function createAgentPlan(){
    showAgentOutcomeQuestions(goal,result.questions||[]);return;
   }
   el("agent-intake-questions")?.classList.add("hidden");
-  feedback.textContent="Plan saved. "+result.steps.length+" steps created. No tools or external actions were executed yet. Review the registered steps below, then start the Agent Council to produce the requested work.";
+  let safeOutcome=null;
+  try{
+   safeOutcome=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent/tasks/"+encodeURIComponent(result.task.id)+"/run-safe",{method:"POST",body:"{}",timeoutMs:120000});
+  }catch(safeError){
+   safeOutcome={executed_count:0,stop_reason:"The plan is saved, but the first safe step could not be confirmed: "+safeError.message,task_status:"planned"};
+  }
+  const safeCount=Number(safeOutcome.executed_count||0);
+  feedback.textContent="Plan saved · "+result.steps.length+" ordered steps. "+safeCount+" registered safe step(s) executed. "+String(safeOutcome.stop_reason||"Safe-step batch finished")+" Next: review the saved task card, approve any gated action, or start Agent Council for the requested work product.";
   offerAgentCouncilExecution(goal,result.steps||[]);
   await loadAgentTasks();await approvals();
-  notice("Agent plan saved. Review its safe-step controls or start Agent Council execution.");
+  notice("Plan saved. "+safeCount+" safe step(s) executed; next action and any approval boundary are shown on the task card.");
  }catch(error){feedback.textContent="Plan creation failed: "+error.message;notice("Agent planner failed: "+error.message,"error");}
  finally{setBusy(button,false);}
 }
