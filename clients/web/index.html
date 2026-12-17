@@ -6,21 +6,26 @@
 <aside class="sidebar">
 <a class="brand"><img class="brand-logo" src="./sovereign-os-mark.svg" alt="SovereignOS SO orbital emblem"><span><b>SOVEREIGN</b><small>INTELLIGENCE PLATFORM</small></span></a>
 <label class="muted tiny" for="workspace">ACTIVE WORKSPACE</label><select id="workspace"><option value="">Connect to load workspaces</option></select>
-<nav>
+<nav aria-label="Primary navigation">
 <button class="nav active" data-view="overview">◈ Overview</button>
 <button class="nav" data-view="chat">▤ Intelligence</button>
-<button class="nav" data-view="briefing">✦ Morning Intelligence</button>
-<button class="nav" data-view="agent">◇ Agent Collaboration</button>
-<button class="nav" data-view="approvals">✓ Approvals <span class="nav-count" id="approval-count">0</span></button>
-<button class="nav" data-view="files">▧ Workspace files</button>
+<button class="nav" data-view="agent">◇ Mission Control</button>
+<button class="nav" data-view="files">▧ Workspace</button>
 <button class="nav" data-view="image-studio">▣ Image Studio</button>
+<button class="nav" data-view="briefing">✦ Morning Intelligence</button>
+<button class="nav" data-view="approvals">✓ Approvals <span class="nav-count" id="approval-count">0</span></button>
+<details class="nav-group">
+<summary><span>System</span><span class="nav-group-hint">TOOLS · SETTINGS</span></summary>
+<div class="nav-group-items">
 <button class="nav" data-view="tools">⌘ Local tools</button>
 <button class="nav" data-view="plugins">⧉ Plugins</button>
 <button class="nav" data-view="security">⬡ Security Centre</button>
-<button class="nav" data-view="call">◉ Call your agent <span class="nav-new">NEW</span></button>
 <button class="nav" data-view="models">✧ Model health</button>
 <button class="nav" data-view="iot">⌁ IoT console</button>
+<button class="nav" data-view="call">◉ Call your agent <span class="nav-new">NEW</span></button>
 <button class="nav" data-view="settings">⚙ Settings</button>
+</div>
+</details>
 </nav>
 <div class="sidefoot"><i id="dot"></i><span id="connection">API disconnected</span></div>
 </aside>
