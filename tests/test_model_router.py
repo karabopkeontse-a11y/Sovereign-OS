@@ -262,19 +262,59 @@ class ModelRouterTests(unittest.TestCase):
         self.assertEqual(client.bound.calls, 2)
         self.assertEqual(waits, [1.0])
 
-    def test_invoke_does_not_retry_authentication_or_bad_request(self):
+    def test_invoke_skips_provider_with_rejected_credentials_and_fails_over(self):
         class HttpError(Exception):
             status_code = 401
 
-        client = SequenceInvokeClient([HttpError("invalid API key"), "must not run"])
+        rejected = SequenceInvokeClient([HttpError("invalid API key"), "must not retry"])
+        healthy = SequenceInvokeClient(["fallback response"])
         router = ModelRouter(
             environ={"SOVEREIGN_MODEL_MAX_ATTEMPTS": "4"},
-            sleeper=lambda delay: self.fail("non-transient error must not sleep"),
+            sleeper=lambda delay: self.fail("authentication faults must not retry"),
+        )
+        router.candidates = [
+            ModelCandidate(ModelInfo("Provider A", "model-a", "cloud"), rejected),
+            ModelCandidate(ModelInfo("Provider B", "model-b", "cloud"), healthy),
+        ]
+        result, info, index = router.invoke([], tools=[])
+        self.assertEqual(result, "fallback response")
+        self.assertEqual(info.provider, "Provider B")
+        self.assertEqual(index, 1)
+        self.assertEqual(rejected.bound.calls, 1)
+        self.assertEqual(healthy.bound.calls, 1)
+        health = router.health_snapshot()
+        self.assertEqual(health[0]["status"], "cooldown")
+        self.assertEqual(health[1]["status"], "ready")
+
+    def test_invoke_still_fails_fast_on_malformed_requests(self):
+        class BadRequestError(Exception):
+            status_code = 400
+
+        client = SequenceInvokeClient([BadRequestError("invalid request body"), "must not run"])
+        router = ModelRouter(
+            environ={"SOVEREIGN_MODEL_MAX_ATTEMPTS": "4"},
+            sleeper=lambda delay: self.fail("malformed requests must not sleep"),
         )
         router.candidates = [ModelCandidate(ModelInfo("Provider A", "model-a", "cloud"), client)]
-        with self.assertRaises(HttpError):
+        with self.assertRaises(BadRequestError):
             router.invoke([], tools=[])
         self.assertEqual(client.bound.calls, 1)
+
+    def test_stream_skips_provider_with_rejected_credentials_and_fails_over(self):
+        class HttpError(Exception):
+            status_code = 403
+
+        rejected = SequenceStreamClient([HttpError("account forbidden")])
+        healthy = SequenceStreamClient([["fallback stream"]])
+        router = ModelRouter(environ={})
+        router.candidates = [
+            ModelCandidate(ModelInfo("Provider A", "model-a", "cloud"), rejected),
+            ModelCandidate(ModelInfo("Provider B", "model-b", "cloud"), healthy),
+        ]
+        chunks = list(router.stream([]))
+        self.assertEqual([chunk for chunk, _, _ in chunks], ["fallback stream"])
+        self.assertEqual(rejected.calls, 1)
+        self.assertEqual(healthy.calls, 1)
 
 
     def test_retry_after_header_overrides_exponential_backoff(self):
