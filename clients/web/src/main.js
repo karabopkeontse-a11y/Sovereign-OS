@@ -435,7 +435,7 @@ function openWorkspaceMediaDialog(path,kind,sourceUrl){
  el("workspace-media-title").textContent=path;
  el("workspace-media-meta").textContent=(kind==="video"?"Video":"Image")+" · private to "+(workspaces.find(item=>item.id===active)?.name||"the active workspace");
  el("workspace-media-action-status").textContent="Original file remains unchanged.";
- el("workspace-media-edit").hidden=kind!=="image"||!/^paint\//i.test(path)||! /\.(?:png|jpe?g|bmp)$/i.test(path);
+ el("workspace-media-edit").hidden=kind!=="image"||! /\.(?:png|jpe?g|bmp)$/i.test(path);
  el("workspace-media-edit").textContent="Open in Image Studio";
  el("workspace-media-prompt").value="";
  dialog.showModal();
@@ -1634,7 +1634,7 @@ async function refreshSavedWorkspaceImages(){
  try{
   const data=await api("/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/files");
   if(active!==workspaceAtStart)return;
-  const images=(data.files||[]).filter(path=>/^paint\/[^/]+\.(?:bmp|png|jpe?g)$/i.test(path));
+  const images=(data.files||[]).filter(path=>/\.(?:bmp|png|jpe?g)$/i.test(path));
   for(const path of images){const option=document.createElement("option");option.value=path;option.textContent=path;select.append(option);}
   if(!images.length)placeholder.textContent="No saved images in this workspace yet";
   if(images.includes(previous))select.value=previous;
