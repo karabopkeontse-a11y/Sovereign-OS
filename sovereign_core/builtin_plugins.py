@@ -12,6 +12,9 @@ import shutil
 import subprocess
 import time
 
+# Keep the concrete process class stable when tests or integrations mock Popen.
+_PopenProcess = subprocess.Popen
+
 from .agent_tools import execute_workspace_tool, validate_tool_input, workspace_root
 from .plugin_lifecycle import PluginLifecycleStore
 from .plugin_runtime import PluginAdapter, PluginExecutionContext, PluginRuntime
@@ -474,7 +477,7 @@ class PaintOpenWorkspaceImageAdapter(PluginAdapter):
         # "opened" only after a visible Paint window owned by this process
         # identifies the exact editable image in its title bar.
         window_title = None
-        if isinstance(process, subprocess.Popen):
+        if isinstance(process, _PopenProcess):
             window_title = _wait_for_paint_image_window(
                 process.pid, editable_path.stem
             )
