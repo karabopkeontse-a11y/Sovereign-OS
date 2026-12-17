@@ -780,6 +780,34 @@ class SovereignAPITests(unittest.TestCase):
         ).json()["discussions"]
         self.assertEqual(len(discussions), 1)
 
+    def test_orchestration_accepts_one_selected_agent(self):
+        client = TestClient(create_app(
+            Path(self.temp.name) / "single-agent.sqlite3",
+            router=FakeCollaborationRouter(), token="test-secret",
+        ))
+        workspaces = client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
+        workspace_id = next(item["id"] for item in workspaces
+                            if item["name"] == "Nikolai Creative Studio")
+        response = client.post(
+            f"/api/v1/workspaces/{workspace_id}/orchestrate",
+            headers={**self.headers, "Idempotency-Key": "single-agent-mission"},
+            json={
+                "message": "Explain the current workspace structure and recommend the next action.",
+                "specialist_ids": ["specialist-0"],
+                "max_agents": 1,
+            },
+        )
+        self.assertEqual(response.status_code, 202, response.text)
+        run_id = response.json()["run_id"]
+        status = client.get(
+            f"/api/v1/workspaces/{workspace_id}/agent-collaboration-runs/{run_id}",
+            headers=self.headers,
+        )
+        self.assertEqual(status.status_code, 200)
+        self.assertEqual(status.json()["run"]["status"], "completed")
+        self.assertEqual(len(status.json()["checkpoints"]), 4)
+        self.assertTrue(status.json()["run"]["deliverable"]["path"].startswith("deliverables/"))
+
     def test_collaboration_rejects_cloud_specialists_without_explicit_consent(self):
         client = TestClient(create_app(
             Path(self.temp.name) / "cloud-consent.sqlite3",

@@ -45,13 +45,9 @@ def _task_requests_workspace_deliverable(task: str) -> bool:
     )
     if any(marker in normalized for marker in read_only_markers):
         return False
-    deliverable_markers = (
-        "business idea", "business plan", "launch plan", "launch package",
-        "proposal", "deliverable", "create", "build", "develop", "design",
-        "draft", "prepare", "produce", "write", "make", "generate",
-        "come up with", "turn this into", "strategy", "roadmap",
-    )
-    return any(marker in normalized for marker in deliverable_markers)
+    # Every non-read-only mission must leave a reviewable result in its workspace.
+    # The Leader report is the minimum deliverable; specialised tools may add files.
+    return True
 
 
 def _save_collaboration_deliverable(store, workspace_id: str, run_id: str,
@@ -158,7 +154,7 @@ def resume_collaboration(
     selected_ids = specialist_ids if specialist_ids is not None else run.get("specialist_ids")
     if selected_ids:
         requested = list(dict.fromkeys(selected_ids))
-        if len(requested) < 2 or len(requested) > max_agents:
+        if len(requested) < 1 or len(requested) > max_agents:
             raise ValueError("The saved Specialist selection is invalid.")
         available = {item[0]["id"] for item in roster}
         unknown = set(requested) - available
@@ -543,8 +539,8 @@ def run_collaboration(
 
     if specialist_ids is not None:
         requested = list(dict.fromkeys(specialist_ids))
-        if len(requested) < 2:
-            raise ValueError("Select at least two Specialists.")
+        if len(requested) < 1:
+            raise ValueError("Select at least one Specialist.")
         if len(requested) > max_agents:
             raise ValueError("Selected Specialists exceed the agent limit.")
         available = {item[0]["id"] for item in roster}

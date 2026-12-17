@@ -507,6 +507,30 @@ class DurableOrchestrationRecoveryTests(unittest.TestCase):
             self.assertIn("practical launch package", saved)
             self.assertIn(result["report"], saved)
 
+    def test_ordinary_non_read_only_mission_always_saves_a_workspace_deliverable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = TaskStore(Path(directory) / "ordinary-deliverable.sqlite3")
+            workspace = store.create_workspace("General", "General workspace")
+            leader = store.create_agent_identity(workspace.id, "leader", "Sovereign Lead")
+            discussion = store.create_agent_discussion(
+                workspace.id, "Explain the current workspace structure", leader["id"]
+            )
+            task = "Explain the current workspace structure and recommend the next action."
+            run = store.create_agent_collaboration_run(
+                workspace.id, discussion["id"], task,
+                specialist_ids=["specialist-0", "specialist-1"], max_agents=2,
+                request_key="ordinary-deliverable-test",
+            )
+            result = run_collaboration(
+                store, FakeRouter(), workspace, task,
+                specialist_ids=["specialist-0", "specialist-1"], max_agents=2,
+                run_id=run["id"], discussion_id=discussion["id"],
+            )
+            self.assertTrue(result["deliverable"])
+            target = Path(directory) / "agent_workspace" / workspace.id / result["deliverable"]["path"]
+            self.assertTrue(target.is_file())
+            self.assertIn(task, target.read_text(encoding="utf-8"))
+
     def test_explicit_read_only_mission_does_not_create_deliverable_file(self):
         with tempfile.TemporaryDirectory() as directory:
             store = TaskStore(Path(directory) / "read-only.sqlite3")
