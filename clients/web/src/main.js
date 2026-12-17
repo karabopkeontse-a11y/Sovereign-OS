@@ -949,8 +949,8 @@ async function loadSpecialists(){
   const healthRank={ready:0,configured:1,stale:2,cooldown:3,offline:4};
   const preferredSpecialists=[...data.specialists].sort((a,b)=>(healthRank[a.status]??5)-(healthRank[b.status]??5));
   const defaultSpecialistIds=preferredSpecialists.slice(0,Math.min(2,data.specialists.length)).map(item=>item.id);
-  data.specialists.forEach((sp,index)=>{const label=document.createElement("label");label.className="specialist-option";const input=document.createElement("input");input.type="checkbox";input.value=sp.id;input.dataset.runtime=sp.runtime||"unknown";input.dataset.provider=sp.provider||"";input.dataset.model=sp.model||"";input.dataset.status=sp.status||"unknown";input.checked=saved?.selected?.length?saved.selected.includes(sp.id):defaultSpecialistIds.includes(sp.id);const copy=document.createElement("span");const name=document.createElement("b");name.textContent=sp.title;const detail=document.createElement("small");detail.textContent=sp.provider+" · "+sp.model+" · "+String(sp.runtime||"unknown").toUpperCase()+" · "+sp.status;copy.append(name,detail);label.append(input,copy);list.append(label);input.onchange=()=>{const checked=list.querySelectorAll("input:checked");if(checked.length>4){input.checked=false;notice("A group can include up to four Specialists.","warning");}run.disabled=list.querySelectorAll("input:checked").length<2;};});
-  run.disabled=list.querySelectorAll("input:checked").length<2;
+  data.specialists.forEach((sp,index)=>{const label=document.createElement("label");label.className="specialist-option";const input=document.createElement("input");input.type="checkbox";input.value=sp.id;input.dataset.runtime=sp.runtime||"unknown";input.dataset.provider=sp.provider||"";input.dataset.model=sp.model||"";input.dataset.status=sp.status||"unknown";input.checked=saved?.selected?.length?saved.selected.includes(sp.id):defaultSpecialistIds.includes(sp.id);const copy=document.createElement("span");const name=document.createElement("b");name.textContent=sp.title;const detail=document.createElement("small");detail.textContent=sp.provider+" · "+sp.model+" · "+String(sp.runtime||"unknown").toUpperCase()+" · "+sp.status;copy.append(name,detail);label.append(input,copy);list.append(label);input.onchange=()=>{const checked=list.querySelectorAll("input:checked");if(checked.length>4){input.checked=false;notice("A group can include up to four Specialists.","warning");}run.disabled=list.querySelectorAll("input:checked").length<1;};});
+  run.disabled=list.querySelectorAll("input:checked").length<1;
   if(saved?.mission)notice("An unfinished collaboration was restored. Select Run Specialists to reconnect to its saved run without creating a duplicate.");
  }catch(error){list.textContent="Specialist roster unavailable: "+error.message;run.disabled=true;}
 }
@@ -979,7 +979,7 @@ function showCollaborationOutcomeQuestions(goal,questions){
  const host=el("collaboration-intake-questions");if(!host)return;
  host.replaceChildren();host.classList.remove("hidden");
  const heading=document.createElement("h3");heading.textContent="Let's define the outcome first";
- const intro=document.createElement("p");intro.textContent="Hustle Pack BW needs these details before the Agent Council chooses a business direction. No mission has been queued yet.";
+ const intro=document.createElement("p");intro.textContent="Sovereign is clarifying the intended result and any essential constraints. No mission has been queued yet.";
  host.append(heading,intro);
  const fields=[];
  questions.forEach(question=>{
@@ -1004,7 +1004,7 @@ async function runSpecialistGroup(){
  const mission=el("group-mission").value.trim();
  const selected=[...el("specialist-list").querySelectorAll("input:checked")].map(x=>x.value);
  const button=el("run-group-chat"),output=el("group-chat-output");
- if(!mission||selected.length<2)return;
+ if(!mission||selected.length<1)return;
  output.replaceChildren();
  const activeWorkspace=workspaces.find(workspace=>workspace.id===active);
  const selectedInputs=[...el("specialist-list").querySelectorAll("input:checked")];
@@ -1022,7 +1022,7 @@ async function runSpecialistGroup(){
   }
   allowCloudProcessing=cloudSessionApproval===approvalKey;
  }
- if(activeWorkspace?.name==="Hustle Pack BW"&&!/outcome interview:/i.test(mission)){
+ if(activeWorkspace&&!/outcome interview:/i.test(mission)){
   setBusy(button,true,"Understanding the outcome…");
   try{
    const intake=await requestOutcomeIntake(mission);
@@ -1033,7 +1033,7 @@ async function runSpecialistGroup(){
    if(intake.status!=="ready")throw Error("Outcome discovery did not return a ready state.");
    el("collaboration-intake-questions")?.classList.add("hidden");
   }catch(error){
-   notice("Hustle Pack needs an outcome interview before the mission can start: "+error.message,"error");
+   notice("Sovereign could not complete the outcome interview, so the mission was not queued: "+error.message,"error");
    return;
   }finally{setBusy(button,false);}
  }
