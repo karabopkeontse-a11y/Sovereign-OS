@@ -2006,9 +2006,27 @@ async function loadAgentTasks(){
    const selectedCount=el("specialist-list")?.querySelectorAll("input:checked").length||0;
    el("run-group-chat").disabled=selectedCount<2||!councilSelect.value;
   }
+  const historyWasOpen=Boolean(list.querySelector(".mission-closed-history")?.open);
   list.replaceChildren();
-  if(!data.tasks.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="No agent plans in this workspace yet. Give SovereignOS a goal above to create the first plan.";list.append(empty);}
+  const activeHost=document.createElement("div");activeHost.className="mission-active-list";
+  const closedDetails=document.createElement("details");closedDetails.className="mission-closed-history";closedDetails.open=historyWasOpen;
+  const closedSummary=document.createElement("summary");
+  const closedEntries=data.tasks.filter(entry=>["completed","failed","blocked","cancelled"].includes(entry.task.status));
+  closedSummary.textContent="Mission history · "+closedEntries.length;
+  const closedHost=document.createElement("div");closedHost.className="mission-closed-list";
+  if(!data.tasks.length){
+   const empty=document.createElement("p");empty.className="muted";
+   empty.textContent="No missions yet. Describe an outcome above to begin.";
+   activeHost.append(empty);
+  }else if(data.tasks.every(entry=>["completed","failed","blocked","cancelled"].includes(entry.task.status))){
+   const empty=document.createElement("p");empty.className="muted";
+   empty.textContent="Nothing active. Open Mission history to revisit previous work.";
+   activeHost.append(empty);
+  }
+  list.append(activeHost);
   data.tasks.forEach(entry=>{
+   const isClosed=["completed","failed","blocked","cancelled"].includes(entry.task.status);
+   const target=isClosed?closedHost:activeHost;
    const card=document.createElement("article");card.className="agent-task-card";
    const heading=document.createElement("h3");heading.textContent=entry.task.title;
    const status=document.createElement("span");status.className="status-tag "+(entry.task.status==="completed"?"status-safe":entry.task.status==="awaiting_approval"?"status-warn":"status-idle");status.textContent=entry.task.status.replaceAll("_"," ").toUpperCase();
@@ -2127,12 +2145,15 @@ async function loadAgentTasks(){
     });
     activitySection.append(activityHeading,activityList);detailPanel.append(activitySection);
    }
-   if(!["completed","cancelled"].includes(entry.task.status)){
+   if(!["completed","failed","blocked","cancelled"].includes(entry.task.status)){
     const cancel=document.createElement("button");cancel.type="button";cancel.className="agent-cancel";cancel.textContent="Cancel task";
     cancel.onclick=()=>cancelAgentTask(entry.task.id,cancel);detailPanel.append(cancel);
    }
-   list.append(card);
+   target.append(card);
   });
+  if(closedEntries.length){
+   closedDetails.append(closedSummary,closedHost);list.append(closedDetails);
+  }
   const pluginMissions=missions.filter(job=>job.payload?.kind==="plugin_runtime_invocation");
   if(pluginMissions.length){
    const disclosure=document.createElement("details");disclosure.className="plugin-agent-missions";
