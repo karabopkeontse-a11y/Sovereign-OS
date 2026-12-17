@@ -437,3 +437,14 @@ test("Active missions and closed history are separated",async()=>{
  assert.match(js,/closedEntries=data\.tasks\.filter/);
  assert.match(js,/target=isClosed\?closedHost:activeHost/);
 });
+
+test("Overview core status is dynamic and does not claim online before connection",async()=>{
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(html,/id="core-status">CONNECTING/);
+ assert.doesNotMatch(html,/ONLINE READY/);
+ assert.match(js,/core-status.*CONNECTING/);
+ assert.match(js,/core-status.*CORE READY/);
+ assert.match(js,/core-status.*OFFLINE/);
+ assert.doesNotMatch(html,/hero-proof/);
+});
