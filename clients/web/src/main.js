@@ -948,7 +948,7 @@ async function loadSpecialists(){
   if(saved?.mission)el("group-mission").value=saved.mission;
   const healthRank={ready:0,configured:1,stale:2,cooldown:3,offline:4};
   const preferredSpecialists=[...data.specialists].sort((a,b)=>(healthRank[a.status]??5)-(healthRank[b.status]??5));
-  const defaultSpecialistIds=preferredSpecialists.slice(0,Math.min(2,data.specialists.length)).map(item=>item.id);
+  const defaultSpecialistIds=preferredSpecialists.slice(0,Math.min(1,data.specialists.length)).map(item=>item.id);
   data.specialists.forEach((sp,index)=>{const label=document.createElement("label");label.className="specialist-option";const input=document.createElement("input");input.type="checkbox";input.value=sp.id;input.dataset.runtime=sp.runtime||"unknown";input.dataset.provider=sp.provider||"";input.dataset.model=sp.model||"";input.dataset.status=sp.status||"unknown";input.checked=saved?.selected?.length?saved.selected.includes(sp.id):defaultSpecialistIds.includes(sp.id);const copy=document.createElement("span");const name=document.createElement("b");name.textContent=sp.title;const detail=document.createElement("small");detail.textContent=sp.provider+" · "+sp.model+" · "+String(sp.runtime||"unknown").toUpperCase()+" · "+sp.status;copy.append(name,detail);label.append(input,copy);list.append(label);input.onchange=()=>{const checked=list.querySelectorAll("input:checked");if(checked.length>4){input.checked=false;notice("A group can include up to four Specialists.","warning");}run.disabled=list.querySelectorAll("input:checked").length<1;};});
   run.disabled=list.querySelectorAll("input:checked").length<1;
   if(saved?.mission)notice("An unfinished collaboration was restored. Select Run Specialists to reconnect to its saved run without creating a duplicate.");
@@ -1046,14 +1046,15 @@ async function runSpecialistGroup(){
   const node=document.createElement("section");node.className="specialist-report-section";
   const heading=document.createElement("h3");heading.textContent=headingText;node.append(heading);output.append(node);return node;
  };
+ const soloMission=selected.length===1;
  const stageTitles={
-  proposals:"Independent specialist proposals",
-  reviews:"Peer reviews and challenges",
-  responses:"Direct agent-to-agent replies",
+  proposals:soloMission?"Selected agent · Initial analysis":"Independent specialist proposals",
+  reviews:soloMission?"Selected agent · Critical self-review":"Peer reviews and challenges",
+  responses:soloMission?"Selected agent · Refined response":"Direct agent-to-agent replies",
   leader_synthesis:"Sovereign Lead · Final synthesis"
  };
  const stageSections=new Map(),checkpointCards=new Map();
- const liveSection=section("LIVE AI GROUP CHAT");
+ const liveSection=section(soloMission?"LIVE SINGLE-AGENT SESSION":"LIVE AI GROUP CHAT");
  const liveChatStatus=document.createElement("small");
  liveChatStatus.className="agent-live-chat-status";
  liveChatStatus.textContent="Live transcript · waiting for the first agent turn";
@@ -1098,7 +1099,7 @@ async function runSpecialistGroup(){
    if(view.lastContent!==bodyText){renderAssistantMarkdown(view.body,bodyText);view.lastContent=bodyText;}
   });
   if(messages&&messages.length){
-   liveChatStatus.textContent="LIVE TRANSCRIPT · "+messages.length+" persisted turns · distinct agent identities";
+   liveChatStatus.textContent="LIVE TRANSCRIPT · "+messages.length+" persisted turns · "+(soloMission?"single-agent session":"distinct agent identities");
    const nearBottom=liveChatFeed.scrollHeight-liveChatFeed.scrollTop-liveChatFeed.clientHeight<72;
    if(nearBottom)liveChatFeed.scrollTop=liveChatFeed.scrollHeight;
   }
