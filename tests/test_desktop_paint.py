@@ -25,7 +25,7 @@ class WorkspaceIllustrationTests(unittest.TestCase):
                 "radius": 35, "fill": "#F2C078",
             }],
         })
-        target = Path(result["path"])
+        target = (self.root / result["path"]).resolve()
         self.assertTrue(target.is_file())
         self.assertTrue(target.resolve().is_relative_to(self.root.resolve()))
         data = target.read_bytes()
