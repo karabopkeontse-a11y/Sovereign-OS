@@ -556,7 +556,7 @@ async function loadTrustedLocalAdapters(){
    const detail=document.createElement("p");detail.textContent=adapter.description||"";
    const capability=document.createElement("small");capability.className="muted";capability.textContent=adapter.plugin_id+" · "+adapter.capability_id+" · "+adapter.risk_level+" risk";
    const match=document.createElement("p");match.textContent=adapter.matched_local_apps?.length?"Detected app: "+adapter.matched_local_apps.map(item=>item.name).join(", "):"No exact supported local app match reported.";
-   const policy=document.createElement("small");policy.className="muted";policy.textContent=adapter.note||"Workspace installation, permission and action approval are separate requirements.";
+   const policy=document.createElement("small");policy.className="muted";policy.textContent=adapter.note||"Workspace installation and capability permissions are separate requirements; elevated actions retain their approval policy.";
    card.append(title,status,detail,capability,match,policy);host.append(card);
   });
   if(!result.adapters?.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="No trusted local adapters are currently registered.";host.append(empty);}
