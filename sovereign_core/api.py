@@ -663,6 +663,78 @@ def open_workspace_document(workspace_root: Path, relative_path: str, *, launch:
     }
 
 
+def _schedule_collaboration_run(background_tasks, state, workspace_id, run_id):
+    with _collaboration_active_lock:
+        if run_id in _collaboration_active_runs:
+            return False
+        _collaboration_active_runs.add(run_id)
+    background_tasks.add_task(
+        _execute_collaboration_run, state, workspace_id, run_id
+    )
+    return True
+
+
+def _execute_collaboration_run(state, workspace_id: str, run_id: str) -> None:
+    """Background worker; durable stage results are committed by the orchestrator."""
+    started = time.monotonic()
+    try:
+        tasks = state.workspaces.tasks
+        if not tasks.claim_agent_collaboration_run(workspace_id, run_id):
+            return
+        run = tasks.get_agent_collaboration_run(workspace_id, run_id)
+        if not run or run["status"] == "completed":
+            return
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+            from .orchestration import run_collaboration
+            run_collaboration(
+                store=tasks,
+                router=state.get_router(),
+                workspace=workspace,
+                task=run["task"],
+                conversation_id=run.get("conversation_id"),
+                memory_context=run.get("memory_context", ""),
+                max_agents=run.get("max_agents", 4),
+                specialist_ids=run.get("specialist_ids") or None,
+                run_id=run_id,
+                discussion_id=run["discussion_id"],
+            )
+            collaboration_logger.info(
+                "run_completed workspace=%s run=%s duration_seconds=%.2f",
+                workspace_id, run_id, time.monotonic() - started,
+            )
+        except Exception as exc:
+            collaboration_logger.warning(
+                "run_retryable workspace=%s run=%s error_type=%s",
+                workspace_id, run_id, type(exc).__name__,
+            )
+    finally:
+        with _collaboration_active_lock:
+            _collaboration_active_runs.discard(run_id)
+
+
+
+
+_AGENT_PLUGIN_TOOL_GRANTS = {
+    "mailbox.search_inbox": ("sovereign.mailbox", "mailbox.search_inbox"),
+    "mailbox.read_message": ("sovereign.mailbox", "mailbox.read_message"),
+    "browser.read_public_page": ("sovereign.browser.reader", "browser.read_public_page"),
+}
+
+
+def _workspace_agent_tool_granted(plugin_store, workspace_id: str, tool_name: str) -> bool:
+    grant = _AGENT_PLUGIN_TOOL_GRANTS.get(tool_name)
+    if grant is None:
+        return True
+    plugin_id, capability_id = grant
+    plugin = plugin_store.get_workspace_plugin(workspace_id, plugin_id)
+    return bool(
+        plugin
+        and plugin.get("status") == "enabled"
+        and plugin.get("permissions", {}).get(capability_id) is True
+    )
+
+
 def create_app(
     db_path=None, router=None, token=None, *,
     enable_mission_worker=False, mission_worker_poll_seconds=1.0,
