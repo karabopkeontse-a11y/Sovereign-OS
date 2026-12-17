@@ -405,3 +405,14 @@ test("Overview does not expose legacy desktop test controls",async()=>{
  assert.doesNotMatch(html,/run-libreoffice-test|run-paint-test|open-latest-paint|Local desktop tools/);
  assert.doesNotMatch(js,/run-libreoffice-test|run-paint-test|open-latest-paint/);
 });
+
+test("Primary navigation keeps system controls collapsed",async()=>{
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const nav=html.slice(html.indexOf("<nav"),html.indexOf("</nav>"));
+ assert.match(nav,/data-view="agent">◇ Mission Control/);
+ assert.match(nav,/<details class="nav-group">/);
+ assert.match(nav,/data-view="models"/);
+ assert.match(nav,/data-view="security"/);
+ assert.doesNotMatch(nav,/data-view="call"/g);
+ assert.match(nav,/<summary><span>System<\/span>/);
+});
