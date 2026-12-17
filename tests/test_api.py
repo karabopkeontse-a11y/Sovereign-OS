@@ -404,7 +404,7 @@ class SovereignAPITests(unittest.TestCase):
             headers={**self.headers, "X-File-Name": "bad.png", "Content-Type": "image/png"},
             content=b"not a png",
         )
-        self.assertEqual(invalid.status_code, 422)
+        self.assertEqual(invalid.status_code, 415)
         self.assertFalse((Path(self.temp.name) / "agent_workspace" / workspace_id / "paint" / "bad.png").exists())
 
     def test_local_tool_inventory_is_authenticated_and_inventory_only(self):
