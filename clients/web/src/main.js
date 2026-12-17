@@ -1353,9 +1353,9 @@ async function populateWorkspaceImageSelect(select){
  try{
   const data=await api("/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/files");
   if(active!==workspaceAtStart)return;
-  const images=(data.files||[]).filter(path=>/\.(?:bmp|png|jpe?g)$/i.test(path));
+  const images=(data.files||[]).filter(path=>/\.(?:bmp|dib|png|jpe?g|jpe|jfif|gif|tif|tiff|ico|webp|heic|heif|hif|avif|jxl|jxr|wdp|wmp|tga|dds|pcx|ppm|pgm|pbm|pnm|qoi|psd|sgi|icns)$/i.test(path));
   select.replaceChildren();
-  const empty=document.createElement("option");empty.value="";empty.textContent=images.length?"Choose an image from this workspace…":"No BMP, PNG or JPEG images found in this workspace";select.append(empty);
+  const empty=document.createElement("option");empty.value="";empty.textContent=images.length?"Choose an image from this workspace…":"No supported raster images found in this workspace";select.append(empty);
   images.forEach(path=>{const option=document.createElement("option");option.value=path;option.textContent=path;select.append(option);});
  }catch(error){placeholder.textContent="Workspace images unavailable";select.title=error.message;}
 }
