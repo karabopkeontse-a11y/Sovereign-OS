@@ -7,7 +7,9 @@
 - Models returning 404/model-not-found are cooled down individually instead of disabling every model from that provider.
 - A credential-free `health_snapshot()` reports configured model readiness, cooldown reason and success/failure counts.
 - OpenAI-compatible adapters: Cloudflare Workers AI, Z.AI, SambaNova Cloud, NVIDIA NIM, Mistral API, plus existing OpenRouter and Ollama.
-- Existing Groq multi-model routing remains.
+- Groq keeps Qwen 3.8 as the default model and adds GPT-OSS 120B and GPT-OSS 20B as built-in free-plan fallbacks. Groq documents per-model free-plan limits, so a 429 cools down only the exhausted Groq model rather than disabling the other Groq fallbacks.
+- OpenRouter Free keeps the dynamic `openrouter/free` router and adds pinned free/open-weight chat fallbacks: NVIDIA Nemotron 3.5 Super VL, Nemotron 3 Ultra, Nemotron 3.5 Lightning, Nemotron 3 Nano Omni, Z.ai GLM 5.3, Google Gemma 4 26B/31B, and Recursive Flint 1.1. The dynamic free router remains first so it can adapt as its catalogue changes.
+- Built-in free fallbacks are added even when an existing `.env` contains an older fallback list; user-supplied model IDs are retained after the built-in free set.
 - Paid Mistral API is disabled unless both `MISTRAL_API_KEY` and `SOVEREIGN_ENABLE_PAID_MISTRAL=true` are configured. It is not in the default provider order.
 - No provider key is created or stored by the application. No paid provider is called by default.
 
@@ -17,7 +19,7 @@ All keys are optional. Add only the providers you have registered with and revie
 
 ```dotenv
 # Existing
-GROQ_FALLBACK_MODELS=llama-3.3-70b-versatile
+GROQ_FALLBACK_MODELS=openai/gpt-oss-120b,openai/gpt-oss-20b
 OPENROUTER_API_KEY=
 SOVEREIGN_MODEL_ORDER=groq,openrouter,cloudflare,zai,sambanova,nvidia,ollama
 
@@ -59,11 +61,12 @@ py -3.11 -m pip install langchain-openai
 - Z.AI, SambaNova and NVIDIA free/developer availability, eligible models and rate limits can change by account, region and model. Check the provider console before relying on them. This adapter does not assert unlimited or guaranteed free access.
 - Mistral's Free mode is not the same as free API inference. API usage requires billing activation/pay-as-you-go, so its adapter is explicitly gated and excluded from the default route.
 - OpenRouter's `openrouter/free` is a shared free-model router, not a guaranteed capacity reservation.
-- Groq fallback models still share the Groq account's rate and token limits; additional model IDs are not independent provider capacity.
+- Groq's documented free-plan request/token limits are model-specific, so separate Groq models can provide separate fallback lanes. Limits remain account-tier and region dependent.
+- OpenRouter free variants are genuinely $0 model-price but share account-level free usage limits; they are useful redundancy, not unlimited throughput.
 
 ## Circuit-breaker behavior
 
-- 429: provider cooldown uses Retry-After or 60 seconds.
+- 429: provider cooldown uses Retry-After or 60 seconds, except Groq where the affected model is cooled down independently because Groq publishes per-model free-plan limits.
 - 402: provider cooldown defaults to one hour.
 - 401/403: provider cooldown defaults to 30 minutes.
 - 5xx/network/timeout: provider cooldown defaults to 45 seconds.
