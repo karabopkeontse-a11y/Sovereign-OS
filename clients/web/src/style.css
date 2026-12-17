@@ -1386,3 +1386,26 @@ video.workspace-media-full{width:100%;height:100%}
 
 .security-event-explanation{grid-column:1/-1;margin:4px 0 2px;color:#d6e5ed;font-size:.78rem;line-height:1.5}
 .security-diagnostic-copy{grid-column:1/-1;justify-self:start;margin:2px 0 4px;padding:7px 10px;font-size:.72rem}
+\n/* Mission Control: compact by default, details on demand. */
+.agent-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 16px}
+.mission-queue-disclosure,.mission-council-roster,.mission-history-disclosure,.agent-task-details{border:1px solid #293750;border-radius:12px;background:#10192b;padding:12px 14px;margin:12px 0}
+.mission-queue-disclosure>summary,.mission-council-roster>summary,.mission-history-disclosure>summary,.agent-task-details>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer;list-style:none;font-weight:700;color:#dce7ff}
+.mission-queue-disclosure>summary::-webkit-details-marker,.mission-council-roster>summary::-webkit-details-marker,.mission-history-disclosure>summary::-webkit-details-marker,.agent-task-details>summary::-webkit-details-marker{display:none}
+.mission-queue-disclosure>summary:after,.mission-council-roster>summary:after,.mission-history-disclosure>summary:after,.agent-task-details>summary:after{content:"＋";color:#86b8ff;font-size:18px}
+.mission-queue-disclosure[open]>summary:after,.mission-council-roster[open]>summary:after,.mission-history-disclosure[open]>summary:after,.agent-task-details[open]>summary:after{content:"−"}
+.agent-task-card{padding:13px 15px;margin:10px 0;border:1px solid #293750;border-radius:14px;background:#121b2e}
+.agent-task-card>h3{display:inline-block;margin:0 10px 6px 0;font-size:15px}
+.agent-task-progress{margin:4px 0 9px;font-size:12px}
+.agent-task-details{margin:8px 0 0;padding:9px 11px;background:#0e1728}
+.agent-task-details>summary{font-size:12px}
+.agent-task-details>p{font-size:13px}
+.agent-step-list{margin:8px 0;padding-left:20px}
+.agent-step-list li{margin:5px 0;font-size:13px}
+.agent-step-list small{display:block;font-size:11px}
+.agent-deliverables,.agent-activity{margin-top:12px}
+.agent-activity-list{margin:6px 0;padding-left:18px}
+.agent-activity-list li{margin:5px 0;font-size:12px}
+.agent-task-card>.primary{margin:8px 0 0}
+.specialist-panel>.section-intro p{max-width:760px}
+.mission-history-disclosure{margin-top:18px}
+@media(max-width:650px){.agent-task-card>h3{display:block}.mission-queue-disclosure>summary{align-items:flex-start}.agent-tabs .agent-tab{flex:1 1 auto}}
