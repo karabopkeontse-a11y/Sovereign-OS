@@ -91,13 +91,13 @@ def _safe_execution_failure_detail(plugin_id: str, capability_id: str, exc: Exce
             if "outside the active workspace" in message or "symbolic link" in message:
                 code, explanation = "paint_workspace_boundary", "The image path was blocked because it points outside the active workspace or crosses a symbolic link."
             elif "not a regular file" in message or "choose a" in message:
-                code, explanation = "paint_image_not_found", "Select an existing BMP, PNG or JPEG image from the active workspace."
+                code, explanation = "paint_image_not_found", "Select an existing supported raster image from the active workspace."
             elif "25 mb" in message or "dimensions" in message or "safety limit" in message:
                 code, explanation = "paint_image_limit", "The image exceeds the supported size or dimension limit. Choose a smaller image."
             elif any(word in message for word in ("malformed", "truncated", "integrity", "header", "bitmap", "marker stream")):
-                code, explanation = "paint_image_invalid", "The selected image appears damaged or is not a valid BMP, PNG or JPEG. Try exporting it again."
+                code, explanation = "paint_image_invalid", "The selected image appears damaged or its format is unsupported. Try exporting it as PNG or JPEG."
             else:
-                code, explanation = "paint_image_rejected", "SovereignOS could not verify this image. Choose a valid BMP, PNG or JPEG inside the active workspace."
+                code, explanation = "paint_image_rejected", "SovereignOS could not verify this image. Choose a supported raster image inside the active workspace; formats Paint cannot open are converted to PNG."
             return {"diagnostic_code": code, "user_message": explanation}
         return {
             "diagnostic_code": "paint_execution_failed",
