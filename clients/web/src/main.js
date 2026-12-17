@@ -729,7 +729,23 @@ async function loadSecurityOverview(){
     const title=document.createElement("b");title.textContent=(event.event_type||"event").replaceAll("_"," ").toUpperCase();
     const detail=document.createElement("span");detail.textContent=(event.plugin_id||"plugin")+" · "+(event.details?.capability_id||event.details?.provider||event.actor||"system");
     const time=document.createElement("small");time.textContent=event.created_at||"";
-    row.append(title,detail,time);audit.append(row);
+    row.append(title,detail,time);
+    if(event.event_type==="execution_failed"&&event.details?.user_message){
+     const explanation=document.createElement("p");explanation.className="security-event-explanation";explanation.textContent=event.details.user_message;row.append(explanation);
+     const diagnostic={
+      request_id:event.details.request_id||"unavailable",
+      plugin_id:event.plugin_id||"plugin",
+      capability_id:event.details.capability_id||"unknown",
+      diagnostic_code:event.details.diagnostic_code||"execution_failed",
+      error_type:event.details.error_type||"Error",
+      explanation:event.details.user_message,
+      occurred_at:event.created_at||""
+     };
+     const copy=document.createElement("button");copy.type="button";copy.className="button button-secondary security-diagnostic-copy";copy.textContent="Copy diagnostic details";copy.setAttribute("aria-label","Copy redacted diagnostic details for "+diagnostic.request_id);
+     copy.addEventListener("click",()=>copyMessageText(JSON.stringify(diagnostic,null,2)));
+     row.append(copy);
+    }
+    audit.append(row);
    });
    if(!(result.audit_events||[]).length){const p=document.createElement("p");p.className="muted";p.textContent="No plugin security events recorded in this workspace yet.";audit.append(p);}
   }
