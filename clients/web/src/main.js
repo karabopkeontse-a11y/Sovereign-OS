@@ -325,7 +325,7 @@ function openWorkspaceMediaDialog(path,kind,sourceUrl){
  el("workspace-media-title").textContent=path;
  el("workspace-media-meta").textContent=(kind==="video"?"Video":"Image")+" · private to "+(workspaces.find(item=>item.id===active)?.name||"the active workspace");
  el("workspace-media-action-status").textContent="Original file remains unchanged.";
- el("workspace-media-edit").hidden=kind!=="image";
+ el("workspace-media-edit").hidden=kind!=="image"||! /\.(?:png|jpe?g|bmp)$/i.test(path);
  el("workspace-media-edit").textContent="Open in Image Studio";
  el("workspace-media-prompt").value="";
  dialog.showModal();
