@@ -954,6 +954,27 @@ def _execute_collaboration_run(state, workspace_id: str, run_id: str) -> None:
 
 
 
+
+_AGENT_PLUGIN_TOOL_GRANTS = {
+    "mailbox.search_inbox": ("sovereign.mailbox", "mailbox.search_inbox"),
+    "mailbox.read_message": ("sovereign.mailbox", "mailbox.read_message"),
+    "browser.read_public_page": ("sovereign.browser.reader", "browser.read_public_page"),
+}
+
+
+def _workspace_agent_tool_granted(plugin_store, workspace_id: str, tool_name: str) -> bool:
+    grant = _AGENT_PLUGIN_TOOL_GRANTS.get(tool_name)
+    if grant is None:
+        return True
+    plugin_id, capability_id = grant
+    plugin = plugin_store.get_workspace_plugin(workspace_id, plugin_id)
+    return bool(
+        plugin
+        and plugin.get("status") == "enabled"
+        and plugin.get("permissions", {}).get(capability_id) is True
+    )
+
+
 def create_app(
     db_path=None, router=None, token=None, *,
     enable_mission_worker=False, mission_worker_poll_seconds=1.0,
@@ -2113,6 +2134,8 @@ def create_app(
                         if not isinstance(tool_name, str):
                             raise ValueError("The planner returned an invalid tool name.")
                         arguments = validate_tool_input(tool_name, arguments)
+                        if not _workspace_agent_tool_granted(state.plugins, workspace.id, tool_name):
+                            raise ValueError("This agent tool is not enabled for the active workspace in Security Centre.")
                         if tool_name in {"workspace.update_note", "workspace.delete_note"}:
                             arguments["expected_sha256"] = capture_file_version(
                                 workspace_root(state.db_path, workspace.id),
@@ -2348,6 +2371,8 @@ def create_app(
             raise HTTPException(403, "Only registered workspace-tool steps can be queued.")
         try:
             validate_tool_input(spec["tool_name"], json.loads(spec["input_json"]))
+            if not _workspace_agent_tool_granted(state.plugins, workspace.id, spec["tool_name"]):
+                raise HTTPException(403, "This tool is not enabled for the active workspace in Security Centre.")
         except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
             raise HTTPException(422, "Registered tool input is invalid: " + str(exc)) from exc
         try:
