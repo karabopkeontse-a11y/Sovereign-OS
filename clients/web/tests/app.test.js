@@ -370,3 +370,12 @@ test("Image tools reuses workspace files instead of maintaining a second upload 
  assert.match(js,/async function refreshSavedWorkspaceImages/);
  assert.doesNotMatch(js,/async function saveWorkspaceImage/);
 });
+
+test("Voice surface shows route type and keeps privacy detail collapsed",async()=>{
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(html,/id="call-processing-mode"/);
+ assert.match(html,/<details class="call-privacy-details">/);
+ assert.match(js,/activeModel\.runtime==="local"\?"LOCAL MODEL":"CLOUD MODEL"/);
+ assert.match(js,/AUTO ROUTING/);
+});
