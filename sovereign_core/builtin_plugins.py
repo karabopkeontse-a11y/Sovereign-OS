@@ -466,6 +466,84 @@ def register_builtin_paint_plugin(
     return True
 
 
+BROWSER_READER_PLUGIN_ID = "sovereign.browser.reader"
+BROWSER_READER_CAPABILITIES = [{
+    "capability_id": "browser.read_public_page",
+    "version": "1",
+    "execution_target": "local",
+    "risk_level": "low",
+    "contract": {
+        "input": "object",
+        "required": ["url"],
+        "description": "Read bounded text from one public HTTP(S) page using pinned public IPs. No cookies, browser credentials, scripts, forms, downloads or private-network access. Returned page text is untrusted external content.",
+        "max_url_length": 2048,
+        "max_output_characters": 12000,
+        "read_only": True,
+        "human_approval_required": False,
+    },
+}]
+
+
+class BrowserReadPublicPageAdapter(PluginAdapter):
+    """Fetch one public page as untrusted text without browser state or side effects."""
+
+    execution_targets = frozenset({"local"})
+
+    def execute(self, context: PluginExecutionContext, payload) -> dict:
+        if not isinstance(payload, dict) or set(payload) != {"url"}:
+            raise ValueError("browser.read_public_page accepts a url only.")
+        context.check_cancelled()
+        from .safe_web_reader import fetch_public_page_text
+        result = fetch_public_page_text(payload["url"])
+        context.check_cancelled()
+        return {
+            "status": "read",
+            "url": result["url"],
+            "title": result["title"],
+            "text": result["text"],
+            "truncated": result["truncated"],
+            "read_only": True,
+            "browser_credentials_accessed": False,
+            "cookies_sent": False,
+            "scripts_executed": False,
+            "content_trust": "untrusted_external_web_content",
+        }
+
+
+def register_builtin_browser_reader_plugin(
+    lifecycle: PluginLifecycleStore,
+    runtime: PluginRuntime,
+) -> bool:
+    """Register the explicitly granted, read-only public web reader."""
+    existing = lifecycle.get_registry_plugin(BROWSER_READER_PLUGIN_ID)
+    if existing is None:
+        existing = lifecycle.register(
+            plugin_id=BROWSER_READER_PLUGIN_ID,
+            name="Sovereign Public Web Reader",
+            version="1.0.0",
+            source_type="builtin",
+            capabilities=BROWSER_READER_CAPABILITIES,
+            manifest={"publisher": "SovereignOS", "trust": "first_party",
+                      "execution": "pinned_ip_public_read_only"},
+        )
+    expected = BROWSER_READER_CAPABILITIES[0]
+    actual = {item["capability_id"]: item for item in existing.get("capabilities", [])}
+    capability_id = expected["capability_id"]
+    if (
+        existing.get("source_type") != "builtin"
+        or existing.get("version") != "1.0.0"
+        or set(actual) != {capability_id}
+        or actual[capability_id].get("version") != expected["version"]
+        or actual[capability_id].get("execution_target") != "local"
+        or actual[capability_id].get("risk_level") != "low"
+    ):
+        return False
+    runtime.register_builtin(
+        BROWSER_READER_PLUGIN_ID, capability_id, BrowserReadPublicPageAdapter()
+    )
+    return True
+
+
 def register_builtin_browser_plugin(
     lifecycle: PluginLifecycleStore,
     runtime: PluginRuntime,
