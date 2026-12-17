@@ -2014,10 +2014,21 @@ def create_app(
             "id", "discussion_id", "task", "specialist_ids", "max_agents",
             "status", "current_stage", "attempts", "created_at", "updated_at",
         }
-        public_runs = [
-            {key: value for key, value in run.items() if key in public_fields}
-            for run in runs
-        ]
+        root = workspace_root(state.db_path, workspace.id)
+        public_runs = []
+        for run in runs:
+            public_run = {key: value for key, value in run.items() if key in public_fields}
+            deliverable_path = root / "deliverables" / ("mission-" + str(run["id"]) + ".md")
+            if (
+                deliverable_path.is_file()
+                and not deliverable_path.is_symlink()
+                and deliverable_path.resolve().is_relative_to(root.resolve())
+            ):
+                public_run["deliverable"] = {
+                    "path": "deliverables/" + deliverable_path.name,
+                    "bytes": deliverable_path.stat().st_size,
+                }
+            public_runs.append(public_run)
         return {"runs": public_runs}
 
     @app.get(
