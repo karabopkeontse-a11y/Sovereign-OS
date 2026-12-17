@@ -556,7 +556,10 @@ class SovereignAPI:
                     "message": message
                 }) + "\n\n"
 
-        return events()def open_workspace_document(workspace_root: Path, relative_path: str, *, launch: bool = True):
+        return events()
+
+
+def open_workspace_document(workspace_root: Path, relative_path: str, *, launch: bool = True):
     """Open one integrity-checked, macro-free office document from this workspace."""
     root = Path(workspace_root).resolve()
     if (
