@@ -85,6 +85,11 @@ test("Paint plugin selects an existing workspace image instead of requiring a ma
  assert.match(js,/Choose an image from this workspace/);
  assert.doesNotMatch(js,/pathInput\.type="text";pathInput\.placeholder="paint\/image-name\.png"/);
 });
+test("an interrupted stream does not expose the raw missing-completion error",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(js,/connection closed before Sovereign confirmed the response/i);
+ assert.doesNotMatch(js,/The stream ended before the completion event/);
+});
 test("chat consumes authenticated server-sent text deltas",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
  assert.match(js,/\/chat\/stream/);
