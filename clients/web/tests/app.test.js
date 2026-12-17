@@ -415,6 +415,15 @@ test("Mission Control keeps saved mission history discoverable and preserves ope
  assert.match(load,/openTaskDetails\.has\(entry\.task\.id\)/);
  assert.match(load,/card\.dataset\.taskId=entry\.task\.id/);
 });
+test("completed missions expose a status check without enabling duplicate execution",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(js,/function offerAgentPlanExecution\(taskId,targetHost=null,completedCheck=false\)/);
+ assert.match(js,/button\.textContent=completedCheck\?"Check completed mission ↗":"Execute \/ continue mission ↗"/);
+ assert.match(js,/const completedAndClosed=entry\.task\.status==="completed"&&entry\.steps\.length>0&&entry\.steps\.every\(step=>\["verified","cancelled","failed","blocked"\]\.includes\(step\.status\)\)/);
+ assert.match(js,/\|\|completedAndClosed\)\{\s*offerAgentPlanExecution\(entry\.task\.id,executionHost,completedAndClosed\)/);
+ const handler=js.slice(js.indexOf("function offerAgentPlanExecution("),js.indexOf("\nasync function createAgentPlan()"));
+ assert.match(handler,/Every saved plan step is already verified or closed\. No duplicate work was queued\./);
+});
 test("saved Council history cards use the saved run ID without referencing an undefined task entry",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
  const history=js.slice(js.indexOf("async function loadCollaborationHistory()"),js.indexOf("el(\"refresh-agent-history\")"));
