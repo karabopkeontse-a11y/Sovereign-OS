@@ -395,3 +395,12 @@ test("Voice surface shows route type and keeps privacy detail collapsed",async()
  assert.match(js,/activeModel\.runtime==="local"\?"LOCAL MODEL":"CLOUD MODEL"/);
  assert.match(js,/AUTO ROUTING/);
 });
+test("scheduled mission history uses the schedule response without an undefined mission reference",async()=>{
+ const s=await readFile(new URL("src/main.js",root),"utf8");
+ const start=s.indexOf("async function inspectScheduledMissionTimeline(");
+ const end=s.indexOf("\nasync function cancelMissionSchedule(",start);
+ assert.ok(start>=0&&end>start,"schedule history handler is present");
+ const handler=s.slice(start,end);
+ assert.match(handler,/const schedule=data\.schedule\|\|\{\}/);
+ assert.doesNotMatch(handler,/\bmission\.last_error\b/);
+});
