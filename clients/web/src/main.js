@@ -1,4 +1,5 @@
 const el=id=>document.getElementById(id);
+function setConnectionBadge(value){["core-status","chat-core-status"].forEach(id=>{const node=el(id);if(node)node.textContent=value;});}
 function inAppConfirm({title="Approval required",message,confirmLabel="Continue"}){
  return new Promise(resolve=>{
   const overlay=document.createElement("div");overlay.className="so-approval-overlay";overlay.setAttribute("role","presentation");
@@ -102,7 +103,7 @@ function safeMissionError(value){
 }
 function notice(msg,kind="info"){const stack=el("notification-stack");if(!stack)return;const card=document.createElement("article");card.className="toast toast-"+(kind==="error"?"error":kind==="warning"?"warning":"info");const icon=document.createElement("span");icon.className="toast-icon";icon.textContent=kind==="error"?"!":kind==="warning"?"△":"✦";const copy=document.createElement("div");copy.className="toast-copy";const title=document.createElement("b");title.textContent=kind==="error"?"Needs attention":kind==="warning"?"System notice":"SovereignOS";const body=document.createElement("p");body.textContent=msg;copy.append(title,body);const close=document.createElement("button");close.className="toast-close";close.type="button";close.setAttribute("aria-label","Dismiss notification");close.textContent="×";close.onclick=()=>card.remove();card.append(icon,copy,close);stack.append(card);notificationSound();const duration=Math.max(6,Number(prefs.noticeSeconds)||10)*1000;if(kind!=="error")window.setTimeout(()=>{card.classList.add("toast-leaving");window.setTimeout(()=>card.remove(),350);},duration);while(stack.children.length>5){const removable=[...stack.children].find(item=>!item.classList.contains("toast-error"));if(!removable)break;removable.remove();}}
 function setBusy(button,busy,label){if(!button)return;button.disabled=busy;if(busy){button.dataset.label=button.textContent;button.textContent=label||"Working…";}else if(button.dataset.label){button.textContent=button.dataset.label;delete button.dataset.label;}}
-async function api(path,options={}){if(!base||!token)throw Error("The local SovereignOS session has not been established. Restart the desktop launcher and reconnect.");const {timeoutMs=45000,...request}=options;const signal=request.signal||AbortSignal.timeout(timeoutMs);let r;try{r=await fetch(base.replace(/\/$/,"")+path,{...request,signal,headers:{"Content-Type":"application/json","Authorization":"Bearer "+token,...request.headers}});}catch(error){if(error?.name==="TypeError"){apiConnected=false;el("core-status").textContent="OFFLINE";el("dot").classList.remove("online");el("connection").textContent="API disconnected";el("connect").textContent="Reconnect API";el("footer").textContent="Connection lost";el("mode").textContent="OFFLINE";updateCallSupport();}throw error;}const d=await r.json().catch(()=>({detail:"Invalid response"}));if(!r.ok)throw Error(d.detail||("HTTP "+r.status));return d;}
+async function api(path,options={}){if(!base||!token)throw Error("The local SovereignOS session has not been established. Restart the desktop launcher and reconnect.");const {timeoutMs=45000,...request}=options;const signal=request.signal||AbortSignal.timeout(timeoutMs);let r;try{r=await fetch(base.replace(/\/$/,"")+path,{...request,signal,headers:{"Content-Type":"application/json","Authorization":"Bearer "+token,...request.headers}});}catch(error){if(error?.name==="TypeError"){apiConnected=false;setConnectionBadge("OFFLINE");el("dot").classList.remove("online");el("connection").textContent="API disconnected";el("connect").textContent="Reconnect API";el("footer").textContent="Connection lost";el("mode").textContent="OFFLINE";updateCallSupport();}throw error;}const d=await r.json().catch(()=>({detail:"Invalid response"}));if(!r.ok)throw Error(d.detail||("HTTP "+r.status));return d;}
 function setCoreState(state){document.body.dataset.coreState=state;document.querySelectorAll(".orb-wrap,.chat-welcome,.call-shell").forEach(node=>{node.dataset.coreState=state;});const indicator=el("chat-state");if(indicator){const labels={idle:"CORE READY",thinking:"PROCESSING",speaking:"RESPONDING",listening:"LISTENING",error:"ATTENTION REQUIRED",connecting:"CONNECTING"};indicator.textContent=labels[state]||"CORE READY";indicator.dataset.state=state;}}
 function briefingCard(target,title,body){
  const host=el(target);if(!host)return;
@@ -890,7 +891,7 @@ async function autoConnectLocal(){
 }
 async function connect(){
  const button=el("save");
- apiConnected=false;updateCallSupport();el("core-status").textContent="CONNECTING";
+ apiConnected=false;updateCallSupport();setConnectionBadge("CONNECTING");
  setBusy(button,true,"Connecting…");
  el("settings-feedback").textContent="Checking API and authenticating…";
  try{
@@ -908,14 +909,14 @@ async function connect(){
   el("connect").textContent="API connected ✓";
   el("footer").textContent="API authenticated";
   el("mode").textContent="LIVE API";
-  el("core-status").textContent="API ONLINE";
+  setConnectionBadge("API ONLINE");
   el("settings-feedback").textContent="API authenticated successfully. Loading workspace services…";
   notice("SovereignOS API authenticated. Loading workspace services…");
   const results=await Promise.allSettled([models(),devices(),approvals(),conversations(),voiceStatus()]);
   const failed=results.filter(x=>x.status==="rejected");
   el("connection").textContent=routerData?.providers?.length?"API connected · models configured":"API connected · no model configured";
   const healthyProvider=routerData?.providers?.some(provider=>provider.status==="ready");
-  el("core-status").textContent=healthyProvider?"CORE READY":routerData?.providers?.length?"API ONLINE · VERIFYING MODELS":"API ONLINE · NO MODEL";
+  setConnectionBadge(healthyProvider?"CORE READY":routerData?.providers?.length?"API ONLINE · VERIFYING MODELS":"API ONLINE · NO MODEL");
   if(failed.length){
    const msg=failed.length+" optional service panel(s) could not load. The API connection is still active.";
    el("settings-feedback").textContent=msg;
@@ -964,7 +965,7 @@ async function models(){
   const count=status=>configured.filter(item=>item.status===status).length;
   const ready=count("ready"),configuredCount=count("configured"),stale=count("stale"),offline=count("offline"),cooldown=count("cooldown");
   const activeModel=configured.find(item=>item.active);
-  el("core-status").textContent=ready>0?"CORE READY":configured.length?"API ONLINE · VERIFYING MODELS":"API ONLINE · NO MODEL";
+  setConnectionBadge(ready>0?"CORE READY":configured.length?"API ONLINE · VERIFYING MODELS":"API ONLINE · NO MODEL");
   const statusLabel=status=>({
    ready:"READY",configured:"CONFIGURED · NOT YET TESTED",stale:"HEALTH NOT RECENT",offline:"OFFLINE",cooldown:"TEMPORARILY UNAVAILABLE"
   }[status]||"UNAVAILABLE");
