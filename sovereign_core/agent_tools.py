@@ -6,6 +6,7 @@ No shell, process, network, or arbitrary host-filesystem tools are registered he
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Mapping
 import os
 import re
 import time
@@ -57,8 +58,9 @@ def workspace_root(db_path: str | Path, workspace_id: str) -> Path:
 def validate_tool_input(tool_name: str, arguments: object) -> dict:
     if tool_name not in TOOLS:
         raise ValueError("This agent tool is not registered.")
-    if not isinstance(arguments, dict):
+    if not isinstance(arguments, Mapping):
         raise ValueError("Tool arguments must be an object.")
+    arguments = dict(arguments)
     if tool_name == "browser.read_public_page":
         if set(arguments) != {"url"}:
             raise ValueError("browser.read_public_page requires a single public URL.")
