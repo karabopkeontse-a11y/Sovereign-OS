@@ -265,6 +265,21 @@ class ModelRouterTests(unittest.TestCase):
 
 
 
+
+    def test_paid_openrouter_models_are_skipped_without_opt_in(self):
+        env = {"OPENROUTER_API_KEY": "test-key", "OPENROUTER_MODEL": "vendor/paid-model"}
+        with patch.object(ModelRouter, "_openai_compatible", return_value=object()):
+            disabled = ModelRouter(environ=env)
+            enabled = ModelRouter(environ={**env, "SOVEREIGN_ENABLE_PAID_OPENROUTER": "true"})
+        self.assertFalse(any(candidate.info.model == "vendor/paid-model"
+                             for candidate in disabled.candidates))
+        self.assertTrue(any(candidate.info.model.endswith(":free")
+                            for candidate in disabled.candidates))
+        self.assertTrue(any("SOVEREIGN_ENABLE_PAID_OPENROUTER" in warning
+                            for warning in disabled.configuration_warnings))
+        self.assertTrue(any(candidate.info.model == "vendor/paid-model"
+                            for candidate in enabled.candidates))
+
     def test_zai_free_default_is_available_but_paid_model_requires_opt_in(self):
         with patch.object(ModelRouter, "_openai_compatible", return_value=object()):
             free = ModelRouter(environ={"ZAI_API_KEY": "test-key"})
