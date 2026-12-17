@@ -1273,3 +1273,47 @@ video.workspace-media-full{width:100%;height:100%}
 .workspace-file-toolbar{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap}
 .workspace-file-toolbar button{white-space:nowrap}
 @media(max-width:520px){.workspace-file-toolbar{justify-content:stretch}.workspace-file-toolbar button{flex:1}}
+
+
+/* Desktop sidebar: keep every destination reachable on short and tall displays. */
+@media (min-width:851px) {
+  .sidebar {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    max-height: 100dvh;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    scrollbar-width: thin;
+    scrollbar-color: #315879 transparent;
+  }
+  .sidebar nav {
+    flex: 0 0 auto;
+    min-height: 0;
+  }
+  .sidefoot {
+    flex: 0 0 auto;
+  }
+}
+
+/* Keep Approval Centre easy to locate without hiding other navigation items. */
+.sidebar .nav[data-view="approvals"] {
+  color: #d8f5ff;
+  border-color: #285c78;
+  background: linear-gradient(100deg, #12344a, #10263b);
+}
+.sidebar .nav[data-view="approvals"]:hover,
+.sidebar .nav[data-view="approvals"].active {
+  color: #f4fcff;
+  border-color: #48a9c7;
+  background: linear-gradient(100deg, #174c68, #15334c);
+  box-shadow: inset 3px 0 #73ead7, 0 5px 18px #02091555;
+}
+.sidebar .nav[data-view="approvals"] .nav-count {
+  color: #061a27;
+  background: #83e4ed;
+  font-weight: 800;
+}
