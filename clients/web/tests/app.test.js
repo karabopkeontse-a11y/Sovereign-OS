@@ -9,6 +9,13 @@ import test from "node:test";import assert from "node:assert/strict";import{read
  assert.match(css,/\.model-unverified/);
 });
 test("chat path is workspace scoped",async()=>{const s=await readFile(new URL("src/main.js",root),"utf8");assert.match(s,/api\/v1\/workspaces/)});
+test("chat and voice send server-verifiable cloud consent",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(js,/function requestCloudProcessingConsent/);
+ assert.match(js,/allow_cloud_processing:allowCloudProcessing/);
+ assert.match(js,/voiceModelCloudConsentSession===voiceSession/);
+ assert.match(js,/voiceModelCloudConsentSession=cloudConsent\?callSession:0/);
+});
 test("voice settings expose Southern African and Mandarin recognition with visible fallback",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
  const html=await readFile(new URL("index.html",root),"utf8");

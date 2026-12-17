@@ -14,8 +14,11 @@ except ImportError:
 
 class FakeRouter:
     configuration_warnings = []
+    candidates = [type("Candidate", (), {"info": type("Info", (), {
+        "provider": "Test", "model": "fake-local", "runtime": "local"
+    })()})()]
     def health_snapshot(self):
-        return [{"provider":"Test","model":"fake","runtime":"cloud","status":"ready",
+        return [{"provider":"Test","model":"fake","runtime":"local","status":"ready",
                  "cooldown_reason":"","failures":0,"successes":0}]
     def select_model(self, provider, model):
         if provider != "Test" or model != "fake":
@@ -28,7 +31,7 @@ class FakeRouter:
         class Info:
             provider = "Test"
             model = "fake"
-            runtime = "cloud"
+            runtime = "local"
         yield Chunk("First "), Info(), 0
         yield Chunk("streamed answer."), Info(), 0
     def invoke(self, messages, **kwargs):
@@ -37,7 +40,7 @@ class FakeRouter:
         class Info:
             provider = "Test"
             model = "fake"
-            runtime = "cloud"
+            runtime = "local"
         return Reply(), Info(), 0
 
 class FakeCollaborationRouter(FakeRouter):
@@ -269,11 +272,30 @@ class FakeSequencingRouter(FakeRouter):
 
 class FakeCloudOnlyRouter(FakePlanningRouter):
     calls = 0
+    stream_calls = 0
     candidates = [type("Candidate", (), {
         "info": type("Info", (), {"provider": "Test Cloud", "model": "safe-cloud-model", "runtime": "cloud"})()
     })()]
     def invoke(self, messages, **kwargs):
         self.calls += 1
+        return super().invoke(messages, **kwargs)
+    def stream(self, messages, **kwargs):
+        self.stream_calls += 1
+        yield from super().stream(messages, **kwargs)
+
+
+class FakeMixedChatRouter(FakeRouter):
+    candidates = [
+        type("Candidate", (), {"info": type("Info", (), {
+            "provider": "Test Local", "model": "local-chat", "runtime": "local"
+        })()})(),
+        type("Candidate", (), {"info": type("Info", (), {
+            "provider": "Test Cloud", "model": "cloud-fallback", "runtime": "cloud"
+        })()})(),
+    ]
+    candidate_indices = None
+    def invoke(self, messages, **kwargs):
+        self.candidate_indices = kwargs.get("candidate_indices")
         return super().invoke(messages, **kwargs)
 
 
@@ -851,6 +873,70 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(own.status_code,200)
         self.assertEqual(len(own.json()["messages"]),2)
         self.assertEqual(other.status_code,404)
+    def test_chat_cloud_only_provider_requires_server_verified_consent(self):
+        router = FakeCloudOnlyRouter()
+        client = TestClient(create_app(
+            Path(self.temp.name) / "cloud-chat.sqlite3",
+            router=router, token="test-secret",
+        ))
+        self._extra_clients.append(client)
+        client.__enter__()
+        workspace = next(
+            item for item in client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
+            if item["name"] == "SovereignOS"
+        )
+        path = f"/api/v1/workspaces/{workspace['id']}/chat"
+        denied = client.post(path, headers=self.headers, json={"message": "A safe provider smoke test"})
+        self.assertEqual(denied.status_code, 403)
+        self.assertEqual(router.calls, 0)
+        allowed = client.post(path, headers=self.headers, json={
+            "message": "A safe provider smoke test", "allow_cloud_processing": True,
+        })
+        self.assertEqual(allowed.status_code, 200, allowed.text)
+        self.assertEqual(router.calls, 1)
+
+    def test_chat_stream_cloud_only_provider_requires_server_verified_consent(self):
+        router = FakeCloudOnlyRouter()
+        client = TestClient(create_app(
+            Path(self.temp.name) / "cloud-stream.sqlite3",
+            router=router, token="test-secret",
+        ))
+        self._extra_clients.append(client)
+        client.__enter__()
+        workspace = next(
+            item for item in client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
+            if item["name"] == "SovereignOS"
+        )
+        path = f"/api/v1/workspaces/{workspace['id']}/chat/stream"
+        denied = client.post(path, headers=self.headers, json={"message": "A safe provider stream test"})
+        self.assertEqual(denied.status_code, 403)
+        self.assertEqual(router.stream_calls, 0)
+        allowed = client.post(path, headers=self.headers, json={
+            "message": "A safe provider stream test", "allow_cloud_processing": True,
+        })
+        self.assertEqual(allowed.status_code, 200, allowed.text)
+        self.assertIn("event: done", allowed.text)
+        self.assertEqual(router.stream_calls, 1)
+
+    def test_chat_without_cloud_consent_limits_router_to_local_candidates(self):
+        router = FakeMixedChatRouter()
+        client = TestClient(create_app(
+            Path(self.temp.name) / "mixed-chat.sqlite3",
+            router=router, token="test-secret",
+        ))
+        self._extra_clients.append(client)
+        client.__enter__()
+        workspace = next(
+            item for item in client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
+            if item["name"] == "SovereignOS"
+        )
+        result = client.post(
+            f"/api/v1/workspaces/{workspace['id']}/chat",
+            headers=self.headers, json={"message": "Stay on-device for this request"},
+        )
+        self.assertEqual(result.status_code, 200, result.text)
+        self.assertEqual(router.candidate_indices, [0])
+
     def test_chat_stream_requires_auth(self):
         result = self.client.post(
             "/api/v1/workspaces/test-workspace/chat/stream",

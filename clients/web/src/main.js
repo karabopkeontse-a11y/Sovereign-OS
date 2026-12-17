@@ -46,7 +46,7 @@ let audioContext=null;
 
 let activeAudio=null,activeAudioUrl=null,voiceRequestController=null,activeUtterance=null,lastSpokenText="",voiceStreamController=null,activeLiveSpeechStop=null,bargeInMonitoring=false,bargeInTriggered=false;
 
-let liveRecognition=null,liveInterimText="",liveFinalText="",liveSubmitTimer=null,liveRecognitionRestartTimer=null,liveFinalizing=false,voiceCloudConsentSession=0;
+let liveRecognition=null,liveInterimText="",liveFinalText="",liveSubmitTimer=null,liveRecognitionRestartTimer=null,liveFinalizing=false,voiceCloudConsentSession=0,voiceModelCloudConsentSession=0;
 
 function stopStreamingRecognition(){
  if(liveSubmitTimer){clearTimeout(liveSubmitTimer);liveSubmitTimer=null;}
@@ -2183,13 +2183,31 @@ function takeSpeechPhrases(buffer,flush=false){
  if(flush&&rest.trim())phrases.push(rest.trim());
  return {phrases,rest:flush?"":rest};
 }
-async function sendMessage(msg,{voice=false,voiceSession=callSession,images=[],onDelta=null,environment=voice?"call":"intelligence"}={}){
+async function requestCloudProcessingConsent(contextLabel){
+ const cloudProviders=(routerData?.providers||[]).filter(provider=>provider.runtime==="cloud");
+ if(!cloudProviders.length)return false;
+ const localProviders=(routerData?.providers||[]).filter(provider=>provider.runtime==="local");
+ const approvalKey=active+"|"+cloudProviders.map(provider=>provider.provider+"|"+provider.model).sort().join(";");
+ if(cloudSessionApproval===approvalKey)return true;
+ const approved=await inAppConfirm({
+  title:"External AI processing",
+  message:"This "+contextLabel+" may be sent outside this computer to configured cloud AI models: "+cloudProviders.map(provider=>provider.provider+" · "+provider.model).join(", ")+". The router may use another configured cloud model for availability fallback. Text, workspace context and attached images may be processed under provider terms. Do not send passwords, identity documents, financial records or confidential material. If you decline, SovereignOS will stay local-only"+(localProviders.length?" and will not fall back to cloud.":"; no local model is configured, so the request cannot proceed."),
+  confirmLabel:"Allow cloud processing"
+ });
+ if(approved){cloudSessionApproval=approvalKey;return true;}
+ return localProviders.length?false:null;
+}
+
+async function sendMessage(msg,{voice=false,voiceSession=callSession,images=[],onDelta=null,environment=voice?"call":"intelligence",cloudConsent=false}={}){
+ const allowCloudProcessing=voice
+  ? voiceModelCloudConsentSession===voiceSession
+  : cloudConsent===true;
   const requestConversation=environment==="call"?callConversation:intelligenceConversation;
   const rememberConversation=id=>{if(environment==="call")callConversation=id;else intelligenceConversation=id;persistConversationContext(environment,id);};
  if(!active)throw Error("Choose a workspace first.");
  setCoreState("thinking");const requestStarted=performance.now();
  if(images.length){
-  const d=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/chat",{method:"POST",body:JSON.stringify({message:msg,conversation_id:requestConversation,voice_mode:voice,images})});
+  const d=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/chat",{method:"POST",body:JSON.stringify({message:msg,conversation_id:requestConversation,voice_mode:voice,images,allow_cloud_processing:allowCloudProcessing})});
   rememberConversation(d.conversation_id);el("model-badge").textContent=d.provider+" · "+d.model+" · "+(d.runtime==="local"?"LOCAL":"CLOUD");
   if(voice){appendTranscript("SOVEREIGN",d.reply);if(callActive&&voiceSession===callSession)speak(d.reply,voiceSession);else setCoreState("idle");}else setCoreState("idle");return d.reply;
  }
@@ -2198,7 +2216,7 @@ async function sendMessage(msg,{voice=false,voiceSession=callSession,images=[],o
  if(voice){voiceStreamController=streamController;bargeInMonitoring=false;bargeInTriggered=false;}
  try{response=await fetch(base.replace(/\/$/,"")+"/api/v1/workspaces/"+encodeURIComponent(active)+"/chat/stream",{
   method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token,"Accept":"text/event-stream"},
-  body:JSON.stringify({message:msg,conversation_id:requestConversation,voice_mode:voice,images:[]}),
+  body:JSON.stringify({message:msg,conversation_id:requestConversation,voice_mode:voice,images:[],allow_cloud_processing:allowCloudProcessing}),
   signal:voice?AbortSignal.any([streamController.signal,AbortSignal.timeout(120000)]):AbortSignal.timeout(120000)
  });}catch(error){if(voice&&voiceStreamController===streamController)voiceStreamController=null;if(!(voice&&bargeInTriggered))setCoreState("error");throw error;}
  if(!response.ok){let detail="HTTP "+response.status;try{const data=await response.json();detail=data.detail||detail;}catch(error){}setCoreState("error");throw new Error(detail);}
@@ -2260,7 +2278,35 @@ document.querySelectorAll("[data-prompt]").forEach(b=>b.onclick=()=>{const field
 el("model-activate").onclick=activateModel;el("agent-plan-button").onclick=createAgentPlan;
 el("run-group-chat").onclick=runSpecialistGroup;
 el("refresh-models").onclick=async()=>{setBusy(el("refresh-models"),true,"Refreshing…");try{await models();notice("Model health refreshed.");}finally{setBusy(el("refresh-models"),false);}};
-el("chatform").onsubmit=async e=>{e.preventDefault();const msg=el("message").value.trim()||(pendingImages.length?"Please examine the attached image(s).":"");if(!msg)return;const images=pendingImages.slice();const selected=routerData?.providers?.find(p=>p.active);const cloudProviders=(routerData?.providers||[]).filter(p=>p.runtime==="cloud");const providerName=selected?(selected.provider+" · "+selected.model):"the selected AI provider";const cloudNames=cloudProviders.map(p=>p.provider+" · "+p.model).join(", ");const approvalKey=active+"|"+cloudProviders.map(p=>p.provider+"|"+p.model).sort().join(";");if(cloudProviders.length&&cloudSessionApproval!==approvalKey){if(!await inAppConfirm({title:"External AI processing",message:"This workspace request may be sent outside this computer to a configured cloud AI model: "+cloudNames+". The router may use a different model from the one manually selected, including for image understanding or availability fallback. Text and attached images may be processed under the provider’s terms. Do not send passwords, identity documents, financial records or confidential material. Allow cloud processing for this workspace session?",confirmLabel:"Allow cloud processing"}))return;cloudSessionApproval=approvalKey;}if(images.length&&!await inAppConfirm({title:"Image privacy check",message:"The attached images will be sent to the vision-capable model selected by SovereignOS. It may differ from your manually selected chat model. Continue only if you are authorised to share these images and they contain no sensitive information.",confirmLabel:"Share images"}))return;addBubble("user",msg,pendingImages);el("message").value="";fitMessageComposer();const button=el("send-button");setBusy(button,true,"Thinking…");setCoreState("thinking");const pending=addBubble("assistant","Sovereign is thinking…");pending.classList.add("thinking-bubble");try{const reply=await sendMessage(msg,{images,onDelta:(_delta,full)=>{pending.textContent=full;pending.classList.remove("thinking-bubble");}});pending.remove();addBubble("assistant",reply);pendingImages=[];renderAttachmentPreview();}catch(err){pending.textContent="I couldn't complete that request: "+err.message;pending.classList.remove("thinking-bubble");notice(err.message,"error");setCoreState("error");}finally{setBusy(button,false);}};
+el("chatform").onsubmit=async e=>{
+ e.preventDefault();
+ const msg=el("message").value.trim()||(pendingImages.length?"Please examine the attached image(s).":"");
+ if(!msg)return;
+ const cloudConsent=await requestCloudProcessingConsent("chat request");
+ if(cloudConsent===null)return;
+ const images=pendingImages.slice();
+ if(images.length&&!await inAppConfirm({title:"Image privacy check",message:"The attached images will be sent to the vision-capable model selected by SovereignOS. It may differ from your manually selected chat model. Continue only if you are authorised to share these images and they contain no sensitive information.",confirmLabel:"Share images"}))return;
+ addBubble("user",msg,pendingImages);
+ el("message").value="";
+ fitMessageComposer();
+ const button=el("send-button");
+ setBusy(button,true,"Thinking…");
+ setCoreState("thinking");
+ const pending=addBubble("assistant","Sovereign is thinking…");
+ pending.classList.add("thinking-bubble");
+ try{
+  const reply=await sendMessage(msg,{images,cloudConsent,onDelta:(_delta,full)=>{pending.textContent=full;pending.classList.remove("thinking-bubble");}});
+  pending.remove();
+  addBubble("assistant",reply);
+  pendingImages=[];
+  renderAttachmentPreview();
+ }catch(err){
+  pending.textContent="I couldn't complete that request: "+err.message;
+  pending.classList.remove("thinking-bubble");
+  notice(err.message,"error");
+  setCoreState("error");
+ }finally{setBusy(button,false);}
+};
 function renderAttachmentPreview(){const box=el("attachment-preview");if(!box)return;box.replaceChildren();box.classList.toggle("hidden",!pendingImages.length);pendingImages.forEach((src,index)=>{const item=document.createElement("div");item.className="attachment-thumb";const img=document.createElement("img");img.src=src;img.alt="Image attachment "+(index+1);const remove=document.createElement("button");remove.type="button";remove.textContent="×";remove.setAttribute("aria-label","Remove image");remove.onclick=()=>{pendingImages.splice(index,1);renderAttachmentPreview();};item.append(img,remove);box.append(item);});}
 el("attach-image").onclick=()=>el("image-input").click();
 el("image-input").onchange=async event=>{const files=Array.from(event.target.files||[]).slice(0,4-pendingImages.length);for(const file of files){if(!["image/png","image/jpeg","image/webp"].includes(file.type)||file.size>4*1024*1024){notice("Choose PNG, JPEG or WebP images up to 4 MB each.","warning");continue;}const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=reject;reader.readAsDataURL(file);});pendingImages.push(data);}event.target.value="";renderAttachmentPreview();};
@@ -2782,6 +2828,8 @@ async function startCall(){
   return;
  }
  if(callActive)return;
+ const cloudConsent=await requestCloudProcessingConsent("voice conversation");
+ if(cloudConsent===null)return;
  const approved=await inAppConfirm({
   title:"Allow cloud speech recognition for this call?",
   message:"SovereignOS uses your browser speech-recognition service for normal turns. If you interrupt spoken replies, it may send a short microphone recording to Google's speech-recognition service as a fallback. These services may process audio online; SovereignOS does not save the raw recording. If you decline, the microphone will not start.",
@@ -2790,6 +2838,7 @@ async function startCall(){
  if(!approved)return;
  callSession++;
  voiceCloudConsentSession=callSession;
+ voiceModelCloudConsentSession=cloudConsent?callSession:0;
  bargeInMonitoring=false;bargeInTriggered=false;
  clearListenTimer();
  stopMicrophone(true);
@@ -2869,7 +2918,26 @@ el("open-latest-paint").onclick=async()=>{
  finally{setBusy(button,false);}
 };
 el("run-libreoffice-test").onclick=async()=>{const button=el("run-libreoffice-test"),status=el("libreoffice-test-status");if(!await inAppConfirm({title:"Create LibreOffice test",message:"SovereignOS will create one new test document in its own agent workspace and ask LibreOffice to open it. It will not inspect or change your existing files.",confirmLabel:"Create and open"}))return;setBusy(button,true,"Creating document…");status.textContent="Creating a local test document and locating LibreOffice…";try{const result=await api("/api/v1/desktop/libreoffice/test",{method:"POST",body:JSON.stringify({})});status.textContent="Opened "+result.file_name+" in LibreOffice. Saved only in the SovereignOS agent workspace.";notice("LibreOffice integration test launched successfully.");}catch(error){status.textContent=error.message;notice("LibreOffice test could not complete: "+error.message,"error");}finally{setBusy(button,false);}};
-el("call-text-form").addEventListener("submit",async event=>{event.preventDefault();const field=el("call-text"),send=el("call-send"),message=field.value.trim();if(!message)return;if(!apiConnected||!active){notice("Connect the API and choose a workspace before messaging Sovereign.","warning");return;}if(!routerData?.providers?.length){notice("No AI model is configured. Add a provider credential to the project's local .env file and restart the API.","warning");return;}field.value="";field.style.height="48px";appendTranscript("YOU",message);send.disabled=true;try{const reply=await sendMessage(message,{voice:callActive,environment:"call"});if(!callActive)appendTranscript("SOVEREIGN",reply);}catch(error){appendTranscript("SYSTEM",error.message||"Message could not be sent.");notice(error.message||"Message could not be sent.","error");}finally{send.disabled=false;field.focus();}});
+el("call-text-form").addEventListener("submit",async event=>{
+ event.preventDefault();
+ const field=el("call-text"),send=el("call-send"),message=field.value.trim();
+ if(!message)return;
+ if(!apiConnected||!active){notice("Connect the API and choose a workspace before messaging Sovereign.","warning");return;}
+ if(!routerData?.providers?.length){notice("No AI model is configured. Add a provider credential to the project's local .env file and restart the API.","warning");return;}
+ const cloudConsent=callActive?voiceModelCloudConsentSession===callSession:await requestCloudProcessingConsent("call-text request");
+ if(cloudConsent===null)return;
+ field.value="";
+ field.style.height="48px";
+ appendTranscript("YOU",message);
+ send.disabled=true;
+ try{
+  const reply=await sendMessage(message,{voice:callActive,environment:"call",cloudConsent});
+  if(!callActive)appendTranscript("SOVEREIGN",reply);
+ }catch(error){
+  appendTranscript("SYSTEM",error.message||"Message could not be sent.");
+  notice(error.message||"Message could not be sent.","error");
+ }finally{send.disabled=false;field.focus();}
+});
 el("call-text").addEventListener("input",event=>{event.target.style.height="48px";event.target.style.height=Math.min(event.target.scrollHeight,132)+"px";});
 el("call-attach").onclick=()=>{view("chat");window.setTimeout(()=>el("attach-image").click(),0);};
 if("serviceWorker" in navigator)window.addEventListener("load",async()=>{try{if(import.meta.env.DEV){const registrations=await navigator.serviceWorker.getRegistrations();await Promise.all(registrations.map(r=>r.unregister()));if("caches" in window){const keys=await caches.keys();await Promise.all(keys.map(k=>caches.delete(k)));}if(navigator.serviceWorker.controller&&!sessionStorage.getItem("so-dev-worker-cleared")){sessionStorage.setItem("so-dev-worker-cleared","1");window.location.reload();}return;}await navigator.serviceWorker.register(import.meta.env.BASE_URL+"sw.js",{updateViaCache:"none"});}catch(error){console.warn("SovereignOS worker update skipped:",error);}});

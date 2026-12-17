@@ -103,6 +103,7 @@ class ChatInput(BaseModel):
     conversation_id: str | None = None
     voice_mode: bool = False
     images: list[str] = Field(default_factory=list, max_length=4)
+    allow_cloud_processing: bool = False
 
     @field_validator("images")
     @classmethod
@@ -276,11 +277,40 @@ class SovereignAPI:
             self.router = ModelRouter(max_tokens=int(os.getenv("SOVEREIGN_MAX_OUTPUT_TOKENS", "4096")))
         return self.router
 
+    @staticmethod
+    def _chat_candidate_indices(router, allow_cloud_processing: bool):
+        """Default chat to local candidates; cloud routing requires explicit request consent."""
+        candidates = getattr(router, "candidates", None)
+        if candidates is None:
+            raise HTTPException(
+                503,
+                "The model router cannot verify candidate runtime. Chat was blocked safely.",
+            )
+        if allow_cloud_processing:
+            return None
+        local_indices = [
+            index for index, candidate in enumerate(candidates)
+            if getattr(getattr(candidate, "info", None), "runtime", None) == "local"
+        ]
+        if local_indices:
+            return local_indices
+        if candidates:
+            raise HTTPException(
+                403,
+                "This request requires cloud AI processing, but explicit cloud consent was not provided. "
+                "Allow cloud processing for this workspace session or configure a local model.",
+            )
+        return None
+
     def chat(self, workspace_id, payload):
         try:
             workspace = self.workspaces.get_workspace(workspace_id)
         except ValueError:
             raise HTTPException(404, "Workspace not found")
+        router = self.get_router()
+        candidate_indices = self._chat_candidate_indices(
+            router, payload.allow_cloud_processing
+        )
         db = self.connection()
         try:
             conversation_id = payload.conversation_id
@@ -326,10 +356,13 @@ class SovereignAPI:
                 messages,
                 max_tokens=192 if payload.voice_mode else None,
                 require_vision=bool(payload.images),
+                candidate_indices=candidate_indices,
             )
             model_latency_ms = round((time.perf_counter() - model_started) * 1000)
             reply = response.content if hasattr(response, "content") else str(response)
             provider, model = info.provider, info.model
+        except HTTPException:
+            raise
         except Exception as exc:
             raise HTTPException(503, "Model unavailable: " + type(exc).__name__ + ": " + str(exc))
         db = self.connection()
@@ -354,6 +387,11 @@ class SovereignAPI:
 
     def stream_chat(self, workspace_id, payload):
         """Stream one workspace-scoped assistant turn as server-sent events."""
+        router = self.get_router()
+        candidate_indices = self._chat_candidate_indices(
+            router, payload.allow_cloud_processing
+        )
+
         def events():
             try:
                 workspace = self.workspaces.get_workspace(workspace_id)
@@ -419,7 +457,6 @@ class SovereignAPI:
                         else AIMessage(content=item["content"])
                     )
                 messages.append(HumanMessage(content=payload.message))
-                router = self.get_router()
                 started = time.perf_counter()
                 reply_parts = []
                 info = None
@@ -442,7 +479,9 @@ class SovereignAPI:
                     return ""
 
                 for chunk, chunk_info, chunk_index in router.stream(
-                    messages, max_tokens=192 if payload.voice_mode else None
+                    messages,
+                    max_tokens=192 if payload.voice_mode else None,
+                    candidate_indices=candidate_indices,
                 ):
                     if info is None:
                         info, used_index = chunk_info, chunk_index

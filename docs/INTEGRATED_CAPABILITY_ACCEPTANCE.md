@@ -2,6 +2,22 @@
 
 This checklist groups the mission scheduler, authenticated inbox, Security Centre, local tools and end-to-end regression into one release gate. It distinguishes implementation and automated CI from acceptance on the actual Windows machine and live provider accounts.
 
+## 0. Model provider and cloud consent
+
+**Implemented**
+- Chat and streamed-chat API requests default to local model candidates only.
+- Cloud model candidates are eligible only when the authenticated request explicitly includes allow_cloud_processing=true; the UI asks for workspace-session consent and carries that decision to the backend.
+- When local and cloud candidates are configured but consent is absent, routing remains local-only even after local capacity failures. A cloud-only configuration is rejected before the request is sent.
+- Voice model consent is separate from consent for online speech recognition; approving one does not silently approve the other.
+- Model Health reports configured as untested until a successful live request; ready reflects recent successful use, not a promise that future requests cannot fail.
+
+**Release checks**
+- With local and cloud providers configured, send a chat request without cloud consent and verify the router receives local candidates only.
+- With a cloud-only provider configured, verify the API rejects chat and streaming requests without consent before making a provider call.
+- Approve cloud processing for a workspace session and verify the selected cloud provider can answer; confirm the UI identifies the cloud provider.
+- Trigger a local-provider failure with cloud consent absent and verify there is no cloud fallback. Repeat with explicit consent and verify the configured fallback path.
+- Confirm voice AI cloud consent and speech-recognition consent are presented separately.
+
 ## 1. Mission scheduling
 
 **Implemented**
