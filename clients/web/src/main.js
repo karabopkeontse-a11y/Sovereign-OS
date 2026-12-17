@@ -1330,6 +1330,19 @@ async function pluginMutation(button,action,success){
  catch(error){notice("Plugin change failed: "+error.message,"error");}
  finally{setBusy(button,false);}
 }
+async function populateWorkspaceImageSelect(select){
+ const workspaceAtStart=active;
+ select.replaceChildren();
+ const placeholder=document.createElement("option");placeholder.value="";placeholder.textContent="Loading workspace images…";select.append(placeholder);
+ try{
+  const data=await api("/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/files");
+  if(active!==workspaceAtStart)return;
+  const images=(data.files||[]).filter(path=>/\\.(?:bmp|png|jpe?g)$/i.test(path));
+  select.replaceChildren();
+  const empty=document.createElement("option");empty.value="";empty.textContent=images.length?"Choose an image from this workspace…":"No BMP, PNG or JPEG images found in this workspace";select.append(empty);
+  images.forEach(path=>{const option=document.createElement("option");option.value=path;option.textContent=path;select.append(option);});
+ }catch(error){placeholder.textContent="Workspace images unavailable";select.title=error.message;}
+}
 function renderPluginCapabilities(container,plugin,installed,allowRun=true){
  const list=pluginElement("div","plugin-capability-list");
  (plugin.capabilities||[]).forEach(cap=>{
@@ -1372,8 +1385,9 @@ function renderPluginCapabilities(container,plugin,installed,allowRun=true){
      pathInput.setAttribute("aria-label","Public page URL for read-only text extraction");
      row.append(pathInput);
     }else if(cap.capability_id==="paint.open_workspace_image"){
-     pathInput=pluginElement("input","plugin-path-input");
-     pathInput.type="text";pathInput.placeholder="paint/image-name.png";pathInput.setAttribute("aria-label","Workspace Paint image path");
+     pathInput=pluginElement("select","plugin-path-input");
+     pathInput.setAttribute("aria-label","Choose a workspace image to open in Paint");
+     populateWorkspaceImageSelect(pathInput);
      row.append(pathInput);
     }else if(cap.capability_id==="documents.open_workspace_odt"){
      pathInput=pluginElement("input","plugin-path-input");
@@ -1453,7 +1467,7 @@ async function queuePluginCapability(plugin,cap,pathInput,button){
   payload.url=url;
  }else if(cap.capability_id==="paint.open_workspace_image"||cap.capability_id==="documents.open_workspace_odt"){
   const path=pathInput?.value.trim();
-  if(!path){notice(cap.capability_id==="documents.open_workspace_odt"?"Enter a workspace-relative ODT document path first.":"Enter an image path from this workspace's paint folder first.","warning");pathInput?.focus();return;}
+  if(!path){notice(cap.capability_id==="documents.open_workspace_odt"?"Enter a workspace-relative ODT document path first.":"Choose an image from this workspace first.","warning");pathInput?.focus();return;}
   payload.path=path;
  }
  setBusy(button,true,"Queueing…");
@@ -2571,7 +2585,7 @@ async function sendMessage(msg,{voice=false,voiceSession=callSession,images=[],o
   const reader=response.body.getReader(),decoder=new TextDecoder();
   while(true){const {value,done:ended}=await reader.read();if(ended)break;buffer+=decoder.decode(value,{stream:true});const frames=buffer.split(/\r?\n\r?\n/);buffer=frames.pop()||"";for(const frame of frames)handleFrame(frame);}
   buffer+=decoder.decode();if(buffer.trim())handleFrame(buffer);
-  if(!done)throw new Error("The stream ended before the completion event.");if(!fullReply.trim())throw new Error("The model returned no text.");
+  if(!done)throw new Error("The connection closed before Sovereign confirmed the response. Partial text has been kept; reconnect and retry if the answer is incomplete.");if(!fullReply.trim())throw new Error("The model returned no text.");
   const requestMs=Math.round(performance.now()-requestStarted),modelMs=Number(done.model_latency_ms)||Math.round(performance.now()-startedAt);
   el("model-badge").textContent=done.provider+" · "+done.model+" · "+(done.runtime==="local"?"LOCAL":"CLOUD");
   el("model-badge").title="First streamed text: "+Math.round(startedAt-requestStarted)+" ms · Model completion: "+modelMs+" ms · Total: "+requestMs+" ms";
