@@ -351,9 +351,14 @@ class SovereignAPI:
                 messages.append(HumanMessage(content=content))
             else:
                 messages.append(HumanMessage(content=payload.message))
+            request_start_index = getattr(router, "active_index", 0)
+            preferred_index = router.preferred_candidate_index(
+                candidate_indices, start_index=request_start_index
+            )
             model_started = time.perf_counter()
             response, info, used_index = router.invoke(
                 messages,
+                start_index=request_start_index,
                 max_tokens=192 if payload.voice_mode else None,
                 require_vision=bool(payload.images),
                 candidate_indices=candidate_indices,
@@ -380,7 +385,7 @@ class SovereignAPI:
         selected = next((item.get("model") for item in health if item.get("active")), None)
         return {"conversation_id": conversation_id, "workspace_id": workspace.id,
                 "reply": reply, "provider": provider, "model": model,
-                "fallback_used": used_index != getattr(router, "active_index", used_index),
+                "fallback_used": preferred_index is not None and used_index != preferred_index,
                 "selected_model": selected, "runtime": info.runtime,
                 "model_latency_ms": model_latency_ms}
 
@@ -457,6 +462,10 @@ class SovereignAPI:
                         else AIMessage(content=item["content"])
                     )
                 messages.append(HumanMessage(content=payload.message))
+                request_start_index = getattr(router, "active_index", 0)
+                preferred_index = router.preferred_candidate_index(
+                    candidate_indices, start_index=request_start_index
+                )
                 started = time.perf_counter()
                 reply_parts = []
                 info = None
@@ -480,6 +489,7 @@ class SovereignAPI:
 
                 for chunk, chunk_info, chunk_index in router.stream(
                     messages,
+                    start_index=request_start_index,
                     max_tokens=192 if payload.voice_mode else None,
                     candidate_indices=candidate_indices,
                 ):
@@ -518,7 +528,7 @@ class SovereignAPI:
                     "provider": info.provider,
                     "model": info.model,
                     "runtime": info.runtime,
-                    "fallback_used": used_index != getattr(router, "active_index", used_index),
+                    "fallback_used": preferred_index is not None and used_index != preferred_index,
                     "selected_model": selected,
                     "model_latency_ms": latency_ms,
                 }) + "\n\n"
