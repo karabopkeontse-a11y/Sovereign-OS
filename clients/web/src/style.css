@@ -1358,3 +1358,10 @@ video.workspace-media-full{width:100%;height:100%}
 .agent-chat-avatar--user{background:radial-gradient(circle at 30% 20%,#b9f6f5,#237c94 58%,#0b2034);border-color:#77dfe7}.agent-chat-avatar--user:after{border-color:#5eb6c3;color:#bdfbff}
 @media(max-width:720px){.briefing-hero{grid-template-columns:1fr;padding:23px}.briefing-hero-side{align-items:flex-start}.briefing-date{text-align:left}.briefing-hero-mark{display:none}.briefing-hero-totals{max-width:440px}.briefing-toolbar{align-items:flex-start;flex-direction:column}.briefing-toolbar button{width:100%}.briefing-tabs{margin-inline:-3px}.message-turn .agent-chat-avatar{flex-basis:31px;width:31px;height:31px}.message-turn .bubble{max-width:calc(100% - 42px)}}
 @media(prefers-reduced-motion:reduce){.briefing-story-card{transition:none}.briefing-story-card:hover{transform:none}}
+
+/* Agent Collaboration — task surfaces become focused, keyboard-operable tabs. */
+.agent-tabs{display:flex;gap:7px;overflow-x:auto;padding:6px;border:1px solid #1d4568;border-radius:14px;background:#071529}
+.agent-tab{flex:0 0 auto;padding:11px 15px;border:1px solid transparent;border-radius:9px;background:transparent;color:#9db5d0;font-size:11px;font-weight:750;white-space:nowrap}
+.agent-tab.active{color:#effaff;border-color:#2878a8;background:linear-gradient(110deg,#0b4778,#12314c)}
+.agent-tab:focus-visible{outline:2px solid #74dce9;outline-offset:2px}
+.agent-tab-panel{display:grid;gap:16px;min-width:0}.agent-tab-panel.hidden{display:none}
