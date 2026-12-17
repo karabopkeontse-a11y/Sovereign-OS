@@ -436,7 +436,22 @@ test("Council resolves its selected mission through the workspace-scoped task en
  const start=js.indexOf("async function runSpecialistGroup");
  const end=js.indexOf("\nasync function ",start+1);
  const council=js.slice(start,end<0?undefined:end);
- assert.match(council,/\/agent\/tasks\"\+encodeURIComponent\(taskId\)/);
+ assert.match(council,/\/agent\/tasks\/\"\+encodeURIComponent\(taskId\)/);
  assert.match(council,/task\.id!==taskId/);
  assert.doesNotMatch(council,/\(tasks\.tasks\|\|\[\]\)\.find\(item=>item\.task\?\.id===taskId\)/);
+});
+
+test("Agent Council presents one continuous group chat and one Sovereign Lead joint output",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ const start=js.indexOf("async function runSpecialistGroup");
+ const end=js.indexOf("\nasync function ",start+1);
+ const council=js.slice(start,end<0?undefined:end);
+ assert.match(council,/ONE COORDINATED GROUP CONVERSATION/);
+ assert.match(council,/LIVE GROUP CHAT/);
+ assert.match(council,/paintAgentAvatar/);
+ assert.match(council,/renderAssistantMarkdown\(jointBody,String\(synthesis\.result\|\|""\)\)/);
+ assert.match(council,/SOVEREIGN LEAD · JOINT OUTPUT/);
+ assert.doesNotMatch(council,/Independent specialist proposals|Peer reviews and challenges|Direct agent-to-agent replies/);
+ assert.match(council,/snapshot\.checkpoints/);
+ assert.match(council,/Resume unfinished stages/);
 });
