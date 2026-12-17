@@ -360,3 +360,13 @@ test("Morning Intelligence uses expandable sections instead of six tabs",async()
  assert.match(html,/id="briefing-missions"/);
  assert.match(html,/id="briefing-activity"/);
 });
+
+test("Image tools reuses workspace files instead of maintaining a second upload flow",async()=>{
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.doesNotMatch(html,/id="workspace-image-input"/);
+ assert.doesNotMatch(html,/id="workspace-image-upload"/);
+ assert.match(html,/Upload new images or videos from Workspace files/);
+ assert.match(js,/async function refreshSavedWorkspaceImages/);
+ assert.doesNotMatch(js,/async function saveWorkspaceImage/);
+});
