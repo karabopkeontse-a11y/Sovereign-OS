@@ -3,11 +3,15 @@ import tempfile
 import json
 import sqlite3
 import unittest
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from unittest.mock import patch
 from pathlib import Path
 try:
     import httpx  # noqa: F401
     from fastapi.testclient import TestClient
-    from sovereign_core.api import create_app, open_workspace_document, open_latest_paint_image
+    from sovereign_core.api import SovereignAPI, create_app, open_workspace_document, open_latest_paint_image
 except ImportError:
     TestClient = None
     create_app = None
@@ -1263,6 +1267,24 @@ class SovereignAPITests(unittest.TestCase):
     def test_model_health_comes_from_router(self):
         data=self.client.get("/api/v1/models/health",headers=self.headers).json()
         self.assertEqual(data["providers"][0]["provider"],"Test")
+
+    def test_lazy_model_router_initializes_only_once_under_concurrent_requests(self):
+        state = SovereignAPI.__new__(SovereignAPI)
+        state.router = None
+        state._router_lock = threading.Lock()
+        calls = []
+
+        class SlowRouter:
+            def __init__(self, max_tokens):
+                calls.append(max_tokens)
+                time.sleep(0.05)
+
+        with patch("sovereign_core.model_router.ModelRouter", SlowRouter):
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                routers = list(pool.map(lambda _: state.get_router(), range(8)))
+
+        self.assertEqual(len(calls), 1)
+        self.assertTrue(all(router is routers[0] for router in routers))
     def test_manual_model_selection_requires_configured_candidate(self):
         ok=self.client.post("/api/v1/models/select",headers=self.headers,json={"provider":"Test","model":"fake"})
         self.assertEqual(ok.status_code,200)
