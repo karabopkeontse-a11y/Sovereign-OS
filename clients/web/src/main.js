@@ -1844,6 +1844,26 @@ async function loadAgentTasks(){
    });
    card.append(heading,status,description,progress,steps);
    const taskDeliverables=entry.deliverables||[];
+   if(!["completed","failed","blocked","cancelled"].includes(entry.task.status)){
+    const execution=document.createElement("section");execution.className="agent-deliverables";
+    const executionStatus=document.createElement("p");executionStatus.className="muted";
+    executionStatus.textContent="Next action: execute registered steps in saved order. Execution pauses at approval or unregistered-tool boundaries.";
+    const continueButton=document.createElement("button");continueButton.type="button";continueButton.className="primary";continueButton.textContent="Continue safe steps";
+    continueButton.onclick=async()=>{
+     setBusy(continueButton,true,"Executing and verifying…");
+     executionStatus.textContent="Sovereign is executing eligible steps and checking their results. This task card will retain the outcome.";
+     try{
+      const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent/tasks/"+encodeURIComponent(entry.task.id)+"/run-safe",{method:"POST",body:"{}",timeoutMs:120000});
+      const count=Number(result.executed_count||0);
+      executionStatus.textContent=count+" step(s) executed. "+(result.verified?"Executed steps passed verification. ":"Verification needs review. ")+String(result.stop_reason||"Execution batch finished")+" Current status: "+String(result.task_status||"unknown").replaceAll("_"," ")+".";
+      if(result.stopped_at_approval){continueButton.textContent="Waiting for your approval";continueButton.disabled=true;}
+      else if(["completed","failed","blocked","cancelled"].includes(result.task_status)){continueButton.remove();}
+      else{continueButton.disabled=false;continueButton.textContent="Continue safe steps";}
+      await loadAgentTasks();await approvals();
+     }catch(error){executionStatus.textContent="No successful result was confirmed. "+error.message+" The saved task remains available; resolve the cause before retrying.";continueButton.disabled=false;continueButton.textContent="Retry safe steps";}
+    };
+    execution.append(executionStatus,continueButton);card.append(execution);
+   }
    if(verifiedCount>0){
     const deliverables=document.createElement("section");deliverables.className="agent-deliverables";
     const deliverableTitle=document.createElement("strong");deliverableTitle.textContent="Verified work · task outputs";
@@ -1869,7 +1889,12 @@ async function loadAgentTasks(){
      deliverables.append(deliverableNote);
     }
     const openFiles=document.createElement("button");openFiles.type="button";openFiles.className="secondary";openFiles.textContent="Open workspace files ↗";
-    openFiles.onclick=()=>view("files");
+    openFiles.textContent=taskDeliverables[0]?.path?"Open latest output in Workspace Files ↗":"Open Workspace Files ↗";
+    openFiles.onclick=()=>{
+     const firstOutput=taskDeliverables.find(item=>item.path);
+     if(firstOutput){requestedWorkspaceFile=firstOutput.path;launchRequestedWorkspaceFile=false;}
+     view("files");
+    };
     deliverables.append(openFiles);card.append(deliverables);
    }
    const activity=entry.activity||[];
