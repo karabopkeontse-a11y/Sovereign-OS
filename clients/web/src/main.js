@@ -1926,7 +1926,7 @@ async function loadCollaborationHistory(){
   const runs=data.runs||[];
   if(!runs.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="No saved collaboration missions in this workspace yet.";host.append(empty);return;}
   runs.forEach(run=>{
-   const card=document.createElement("article");card.className="agent-task-card";card.dataset.taskId=entry.task.id;
+   const card=document.createElement("article");card.className="agent-task-card";card.dataset.runId=String(run.id||"");
    const heading=document.createElement("h3");heading.textContent=run.task||"Untitled collaboration mission";
    const status=document.createElement("span");status.className="status-tag "+(run.status==="completed"?"status-safe":["failed","retryable"].includes(run.status)?"status-warn":"status-idle");
    status.textContent=String(run.status||"unknown").replaceAll("_"," ").toUpperCase();
@@ -2005,12 +2005,22 @@ async function loadAgentTasks(){
    const selectedCount=el("specialist-list")?.querySelectorAll("input:checked").length||0;
    el("run-group-chat").disabled=selectedCount<2||!councilSelect.value;
   }
-  const historyWasOpen=Boolean(list.querySelector(".mission-closed-history")?.open);
+  const renderSignature=JSON.stringify({tasks:data.tasks,missions});
+  if(list.dataset.renderSignature===renderSignature)return;
+  list.dataset.renderSignature=renderSignature;
+  const queueDisclosure=list.closest(".mission-queue-disclosure");
+  if(queueDisclosure&&!queueDisclosure.dataset.initialized&&data.tasks.length){
+   queueDisclosure.open=true;
+   queueDisclosure.dataset.initialized="true";
+  }
+  const closedEntries=data.tasks.filter(entry=>["completed","failed","cancelled"].includes(entry.task.status));
+  const existingHistory=list.querySelector(".mission-closed-history");
+  const historyWasOpen=existingHistory?existingHistory.open:closedEntries.length>0;
+  const openTaskDetails=new Set([...list.querySelectorAll(".agent-task-card")].filter(card=>card.querySelector(".agent-task-details")?.open).map(card=>card.dataset.taskId).filter(Boolean));
   list.replaceChildren();
   const activeHost=document.createElement("div");activeHost.className="mission-active-list";
   const closedDetails=document.createElement("details");closedDetails.className="mission-closed-history";closedDetails.open=historyWasOpen;
   const closedSummary=document.createElement("summary");
-  const closedEntries=data.tasks.filter(entry=>["completed","failed","cancelled"].includes(entry.task.status));
   closedSummary.textContent="Mission history · "+closedEntries.length;
   const closedHost=document.createElement("div");closedHost.className="mission-closed-list";
   if(!data.tasks.length){
@@ -2026,7 +2036,7 @@ async function loadAgentTasks(){
   data.tasks.forEach(entry=>{
    const isClosed=["completed","failed","cancelled"].includes(entry.task.status);
    const target=isClosed?closedHost:activeHost;
-   const card=document.createElement("article");card.className="agent-task-card";
+   const card=document.createElement("article");card.className="agent-task-card";card.dataset.taskId=entry.task.id;
    const heading=document.createElement("h3");heading.textContent=entry.task.title;
    const status=document.createElement("span");status.className="status-tag "+(entry.task.status==="completed"?"status-safe":entry.task.status==="awaiting_approval"?"status-warn":"status-idle");status.textContent=entry.task.status.replaceAll("_"," ").toUpperCase();
    const description=document.createElement("p");description.textContent=entry.task.description;
@@ -2059,7 +2069,7 @@ async function loadAgentTasks(){
    card.append(heading,status,progress);
    const meter=document.createElement("div");meter.className="agent-progress-track";meter.setAttribute("role","progressbar");meter.setAttribute("aria-label","Verified mission steps");meter.setAttribute("aria-valuemin","0");meter.setAttribute("aria-valuemax",String(activeSteps.length));meter.setAttribute("aria-valuenow",String(verifiedCount));
    const fill=document.createElement("span");fill.className="agent-progress-fill";fill.style.width=(activeSteps.length?Math.round(verifiedCount/activeSteps.length*100):0)+"%";meter.append(fill);card.append(meter);
-   const detailPanel=document.createElement("details");detailPanel.className="agent-task-details";
+   const detailPanel=document.createElement("details");detailPanel.className="agent-task-details";detailPanel.open=openTaskDetails.has(entry.task.id);
    const detailSummary=document.createElement("summary");detailSummary.textContent="Mission details · "+activeSteps.length+" active steps"+(archivedSteps.length?" · "+archivedSteps.length+" replaced":"");
    detailPanel.append(detailSummary,description,steps);
    if(archivedSteps.length){
