@@ -1591,8 +1591,7 @@ async function showPluginAudit(pluginId,button){
 let workspaceImageMeta=null,workspaceImageWorkspace="";
 function clearWorkspaceImageEditor(){
  workspaceImageMeta=null;workspaceImageWorkspace=active;
- const input=el("workspace-image-input"),status=el("workspace-image-status"),host=el("workspace-image-editors");
- if(input)input.value="";
+ const status=el("workspace-image-status"),host=el("workspace-image-editors");
  const existing=el("workspace-image-existing");if(existing)existing.value="";
  if(status)status.textContent="No image selected for editing.";
  if(host){host.replaceChildren();host.append(pluginElement("p","muted","Upload an image to see trusted editor options for this workspace."));}
@@ -1605,7 +1604,7 @@ async function refreshSavedWorkspaceImages(){
  try{
   const data=await api("/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/files");
   if(active!==workspaceAtStart)return;
-  const images=(data.files||[]).filter(path=>/\.(?:bmp|png|jpe?g)$/i.test(path));
+  const images=(data.files||[]).filter(path=>/\.(?:bmp|dib|png|apng|jpe?g|jpe|jfif|gif|tif|tiff|ico|cur|webp|heic|heif|hif|avif|avifs|blp|bufr|dcx|dds|fit|fits|flc|fli|ftc|ftu|gbr|grib|h5|hdf|icns|iim|im|j2c|j2k|jp2|jpc|jpf|jpx|msp|pbm|pfm|pgm|pnm|ppm|psd|pxr|qoi|ras|rgb|rgba|sgi|tga|vda|vst|xbm|xpm)$/i.test(path));
   for(const path of images){const option=document.createElement("option");option.value=path;option.textContent=path;select.append(option);}
   if(!images.length)placeholder.textContent="No saved images in this workspace yet";
   if(images.includes(previous))select.value=previous;
@@ -1616,7 +1615,6 @@ el("workspace-image-existing")?.addEventListener("change",async event=>{
  const path=event.target.value;if(!path)return;
  if(!active||!apiConnected)return;
  workspaceImageWorkspace=active;workspaceImageMeta={path};
- const input=el("workspace-image-input");if(input)input.value="";
  await refreshWorkspaceImageEditors();
 });
 async function watchWorkspaceEditorMission(missionId,workspaceId){
@@ -1714,30 +1712,6 @@ async function refreshWorkspaceImageEditors(){
   if(!readyCount)host.prepend(pluginElement("p","muted","No editor is ready yet. Install and enable a trusted adapter. Detected applications alone are not executable."));
  }catch(error){host.textContent="Could not load workspace editor permissions: "+error.message;}
 }
-async function saveWorkspaceImage(){
- const input=el("workspace-image-input"),button=el("workspace-image-upload"),file=input?.files?.[0];
- if(!active||!apiConnected){notice("Connect the API and select a workspace first.","warning");return;}
- if(!file){notice("Choose an image file first.","warning");return;}
- if(!file.type.startsWith("image/")||file.size>25*1024*1024){notice("Choose a decodable image no larger than 25 MB. SVG and non-image files are not accepted.","warning");return;}
- const workspaceAtStart=active;
- setBusy(button,true,"Saving…");
- try{
-  const response=await fetch(base.replace(/\/$/,"")+"/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/images",{
-   method:"POST",headers:{"Authorization":"Bearer "+token,"Content-Type":file.type||"application/octet-stream","X-File-Name":file.name},
-   body:file,signal:AbortSignal.timeout(45000)
-  });
-  const result=await response.json().catch(()=>({detail:"Invalid upload response"}));
-  if(!response.ok)throw Error(result.detail||("HTTP "+response.status));
-  if(active!==workspaceAtStart)throw Error("Workspace changed during upload. The image was saved only to the original workspace; reselect that workspace to continue.");
-  workspaceImageWorkspace=workspaceAtStart;workspaceImageMeta=result;
-  await refreshSavedWorkspaceImages();
-  const existing=el("workspace-image-existing");if(existing)existing.value=result.path;
-  notice("Image converted to PNG and saved inside the active workspace. The original upload was not modified.");
-  await refreshWorkspaceImageEditors();
- }catch(error){notice("Workspace image upload failed: "+error.message,"error");}
- finally{setBusy(button,false);}
-}
-el("workspace-image-upload")?.addEventListener("click",saveWorkspaceImage);
 async function loadPlugins(){
  const registryList=el("plugin-registry-list"),installedList=el("plugin-installed-list");
  if(!registryList||!installedList)return;
