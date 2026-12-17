@@ -343,6 +343,7 @@ class ModelRouter:
                 "nvidia nim": "nvidia",
                 "mistral api (paid opt-in)": "mistral",
                 "cerebras inference (paid opt-in)": "cerebras",
+                "sambanova (paid opt-in)": "sambanova",
             }.get(provider.casefold(), provider.casefold())
             groups[provider_key].append(
                 ModelCandidate(ModelInfo(provider, model, runtime), client)
@@ -516,7 +517,7 @@ class ModelRouter:
             require_opt_in=zai_opt_in)
         # SambaCloud currently bills model usage per token; require an explicit
         # opt-in instead of treating a configured key as consent to spend.
-        self._add_compatible(groups, "SambaNova", "SAMBANOVA_API_KEY", "SAMBANOVA_MODEL",
+        self._add_compatible(groups, "SambaNova (paid opt-in)", "SAMBANOVA_API_KEY", "SAMBANOVA_MODEL",
             "GLM-5.3", self.env.get("SAMBANOVA_BASE_URL", "https://api.sambanova.ai/v1"),
             require_opt_in="SOVEREIGN_ENABLE_PAID_SAMBANOVA")
         self._add_compatible(groups, "NVIDIA NIM", "NVIDIA_API_KEY", "NVIDIA_MODEL",
