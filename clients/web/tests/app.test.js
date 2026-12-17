@@ -398,3 +398,10 @@ test("Mission Control has two clear stages and keeps mission details collapsed",
  assert.doesNotMatch(js,/Continue safe steps/);
  assert.match(css,/Mission Control: compact by default, details on demand/);
 });
+
+test("Overview does not expose legacy desktop test controls",async()=>{
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.doesNotMatch(html,/run-libreoffice-test|run-paint-test|open-latest-paint|Local desktop tools/);
+ assert.doesNotMatch(js,/run-libreoffice-test|run-paint-test|open-latest-paint/);
+});
