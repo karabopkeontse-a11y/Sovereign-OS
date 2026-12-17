@@ -197,6 +197,10 @@ class AgentPlanInput(BaseModel):
     council_run_id: str | None = Field(default=None, max_length=120)
 
 
+class AgentStepRecoveryInput(BaseModel):
+    request_key: str = Field(min_length=8, max_length=128)
+
+
 class AgentDecisionInput(BaseModel):
     approved: bool
     note: str = Field(default="", max_length=1000)
@@ -2259,10 +2263,24 @@ def create_app(
         except ValueError:
             raise HTTPException(404, "Workspace not found")
         tasks = state.workspaces.tasks
+        def _step_payload(problem):
+            values = []
+            for step in tasks.list_steps(problem.id):
+                item = step.__dict__.copy()
+                receipt = tasks.get_step_execution_receipt(workspace.id, step.id)
+                item["recovery_available"] = bool(
+                    problem.status in {"running", "verifying", "blocked"}
+                    and step.status in {"running", "verifying", "blocked"}
+                    and receipt
+                    and receipt.get("status") in {"prepared", "executing", "effect_applied", "unknown"}
+                )
+                values.append(item)
+            return values
+
         result = []
         for problem in tasks.list_problems(workspace.id):
             result.append({"task": problem.__dict__,
-                           "steps": [step.__dict__ for step in tasks.list_steps(problem.id)],
+                           "steps": _step_payload(problem),
                            "tool_specs": tasks.list_step_specs(problem.id),
                            "approval_events": tasks.list_approval_events(workspace.id, problem.id),
                            "activity": tasks.list_task_activity(workspace.id, problem.id),
@@ -2280,7 +2298,7 @@ def create_app(
             raise HTTPException(404, "Task not found in this workspace")
         tasks = state.workspaces.tasks
         return {"task": problem.__dict__,
-                "steps": [step.__dict__ for step in tasks.list_steps(problem.id)],
+                "steps": _step_payload(problem),
                 "tool_specs": tasks.list_step_specs(problem.id),
                 "approval_events": tasks.list_approval_events(workspace.id, problem.id),
                 "activity": tasks.list_task_activity(workspace.id, problem.id)}
@@ -2371,6 +2389,76 @@ def create_app(
             "mission": mission,
             "worker_enabled": bool(enable_mission_worker),
             "note": "Mission persisted in the workspace queue. Only the registered-agent worker can claim this mission type.",
+        }
+
+    @app.post(
+        "/api/v1/workspaces/{workspace_id}/agent/tasks/{problem_id}/steps/{step_id}/recover",
+        status_code=202, dependencies=[Depends(authorize)],
+    )
+    def recover_registered_agent_step(
+        workspace_id: str, problem_id: str, step_id: str,
+        payload: AgentStepRecoveryInput,
+    ):
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        tasks = state.workspaces.tasks
+        problem = tasks.get_problem(problem_id)
+        if not problem or problem.workspace_id != workspace.id:
+            raise HTTPException(404, "Task not found in this workspace")
+        if problem.status not in {"running", "verifying", "blocked"}:
+            raise HTTPException(409, "This mission is not in an interrupted, recoverable state.")
+        ordered_steps = tasks.list_steps(problem.id)
+        step_index = next((index for index, item in enumerate(ordered_steps) if item.id == step_id), None)
+        if step_index is None:
+            raise HTTPException(404, "Plan step not found in this mission")
+        step = ordered_steps[step_index]
+        if any(item.status not in {"verified", "cancelled"} for item in ordered_steps[:step_index]):
+            raise HTTPException(409, "Earlier steps must be verified or explicitly cancelled before recovery.")
+        if step.status not in {"running", "verifying", "blocked"}:
+            raise HTTPException(409, "This step is not marked as interrupted.")
+        receipt = tasks.get_step_execution_receipt(workspace.id, step.id)
+        if not receipt or receipt.get("status") not in {"prepared", "executing", "effect_applied", "unknown"}:
+            raise HTTPException(409, "No uncertain execution receipt is available. The tool will not be repeated.")
+        spec = tasks.get_step_spec(step.id)
+        if not spec or spec.get("tool_name") not in AGENT_TOOLS:
+            raise HTTPException(403, "Only registered workspace-tool steps can be recovered.")
+        try:
+            validate_tool_input(spec["tool_name"], json.loads(spec["input_json"]))
+            if not _workspace_agent_tool_granted(state.plugins, workspace.id, spec["tool_name"]):
+                raise HTTPException(403, "This tool is not enabled for the active workspace in Security Centre.")
+        except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+            raise HTTPException(422, "Registered tool input is invalid: " + str(exc)) from exc
+
+        active_jobs = tasks.list_mission_jobs(
+            workspace.id, limit=100,
+            statuses=["scheduled", "queued", "running", "paused", "retryable"],
+        )
+        for job in active_jobs:
+            job_payload = job.get("payload") or {}
+            if job_payload.get("problem_id") == problem.id and job_payload.get("step_id") == step.id:
+                return {
+                    "mission": job, "worker_enabled": bool(enable_mission_worker),
+                    "note": "An execution or recovery job is already active. No duplicate was created.",
+                }
+
+        idempotency_key = (
+            "registered-agent-step-recovery:" + problem.id + ":" + step.id + ":" + payload.request_key
+        )
+        try:
+            mission = tasks.create_mission_job(
+                workspace.id,
+                (problem.title + ": Recover " + step.action)[:240],
+                {"kind": "registered_agent_step", "problem_id": problem.id, "step_id": step.id},
+                idempotency_key=idempotency_key,
+                max_attempts=1,
+            )
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return {
+            "mission": mission, "worker_enabled": bool(enable_mission_worker),
+            "note": "Recovery queued. The registered worker reconciles the saved execution receipt; it does not repeat the tool action.",
         }
 
     @app.get("/api/v1/workspaces/{workspace_id}/missions", dependencies=[Depends(authorize)])
