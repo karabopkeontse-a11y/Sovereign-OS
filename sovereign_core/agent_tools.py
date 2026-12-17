@@ -11,6 +11,7 @@ import re
 import time
 from pathlib import Path
 from uuid import uuid4
+from urllib.parse import urlsplit
 
 from .paint_canvas import create_pencil_sketch, render_workspace_illustration, validate_drawing_spec
 
@@ -30,6 +31,7 @@ TOOLS = {
     "workspace.pencil_sketch": "external_effect",
     "mailbox.search_inbox": "read_only",
     "mailbox.read_message": "read_only",
+    "browser.read_public_page": "read_only",
 }
 
 
@@ -57,6 +59,30 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
         raise ValueError("This agent tool is not registered.")
     if not isinstance(arguments, dict):
         raise ValueError("Tool arguments must be an object.")
+    if tool_name == "browser.read_public_page":
+        if set(arguments) != {"url"}:
+            raise ValueError("browser.read_public_page requires a single public URL.")
+        url = arguments["url"]
+        if (
+            not isinstance(url, str) or not url or len(url) > 2048
+            or url != url.strip() or "\\" in url
+            or any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in url)
+        ):
+            raise ValueError("Public page URL must be a clean HTTP(S) URL no longer than 2048 characters.")
+        try:
+            parsed = urlsplit(url)
+            hostname = parsed.hostname
+            port = parsed.port
+        except ValueError as exc:
+            raise ValueError("Public page URL is malformed.") from exc
+        expected_port = 443 if parsed.scheme.casefold() == "https" else 80
+        if (
+            parsed.scheme.casefold() not in {"http", "https"} or not hostname
+            or parsed.username is not None or parsed.password is not None
+            or (port is not None and port != expected_port)
+        ):
+            raise ValueError("Only credential-free public HTTP(S) URLs on standard ports are supported.")
+        return {"url": url}
     if tool_name == "mailbox.search_inbox":
         if set(arguments) - {"provider", "query", "limit"} or not {"provider", "query"}.issubset(arguments):
             raise ValueError("mailbox.search_inbox requires provider and query; limit is optional.")
@@ -396,6 +422,20 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
 
 def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: Path) -> tuple[bool, str, str]:
     root = Path(root).resolve()
+    if tool_name == "browser.read_public_page":
+        text = result.get("text")
+        passed = (
+            result.get("status") == "read"
+            and result.get("read_only") is True
+            and result.get("content_trust") == "untrusted_external_web_content"
+            and result.get("browser_credentials_accessed") is False
+            and result.get("cookies_sent") is False
+            and result.get("scripts_executed") is False
+            and isinstance(result.get("url"), str)
+            and isinstance(result.get("title"), str)
+            and isinstance(text, str) and len(text) <= 12000
+        )
+        return passed, "One public page was read as bounded, untrusted text without browser state or active content.", "public-page:" + hashlib.sha256(str(result.get("url", "")).encode()).hexdigest()[:16]
     if tool_name == "mailbox.search_inbox":
         messages = result.get("messages")
         passed = (
