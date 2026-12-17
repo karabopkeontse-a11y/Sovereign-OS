@@ -2044,6 +2044,34 @@ async function loadAgentTasks(){
     };
     executionHost.append(councilButton);
    }
+   const nextSchedulableStep=entry.steps.find((step,index)=>{
+    if(entry.steps.slice(0,index).some(previous=>!["verified","cancelled"].includes(previous.status)))return false;
+    const spec=specs.find(value=>value.step_id===step.id);
+    const mission=taskMissions.find(value=>value.payload?.step_id===step.id);
+    const ready=(step.status==="planned"&&step.permission_level==="read_only")||step.status==="approved";
+    return !!spec&&ready&&!mission;
+   });
+   if(nextSchedulableStep&& !["completed","failed","blocked","cancelled"].includes(entry.task.status)){
+    const scheduleToggle=document.createElement("button");scheduleToggle.type="button";scheduleToggle.className="secondary";
+    scheduleToggle.textContent="Schedule next step";scheduleToggle.setAttribute("aria-expanded","false");
+    const scheduleForm=document.createElement("form");scheduleForm.className="agent-schedule-form hidden";
+    const scheduleLabel=document.createElement("label");scheduleLabel.textContent="Run at (your local time)";
+    const scheduleTime=document.createElement("input");scheduleTime.type="datetime-local";scheduleTime.required=true;scheduleTime.step="60";
+    const minTime=new Date(Date.now()+2*60*1000);minTime.setSeconds(0,0);
+    const pad=value=>String(value).padStart(2,"0");
+    scheduleTime.min=minTime.getFullYear()+"-"+pad(minTime.getMonth()+1)+"-"+pad(minTime.getDate())+"T"+pad(minTime.getHours())+":"+pad(minTime.getMinutes());
+    scheduleLabel.append(scheduleTime);
+    const zoneLabel=document.createElement("small");zoneLabel.className="muted";
+    const localZone=Intl.DateTimeFormat().resolvedOptions().timeZone||"UTC";
+    zoneLabel.textContent="Timezone: "+localZone+". The saved time is checked against this IANA timezone.";
+    const submit=document.createElement("button");submit.type="submit";submit.className="primary";submit.textContent="Save schedule";
+    const close=document.createElement("button");close.type="button";close.className="secondary";close.textContent="Close";
+    close.onclick=()=>{scheduleForm.classList.add("hidden");scheduleToggle.setAttribute("aria-expanded","false");};
+    scheduleForm.append(scheduleLabel,zoneLabel,submit,close);
+    scheduleToggle.onclick=()=>{const opening=scheduleForm.classList.contains("hidden");scheduleForm.classList.toggle("hidden",!opening);scheduleToggle.setAttribute("aria-expanded",String(opening));if(opening)scheduleTime.focus();};
+    scheduleForm.addEventListener("submit",event=>{event.preventDefault();createScheduledAgentStep(entry.task,nextSchedulableStep,scheduleTime,localZone,submit);});
+    executionHost.append(scheduleToggle,scheduleForm);
+   }
    const taskDeliverables=entry.deliverables||[];
    if(verifiedCount>0){
     const deliverables=document.createElement("section");deliverables.className="agent-deliverables";
@@ -2143,6 +2171,40 @@ async function loadAgentTasks(){
   agentTasksLoading=false;
   if(agentTasksRefreshRequested){agentTasksRefreshRequested=false;Promise.resolve().then(loadAgentTasks);}
  }
+}
+function localDateTimeToOffsetIso(value){
+ const date=new Date(value);
+ if(Number.isNaN(date.getTime()))throw Error("Choose a valid local date and time.");
+ const pad=number=>String(number).padStart(2,"0");
+ const localStamp=date.getFullYear()+"-"+pad(date.getMonth()+1)+"-"+pad(date.getDate())+"T"+pad(date.getHours())+":"+pad(date.getMinutes());
+ if(localStamp!==value.slice(0,16))throw Error("That local time does not exist because of a daylight-saving clock change. Choose another time.");
+ const offset=-date.getTimezoneOffset(),sign=offset>=0?"+":"-",absolute=Math.abs(offset);
+ return localStamp+sign+pad(Math.floor(absolute/60))+":"+pad(absolute%60);
+}
+async function createScheduledAgentStep(task,step,timeInput,timezoneName,button){
+ if(!active||!task?.id||!step?.id)return;
+ const feedback=el("agent-plan-feedback");
+ setBusy(button,true,"Saving schedule…");
+ try{
+  const runAt=localDateTimeToOffsetIso(timeInput.value);
+  const idempotencyKey="scheduled-agent-step:"+task.id+":"+step.id+":"+runAt;
+  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/mission-schedules",{
+   method:"POST",
+   body:JSON.stringify({
+    title:(task.title+": "+step.action).slice(0,240),
+    payload:{kind:"registered_agent_step",problem_id:task.id,step_id:step.id},
+    run_at:runAt,timezone_name:timezoneName,priority:0,max_attempts:1,idempotency_key:idempotencyKey
+   })
+  });
+  const schedule=result.schedule;
+  if(!schedule?.id)throw Error("The server did not confirm a saved schedule.");
+  feedback.textContent="Scheduled "+(schedule.title||"task step")+" for "+schedule.run_at_utc+" ("+schedule.timezone_name+"). The worker rechecks workspace and approval state at dispatch.";
+  notice("Registered task step scheduled.");
+  await Promise.all([loadAgentTasks(),loadWorkspaceBriefing()]);
+ }catch(error){
+  feedback.textContent="Could not schedule this step: "+error.message;
+  notice("Mission schedule was not saved: "+error.message,"error");
+ }finally{setBusy(button,false);}
 }
 async function runAgentStep(taskId,stepId,button){
  const feedback=el("agent-plan-feedback"),output=el("agent-tool-result");
