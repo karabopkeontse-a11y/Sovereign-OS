@@ -324,11 +324,17 @@ class AgentWorkspaceToolTests(unittest.TestCase):
             "browser.read_public_page", args, result, self.root
         )[0])
 
-    def test_mailbox_tools_cannot_bypass_plugin_runtime(self):
+    def test_external_read_tools_cannot_bypass_plugin_runtime(self):
         with self.assertRaisesRegex(ValueError, "authenticated Sovereign Mailbox"):
             execute_workspace_tool(
                 "mailbox.search_inbox",
                 {"provider": "gmail", "query": "invoices"},
+                self.root,
+            )
+        with self.assertRaisesRegex(ValueError, "not registered"):
+            execute_workspace_tool(
+                "browser.read_public_page",
+                {"url": "https://example.com"},
                 self.root,
             )
 
