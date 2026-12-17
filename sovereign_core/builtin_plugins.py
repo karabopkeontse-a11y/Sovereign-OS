@@ -714,7 +714,7 @@ def _verified_workspace_editor_image(db_path: str | Path, workspace_id: str, rel
 
     if (
         not isinstance(relative_path, str) or not relative_path
-        or "\\x00" in relative_path or "\\\\" in relative_path
+        or "\x00" in relative_path or "\\" in relative_path
     ):
         raise ValueError("Choose a valid workspace-relative image path.")
     relative = PurePosixPath(relative_path)
@@ -769,7 +769,7 @@ def _verified_workspace_editor_image(db_path: str | Path, workspace_id: str, rel
                 detected_format = image.format
                 width, height = image.size
                 frame_count = int(getattr(image, "n_frames", 1))
-                if detected_format != expected_format:
+                if detected_format != expected_format and not (expected_format == "DIB" and detected_format == "BMP"):
                     raise ValueError("The image contents do not match the file extension.")
                 if (
                     width < 1 or height < 1 or width > 20000 or height > 20000
@@ -824,7 +824,7 @@ def _verified_workspace_editor_image(db_path: str | Path, workspace_id: str, rel
 
 
 class WorkspaceImageEditorAdapter(PluginAdapter):
-    """Open one verified workspace BMP, PNG or JPEG in a fixed editor."""
+    """Open one verified workspace raster image in a fixed editor."""
 
     execution_targets = frozenset({"local"})
 
@@ -871,7 +871,8 @@ class WorkspaceImageEditorAdapter(PluginAdapter):
         root = workspace_root(self.db_path, context.workspace_id)
         source_path = root / source["path"]
         editable_path = source_path.with_name(
-            source_path.stem + "-" + self.editor_id + "-edit-" + uuid4().hex[:10] + source_path.suffix
+            source_path.stem + "-" + self.editor_id + "-edit-" + uuid4().hex[:10]
+            + source["editable_suffix"]
         )
         with editable_path.open("xb") as output:
             output.write(source["data"])
@@ -891,10 +892,13 @@ class WorkspaceImageEditorAdapter(PluginAdapter):
             "source_path": source["path"],
             "editable_copy_path": editable_path.relative_to(root).as_posix(),
             "image_format": source["format"],
+            "editable_copy_format": source["editable_suffix"].lstrip(".").upper(),
+            "converted_to_png": source["converted_to_png"],
+            "source_frame_count": source["frame_count"],
             "image_dimensions": {"width": source["width"], "height": source["height"]},
             "process_id": process.pid,
             "original_preserved": True,
-            "scope": "one verified BMP, PNG or JPEG in the active workspace paint folder",
+            "scope": "one verified raster image in the active workspace; original preserved",
             "workspace_file_access_granted": False,
         }
 
@@ -910,7 +914,7 @@ def _register_image_editor_plugin(lifecycle, runtime, db_path, editor_id):
         "contract": {
             "input": "object",
             "required": ["path"],
-            "description": f"Open one verified workspace BMP, PNG or JPEG in {spec['application']} using an editable copy; preserve the original.",
+            "description": f"Open one verified workspace raster image in {spec['application']}; normalize formats the editor cannot open and preserve the original.",
             "human_approval_required": True,
             "workspace_confined": True,
         },
