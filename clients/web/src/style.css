@@ -1439,3 +1439,9 @@ video.workspace-media-full{width:100%;height:100%}
 .model-warning-details>summary{cursor:pointer;font-size:12px;font-weight:700;color:#c9d7ef;list-style:none}
 .model-warning-details>summary::-webkit-details-marker{display:none}
 .model-warning-details[open]>summary{margin-bottom:8px}
+
+.mission-closed-history{margin-top:12px;border:1px solid #293750;border-radius:12px;padding:10px 12px;background:#0d1626}
+.mission-closed-history>summary{cursor:pointer;list-style:none;font-size:12px;font-weight:700;color:#9fb0cb}
+.mission-closed-history>summary::-webkit-details-marker{display:none}
+.mission-closed-history[open]>summary{margin-bottom:10px}
+.mission-closed-list{display:grid;gap:8px}
