@@ -890,6 +890,26 @@ class SovereignAPITests(unittest.TestCase):
             result.headers.get("access-control-allow-headers", "").lower(),
         )
 
+    def test_workspace_plugin_mutations_allow_put_and_delete_cors_preflight(self):
+        cases = (
+            ("PUT", "/api/v1/workspaces/demo/plugins/sovereign.paint/config"),
+            ("PUT", "/api/v1/workspaces/demo/plugins/sovereign.paint/permissions/paint.open_workspace_image"),
+            ("DELETE", "/api/v1/workspaces/demo/mailbox/gmail"),
+        )
+        for method, path in cases:
+            with self.subTest(method=method, path=path):
+                result = self.client.options(
+                    path,
+                    headers={
+                        "Origin": "http://localhost:8080",
+                        "Access-Control-Request-Method": method,
+                        "Access-Control-Request-Headers": "authorization,content-type",
+                    },
+                )
+                self.assertEqual(result.status_code, 200)
+                allowed = result.headers.get("access-control-allow-methods", "").upper()
+                self.assertIn(method, allowed.split(", "))
+
     def test_voice_transcription_requires_explicit_cloud_consent(self):
         result = self.client.post(
             "/api/v1/voice/transcribe",

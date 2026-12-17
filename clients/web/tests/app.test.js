@@ -83,6 +83,8 @@ test("Paint plugin selects an existing workspace image instead of requiring a ma
  const js=await readFile(new URL("src/main.js",root),"utf8");
  assert.match(js,/populateWorkspaceImageSelect\(pathInput\)/);
  assert.match(js,/Choose an image from this workspace/);
+ assert.match(js,/bmp\|dib\|png\|apng\|jpe\?g\|jpe\|jfif\|gif\|tif\|tiff\|ico\|cur\|webp\|heic\|heif\|hif\|avif/);
+ assert.match(js,/No supported raster images found in this workspace/);
  assert.doesNotMatch(js,/pathInput\.type="text";pathInput\.placeholder="paint\/image-name\.png"/);
 });
 test("an interrupted stream does not expose the raw missing-completion error",async()=>{
@@ -366,4 +368,14 @@ test("Agent Collaboration groups planning, queue and council into focused tabs",
   assert.match(html,new RegExp('data-agent-panel="'+tab+'"'));
  }
  assert.match(js,/function setAgentTab/);
+});
+
+
+test("Security Centre explains failed Paint actions and offers redacted diagnostics",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(js,/event\.details\?\.user_message/);
+ assert.match(js,/security-event-explanation/);
+ assert.match(js,/Copy diagnostic details/);
+ assert.match(js,/diagnostic_code:/);
+ assert.match(js,/request_id:event\.details/);
 });

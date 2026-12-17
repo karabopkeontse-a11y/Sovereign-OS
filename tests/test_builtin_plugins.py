@@ -401,12 +401,13 @@ class BuiltinPaintPluginTests(unittest.TestCase):
         self.assertEqual(source.read_bytes(), original)
 
     def test_paint_adapter_accepts_png_and_jpeg_without_modifying_originals(self):
+        import io
         from unittest.mock import patch
+        from PIL import Image
         from sovereign_core.builtin_plugins import PaintOpenWorkspaceImageAdapter
         from sovereign_core.plugin_runtime import PluginExecutionContext
         from sovereign_core.agent_tools import workspace_root
-        import struct
-        import zlib
+
         context = PluginExecutionContext(
             workspace_id=self.workspace.id, plugin_id=self.plugin_id,
             capability_id="paint.open_workspace_image", actor="test",
@@ -416,30 +417,104 @@ class BuiltinPaintPluginTests(unittest.TestCase):
         root = workspace_root(self.db_path, self.workspace.id)
         folder = root / "paint"
         folder.mkdir(parents=True, exist_ok=True)
-        png_header = (
-            b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR"
-            + struct.pack(">II", 2, 3) + bytes([8, 2, 0, 0, 0])
+        with patch("shutil.which", return_value="C:/Windows/System32/mspaint.exe"), patch(
+            "subprocess.Popen", return_value=type("Process", (), {"pid": 123})()
+        ):
+            for name, image_format, reported_format in (
+                ("photo.png", "PNG", "PNG"), ("photo.jpg", "JPEG", "JPG")
+            ):
+                with self.subTest(name=name):
+                    buffer = io.BytesIO()
+                    Image.new("RGB", (2, 3), (24, 80, 160)).save(buffer, format=image_format)
+                    original = buffer.getvalue()
+                    source = folder / name
+                    source.write_bytes(original)
+                    result = PaintOpenWorkspaceImageAdapter(self.db_path).execute(
+                        context, {"path": "paint/" + name}
+                    )
+                    self.assertEqual(result["image_format"], reported_format)
+                    self.assertFalse(result["converted_to_png"])
+                    self.assertEqual(source.read_bytes(), original)
+                    self.assertEqual((root / result["editable_copy_path"]).read_bytes(), original)
+
+    def test_paint_adapter_supports_gif_tiff_and_converts_webp_to_png(self):
+        import io
+        from unittest.mock import patch
+        from PIL import Image
+        from sovereign_core.builtin_plugins import PaintOpenWorkspaceImageAdapter
+        from sovereign_core.plugin_runtime import PluginExecutionContext
+        from sovereign_core.agent_tools import workspace_root
+
+        context = PluginExecutionContext(
+            workspace_id=self.workspace.id, plugin_id=self.plugin_id,
+            capability_id="paint.open_workspace_image", actor="test",
+            request_id="raster-formats", version="1", execution_target="local",
+            risk_level="medium", contract={},
         )
-        png_bytes = png_header + struct.pack(">I", zlib.crc32(png_header[12:]) & 0xFFFFFFFF)
-        jpeg_bytes = (
-            b"\xff\xd8\xff\xc0" + struct.pack(">H", 17)
-            + bytes([8]) + struct.pack(">HH", 3, 2) + bytes([3, 1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0])
-            + b"\xff\xd9"
+        root = workspace_root(self.db_path, self.workspace.id)
+        folder = root / "image formats"
+        folder.mkdir(parents=True, exist_ok=True)
+        with patch("shutil.which", return_value="C:/Windows/System32/mspaint.exe"), patch(
+            "subprocess.Popen", return_value=type("Process", (), {"pid": 321})()
+        ):
+            for name, image_format, expected_copy_suffix, converted in (
+                ("animated.gif", "GIF", ".gif", False),
+                ("scan.tiff", "TIFF", ".tiff", False),
+                ("graphic.webp", "WEBP", ".png", True),
+            ):
+                with self.subTest(name=name):
+                    buffer = io.BytesIO()
+                    Image.new("RGB", (4, 3), (90, 30, 150)).save(buffer, format=image_format)
+                    original = buffer.getvalue()
+                    source = folder / name
+                    source.write_bytes(original)
+                    result = PaintOpenWorkspaceImageAdapter(self.db_path).execute(
+                        context, {"path": "image formats/" + name}
+                    )
+                    editable = root / result["editable_copy_path"]
+                    self.assertEqual(result["image_format"], image_format)
+                    self.assertEqual(result["converted_to_png"], converted)
+                    self.assertEqual(editable.suffix, expected_copy_suffix)
+                    self.assertEqual(source.read_bytes(), original)
+                    with Image.open(editable) as opened:
+                        self.assertEqual(opened.format, "PNG" if converted else image_format)
+
+    def test_paint_adapter_converts_multiframe_gif_to_first_frame_png(self):
+        import io
+        from unittest.mock import patch
+        from PIL import Image
+        from sovereign_core.builtin_plugins import PaintOpenWorkspaceImageAdapter
+        from sovereign_core.plugin_runtime import PluginExecutionContext
+        from sovereign_core.agent_tools import workspace_root
+
+        context = PluginExecutionContext(
+            workspace_id=self.workspace.id, plugin_id=self.plugin_id,
+            capability_id="paint.open_workspace_image", actor="test",
+            request_id="animated-image", version="1", execution_target="local",
+            risk_level="medium", contract={},
         )
-        with patch("shutil.which", return_value="C:/Windows/System32/mspaint.exe"):
-            with patch("subprocess.Popen", return_value=type("Process", (), {"pid": 123})()):
-                for name, content, image_format in (
-                    ("photo.png", png_bytes, "PNG"), ("photo.jpg", jpeg_bytes, "JPG")
-                ):
-                    with self.subTest(name=name):
-                        source = folder / name
-                        source.write_bytes(content)
-                        result = PaintOpenWorkspaceImageAdapter(self.db_path).execute(
-                            context, {"path": "paint/" + name}
-                        )
-                        self.assertEqual(result["image_format"], image_format)
-                        self.assertEqual(source.read_bytes(), content)
-                        self.assertEqual((root / result["editable_copy_path"]).read_bytes(), content)
+        root = workspace_root(self.db_path, self.workspace.id)
+        folder = root / "animations"
+        folder.mkdir(parents=True, exist_ok=True)
+        source = folder / "two-frames.gif"
+        frames = [Image.new("RGB", (3, 2), color) for color in ("red", "blue")]
+        buffer = io.BytesIO()
+        frames[0].save(buffer, format="GIF", save_all=True, append_images=frames[1:], duration=100, loop=0)
+        original = buffer.getvalue()
+        source.write_bytes(original)
+        with patch("shutil.which", return_value="C:/Windows/System32/mspaint.exe"), patch(
+            "subprocess.Popen", return_value=type("Process", (), {"pid": 456})()
+        ):
+            result = PaintOpenWorkspaceImageAdapter(self.db_path).execute(
+                context, {"path": "animations/two-frames.gif"}
+            )
+        editable = root / result["editable_copy_path"]
+        self.assertTrue(result["converted_to_png"])
+        self.assertEqual(result["source_frame_count"], 2)
+        self.assertEqual(editable.suffix, ".png")
+        self.assertEqual(source.read_bytes(), original)
+        with Image.open(editable) as opened:
+            self.assertEqual(opened.format, "PNG")
 
     def test_paint_approved_mission_executes_and_consumes_approval(self):
         import json
@@ -826,7 +901,9 @@ class BuiltinImageEditorPluginTests(unittest.TestCase):
 
 
     def test_gimp_adapter_accepts_png_and_jpeg_and_preserves_exact_original_bytes(self):
+        import io
         from unittest.mock import patch
+        from PIL import Image
         from sovereign_core.builtin_plugins import WorkspaceImageEditorAdapter
         from sovereign_core.plugin_runtime import PluginExecutionContext
         from sovereign_core.agent_tools import workspace_root
@@ -839,26 +916,17 @@ class BuiltinImageEditorPluginTests(unittest.TestCase):
         root = workspace_root(self.db_path, self.workspace.id)
         folder = root / "paint"
         folder.mkdir(parents=True, exist_ok=True)
-        import struct
-        import zlib
-        png_header = (
-            b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR"
-            + struct.pack(">II", 2, 3) + bytes([8, 2, 0, 0, 0])
-        )
-        png_bytes = png_header + struct.pack(">I", zlib.crc32(png_header[12:]) & 0xFFFFFFFF)
-        jpeg_bytes = (
-            b"\xff\xd8\xff\xc0" + struct.pack(">H", 17)
-            + bytes([8]) + struct.pack(">HH", 3, 2) + bytes([3, 1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0])
-            + b"\xff\xd9"
-        )
         with patch.object(WorkspaceImageEditorAdapter, "_executable",
                           return_value="C:/Program Files/GIMP/bin/gimp.exe"):
             with patch("subprocess.Popen", return_value=type("Process", (), {"pid": 321})()):
-                for filename, payload_bytes, expected_format in (
-                    ("photo.png", png_bytes, "PNG"),
-                    ("photo.jpg", jpeg_bytes, "JPG"),
+                for filename, image_format, expected_format in (
+                    ("photo.png", "PNG", "PNG"),
+                    ("photo.jpg", "JPEG", "JPG"),
                 ):
                     with self.subTest(filename=filename):
+                        buffer = io.BytesIO()
+                        Image.new("RGB", (2, 3), (24, 80, 160)).save(buffer, format=image_format)
+                        payload_bytes = buffer.getvalue()
                         original = folder / filename
                         original.write_bytes(payload_bytes)
                         result = WorkspaceImageEditorAdapter(
@@ -866,10 +934,10 @@ class BuiltinImageEditorPluginTests(unittest.TestCase):
                         ).execute(context, {"path": "paint/" + filename})
                         self.assertEqual(result["image_format"], expected_format)
                         self.assertTrue(result["original_preserved"])
+                        self.assertFalse(result["converted_to_png"])
                         self.assertEqual(original.read_bytes(), payload_bytes)
                         self.assertEqual(
-                            (root / result["editable_copy_path"]).read_bytes(),
-                            payload_bytes,
+                            (root / result["editable_copy_path"]).read_bytes(), payload_bytes
                         )
 
     def test_image_editor_rejects_mismatched_extension_and_oversized_dimensions(self):

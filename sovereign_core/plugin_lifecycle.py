@@ -522,6 +522,7 @@ class PluginLifecycleStore:
         }
         allowed_detail_keys = {
             "capability_id", "request_id", "risk_level", "adapter_key", "error_type",
+            "diagnostic_code", "user_message",
         }
         if event_type not in allowed_events:
             raise ValueError("Unsupported runtime audit event.")
@@ -531,6 +532,26 @@ class PluginLifecycleStore:
         if any(not isinstance(value, (str, int, float, bool, type(None)))
                for value in safe_details.values()):
             raise ValueError("Runtime audit details must be scalar metadata.")
+        diagnostic_code = safe_details.get("diagnostic_code")
+        if diagnostic_code is not None:
+            safe_paint_messages = {
+                "paint_editor_unavailable": "Microsoft Paint could not be located. Check that Paint is installed and available to this Windows account.",
+                "paint_access_denied": "Windows denied access to the selected image or its editable copy. Check workspace folder permissions.",
+                "paint_workspace_boundary": "The image path was blocked because it points outside the active workspace or crosses a symbolic link.",
+                "paint_image_not_found": "Select an existing supported raster image from the active workspace.",
+                "paint_image_limit": "The image exceeds the supported size or dimension limit. Choose a smaller image.",
+                "paint_image_invalid": "The selected image appears damaged or its format is unsupported. Try exporting it as PNG or JPEG.",
+                "paint_image_rejected": "SovereignOS could not verify this image. Choose a supported raster image inside the active workspace; formats Paint cannot open are converted to PNG.",
+                "paint_execution_failed": "SovereignOS could not complete the Paint handoff. Your original image was not intentionally modified; check that Paint is installed and retry.",
+            }
+            if (
+                event_type != "execution_failed"
+                or plugin_id != "sovereign.paint"
+                or safe_details.get("capability_id") != "paint.open_workspace_image"
+                or diagnostic_code not in safe_paint_messages
+                or safe_details.get("user_message") != safe_paint_messages[diagnostic_code]
+            ):
+                raise ValueError("Runtime diagnostic metadata is not an approved Paint explanation.")
         with self._db() as db:
             self._audit(db, workspace_id, plugin_id, event_type,
                         (actor or "runtime")[:120], safe_details)
