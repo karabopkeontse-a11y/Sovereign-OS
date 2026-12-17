@@ -1121,12 +1121,19 @@ def create_app(
             raise HTTPException(404, "Workspace image not found") from exc
         except (OSError, ValueError) as exc:
             raise HTTPException(404, "A verified workspace image was not found.") from exc
+        # Paint may receive a normalized PNG working copy for formats that
+        # are not reliably editable by every Paint version. In-app preview
+        # must advertise the bytes actually returned, not the source format.
+        image_format = "PNG" if image.get("converted_to_png") else image["format"]
         media_type = {
             "PNG": "image/png",
             "JPEG": "image/jpeg",
             "JPG": "image/jpeg",
             "BMP": "image/bmp",
-        }.get(image["format"])
+            "DIB": "image/bmp",
+            "GIF": "image/gif",
+            "TIFF": "image/tiff",
+        }.get(image_format)
         if not media_type:
             raise HTTPException(415, "Unsupported workspace image format.")
         return Response(
