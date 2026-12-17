@@ -995,7 +995,10 @@ class SovereignAPITests(unittest.TestCase):
             )
             self.assertEqual(allowed.status_code, 200, allowed.text)
             self.assertIn("browser.read_public_page", router.last_prompt)
-            self.assertEqual(allowed.json()["steps"][0]["tool_name"], "browser.read_public_page")
+            saved = client.get(
+                f"/api/v1/workspaces/{workspace["id"]}/agent/tasks", headers=self.headers
+            ).json()["tasks"]
+            self.assertEqual(saved[0]["tool_specs"][0]["tool_name"], "browser.read_public_page")
 
     def test_agent_planner_interviews_before_saving_an_underspecified_business_mission(self):
         client = TestClient(create_app(
