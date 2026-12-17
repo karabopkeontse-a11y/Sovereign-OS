@@ -1,4 +1,5 @@
 import tempfile
+from types import MappingProxyType
 import unittest
 from pathlib import Path
 
@@ -16,6 +17,13 @@ class AgentWorkspaceToolTests(unittest.TestCase):
 
     def tearDown(self):
         self.temp.cleanup()
+
+    def test_public_web_reader_accepts_immutable_plugin_payload_mapping(self):
+        arguments = MappingProxyType({"url": "https://example.com/report"})
+        self.assertEqual(
+            validate_tool_input("browser.read_public_page", arguments),
+            {"url": "https://example.com/report"},
+        )
 
     def test_workspace_roots_are_isolated(self):
         other = workspace_root(self.database, "workspace-b")
