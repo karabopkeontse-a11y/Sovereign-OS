@@ -138,6 +138,13 @@ class MailboxSecurityTests(unittest.TestCase):
         with self.assertRaisesRegex(MailboxSecurityError, "could not store"):
             vault.put("workspace-a", "gmail", {"access_token": "token"})
 
+    def test_default_oauth_redirect_uses_cross_provider_localhost_callback(self):
+        manager = MailboxConnectionManager(vault=self.vault)
+        self.assertEqual(
+            manager.redirect_uri,
+            "http://localhost:8765/api/v1/mailbox/oauth/callback",
+        )
+
     def test_oauth_redirect_must_be_exact_loopback_callback(self):
         for uri in (
             "http://127.0.0.1:8765@attacker.example/api/v1/mailbox/oauth/callback",
