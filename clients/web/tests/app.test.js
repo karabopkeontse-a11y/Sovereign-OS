@@ -367,7 +367,7 @@ test("Agent identities use consistent visual avatars in Intelligence and group d
 test("Agent Collaboration groups planning, queue and council into focused tabs",async()=>{
  const html=await readFile(new URL("index.html",root),"utf8");
  const js=await readFile(new URL("src/main.js",root),"utf8");
- for(const tab of ["plan","queue","council"]){
+ for(const tab of ["plan","council"]){
   assert.match(html,new RegExp('data-agent-tab="'+tab+'"'));
   assert.match(html,new RegExp('data-agent-panel="'+tab+'"'));
  }
@@ -382,4 +382,18 @@ test("Security Centre explains failed Paint actions and offers redacted diagnost
  assert.match(js,/Copy diagnostic details/);
  assert.match(js,/diagnostic_code:/);
  assert.match(js,/request_id:event\.details/);
+});
+\ntest("Mission Control has two clear stages and keeps mission details collapsed",async()=>{
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ const css=await readFile(new URL("src/style.css",root),"utf8");
+ assert.match(html,/data-agent-tab="plan">Mission Executor/);
+ assert.match(html,/data-agent-tab="council">Agent Council/);
+ assert.doesNotMatch(html,/data-agent-tab="queue"/);
+ assert.match(html,/<details class="mission-queue-disclosure">/);
+ assert.match(html,/<details class="mission-history-disclosure">/);
+ assert.match(js,/className="agent-task-details"/);
+ assert.match(js,/Execute \/ continue mission/);
+ assert.doesNotMatch(js,/Continue safe steps/);
+ assert.match(css,/Mission Control: compact by default, details on demand/);
 });
