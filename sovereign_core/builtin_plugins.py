@@ -241,6 +241,7 @@ class BrowserOpenUrlAdapter(PluginAdapter):
                 "browser_credentials_accessed": False,
                 "cookies_sent": False,
                 "scripts_executed": False,
+                "content_trust": "untrusted_external_web_content",
                 "scope": "one explicitly approved public HTTP(S) page; text extraction only",
             }
         opened = bool(webbrowser.open_new_tab(url))
