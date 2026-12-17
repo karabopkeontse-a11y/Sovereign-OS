@@ -332,7 +332,7 @@ class ModelRouterTests(unittest.TestCase):
             self.assertTrue(any("SOVEREIGN_ENABLE_PAID_SAMBANOVA" in warning
                                 for warning in disabled.configuration_warnings))
             enabled = ModelRouter(environ={**env, "SOVEREIGN_ENABLE_PAID_SAMBANOVA": "true"})
-        self.assertTrue(any(candidate.info.provider == "SambaNova"
+        self.assertTrue(any(candidate.info.provider == "SambaNova (paid opt-in)"
                             and candidate.info.model == "GLM-5.3"
                             for candidate in enabled.candidates))
 
