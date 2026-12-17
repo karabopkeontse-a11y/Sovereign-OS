@@ -657,7 +657,10 @@ def open_workspace_document(workspace_root: Path, relative_path: str, *, launch:
         "path": relative.as_posix(), "format": extension.lstrip(".").upper(),
         "process_id": process.pid,
         "scope": "Active SovereignOS workspace only",
-    }def create_app(
+    }
+
+
+def create_app(
     db_path=None, router=None, token=None, *,
     enable_mission_worker=False, mission_worker_poll_seconds=1.0,
 ):
