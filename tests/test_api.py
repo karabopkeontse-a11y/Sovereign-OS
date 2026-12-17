@@ -64,6 +64,33 @@ class FakeCollaborationRouter(FakeRouter):
         return Reply(), candidate.info, index
 
 
+class FakeCouncilPlanRouter(FakeCollaborationRouter):
+    def invoke(self, messages, **kwargs):
+        index = kwargs.get("start_index", 0)
+        candidate = self.candidates[index]
+        class Reply:
+            content = json.dumps({
+                "title": "Council-reviewed mission plan",
+                "description": "Prepare the requested outcome using the Council review.",
+                "clarifying_questions": [],
+                "steps": [
+                    {
+                        "action": "Review the mission requirements and constraints",
+                        "tool_name": None,
+                        "arguments": {},
+                        "verification_criterion": "Confirm the goal and constraints are reflected.",
+                    },
+                    {
+                        "action": "Prepare the requested work product",
+                        "tool_name": None,
+                        "arguments": {},
+                        "verification_criterion": "Verify the output is ready for approval.",
+                    },
+                ],
+            })
+        return Reply(), candidate.info, index
+
+
 class FakeMixedCollaborationRouter(FakeCollaborationRouter):
     candidates = [
         type("Candidate", (), {"info": type("Info", (), {
@@ -721,6 +748,67 @@ class SovereignAPITests(unittest.TestCase):
             headers=self.headers,
         )
         self.assertEqual(cross_workspace.status_code, 404)
+
+
+    def test_council_review_is_linked_and_revises_the_same_saved_mission(self):
+        db_path = Path(self.temp.name) / "council-handoff.sqlite3"
+        router = FakeCouncilPlanRouter()
+        client = TestClient(create_app(db_path, router=router, token="test-secret"))
+        headers = {**self.headers, "Idempotency-Key": "council-review-for-mission"}
+        workspaces = client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
+        workspace_id = next(item["id"] for item in workspaces
+                            if item["name"] == "Nikolai Creative Studio")
+        goal = "Prepare a practical launch plan for the workspace."
+        planned = client.post(
+            f"/api/v1/workspaces/{workspace_id}/agent/plan",
+            headers=self.headers,
+            json={"goal": goal},
+        )
+        self.assertEqual(planned.status_code, 200, planned.text)
+        mission_id = planned.json()["task"]["id"]
+        original_steps = planned.json()["steps"]
+
+        council = client.post(
+            f"/api/v1/workspaces/{workspace_id}/orchestrate",
+            headers=headers,
+            json={
+                "message": goal,
+                "mission_task_id": mission_id,
+                "specialist_ids": ["specialist-0", "specialist-1"],
+                "max_agents": 2,
+            },
+        )
+        self.assertEqual(council.status_code, 202, council.text)
+        run_id = council.json()["run_id"]
+        self.assertEqual(council.json()["mission_task_id"], mission_id)
+        run = client.get(
+            f"/api/v1/workspaces/{workspace_id}/agent-collaboration-runs/{run_id}",
+            headers=self.headers,
+        ).json()["run"]
+        self.assertEqual(run["status"], "completed")
+        self.assertEqual(run["mission_task_id"], mission_id)
+
+        revised = client.post(
+            f"/api/v1/workspaces/{workspace_id}/agent/plan",
+            headers=self.headers,
+            json={
+                "goal": goal,
+                "existing_task_id": mission_id,
+                "council_run_id": run_id,
+            },
+        )
+        self.assertEqual(revised.status_code, 200, revised.text)
+        self.assertTrue(revised.json()["revised"])
+        self.assertEqual(revised.json()["task"]["id"], mission_id)
+        self.assertEqual(len(revised.json()["steps"]), len(original_steps) * 2)
+        self.assertTrue(all(
+            step["status"] == "cancelled"
+            for step in revised.json()["steps"][:len(original_steps)]
+        ))
+        self.assertTrue(all(
+            step["status"] != "cancelled"
+            for step in revised.json()["steps"][len(original_steps):]
+        ))
 
     def test_orchestration_returns_durable_run_and_idempotent_replay(self):
         client = TestClient(create_app(
