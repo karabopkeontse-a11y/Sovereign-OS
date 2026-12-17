@@ -2330,13 +2330,8 @@ function showAgentOutcomeQuestions(goal,questions){
  actions.append(submit);host.append(actions);
  host.scrollIntoView({behavior:"smooth",block:"nearest"});
 }
-function collaborationFailureMessage(value){
- const detail=String(value||"").trim();
- if(!detail)return "The unfinished stages can be resumed after checking Model health.";
- if(/ModelRoutingError|No model returned a usable response|configured model candidates/i.test(detail)){
-  return "No available model completed this stage. Sovereign saved completed checkpoints and paused safely. Check Model health, select a verified Specialist team, then resume the unfinished stages. No unverified work was marked complete.";
- }
- return detail.replace(/\s+/g," ").slice(0,420);
+function collaborationFailureMessage(_diagnostic){
+ return "Sovereign could not complete this stage with the selected models. Completed checkpoints are saved; no unverified work was marked complete. Check Model health, then resume the unfinished stages. Technical details remain in the local mission record.";
 }
 async function applyCouncilReviewToExecutor(taskId,mission,runId,button){
  if(!active||!taskId||!runId)return;
