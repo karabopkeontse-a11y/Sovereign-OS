@@ -366,7 +366,7 @@ PAINT_CAPABILITIES = [{
     "contract": {
         "input": "object",
         "required": ["path"],
-        "description": "Open one integrity-checked BMP, PNG or JPEG selected from anywhere inside the active workspace in Microsoft Paint using a separate editable copy. The original is preserved.",
+        "description": "Open a verified raster image selected from anywhere inside the active workspace in Microsoft Paint. Unsupported Paint formats are converted to a separate PNG working copy; the original is preserved.",
         "human_approval_required": True,
         "workspace_confined": True,
     },
@@ -397,7 +397,7 @@ class PaintOpenWorkspaceImageAdapter(PluginAdapter):
         if edit_folder.is_symlink():
             raise ValueError("The workspace Paint edit folder cannot be a symbolic link.")
         edit_folder.mkdir(parents=True, exist_ok=True)
-        editable_path = edit_folder / ("so-paint-" + uuid4().hex[:12] + source_path.suffix)
+        editable_path = edit_folder / ("so-paint-" + uuid4().hex[:12] + source["editable_suffix"])
         with editable_path.open("xb") as output:
             output.write(source["data"])
         context.check_cancelled()
@@ -432,10 +432,13 @@ class PaintOpenWorkspaceImageAdapter(PluginAdapter):
             "source_path": source["path"],
             "editable_copy_path": editable_path.relative_to(root).as_posix(),
             "image_format": source["format"],
+            "editable_copy_format": source["editable_suffix"].lstrip(".").upper(),
+            "converted_to_png": source["converted_to_png"],
+            "source_frame_count": source["frame_count"],
             "image_dimensions": {"width": source["width"], "height": source["height"]},
             "process_id": process.pid,
             "original_preserved": True,
-            "scope": "one verified BMP, PNG or JPEG in the active workspace",
+            "scope": "one verified raster image in the active workspace; original preserved",
             "workspace_file_access_granted": False,
         }
 
@@ -692,22 +695,35 @@ IMAGE_EDITOR_SPECS = {
 
 
 def _verified_workspace_editor_image(db_path: str | Path, workspace_id: str, relative_path: str):
-    """Read one bounded, structurally checked BMP/PNG/JPEG from this workspace."""
-    import struct
-    import zlib
+    """Read a bounded, verified raster image and normalize editor-incompatible formats."""
+    import io
+    import warnings
+    from PIL import Image, ImageOps
+
+    # Optional codecs are already part of requirements-api. Register them when
+    # present so HEIF/HEIC and AVIF images are discoverable like other raster files.
+    try:
+        import pillow_heif
+        pillow_heif.register_heif_opener()
+    except ImportError:
+        pass
+    try:
+        import pillow_avif  # noqa: F401
+    except ImportError:
+        pass
 
     if (
         not isinstance(relative_path, str) or not relative_path
-        or "\x00" in relative_path or "\\" in relative_path
+        or "\\x00" in relative_path or "\\\\" in relative_path
     ):
         raise ValueError("Choose a valid workspace-relative image path.")
     relative = PurePosixPath(relative_path)
     if (
         relative.is_absolute() or not relative.parts
         or any(part in {"", ".", ".."} or ":" in part for part in relative.parts)
-        or relative.suffix.casefold() not in {".bmp", ".png", ".jpg", ".jpeg"}
     ):
-        raise ValueError("Choose a BMP, PNG or JPEG file from the active workspace.")
+        raise ValueError("Choose an image from inside the active workspace.")
+
     root = workspace_root(db_path, workspace_id).resolve()
     source = root.joinpath(*relative.parts)
     for depth in range(1, len(relative.parts) + 1):
@@ -721,73 +737,89 @@ def _verified_workspace_editor_image(db_path: str | Path, workspace_id: str, rel
         resolved.relative_to(root)
     except ValueError as exc:
         raise ValueError("The selected image resolves outside the active workspace.") from exc
-    data = resolved.read_bytes()
-    if not data or len(data) > 25 * 1024 * 1024:
+
+    size = resolved.stat().st_size
+    if size < 1 or size > 25 * 1024 * 1024:
         raise ValueError("Workspace images must be between 1 byte and 25 MB.")
+    data = resolved.read_bytes()
+
+    # Use Pillow's installed decoder registry rather than trusting file extensions.
+    # Keep this to raster formats; vector/document formats are handled by their
+    # appropriate editor instead of being mistaken for a bitmap.
+    allowed_formats = {
+        "AVIF", "BMP", "BLP", "BUFR", "CUR", "DCX", "DDS", "DIB", "FIT",
+        "FITS", "FLI", "FTEX", "GBR", "GIF", "GRIB", "HDF5", "HEIF",
+        "ICNS", "ICO", "IM", "IPTC", "JPEG", "JPEG2000", "JPEGXL", "MCIDAS",
+        "MPO", "MSP", "PCX", "PIXAR", "PNG", "PPM", "PSD", "QOI", "SGI",
+        "SPIDER", "SUN", "TGA", "TIFF", "WEBP", "XBM", "XPM",
+    }
+    registered = Image.registered_extensions()
     suffix = resolved.suffix.casefold()
-    width = height = 0
-    if suffix == ".bmp":
-        if len(data) < 54 or data[:2] != b"BM":
-            raise ValueError("The selected BMP file is malformed.")
-        declared = struct.unpack_from("<I", data, 2)[0]
-        pixel_offset = struct.unpack_from("<I", data, 10)[0]
-        width, raw_height, planes, bits = struct.unpack_from("<iiHH", data, 18)
-        height = abs(raw_height)
-        if (
-            declared != len(data) or pixel_offset < 54 or pixel_offset >= len(data)
-            or width <= 0 or raw_height == 0 or planes != 1 or bits not in {24, 32}
-        ):
-            raise ValueError("The selected BMP file is not a supported bounded bitmap.")
-    elif suffix == ".png":
-        if len(data) < 33 or data[:8] != b"\x89PNG\r\n\x1a\n":
-            raise ValueError("The selected PNG file is malformed.")
-        length = struct.unpack_from(">I", data, 8)[0]
-        if length != 13 or data[12:16] != b"IHDR":
-            raise ValueError("The selected PNG has no valid image header.")
-        width, height = struct.unpack_from(">II", data, 16)
-        expected_crc = struct.unpack_from(">I", data, 29)[0]
-        if zlib.crc32(data[12:29]) & 0xFFFFFFFF != expected_crc:
-            raise ValueError("The selected PNG image header failed its integrity check.")
-    else:
-        if len(data) < 12 or data[:2] != b"\xff\xd8":
-            raise ValueError("The selected JPEG file is malformed.")
-        cursor = 2
-        sof = {0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF}
-        while cursor < len(data):
-            if data[cursor] != 0xFF:
-                raise ValueError("The selected JPEG marker stream is malformed.")
-            while cursor < len(data) and data[cursor] == 0xFF:
-                cursor += 1
-            if cursor >= len(data):
-                break
-            marker = data[cursor]
-            cursor += 1
-            if marker in {0xD8, 0xD9, 0x01} or 0xD0 <= marker <= 0xD7:
-                if marker == 0xD9:
-                    break
-                continue
-            if cursor + 2 > len(data):
-                break
-            segment_length = struct.unpack_from(">H", data, cursor)[0]
-            if segment_length < 2 or cursor + segment_length > len(data):
-                raise ValueError("The selected JPEG segment is truncated.")
-            if marker in sof:
-                if segment_length < 8:
-                    raise ValueError("The selected JPEG frame header is malformed.")
-                height, width = struct.unpack_from(">HH", data, cursor + 3)
-                break
-            cursor += segment_length
-        if not width or not height:
-            raise ValueError("The selected JPEG has no supported frame header.")
-    if width < 1 or height < 1 or width > 20000 or height > 20000 or width * height > 100_000_000:
-        raise ValueError("The selected image dimensions exceed the supported safety limit.")
+    expected_format = registered.get(suffix)
+    if not expected_format or expected_format not in allowed_formats:
+        raise ValueError(
+            "This image format is not supported by the installed image decoder. "
+            "Choose a common raster image such as PNG, JPEG, BMP, GIF, TIFF, WebP or HEIC."
+        )
+
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            with Image.open(io.BytesIO(data)) as image:
+                detected_format = image.format
+                width, height = image.size
+                frame_count = int(getattr(image, "n_frames", 1))
+                if detected_format != expected_format:
+                    raise ValueError("The image contents do not match the file extension.")
+                if (
+                    width < 1 or height < 1 or width > 20000 or height > 20000
+                    or width * height > 100_000_000
+                ):
+                    raise ValueError("The selected image dimensions exceed the supported safety limit.")
+                image.verify()
+    except (Image.DecompressionBombError, Image.DecompressionBombWarning) as exc:
+        raise ValueError("The selected image exceeds the supported safety limit.") from exc
+    except ValueError:
+        raise
+    except Exception as exc:
+        raise ValueError("The selected image is damaged or its format could not be verified.") from exc
+
+    # Microsoft Paint reliably edits the classic Windows raster formats. Other
+    # Pillow-supported raster formats are converted to a PNG working copy, so
+    # Paint version/codec differences never require changing the user's original.
+    paint_native_extensions = {
+        ".bmp", ".dib", ".png", ".jpg", ".jpeg", ".jpe", ".jfif",
+        ".gif", ".tif", ".tiff",
+    }
+    converted_to_png = suffix not in paint_native_extensions or frame_count > 1
+    editable_data = data
+    editable_suffix = suffix
+    if converted_to_png:
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("error", Image.DecompressionBombWarning)
+                with Image.open(io.BytesIO(data)) as image:
+                    image.seek(0)
+                    frame = ImageOps.exif_transpose(image)
+                    has_alpha = "A" in frame.getbands() or "transparency" in frame.info
+                    frame = frame.convert("RGBA" if has_alpha else "RGB")
+                    output = io.BytesIO()
+                    frame.save(output, format="PNG")
+                    editable_data = output.getvalue()
+                    editable_suffix = ".png"
+        except Exception as exc:
+            raise ValueError("The selected image could not be safely converted for Microsoft Paint.") from exc
+
     return {
         "path": resolved.relative_to(root).as_posix(),
         "file_name": resolved.name,
-        "data": data,
-        "format": suffix.lstrip(".").upper(),
+        "data": editable_data,
+        "format": "JPG" if detected_format == "JPEG" and suffix in {".jpg", ".jpe", ".jfif"} else detected_format,
         "width": width,
         "height": height,
+        "editable_suffix": editable_suffix,
+        "converted_to_png": converted_to_png,
+        "frame_count": frame_count,
     }
 
 
