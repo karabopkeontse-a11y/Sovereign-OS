@@ -1817,9 +1817,11 @@ def create_app(
             checkpoints = tasks.list_agent_collaboration_checkpoints(
                 workspace_id, run_id
             )
+            # Provider exceptions and raw diagnostics stay in the local mission
+            # record; the browser receives status and checkpoints, not internals.
             public_run = {
                 key: value for key, value in run.items()
-                if key != "memory_context"
+                if key not in {"memory_context", "last_error"}
             }
             deliverable_path = (
                 Path(workspace_root(state.db_path, workspace.id))
