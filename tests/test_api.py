@@ -378,7 +378,7 @@ class SovereignAPITests(unittest.TestCase):
         )
         self.assertEqual(converted.status_code, 200, converted.text)
         self.assertEqual(converted.headers["content-type"], "image/png")
-        self.assertTrue(converted.content.startswith(b"\\x89PNG\\r\\n\\x1a\\n"))
+        self.assertTrue(converted.content.startswith(bytes([137, 80, 78, 71, 13, 10, 26, 10])))
 
     def test_workspace_image_upload_is_authenticated_validated_and_workspace_scoped(self):
         import io
