@@ -2312,8 +2312,7 @@ function offerAgentPlanExecution(taskId){
   }catch(error){
    el("agent-plan-feedback").textContent="Saved plan execution did not start: "+error.message;
    notice("Saved plan execution was not queued: "+error.message,"error");
-   setBusy(button,false);
-  }
+  }finally{setBusy(button,false);}
  };
  const note=document.createElement("small");note.className="muted";
  note.textContent="This dispatches the next eligible registered step from this exact saved task to the durable workspace mission worker. Steps remain in plan order; approval gates are enforced and the worker verifies each result. Agent Council discussion is separate and does not count as execution.";
