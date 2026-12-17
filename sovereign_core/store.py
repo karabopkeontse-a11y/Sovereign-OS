@@ -2523,6 +2523,26 @@ class TaskStore:
                     continue
                 if payload.get("problem_id") == problem_id:
                     raise ValueError("A mission worker job is active or queued. Let it reach a safe checkpoint before revising the plan.")
+            for schedule in db.execute(
+                "SELECT payload_json FROM mission_schedules WHERE workspace_id=? AND status='scheduled'",
+                (workspace_id,),
+            ).fetchall():
+                try:
+                    payload = json.loads(schedule["payload_json"] or "{}")
+                except (TypeError, ValueError):
+                    continue
+                if payload.get("problem_id") == problem_id:
+                    raise ValueError("A scheduled execution exists for this mission. Cancel it before applying a Council revision.")
+            for schedule in db.execute(
+                "SELECT payload_json FROM mission_recurring_schedules WHERE workspace_id=? AND status='enabled'",
+                (workspace_id,),
+            ).fetchall():
+                try:
+                    payload = json.loads(schedule["payload_json"] or "{}")
+                except (TypeError, ValueError):
+                    continue
+                if payload.get("problem_id") == problem_id:
+                    raise ValueError("A recurring execution exists for this mission. Disable it before applying a Council revision.")
             receipts = db.execute(
                 "SELECT step_id, status FROM agent_execution_receipts WHERE workspace_id=? AND problem_id=?",
                 (workspace_id, problem_id),
