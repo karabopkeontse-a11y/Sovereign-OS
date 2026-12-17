@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from sovereign_core.paint_canvas import render_workspace_illustration, validate_drawing_spec
+from sovereign_core.paint_canvas import create_pencil_sketch, render_workspace_illustration, validate_drawing_spec
 
 
 class PaintCanvasRendererTests(unittest.TestCase):
@@ -57,6 +57,37 @@ class PaintCanvasRendererTests(unittest.TestCase):
         render_workspace_illustration(self.root, self.spec)
         with self.assertRaises(FileExistsError):
             render_workspace_illustration(self.root, self.spec)
+
+    def test_pencil_sketch_creates_non_destructive_verified_bmp(self):
+        source_spec = dict(self.spec)
+        source_spec["filename"] = "source-photo.bmp"
+        created = render_workspace_illustration(self.root, source_spec)
+        source = self.root / created["path"]
+        original = source.read_bytes()
+        result = create_pencil_sketch(self.root, {
+            "path": "paint/source-photo.bmp",
+            "filename": "source-photo-pencil.bmp",
+        })
+        output = self.root / result["path"]
+        self.assertTrue(output.is_file())
+        self.assertEqual(output.read_bytes()[:2], b"BM")
+        self.assertEqual(result["style"], "monochrome pencil edge sketch")
+        self.assertTrue(result["original_preserved"])
+        self.assertEqual(source.read_bytes(), original)
+        self.assertEqual(result["sha256"], __import__("hashlib").sha256(output.read_bytes()).hexdigest())
+
+    def test_pencil_sketch_rejects_path_escape_and_overwrite(self):
+        with self.assertRaises(ValueError):
+            create_pencil_sketch(self.root, {
+                "path": "../outside.bmp", "filename": "unsafe.bmp",
+            })
+        source_spec = dict(self.spec)
+        source_spec["filename"] = "source.bmp"
+        render_workspace_illustration(self.root, source_spec)
+        args = {"path": "paint/source.bmp", "filename": "pencil.bmp"}
+        create_pencil_sketch(self.root, args)
+        with self.assertRaises(FileExistsError):
+            create_pencil_sketch(self.root, args)
 
     def test_paint_folder_symlink_cannot_escape_workspace(self):
         outside = Path(self.temp.name) / "outside"

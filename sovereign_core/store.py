@@ -2933,6 +2933,67 @@ class TaskStore:
         return sorted(events, key=lambda item: (item.get("created_at") or "", item.get("id") or ""))
 
 
+    def list_task_deliverables(self, workspace_id: str, problem_id: str) -> list[dict]:
+        """Return verified file outputs for one task, never raw tool arguments or file contents."""
+        import json
+        file_tools = {
+            "workspace.create_note", "workspace.create_document",
+            "workspace.draw_illustration", "workspace.pencil_sketch",
+            "workspace.update_note",
+        }
+        with self._connection() as db:
+            owner = db.execute(
+                "SELECT 1 FROM problems WHERE id=? AND workspace_id=?",
+                (problem_id, workspace_id),
+            ).fetchone()
+            if not owner:
+                raise ValueError("Task does not exist in this workspace")
+            rows = db.execute(
+                """SELECT r.step_id, r.tool_name, r.status AS receipt_status,
+                          r.result_json, r.evidence_reference,
+                          s.action, s.status AS step_status,
+                          v.criterion, v.method, v.passed,
+                          v.evidence_reference AS verification_evidence
+                   FROM agent_execution_receipts r
+                   JOIN plan_steps s ON s.id=r.step_id
+                   LEFT JOIN verifications v ON v.id=(
+                       SELECT v2.id FROM verifications v2
+                       WHERE v2.step_id=r.step_id ORDER BY v2.created_at DESC, v2.id DESC LIMIT 1
+                   )
+                   WHERE r.workspace_id=? AND r.problem_id=?
+                   ORDER BY s.step_number""",
+                (workspace_id, problem_id),
+            ).fetchall()
+        deliverables = []
+        for row in rows:
+            item = dict(row)
+            if item["tool_name"] not in file_tools or item["receipt_status"] != "verified":
+                continue
+            try:
+                result = json.loads(item.pop("result_json") or "{}")
+            except (TypeError, ValueError):
+                continue
+            path = result.get("path")
+            if not isinstance(path, str):
+                continue
+            from pathlib import PurePosixPath
+            candidate = PurePosixPath(path)
+            if candidate.is_absolute() or not candidate.parts or any(part in {"", ".", ".."} for part in candidate.parts):
+                continue
+            deliverables.append({
+                "step_id": item["step_id"],
+                "action": item["action"],
+                "tool_name": item["tool_name"],
+                "path": candidate.as_posix(),
+                "bytes": result.get("bytes") if isinstance(result.get("bytes"), int) else None,
+                "verified": item["step_status"] == "verified" and bool(item.get("passed")),
+                "verification_criterion": item.get("criterion") or "",
+                "verification_method": item.get("method") or "",
+                "verification_evidence": item.get("verification_evidence") or item.get("evidence_reference") or "",
+            })
+        return deliverables
+
+
     def _migrate_plugin_approvals(self, db) -> None:
         """Extend the existing Approval Centre with durable plugin requests (schema v10)."""
         db.executescript("""

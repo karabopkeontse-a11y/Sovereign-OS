@@ -20,6 +20,7 @@ function fitMessageComposer(){
  field.style.setProperty("height","auto","important");field.style.setProperty("height",Math.min(120,Math.max(40,field.scrollHeight))+"px","important");
 }
 let base="",token="",workspaces=[],active="",intelligenceConversation=null,callConversation=null,collaborationConversation=null,routerData=null,callActive=false,voiceBusy=false,apiConnected=false,listenTimer=null,voiceWaitTimer=null,callSession=0,pendingImages=[],cloudSessionApproval="",voiceCapabilities=null;
+let requestedWorkspaceFile=null,launchRequestedWorkspaceFile=false;
 let micStream=null,micRecorder=null,micAudioContext=null,micAnalyser=null,micFrame=null,micChunks=[],micDiscard=false,micFinalizing=false,micSpeechStartedAt=0,micLastVoiceAt=0,micNoiseFloor=0.003,micCalibrationStartedAt=0,micAboveCount=0,voiceTranscriptionController=null;
 const prefs={sound:true,noticeSeconds:10,voiceRate:1.14,voiceLanguage:"en-ZA",voiceName:""};
 try{Object.assign(prefs,JSON.parse(localStorage.getItem("sovereign-ui-preferences")||"{}"));}catch(e){}
@@ -45,7 +46,7 @@ let audioContext=null;
 
 let activeAudio=null,activeAudioUrl=null,voiceRequestController=null,activeUtterance=null,lastSpokenText="",voiceStreamController=null,activeLiveSpeechStop=null,bargeInMonitoring=false,bargeInTriggered=false;
 
-let liveRecognition=null,liveInterimText="",liveFinalText="",liveSubmitTimer=null,liveRecognitionRestartTimer=null,liveFinalizing=false,voiceCloudConsentSession=0;
+let liveRecognition=null,liveInterimText="",liveFinalText="",liveSubmitTimer=null,liveRecognitionRestartTimer=null,liveFinalizing=false,voiceCloudConsentSession=0,voiceModelCloudConsentSession=0;
 
 function stopStreamingRecognition(){
  if(liveSubmitTimer){clearTimeout(liveSubmitTimer);liveSubmitTimer=null;}
@@ -95,7 +96,7 @@ function stopVoicePlayback(){
 
 function notificationSound(){if(!prefs.sound)return;try{const Ctx=window.AudioContext||window.webkitAudioContext;if(!Ctx)return;audioContext=audioContext||new Ctx();if(audioContext.state==="suspended")audioContext.resume();const now=audioContext.currentTime;[660,880].forEach((hz,i)=>{const osc=audioContext.createOscillator(),gain=audioContext.createGain();osc.type="sine";osc.frequency.value=hz;gain.gain.setValueAtTime(0.0001,now+i*.13);gain.gain.exponentialRampToValueAtTime(.075,now+i*.13+.025);gain.gain.exponentialRampToValueAtTime(.0001,now+i*.13+.18);osc.connect(gain);gain.connect(audioContext.destination);osc.start(now+i*.13);osc.stop(now+i*.13+.2);});}catch(e){/* audio is optional */}}
 const providers=["Ollama","llama.cpp","LocalAI","vLLM","Groq","OpenRouter Free","Cloudflare Workers AI","Z.AI","SambaNova","NVIDIA NIM","Mistral API (paid opt-in)"];
-const titles={briefing:["Morning Intelligence","Evidence-backed workspace activity, outcomes and next actions."],plugins:["Plugin ecosystem","Manage trusted capabilities and workspace-local permissions."],agent:["Agent Collaboration","Mission Control, Agent Council, durable tasks and verified progress."],files:["Workspace files","Find, preview and save documents created in this workspace."],overview:["Command centre","Your intelligence. Your devices. Your control."],chat:["Workspace intelligence","A private intelligence workspace."],call:["Call your agent","Talk naturally. Hear Sovereign respond."],models:["Model health","Know which intelligence is ready and why."],iot:["IoT operations","Observe connected systems safely."],approvals:["Approval centre","Your permission is required for consequential actions."],settings:["Settings","Configure your local intelligence connection."]};
+const titles={briefing:["Morning Intelligence","Evidence-backed workspace activity, outcomes and next actions."],plugins:["Plugin ecosystem","Manage trusted capabilities and workspace-local permissions."],security:["Sovereign Security Centre","Inspect local tools, trust boundaries and workspace protection."],agent:["Agent Collaboration","Mission Control, Agent Council, durable tasks and verified progress."],files:["Workspace files","Find, preview and save documents created in this workspace."],overview:["Command centre","Your intelligence. Your devices. Your control."],chat:["Workspace intelligence","A private intelligence workspace."],call:["Call your agent","Talk naturally. Hear Sovereign respond."],models:["Model health","Know which intelligence is ready and why."],iot:["IoT operations","Observe connected systems safely."],approvals:["Approval centre","Your permission is required for consequential actions."],settings:["Settings","Configure your local intelligence connection."]};
 function notice(msg,kind="info"){const stack=el("notification-stack");if(!stack)return;const card=document.createElement("article");card.className="toast toast-"+(kind==="error"?"error":kind==="warning"?"warning":"info");const icon=document.createElement("span");icon.className="toast-icon";icon.textContent=kind==="error"?"!":kind==="warning"?"△":"✦";const copy=document.createElement("div");copy.className="toast-copy";const title=document.createElement("b");title.textContent=kind==="error"?"Needs attention":kind==="warning"?"System notice":"SovereignOS";const body=document.createElement("p");body.textContent=msg;copy.append(title,body);const close=document.createElement("button");close.className="toast-close";close.type="button";close.setAttribute("aria-label","Dismiss notification");close.textContent="×";close.onclick=()=>card.remove();card.append(icon,copy,close);stack.append(card);notificationSound();const duration=Math.max(6,Number(prefs.noticeSeconds)||10)*1000;window.setTimeout(()=>{card.classList.add("toast-leaving");window.setTimeout(()=>card.remove(),350);},kind==="error"?Math.max(duration,16000):duration);while(stack.children.length>5)stack.firstElementChild.remove();}
 function setBusy(button,busy,label){if(!button)return;button.disabled=busy;if(busy){button.dataset.label=button.textContent;button.textContent=label||"Working…";}else if(button.dataset.label){button.textContent=button.dataset.label;delete button.dataset.label;}}
 async function api(path,options={}){if(!base||!token)throw Error("The local SovereignOS session has not been established. Restart the desktop launcher and reconnect.");const {timeoutMs=45000,...request}=options;const signal=request.signal||AbortSignal.timeout(timeoutMs);const r=await fetch(base.replace(/\/$/,"")+path,{...request,signal,headers:{"Content-Type":"application/json","Authorization":"Bearer "+token,...request.headers}});const d=await r.json().catch(()=>({detail:"Invalid response"}));if(!r.ok)throw Error(d.detail||("HTTP "+r.status));return d;}
@@ -124,6 +125,11 @@ function renderScheduledMissionCards(items){
    " · "+String(item.run_at_utc||"time unavailable")+
    " · "+String(item.timezone_name||"timezone unavailable");
   card.append(heading,copy);
+  if(item.id){
+   const inspect=document.createElement("button");inspect.type="button";inspect.className="secondary";
+   inspect.textContent="Inspect schedule";inspect.dataset.scheduleInspectId=String(item.id);
+   card.append(inspect);
+  }
   if(item.status==="scheduled"){
    const button=document.createElement("button");button.type="button";button.className="secondary";
    button.textContent="Cancel schedule";button.dataset.scheduleId=String(item.id||"");
@@ -131,6 +137,37 @@ function renderScheduledMissionCards(items){
   }
   host.append(card);
  });
+}
+async function inspectScheduledMissionTimeline(scheduleId,button){
+ const panel=el("briefing-schedule-timeline");if(!panel||!active||!scheduleId)return;
+ panel.classList.remove("hidden");panel.replaceChildren();
+ const heading=document.createElement("h3");heading.textContent="Scheduled mission history";
+ const loading=document.createElement("p");loading.className="muted";loading.textContent="Loading saved schedule events…";
+ panel.append(heading,loading);setBusy(button,true,"Loading…");
+ try{
+  const data=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/mission-schedules/"+encodeURIComponent(scheduleId));
+  const schedule=data.schedule||{},events=Array.isArray(data.events)?data.events:[];
+  panel.replaceChildren();
+  const title=document.createElement("h3");title.textContent=schedule.title||"Scheduled mission";
+  const summary=document.createElement("p");summary.textContent=
+   "Status: "+String(schedule.status||"unknown").replaceAll("_"," ")+
+   " · Run at: "+String(schedule.run_at_utc||"time unavailable")+
+   " · Timezone: "+String(schedule.timezone_name||"timezone unavailable");
+  panel.append(title,summary);
+  if(!events.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="No schedule events have been recorded.";panel.append(empty);}
+  else{
+   const list=document.createElement("ol");list.className="mission-timeline";
+   events.slice(-100).reverse().forEach(event=>{
+    const item=document.createElement("li");
+    const name=document.createElement("strong");name.textContent=String(event.event_type||"event").replaceAll("_"," ");
+    const meta=document.createElement("p");meta.textContent=String(event.created_at||"time unavailable");
+    item.append(name,meta);list.append(item);
+   });
+   panel.append(list);
+  }
+ }catch(error){
+  panel.replaceChildren();const message=document.createElement("p");message.textContent="Schedule history unavailable: "+error.message;panel.append(message);
+ }finally{setBusy(button,false);}
 }
 async function cancelMissionSchedule(scheduleId,button){
  if(!active||!scheduleId)return;
@@ -144,6 +181,8 @@ async function cancelMissionSchedule(scheduleId,button){
  finally{setBusy(button,false);}
 }
 el("briefing-schedules")?.addEventListener("click",event=>{
+ const inspect=event.target.closest("button[data-schedule-inspect-id]");
+ if(inspect){inspectScheduledMissionTimeline(inspect.dataset.scheduleInspectId,inspect);return;}
  const button=event.target.closest("button[data-schedule-id]");if(!button)return;
  cancelMissionSchedule(button.dataset.scheduleId,button);
 });
@@ -197,7 +236,7 @@ el("briefing-missions")?.addEventListener("click",event=>{
  inspectMissionTimeline(button.dataset.missionId,button);
 });
 async function loadWorkspaceBriefing(){
- const targets=["briefing-summary","briefing-attention","briefing-approvals","briefing-missions","briefing-activity","briefing-schedules"];
+ const targets=["briefing-summary","briefing-attention","briefing-approvals","briefing-missions","briefing-activity","briefing-schedules","briefing-schedule-timeline"];
  if(!active){targets.forEach(id=>{const host=el(id);if(host)host.textContent="Select a workspace to load its briefing.";});return;}
  const button=el("refresh-briefing");setBusy(button,true,"Refreshing…");
  try{
@@ -233,9 +272,11 @@ async function loadWorkspaceBriefing(){
  finally{setBusy(button,false);}
 }
 el("refresh-briefing")?.addEventListener("click",loadWorkspaceBriefing);
-let selectedWorkspaceFile=null;
-async function loadWorkspaceFiles(){
+let selectedWorkspaceFile=null,workspaceImagePreviewUrl=null;
+function clearWorkspaceImagePreview(){if(workspaceImagePreviewUrl){URL.revokeObjectURL(workspaceImagePreviewUrl);workspaceImagePreviewUrl=null;}const image=el("workspace-image-file-preview");if(image){image.hidden=true;image.removeAttribute("src");}}
+async function loadWorkspaceFiles(focusPath=null,launchNative=false){
  const host=el("workspace-files-list"),count=el("workspace-file-count");
+ clearWorkspaceImagePreview();
  if(!host)return;
  host.replaceChildren();
  selectedWorkspaceFile=null;
@@ -252,25 +293,51 @@ async function loadWorkspaceFiles(){
   if(!files.length){host.innerHTML="";const empty=document.createElement("p");empty.className="muted";empty.textContent="No saved workspace files yet. Completed missions can place their deliverables here.";host.append(empty);return;}
   files.forEach(path=>{
    const button=document.createElement("button");button.type="button";button.className="workspace-file-entry";
-   button.textContent=path;button.title="Open "+path;
+   button.textContent=path;button.title="Open "+path;button.dataset.path=path;
    button.onclick=()=>openWorkspaceFile(path,button);
    host.append(button);
   });
+  if(focusPath){
+   const target=[...host.querySelectorAll(".workspace-file-entry")].find(item=>item.dataset.path===focusPath);
+   if(target){await openWorkspaceFile(focusPath,target);if(launchNative&&/\.(?:odt|docx|xlsx|pptx)$/i.test(focusPath))el("open-workspace-file-libreoffice").click();else if(launchNative&&/\.(?:bmp|png|jpe?g)$/i.test(focusPath))el("open-workspace-file-paint").click();}
+  }
  }catch(error){
   const message=document.createElement("p");message.className="muted";message.textContent="Workspace files unavailable: "+error.message;host.append(message);
  }
 }
 async function openWorkspaceFile(path,button){
- const preview=el("workspace-file-preview"),title=el("workspace-file-title"),meta=el("workspace-file-meta");
+ const preview=el("workspace-file-preview"),title=el("workspace-file-title"),meta=el("workspace-file-meta"),imagePreview=el("workspace-image-file-preview");
+ clearWorkspaceImagePreview();preview.hidden=false;
  document.querySelectorAll(".workspace-file-entry").forEach(item=>item.classList.toggle("active",item===button));
+ if(/\.(?:png|jpe?g|bmp)$/i.test(path)){
+  title.textContent=path;meta.textContent="Verified image asset · private to the active workspace.";
+  preview.hidden=true;preview.textContent="";
+  selectedWorkspaceFile={path,binary:true};
+  el("download-workspace-file").disabled=true;
+  el("open-workspace-file-libreoffice").disabled=true;
+  el("open-workspace-file-paint").disabled=!/\.(?:bmp|png|jpe?g)$/i.test(path);
+  try{
+   const encoded=path.split("/").map(encodeURIComponent).join("/");
+   const response=await fetch(base.replace(/\/$/,"")+"/api/v1/workspaces/"+encodeURIComponent(active)+"/images/"+encoded,{
+    headers:{"Authorization":"Bearer "+token},signal:AbortSignal.timeout(30000)
+   });
+   if(!response.ok)throw Error("Image preview unavailable (HTTP "+response.status+").");
+   const blob=await response.blob();
+   if(!blob.type.startsWith("image/"))throw Error("The server did not return an image.");
+   workspaceImagePreviewUrl=URL.createObjectURL(blob);
+   imagePreview.src=workspaceImagePreviewUrl;imagePreview.hidden=false;
+   meta.textContent=blob.size+" bytes · verified workspace image";
+  }catch(error){preview.hidden=false;preview.textContent=error.message;meta.textContent="Image preview unavailable";}
+  return;
+ }
  if(/\.bmp$/i.test(path)){
   title.textContent=path;meta.textContent="Image asset · saved in the active workspace.";preview.textContent="This image is saved in the active workspace. Open it in Paint to inspect or edit it.";
   selectedWorkspaceFile={path,binary:true};el("download-workspace-file").disabled=true;
   el("open-workspace-file-libreoffice").disabled=true;el("open-workspace-file-paint").disabled=false;return;
  }
- if(/\.odt$/i.test(path)){
-  title.textContent=path;meta.textContent="OpenDocument text · created inside this workspace.";
-  preview.textContent="This document is saved in the active workspace. Open it in LibreOffice Writer to read, edit or export it.";
+ if(/\.(?:odt|docx|xlsx|pptx)$/i.test(path)){
+  title.textContent=path;meta.textContent="Office document · created or saved inside this workspace.";
+  preview.textContent="This document is saved in the active workspace. Open it in LibreOffice to read, edit or export it.";
   selectedWorkspaceFile={path,binary:true};el("download-workspace-file").disabled=true;
   el("open-workspace-file-libreoffice").disabled=false;el("open-workspace-file-paint").disabled=true;return;
  }
@@ -298,31 +365,275 @@ el("download-workspace-file")?.addEventListener("click",()=>{
  document.body.append(link);link.click();link.remove();URL.revokeObjectURL(url);
 });
 el("open-workspace-file-libreoffice")?.addEventListener("click",async()=>{
- if(!selectedWorkspaceFile||!selectedWorkspaceFile.path.endsWith(".odt"))return;
- const button=el("open-workspace-file-libreoffice");setBusy(button,true,"Opening…");
+ if(!selectedWorkspaceFile||! /\.(?:odt|docx|xlsx|pptx)$/i.test(selectedWorkspaceFile.path))return;
+ const button=el("open-workspace-file-libreoffice");setBusy(button,true,"Requesting approval…");
  try{
-  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/desktop/libreoffice/open",{
-   method:"POST",body:JSON.stringify({path:selectedWorkspaceFile.path})
+  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins/sovereign.documents/request-approval",{
+   method:"POST",body:JSON.stringify({capability_id:"documents.open_workspace_odt",payload:{path:selectedWorkspaceFile.path}})
   });
-  notice("Opened "+result.file_name+" in LibreOffice. The original remains in this workspace.");
- }catch(error){notice("LibreOffice could not open the selected document: "+error.message,"error");}
+  notice(result.note||"Document opening request submitted for your approval.");
+  view("approvals");await approvals();
+ }catch(error){notice("Document approval request failed: "+error.message+". Install and enable Sovereign Documents and grant its document-opening permission in Plugins first.","error");}
  finally{setBusy(button,false);}
 });
 el("open-workspace-file-paint")?.addEventListener("click",async()=>{
- if(!selectedWorkspaceFile||!selectedWorkspaceFile.path.endsWith(".bmp"))return;
- const button=el("open-workspace-file-paint");setBusy(button,true,"Opening…");
+ if(!selectedWorkspaceFile||!selectedWorkspaceFile.binary||!/\.(?:bmp|png|jpe?g)$/i.test(selectedWorkspaceFile.path))return;
+ const button=el("open-workspace-file-paint");setBusy(button,true,"Requesting approval…");
  try{
-  await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/desktop/paint/open-latest",{
-   method:"POST",body:JSON.stringify({path:selectedWorkspaceFile.path})
+  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins/sovereign.paint/request-approval",{
+   method:"POST",body:JSON.stringify({capability_id:"paint.open_workspace_image",payload:{path:selectedWorkspaceFile.path}})
   });
-  notice("Opened "+selectedWorkspaceFile.path+" in Paint.");
- }catch(error){notice("Paint could not open the workspace illustration: "+error.message,"error");}
+  notice(result.note||"Paint editing request submitted for your approval.");
+  view("approvals");await approvals();
+ }catch(error){notice("Paint approval request failed: "+error.message+". Install and enable Sovereign Paint and grant its image-editing permission in Plugins first.","error");}
  finally{setBusy(button,false);}
 });
-function view(name){document.querySelectorAll(".view").forEach(x=>x.classList.add("hidden"));el("view-"+name).classList.remove("hidden");document.querySelectorAll(".nav").forEach(x=>x.classList.toggle("active",x.dataset.view===name));el("title").textContent=titles[name][0];el("header-sub").textContent=titles[name][1];if(name==="call")updateCallSupport();if(name==="files")loadWorkspaceFiles();if(name==="agent"){loadAgentTasks();loadCollaborationHistory();loadAgentCouncil();if(!el("specialist-list").querySelector("input"))loadSpecialists();}if(name==="briefing")loadWorkspaceBriefing();if(name==="plugins")loadPlugins().catch(error=>notice("Plugin catalogue unavailable: "+error.message,"error"));if(name==="approvals")approvals().catch(error=>notice(error.message,"error"));if(name==="settings")bindPreferences();}
+async function loadLocalToolRequests(){
+ const host=el("local-tool-requests");if(!host)return;
+ host.replaceChildren();
+ try{
+  const data=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/local-tool-requests");
+  const requests=data.requests||[];
+  if(!requests.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="No integration requests for this workspace yet.";host.append(empty);return;}
+  requests.forEach(request=>{
+   const card=document.createElement("article");card.className="panel";
+   const heading=document.createElement("h3");heading.textContent=request.candidate_name;
+   const status=document.createElement("span");status.className="status-tag status-idle";status.textContent=request.status.replaceAll("_"," ").toUpperCase();
+   const workflow=document.createElement("p");workflow.textContent=request.requested_workflow;
+   const meta=document.createElement("small");meta.className="muted";meta.textContent="Request "+request.id+" · "+new Date(request.created_at).toLocaleString();
+   const note=document.createElement("small");note.className="muted";note.textContent="No adapter execution or workspace permission is enabled by this request.";
+   card.append(heading,status,workflow,meta,note);host.append(card);
+  });
+ }catch(error){const note=document.createElement("p");note.className="muted";note.textContent="Integration requests unavailable: "+error.message;host.append(note);}
+}
+async function loadMailboxConnections(){
+ const host=el("mailbox-connection-list"),enable=el("enable-mailbox-agent-access");
+ if(!host||!active)return;
+ host.replaceChildren();
+ try{
+  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/mailbox/status");
+  const connections=result.connections||[];
+  let connected=false;
+  connections.forEach(item=>{
+   connected=connected||!!item.connected;
+   const card=document.createElement("article");card.className="mailbox-identity";
+   const icon=document.createElement("span");icon.className="mailbox-provider-icon";icon.textContent=item.provider==="gmail"?"G":"M";
+   const details=document.createElement("div");details.className="mailbox-identity-details";
+   const title=document.createElement("b");title.textContent=item.provider==="gmail"?"Google Gmail":"Microsoft 365";
+   const account=document.createElement("small");account.textContent=item.connected?(item.account_email||"Authenticated account"):"Not connected";
+   const state=document.createElement("span");state.className="status-tag "+(item.connected?"status-safe":"status-idle");state.textContent=item.connected?"AUTHENTICATED":item.vault_available===false?"VAULT UNAVAILABLE":"DISCONNECTED";
+   details.append(title,account);
+   card.append(icon,details,state);
+   if(item.connected){
+    const scopes=document.createElement("small");scopes.className="mailbox-scopes";scopes.textContent="Granted: "+(item.scope||[]).join(" · ");
+    card.append(scopes);
+    const disconnect=document.createElement("button");disconnect.type="button";disconnect.className="danger";disconnect.textContent="Disconnect";
+    disconnect.addEventListener("click",()=>disconnectMailbox(item.provider));card.append(disconnect);
+   }
+   host.append(card);
+  });
+  if(!connections.length){const p=document.createElement("p");p.className="muted";p.textContent="No mailbox providers are available.";host.append(p);}
+  if(enable){
+   const granted=result.agent_access_enabled===true;
+   enable.disabled=!connected&&!granted;
+   enable.dataset.enabled=granted?"true":"false";
+   enable.textContent=granted?"Pause agent access":"Enable read-only access";
+   enable.classList.toggle("danger",granted);
+   enable.classList.toggle("primary",!granted);
+  }
+ }catch(error){
+  const p=document.createElement("p");p.className="muted";p.textContent="Mailbox connection status unavailable: "+error.message;host.append(p);
+  if(enable){enable.disabled=true;enable.dataset.enabled="false";enable.textContent="Access status unavailable";}
+ }
+}
+async function connectMailboxProvider(provider,buttonId){
+ const popup=window.open("about:blank","_blank");
+ const button=el(buttonId);setBusy(button,true,"Preparing secure sign-in…");
+ try{
+  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/mailbox/connect",{method:"POST",body:JSON.stringify({provider})});
+  if(!popup){throw Error("Allow pop-ups for SovereignOS, then retry provider sign-in.");}
+  popup.opener=null;popup.location.replace(result.authorization_url);
+  notice("Complete the provider sign-in in the new window. Return here and refresh mailbox status when it finishes.");
+ }catch(error){if(popup)popup.close();notice(error.message,"error");}
+ finally{setBusy(button,false);}
+}
+async function enableMailboxAgentAccess(){
+ const approved=await inAppConfirm({
+  title:"Grant workspace agents inbox access?",
+  message:"Agents in "+(workspaces.find(w=>w.id===active)?.name||"this workspace")+" will be able to search the connected inbox and read selected message bodies. They will not be able to send, forward, delete, move messages, download attachments or change mailbox rules. Email content is treated as untrusted data. Message bodies read by agents are retained in this workspace's mission execution receipts/history for recovery; security audit events exclude message content.",
+  confirmLabel:"Grant read-only inbox access"
+ });
+ if(!approved)return;
+ const button=el("enable-mailbox-agent-access");setBusy(button,true,"Applying least-privilege grants…");
+ try{
+  await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/mailbox/enable-agent-access",{method:"POST",body:JSON.stringify({confirmed:true})});
+  notice("Read-only inbox access is enabled for this workspace. The permission changes are recorded in the audit trail.");
+  await loadMailboxConnections();await loadSecurityOverview();
+ }catch(error){notice(error.message,"error");}
+ finally{setBusy(button,false);}
+}
+async function disableMailboxAgentAccess(){
+ const approved=await inAppConfirm({
+  title:"Pause inbox access for workspace agents?",
+  message:"This immediately revokes both inbox capabilities for "+(workspaces.find(w=>w.id===active)?.name||"this workspace")+" agents will no longer be able to search or read messages. Your provider account remains connected in the operating-system credential vault, so you can re-enable access later.",
+  confirmLabel:"Pause agent access"
+ });
+ if(!approved)return;
+ const button=el("enable-mailbox-agent-access");setBusy(button,true,"Revoking workspace grants…");
+ try{
+  await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/mailbox/disable-agent-access",{method:"POST",body:JSON.stringify({confirmed:true})});
+  notice("Inbox access paused. Credentials remain connected; agent capabilities are disabled and audited.");
+  await loadMailboxConnections();await loadSecurityOverview();
+ }catch(error){notice(error.message,"error");}
+ finally{setBusy(button,false);}
+}
+async function disconnectMailbox(provider){
+ const approved=await inAppConfirm({
+  title:"Disconnect "+(provider==="gmail"?"Gmail":"Microsoft 365")+"?",
+  message:"SovereignOS will delete this workspace's locally stored OAuth credentials and revoke mailbox plugin permissions. Also remove the SovereignOS app grant in your provider account to revoke any remaining provider-side authorization.",
+  confirmLabel:"Disconnect and revoke local access"
+ });
+ if(!approved)return;
+ try{
+  await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/mailbox/"+encodeURIComponent(provider),{method:"DELETE"});
+  notice("Local mailbox credentials deleted and workspace agent access disabled.");
+  await loadMailboxConnections();await loadSecurityOverview();
+ }catch(error){notice(error.message,"error");}
+}
+async function loadSecurityOverview(){
+ const posture=el("security-plugin-posture"),audit=el("security-audit-events");
+ if(!active)return;
+ if(el("security-active-workspace"))el("security-active-workspace").textContent=(workspaces.find(w=>w.id===active)?.name||"ACTIVE").toUpperCase();
+ try{
+  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/security/overview");
+  if(posture){
+   posture.replaceChildren();
+   (result.plugins||[]).forEach(plugin=>{
+    const card=document.createElement("div");card.className="security-plugin-row";
+    const head=document.createElement("div");head.className="security-plugin-head";
+    const name=document.createElement("b");name.textContent=plugin.name||plugin.plugin_id;
+    const state=document.createElement("span");state.className="status-tag "+(plugin.status==="enabled"?"status-safe":"status-idle");state.textContent=(plugin.status||"unknown").toUpperCase();
+    head.append(name,state);card.append(head);
+    (plugin.capabilities||[]).forEach(cap=>{
+     const line=document.createElement("div");line.className="security-capability";
+     const label=document.createElement("span");label.textContent=cap.capability_id+" · "+cap.risk_level;
+     const grant=document.createElement("span");const granted=plugin.permissions?.[cap.capability_id]===true;
+     grant.className="security-grant "+(granted?"grant-on":"grant-off");grant.textContent=granted?"GRANTED":"NOT GRANTED";
+     line.append(label,grant);card.append(line);
+    });
+    posture.append(card);
+   });
+   if(!(result.plugins||[]).length){const p=document.createElement("p");p.className="muted";p.textContent="No plugins are installed in this workspace.";posture.append(p);}
+  }
+  if(audit){
+   audit.replaceChildren();
+   (result.audit_events||[]).slice(0,20).forEach(event=>{
+    const row=document.createElement("div");row.className="security-event";
+    const title=document.createElement("b");title.textContent=(event.event_type||"event").replaceAll("_"," ").toUpperCase();
+    const detail=document.createElement("span");detail.textContent=(event.plugin_id||"plugin")+" · "+(event.details?.capability_id||event.details?.provider||event.actor||"system");
+    const time=document.createElement("small");time.textContent=event.created_at||"";
+    row.append(title,detail,time);audit.append(row);
+   });
+   if(!(result.audit_events||[]).length){const p=document.createElement("p");p.className="muted";p.textContent="No plugin security events recorded in this workspace yet.";audit.append(p);}
+  }
+ }catch(error){
+  [posture,audit].filter(Boolean).forEach(host=>{host.replaceChildren();const p=document.createElement("p");p.className="muted";p.textContent="Security telemetry unavailable: "+error.message;host.append(p);});
+ }
+}
+el("connect-gmail")?.addEventListener("click",()=>connectMailboxProvider("gmail","connect-gmail"));
+el("connect-microsoft")?.addEventListener("click",()=>connectMailboxProvider("microsoft","connect-microsoft"));
+el("refresh-mailbox-connections")?.addEventListener("click",()=>{loadMailboxConnections();loadSecurityOverview();});
+el("enable-mailbox-agent-access")?.addEventListener("click",()=>el("enable-mailbox-agent-access")?.dataset.enabled==="true"?disableMailboxAgentAccess():enableMailboxAgentAccess());
+async function loadTrustedLocalAdapters(){
+ const host=el("trusted-local-adapters");if(!host||!active)return;
+ host.replaceChildren();
+ try{
+  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/local-tool-adapters");
+  (result.adapters||[]).forEach(adapter=>{
+   const card=document.createElement("article");card.className="plugin-card";
+   const title=document.createElement("h4");title.textContent=adapter.name||adapter.capability_id;
+   const status=document.createElement("span");status.className="status-tag "+(adapter.adapter_available?"status-safe":"status-idle");status.textContent=adapter.adapter_available?"ADAPTER SHIPPED":"UNAVAILABLE";
+   const detail=document.createElement("p");detail.textContent=adapter.description||"";
+   const capability=document.createElement("small");capability.className="muted";capability.textContent=adapter.plugin_id+" · "+adapter.capability_id+" · "+adapter.risk_level+" risk";
+   const match=document.createElement("p");match.textContent=adapter.matched_local_apps?.length?"Detected app: "+adapter.matched_local_apps.map(item=>item.name).join(", "):"No exact supported local app match reported.";
+   const policy=document.createElement("small");policy.className="muted";policy.textContent=adapter.note||"Workspace installation and capability permissions are separate requirements; elevated actions retain their approval policy.";
+   card.append(title,status,detail,capability,match,policy);host.append(card);
+  });
+  if(!result.adapters?.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="No trusted local adapters are currently registered.";host.append(empty);}
+ }catch(error){const note=document.createElement("p");note.className="muted";note.textContent="Trusted adapter catalogue unavailable: "+error.message;host.append(note);}
+}
+async function loadLocalTools(){
+ const host=el("local-tool-list"),summary=el("local-tool-summary");if(!host||!summary)return;
+ host.replaceChildren();summary.textContent="Scanning local application inventory…";
+ try{
+  const inventory=await api("/api/v1/local-tools/scan",{method:"POST",body:JSON.stringify({})});
+  summary.textContent=(inventory.count||0)+" application candidates detected · "+String(inventory.platform||"platform")+" · inventory only";
+  const tools=inventory.tools||[];
+  if(!tools.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="No supported local applications were detected. You can still request a trusted integration.";host.append(empty);}
+  tools.forEach(item=>{
+   const card=document.createElement("article");card.className="panel";
+   const heading=document.createElement("h3");heading.textContent=item.name||"Unidentified application";
+   const status=document.createElement("span");status.className="status-tag status-idle";status.textContent=item.trust_state==="unknown_unverified"?"UNKNOWN · DISABLED":"DETECTED · UNVERIFIED";
+   const category=document.createElement("p");category.textContent="Category: "+(item.category||"unclassified")+" · Risk: "+(item.risk_level||"unknown");
+   const path=document.createElement("small");path.className="muted";path.textContent=item.path||"Path unavailable";
+   const caps=document.createElement("p");caps.textContent=(item.capabilities||[]).length?"Candidate capabilities: "+item.capabilities.join(", "):"No capabilities assigned.";
+   const footer=document.createElement("small");footer.className="muted";footer.textContent="Not connected · Review and trusted adapter required";
+   card.append(heading,status,category,path,caps,footer);
+   if(item.trust_state==="unknown_unverified"){
+    const requestButton=document.createElement("button");requestButton.type="button";requestButton.className="secondary";requestButton.textContent="Request integration";
+    requestButton.addEventListener("click",async()=>{
+     const workflow=window.prompt("Describe what SovereignOS should be able to do with "+(item.name||"this application")+". This request grants no access:");
+     if(workflow===null)return;
+     if(workflow.trim().length<10){notice("Please describe the requested workflow in at least 10 characters.","warning");return;}
+     requestButton.disabled=true;
+     try{
+      await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/local-tool-requests",{method:"POST",body:JSON.stringify({candidate_id:item.id,requested_workflow:workflow.trim()})});
+      requestButton.textContent="Request submitted";footer.textContent="Request pending trusted adapter review · no permissions granted";
+      await loadLocalToolRequests();notice("Integration request saved for this workspace. The application remains disabled.");
+     }catch(error){notice("Could not save integration request: "+error.message,"error");requestButton.disabled=false;}
+    });
+    card.append(requestButton);
+   }
+   host.append(card);
+  });
+ }catch(error){summary.textContent="Local tool inventory unavailable: "+error.message;const note=document.createElement("p");note.className="muted";note.textContent="Reconnect the local engine and try again.";host.append(note);}
+ await loadLocalToolRequests();
+ await loadTrustedLocalAdapters();
+}
+el("refresh-local-tools")?.addEventListener("click",()=>loadLocalTools());
+function view(name){document.querySelectorAll(".view").forEach(x=>x.classList.add("hidden"));el("view-"+name).classList.remove("hidden");document.querySelectorAll(".nav").forEach(x=>x.classList.toggle("active",x.dataset.view===name));el("title").textContent=titles[name][0];el("header-sub").textContent=titles[name][1];if(name==="call")updateCallSupport();if(name==="files"){const focusPath=requestedWorkspaceFile,launch=launchRequestedWorkspaceFile;requestedWorkspaceFile=null;launchRequestedWorkspaceFile=false;loadWorkspaceFiles(focusPath,launch);}if(name==="agent"){loadAgentTasks();loadCollaborationHistory();loadAgentCouncil();if(!el("specialist-list").querySelector("input"))loadSpecialists();}if(name==="briefing")loadWorkspaceBriefing();if(name==="plugins")loadPlugins().catch(error=>notice("Plugin catalogue unavailable: "+error.message,"error"));if(name==="security"){loadLocalTools();loadMailboxConnections();loadSecurityOverview();refreshSavedWorkspaceImages().catch(error=>notice(error.message,"error"));refreshWorkspaceImageEditors().catch(error=>notice(error.message,"error"));}if(name==="approvals")approvals().catch(error=>notice(error.message,"error"));if(name==="settings")bindPreferences();}
 document.querySelectorAll(".nav").forEach(b=>b.onclick=()=>view(b.dataset.view));
 document.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>view(b.dataset.go));
-function renderWorkspaces(){const s=el("workspace");s.replaceChildren();workspaces.forEach(w=>{const o=document.createElement("option");o.value=w.id;o.textContent=w.name;s.append(o)});s.value=active;const w=workspaces.find(x=>x.id===active);el("active").textContent=w?.name||"Not connected";el("chat-title").textContent=w?.name==="SmartFlow BW"?"Thothi · SmartFlow BW":"SovereignOS · "+(w?.name||"Workspace");if(el("intel-presence"))el("intel-presence").textContent=w?w.purpose:"No active workspace selected";el("workspace-list").replaceChildren(...workspaces.map(w=>{const d=document.createElement("div");d.className="workspace-row";const b=document.createElement("b");b.textContent=w.name;const p=document.createElement("small");p.textContent=w.purpose;d.append(b,p);return d;}));}
+const workspaceProfiles={
+ "Opportunity Finder":{subtitle:"Opportunity intelligence · evidence, qualification and decisions",summary:"Find and assess business opportunities with traceable evidence.",items:["Opportunity discovery and research","Evidence corroboration and confidence","Market and feasibility assessment","Human-reviewed opportunity shortlist"]},
+ "Social Lead Hunter":{subtitle:"Lead intelligence · prospecting, qualification and pipeline",summary:"Discover, qualify and organise prospects without unauthorised outreach.",items:["Prospect and company discovery","Lead qualification and prioritisation","CRM-ready lead records","Outreach drafts for human review"]},
+ "SmartFlow BW":{subtitle:"Thothi · customer experience and workflow intelligence",summary:"Thothi helps coordinate customer conversations and practical business workflows.",items:["Customer question understanding","Support response drafting","Workflow and task coordination","Escalation and follow-up tracking"]},
+ "Nikolai Creative Studio":{subtitle:"Creative studio · brand systems and production",summary:"Turn creative briefs into organised, reviewable production deliverables.",items:["Creative briefs and concepts","Brand-consistent copy and assets","Image and document production","Review-ready campaign packages"]},
+ "Yard Truths":{subtitle:"Editorial workspace · research, stories and publishing",summary:"Develop evidence-aware editorial work and publication-ready drafts.",items:["Story and topic research","Source checking and fact separation","Editorial drafting","Human-approved publishing packages"]},
+ "Hustle Pack BW":{subtitle:"Business operations · practical execution and growth",summary:"Organise business-building work into concrete outputs and next actions.",items:["Business planning and validation","Offer and campaign development","Operational checklists","Trackable execution deliverables"]},
+ "SovereignOS":{subtitle:"Platform command · agents, integrations and system control",summary:"Manage the intelligence platform, its workspaces, tools and execution.",items:["Agent Collaboration and mission delivery","Local tools and trusted plugins","System health and model routing","Security, approvals and audit history"]}
+};
+function renderWorkspaceProfile(workspace){
+ const host=el("workspace-focus");if(!host)return;host.replaceChildren();
+ const profile=workspaceProfiles[workspace?.name]||{subtitle:"General intelligence · research, planning and creation",summary:workspace?.purpose||"A private workspace for your work.",items:["Research and analysis","Plans and deliverables","Workspace files and memory","Approved tools and integrations"]};
+ if(el("header-sub"))el("header-sub").textContent=profile.subtitle;
+ const intro=document.createElement("article");intro.className="panel";
+ const heading=document.createElement("h3");heading.textContent=workspace?.name||"Choose a workspace";
+ const summary=document.createElement("p");summary.textContent=profile.summary;
+ intro.append(heading,summary);host.append(intro);
+ const outputs=document.createElement("article");outputs.className="panel";
+ const title=document.createElement("h3");title.textContent="Specialist capabilities & deliverables";
+ const list=document.createElement("ul");list.className="settings-list";
+ profile.items.forEach(item=>{const li=document.createElement("li");li.textContent=item;list.append(li);});
+ outputs.append(title,list);host.append(outputs);
+ const controls=document.createElement("article");controls.className="panel";
+ const capTitle=document.createElement("h3");capTitle.textContent="Workspace controls";
+ const links=[["Intelligence","chat"],["Agent Collaboration","agent"],["Plugins","plugins"],["Security Centre","security"]];
+ controls.append(capTitle);
+ links.forEach(([label,target])=>{const button=document.createElement("button");button.type="button";button.className="secondary";button.textContent=label;button.addEventListener("click",()=>view(target));controls.append(button);});
+ host.append(controls);
+}
+function renderWorkspaces(){const s=el("workspace");s.replaceChildren();workspaces.forEach(w=>{const o=document.createElement("option");o.value=w.id;o.textContent=w.name;s.append(o)});s.value=active;const w=workspaces.find(x=>x.id===active);renderWorkspaceProfile(w);el("active").textContent=w?.name||"Not connected";el("chat-title").textContent=w?.name==="SmartFlow BW"?"Thothi · SmartFlow BW":"SovereignOS · "+(w?.name||"Workspace");if(el("intel-presence"))el("intel-presence").textContent=w?w.purpose:"No active workspace selected";el("workspace-list").replaceChildren(...workspaces.map(w=>{const d=document.createElement("div");d.className="workspace-row";const b=document.createElement("b");b.textContent=w.name;const p=document.createElement("small");p.textContent=w.purpose;d.append(b,p);return d;}));}
 async function autoConnectLocal(){
  const feedback=el("settings-feedback");
  const preferred=Number(new URLSearchParams(location.search).get("apiPort"))||8765;
@@ -822,24 +1133,54 @@ function renderPluginCapabilities(container,plugin,installed,allowRun=true){
     ()=>api("/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins/"+encodeURIComponent(plugin.plugin_id)+"/permissions/"+encodeURIComponent(cap.capability_id),{method:"PUT",body:JSON.stringify({granted:!granted,note:"Changed by workspace owner in SovereignOS Plugins."})}),
     cap.capability_id+(granted?" permission revoked.":" permission granted.")
    ),{className:granted?"plugin-permission granted":"plugin-permission",disabled:!granted&&cap.enabled===false}));
-   const runnable=installed.status==="enabled"&&granted&&cap.enabled!==false&&cap.runtime_available&&cap.risk_level==="low";
+   const runnable=installed.status==="enabled"&&granted&&cap.enabled!==false&&cap.runtime_available&&["low","medium"].includes(cap.risk_level);
    if(runnable&&allowRun){
     let pathInput=null;
     if(cap.capability_id==="workspace.read_file"){
      pathInput=pluginElement("input","plugin-path-input");
      pathInput.type="text";pathInput.placeholder="Workspace-relative file path";pathInput.setAttribute("aria-label","Workspace-relative file path");
      row.append(pathInput);
+    }else if(cap.capability_id==="email.compose_draft"){
+     const toInput=pluginElement("input","plugin-path-input");toInput.type="text";toInput.placeholder="Recipient email address";toInput.setAttribute("aria-label","Email recipient");
+     const subjectInput=pluginElement("input","plugin-path-input");subjectInput.type="text";subjectInput.placeholder="Email subject";subjectInput.setAttribute("aria-label","Email subject");
+     const bodyInput=pluginElement("textarea","plugin-path-input");bodyInput.rows=3;bodyInput.placeholder="Draft message (will not be sent automatically)";bodyInput.setAttribute("aria-label","Email draft body");
+     pathInput={emailTo:toInput,emailSubject:subjectInput,emailBody:bodyInput};
+     row.append(toInput,subjectInput,bodyInput);
+    }else if(cap.capability_id==="browser.open_url"){
+     pathInput=pluginElement("input","plugin-path-input");
+     pathInput.type="url";pathInput.placeholder="https://example.com";pathInput.setAttribute("aria-label","Approved website URL");
+     const browserMode=pluginElement("select","plugin-path-input");
+     browserMode.setAttribute("aria-label","Browser action");
+     [["open","Open in browser"],["read_only","Read page text (read-only)"]].forEach(([value,label])=>{const option=document.createElement("option");option.value=value;option.textContent=label;browserMode.append(option);});
+     pathInput.browserModeSelect=browserMode;
+     row.append(pathInput,browserMode);
+    }else if(cap.capability_id==="browser.read_public_page"){
+     pathInput=pluginElement("input","plugin-path-input");
+     pathInput.type="url";pathInput.placeholder="https://public.example/page";
+     pathInput.setAttribute("aria-label","Public page URL for read-only text extraction");
+     row.append(pathInput);
+    }else if(cap.capability_id==="paint.open_workspace_image"){
+     pathInput=pluginElement("input","plugin-path-input");
+     pathInput.type="text";pathInput.placeholder="paint/image-name.png";pathInput.setAttribute("aria-label","Workspace Paint image path");
+     row.append(pathInput);
+    }else if(cap.capability_id==="documents.open_workspace_odt"){
+     pathInput=pluginElement("input","plugin-path-input");
+     pathInput.type="text";pathInput.placeholder="documents/report.odt · .docx/.xlsx/.pptx also supported";pathInput.setAttribute("aria-label","Workspace ODT document path");
+     row.append(pathInput);
     }
-    row.append(pluginAction("Run",button=>queuePluginCapability(plugin,cap,pathInput,button),{className:"primary plugin-run-action"}));
-    const scheduleFields=pluginElement("div","plugin-schedule-fields");
-    const whenInput=pluginElement("input","plugin-schedule-input");
-    whenInput.type="datetime-local";whenInput.setAttribute("aria-label","Schedule date and time");
-    const zoneInput=pluginElement("input","plugin-schedule-input");
-    zoneInput.type="text";zoneInput.value="Africa/Gaborone";zoneInput.setAttribute("aria-label","IANA timezone");
-    zoneInput.placeholder="IANA timezone";
-    scheduleFields.append(whenInput,zoneInput);
-    row.append(scheduleFields);
-    row.append(pluginAction("Schedule",button=>schedulePluginCapability(plugin,cap,pathInput,whenInput,zoneInput,button),{className:"secondary plugin-run-action"}));
+    const actionLabel=cap.risk_level==="medium"?(cap.capability_id==="email.compose_draft"?"Request approval & create draft":cap.capability_id==="browser.open_url"?(pathInput?.browserModeSelect?.value==="read_only"?"Request approval & read page":"Request approval & open"):cap.capability_id==="paint.open_workspace_image"?"Request approval & edit copy":cap.capability_id==="documents.open_workspace_odt"?"Request approval & open document":"Request approval & run"):"Run";
+    row.append(pluginAction(actionLabel,button=>queuePluginCapability(plugin,cap,pathInput,button),{className:"primary plugin-run-action"}));
+    if(cap.risk_level==="low"){
+     const scheduleFields=pluginElement("div","plugin-schedule-fields");
+     const whenInput=pluginElement("input","plugin-schedule-input");
+     whenInput.type="datetime-local";whenInput.setAttribute("aria-label","Schedule date and time");
+     const zoneInput=pluginElement("input","plugin-schedule-input");
+     zoneInput.type="text";zoneInput.value="Africa/Gaborone";zoneInput.setAttribute("aria-label","IANA timezone");
+     zoneInput.placeholder="IANA timezone";
+     scheduleFields.append(whenInput,zoneInput);
+     row.append(scheduleFields);
+     row.append(pluginAction("Schedule",button=>schedulePluginCapability(plugin,cap,pathInput,whenInput,zoneInput,button),{className:"secondary plugin-run-action"}));
+    }
    }
   }else row.append(pluginElement("span","status-tag status-idle",cap.enabled===false?"UNAVAILABLE":"DECLARED"));
   list.append(row);
@@ -849,18 +1190,41 @@ function renderPluginCapabilities(container,plugin,installed,allowRun=true){
 }
 async function queuePluginCapability(plugin,cap,pathInput,button){
  const payload={};
- if(cap.capability_id==="workspace.read_file"){
+ if(cap.capability_id==="email.compose_draft"){
+  const to=pathInput?.emailTo?.value.trim(),subject=pathInput?.emailSubject?.value.trim(),body=pathInput?.emailBody?.value;
+  if(!to||!subject||!body?.trim()){notice("Enter the recipient, subject and draft message first.","warning");return;}
+  payload.to=to;payload.subject=subject;payload.body=body;
+ }else if(cap.capability_id==="workspace.read_file"){
   const path=pathInput?.value.trim();
   if(!path){notice("Enter a workspace-relative file path first.","warning");pathInput?.focus();return;}
+  payload.path=path;
+ }else if(cap.capability_id==="browser.open_url"){
+  const url=pathInput?.value.trim();
+  if(!url){notice("Enter the website URL you want Sovereign to open.","warning");pathInput?.focus();return;}
+  payload.url=url;
+  const mode=pathInput?.browserModeSelect?.value;if(mode==="read_only")payload.mode="read_only";
+ }else if(cap.capability_id==="browser.read_public_page"){
+  const url=pathInput?.value.trim();
+  if(!url){notice("Enter the public page URL you want Sovereign to read.","warning");pathInput?.focus();return;}
+  payload.url=url;
+ }else if(cap.capability_id==="paint.open_workspace_image"||cap.capability_id==="documents.open_workspace_odt"){
+  const path=pathInput?.value.trim();
+  if(!path){notice(cap.capability_id==="documents.open_workspace_odt"?"Enter a workspace-relative ODT document path first.":"Enter an image path from this workspace's paint folder first.","warning");pathInput?.focus();return;}
   payload.path=path;
  }
  setBusy(button,true,"Queueing…");
  try{
-  const key=crypto.randomUUID?crypto.randomUUID():String(Date.now())+"-"+Math.random().toString(36).slice(2);
-  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins/"+encodeURIComponent(plugin.plugin_id)+"/invoke",{
-   method:"POST",headers:{"Idempotency-Key":key},
-   body:JSON.stringify({capability_id:cap.capability_id,payload})
-  });
+  const elevated=cap.risk_level!=="low";
+  const endpoint=elevated?"request-approval":"invoke";
+  const requestOptions={method:"POST",body:JSON.stringify({capability_id:cap.capability_id,payload})};
+  if(!elevated)requestOptions.headers={"Idempotency-Key":crypto.randomUUID?crypto.randomUUID():String(Date.now())+"-"+Math.random().toString(36).slice(2)};
+  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins/"+encodeURIComponent(plugin.plugin_id)+"/"+endpoint,requestOptions);
+  if(elevated){
+   await loadPlugins();
+   view("approvals");
+   notice("Approval request created. No local application action has run yet; review the details in the Approval Centre.");
+   return;
+  }
   let mission=result.mission;
   if(result.worker_enabled){
    for(let attempt=0;attempt<15;attempt++){
@@ -904,6 +1268,10 @@ async function schedulePluginCapability(plugin,cap,pathInput,whenInput,zoneInput
   const path=pathInput?.value.trim();
   if(!path){notice("Enter a workspace-relative file path first.","warning");pathInput?.focus();return;}
   payload.path=path;
+ }else if(cap.capability_id==="browser.read_public_page"){
+  const url=pathInput?.value.trim();
+  if(!url){notice("Enter the public page URL you want Sovereign to read.","warning");pathInput?.focus();return;}
+  payload.url=url;
  }
  const zone=zoneInput?.value.trim();
  if(!zone){notice("Enter an IANA timezone such as Africa/Gaborone.","warning");zoneInput?.focus();return;}
@@ -999,6 +1367,149 @@ async function showPluginAudit(pluginId,button){
  }catch(error){notice("Plugin audit unavailable: "+error.message,"error");}
  finally{if(button)setBusy(button,false);}
 }
+let workspaceImageMeta=null,workspaceImageWorkspace="";
+function clearWorkspaceImageEditor(){
+ workspaceImageMeta=null;workspaceImageWorkspace=active;
+ const input=el("workspace-image-input"),status=el("workspace-image-status"),host=el("workspace-image-editors");
+ if(input)input.value="";
+ const existing=el("workspace-image-existing");if(existing)existing.value="";
+ if(status)status.textContent="No image selected for editing.";
+ if(host){host.replaceChildren();host.append(pluginElement("p","muted","Upload an image to see trusted editor options for this workspace."));}
+}
+async function refreshSavedWorkspaceImages(){
+ const select=el("workspace-image-existing");if(!select||!active)return;
+ const workspaceAtStart=active,previous=select.value;
+ select.replaceChildren();
+ const placeholder=document.createElement("option");placeholder.value="";placeholder.textContent="Choose a saved workspace image…";select.append(placeholder);
+ try{
+  const data=await api("/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/files");
+  if(active!==workspaceAtStart)return;
+  const images=(data.files||[]).filter(path=>/^paint\/[^/]+\.(?:bmp|png|jpe?g)$/i.test(path));
+  for(const path of images){const option=document.createElement("option");option.value=path;option.textContent=path;select.append(option);}
+  if(!images.length)placeholder.textContent="No saved images in this workspace yet";
+  if(images.includes(previous))select.value=previous;
+ }catch(error){placeholder.textContent="Could not load saved images";select.title=error.message;}
+}
+el("refresh-saved-workspace-images")?.addEventListener("click",refreshSavedWorkspaceImages);
+el("workspace-image-existing")?.addEventListener("change",async event=>{
+ const path=event.target.value;if(!path)return;
+ if(!active||!apiConnected)return;
+ workspaceImageWorkspace=active;workspaceImageMeta={path};
+ const input=el("workspace-image-input");if(input)input.value="";
+ await refreshWorkspaceImageEditors();
+});
+async function watchWorkspaceEditorMission(missionId,workspaceId){
+ if(!missionId)return;
+ const status=el("workspace-image-status");
+ for(let attempt=0;attempt<60;attempt++){
+  if(active!==workspaceId)return;
+  await new Promise(resolve=>setTimeout(resolve,1500));
+  try{
+   const data=await api("/api/v1/workspaces/"+encodeURIComponent(workspaceId)+"/missions/"+encodeURIComponent(missionId));
+   const mission=data.mission||{},state=String(mission.status||"").toLowerCase();
+   if(status)status.textContent="Editor mission "+state+" · "+missionId.slice(0,8);
+   if(state==="completed"){
+    const payload=mission.result||{},output=payload.result||{},path=output.editable_copy_path||output.result?.editable_copy_path;
+    if(path){if(status)status.textContent="Editor completed · saved output: "+path;await loadWorkspaceFiles(path);await refreshSavedWorkspaceImages();}
+    else if(status)status.textContent="Editor mission completed. Refresh Workspace Files to inspect its result.";
+    return;
+   }
+   if(["failed","cancelled","dead_letter"].includes(state)){
+    if(status)status.textContent="Editor mission "+state+". Open Mission Control for the recorded failure details.";
+    return;
+   }
+  }catch(error){if(status)status.textContent="Editor mission status unavailable: "+error.message;return;}
+ }
+ if(status)status.textContent="Editor mission is still running or queued. Check Mission Control for its latest status.";
+}
+async function refreshWorkspaceImageEditors(){
+ const host=el("workspace-image-editors"),status=el("workspace-image-status");
+ if(!host||!status||!workspaceImageMeta||!active)return;
+ if(workspaceImageWorkspace!==active){clearWorkspaceImageEditor();return;}
+ host.replaceChildren();
+ const dimensions=workspaceImageMeta.dimensions||{};
+ status.textContent="Saved in this workspace: "+workspaceImageMeta.path+(dimensions.width&&dimensions.height?" · "+dimensions.width+" × "+dimensions.height:"");
+ try{
+  const [data,inventory]=await Promise.all([
+   api("/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins"),
+   api("/api/v1/local-tools/scan",{method:"POST",body:JSON.stringify({})})
+  ]);
+  const installed=data.plugins||[];
+  const detectedNames=(inventory.tools||[]).map(item=>String(item.name||"").toLowerCase()+" "+String(item.path||"").toLowerCase());
+  const editors=[
+   {id:"sovereign.paint",name:"Microsoft Paint",match:/microsoft paint|mspaint|paint\.exe/,cap:"paint.open_workspace_image"},
+   {id:"sovereign.gimp",name:"GIMP",match:/gimp/,cap:"gimp.open_workspace_image"},
+   {id:"sovereign.krita",name:"Krita",match:/krita/,cap:"krita.open_workspace_image"}
+  ];
+  let readyCount=0;
+  for(const editor of editors){
+   const present=detectedNames.some(value=>editor.match.test(value));
+   const plugin=installed.find(item=>item.plugin_id===editor.id);
+   const cap=plugin?.capabilities?.find(item=>item.capability_id===editor.cap);
+   const isEnabled=plugin?.status==="enabled";
+   const granted=plugin?.permissions?.[editor.cap]===true;
+   const trusted=!!cap?.runtime_available;
+   const card=pluginElement("article","panel");
+   card.append(pluginElement("h3","",editor.name));
+   card.append(pluginElement("p","muted",!present?"Not detected on this device":!plugin?"Detected · not installed in this workspace":!isEnabled?"Installed but disabled":!trusted?"No trusted adapter available":!granted?"Permission not granted":"Detected · installed · enabled · permission granted"));
+   if(present&&plugin&&isEnabled&&trusted&&granted){
+    readyCount++;
+    card.append(pluginAction("Request approval to open editable copy",async button=>{
+     if(workspaceImageWorkspace!==active||!workspaceImageMeta)return;
+     setBusy(button,true,"Requesting…");
+     try{
+      const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins/"+encodeURIComponent(editor.id)+"/request-approval",{
+       method:"POST",body:JSON.stringify({capability_id:editor.cap,payload:{path:workspaceImageMeta.path}})
+      });
+      notice(result.note||"Editor launch request submitted. Review it in Approvals.");
+      if(status)status.textContent="Waiting for your approval in the Approval Centre.";
+      await approvals();
+     }catch(error){notice("Editor approval request failed: "+error.message,"error");}
+     finally{setBusy(button,false);}
+    },{className:"primary"}));
+   }else if(present){
+    card.append(pluginAction(plugin?"Set up editor":"Install trusted editor",async button=>{
+     if(!await inAppConfirm({title:"Set up "+editor.name,message:"Install "+editor.name+" as a workspace plugin, grant its image-opening capability and enable it? This does not launch the editor. Each launch still requires a separate approval.",confirmLabel:"Install and enable"}))return;
+     setBusy(button,true,"Setting up…");
+     try{
+      if(!plugin)await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins/"+encodeURIComponent(editor.id)+"/install",{method:"POST",body:JSON.stringify({config:{}})});
+      await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins/"+encodeURIComponent(editor.id)+"/permissions/"+encodeURIComponent(editor.cap),{method:"PUT",body:JSON.stringify({granted:true,note:"Explicitly enabled for workspace image editing."})});
+      await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins/"+encodeURIComponent(editor.id)+"/enable",{method:"POST",body:JSON.stringify({})});
+      notice(editor.name+" is enabled for this workspace. Opening still requires approval.");
+      await refreshWorkspaceImageEditors();
+     }catch(error){notice("Editor setup failed: "+error.message,"error");}
+     finally{setBusy(button,false);}
+    }));
+   }
+   host.append(card);
+  }
+  if(!readyCount)host.prepend(pluginElement("p","muted","No editor is ready yet. Install and enable a trusted adapter. Detected applications alone are not executable."));
+ }catch(error){host.textContent="Could not load workspace editor permissions: "+error.message;}
+}
+async function saveWorkspaceImage(){
+ const input=el("workspace-image-input"),button=el("workspace-image-upload"),file=input?.files?.[0];
+ if(!active||!apiConnected){notice("Connect the API and select a workspace first.","warning");return;}
+ if(!file){notice("Choose a PNG or JPEG image first.","warning");return;}
+ if(!["image/png","image/jpeg"].includes(file.type)||file.size>25*1024*1024){notice("Choose a PNG or JPEG image no larger than 25 MB.","warning");return;}
+ const workspaceAtStart=active;
+ setBusy(button,true,"Saving…");
+ try{
+  const response=await fetch(base.replace(/\/$/,"")+"/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/images",{
+   method:"POST",headers:{"Authorization":"Bearer "+token,"Content-Type":file.type,"X-File-Name":file.name},
+   body:file,signal:AbortSignal.timeout(45000)
+  });
+  const result=await response.json().catch(()=>({detail:"Invalid upload response"}));
+  if(!response.ok)throw Error(result.detail||("HTTP "+response.status));
+  if(active!==workspaceAtStart)throw Error("Workspace changed during upload. The image was saved only to the original workspace; reselect that workspace to continue.");
+  workspaceImageWorkspace=workspaceAtStart;workspaceImageMeta=result;
+  await refreshSavedWorkspaceImages();
+  const existing=el("workspace-image-existing");if(existing)existing.value=result.path;
+  notice("Image saved inside the active workspace. The original has not been opened or modified.");
+  await refreshWorkspaceImageEditors();
+ }catch(error){notice("Workspace image upload failed: "+error.message,"error");}
+ finally{setBusy(button,false);}
+}
+el("workspace-image-upload")?.addEventListener("click",saveWorkspaceImage);
 async function loadPlugins(){
  const registryList=el("plugin-registry-list"),installedList=el("plugin-installed-list");
  if(!registryList||!installedList)return;
@@ -1085,8 +1596,13 @@ async function decideApproval(item,approved,button){
  setBusy(button,true,approved?"Approving…":"Rejecting…");
  try{
   if(item.approval_type==="plugin_runtime"){
-   await api("/api/v1/workspaces/"+encodeURIComponent(item.workspace_id)+"/plugins/approvals/"+encodeURIComponent(item.approval_id)+"/decision",{method:"POST",body:JSON.stringify({approved,note:"Decision made in SovereignOS Approval Centre."})});
-   notice(approved?"Plugin request approved. No plugin action has executed.":"Plugin request rejected. No plugin action has executed.");
+   const result=await api("/api/v1/workspaces/"+encodeURIComponent(item.workspace_id)+"/plugins/approvals/"+encodeURIComponent(item.approval_id)+"/decision",{method:"POST",body:JSON.stringify({approved,note:"Decision made in SovereignOS Approval Centre."})});
+   const mission=result.mission;
+   notice(approved?(mission?.id?"Plugin request approved. Mission "+mission.id.slice(0,8)+" was queued for execution.":"Plugin request approved; no mission was returned."):"Plugin request rejected. No action was executed.");
+   if(approved&&mission?.id&&active===item.workspace_id&&["paint.open_workspace_image","gimp.open_workspace_image","krita.open_workspace_image"].includes(item.capability_id)){
+    const path=item.requested_details?.path;
+    if(path){workspaceImageWorkspace=active;workspaceImageMeta={path};if(result.worker_enabled){const status=el("workspace-image-status");if(status)status.textContent="Approved · editor mission queued. Waiting for the local worker…";watchWorkspaceEditorMission(mission.id,active);}else{const status=el("workspace-image-status");if(status)status.textContent="Approval saved · mission "+mission.id.slice(0,8)+" is queued. The mission worker is disabled; no editor has been launched.";}}
+   }
   }else{
    await api("/api/v1/workspaces/"+encodeURIComponent(item.workspace_id)+"/agent/tasks/"+encodeURIComponent(item.problem_id)+"/steps/"+encodeURIComponent(item.step_id)+"/decision",{method:"POST",body:JSON.stringify({approved,note:"Decision made in SovereignOS Approval Centre."})});
    notice(approved?"Step approved. No action has been executed.":"Step rejected and blocked.");
@@ -1233,6 +1749,35 @@ async function loadAgentTasks(){
     item.append(action,meta);steps.append(item);
    });
    card.append(heading,status,description,progress,steps);
+   const taskDeliverables=entry.deliverables||[];
+   if(verifiedCount>0){
+    const deliverables=document.createElement("section");deliverables.className="agent-deliverables";
+    const deliverableTitle=document.createElement("strong");deliverableTitle.textContent="Verified work · task outputs";
+    deliverables.append(deliverableTitle);
+    if(taskDeliverables.length){
+     const outputList=document.createElement("ul");outputList.className="agent-deliverable-list";
+     taskDeliverables.forEach(output=>{
+      const outputItem=document.createElement("li");
+      const outputName=document.createElement("strong");outputName.textContent=output.path;
+      const outputMeta=document.createElement("small");outputMeta.textContent=(output.bytes==null?"File output":"File output · "+output.bytes+" bytes")+" · "+(output.verified?"read-back verified":"verification needs review");
+      const openOutput=document.createElement("button");openOutput.type="button";openOutput.className="secondary";openOutput.textContent="Open this output";
+      openOutput.onclick=()=>{requestedWorkspaceFile=output.path;launchRequestedWorkspaceFile=true;view("files");};
+      outputItem.append(outputName,outputMeta,openOutput);
+      if(output.verification_evidence){
+       const evidence=document.createElement("small");evidence.textContent="Evidence: "+output.verification_evidence;outputItem.append(evidence);
+      }
+      outputList.append(outputItem);
+     });
+     deliverables.append(outputList);
+    }else{
+     const deliverableNote=document.createElement("p");deliverableNote.className="muted";
+     deliverableNote.textContent="Verified steps exist, but this task has no verified file-producing output.";
+     deliverables.append(deliverableNote);
+    }
+    const openFiles=document.createElement("button");openFiles.type="button";openFiles.className="secondary";openFiles.textContent="Open workspace files ↗";
+    openFiles.onclick=()=>view("files");
+    deliverables.append(openFiles);card.append(deliverables);
+   }
    const activity=entry.activity||[];
    if(activity.length){
     const activitySection=document.createElement("section");activitySection.className="agent-activity";
@@ -1681,13 +2226,31 @@ function takeSpeechPhrases(buffer,flush=false){
  if(flush&&rest.trim())phrases.push(rest.trim());
  return {phrases,rest:flush?"":rest};
 }
-async function sendMessage(msg,{voice=false,voiceSession=callSession,images=[],onDelta=null,environment=voice?"call":"intelligence"}={}){
+async function requestCloudProcessingConsent(contextLabel){
+ const cloudProviders=(routerData?.providers||[]).filter(provider=>provider.runtime==="cloud");
+ if(!cloudProviders.length)return false;
+ const localProviders=(routerData?.providers||[]).filter(provider=>provider.runtime==="local");
+ const approvalKey=active+"|"+cloudProviders.map(provider=>provider.provider+"|"+provider.model).sort().join(";");
+ if(cloudSessionApproval===approvalKey)return true;
+ const approved=await inAppConfirm({
+  title:"External AI processing",
+  message:"This "+contextLabel+" may be sent outside this computer to configured cloud AI models: "+cloudProviders.map(provider=>provider.provider+" · "+provider.model).join(", ")+". The router may use another configured cloud model for availability fallback. Text, workspace context and attached images may be processed under provider terms. Do not send passwords, identity documents, financial records or confidential material. If you decline, SovereignOS will stay local-only"+(localProviders.length?" and will not fall back to cloud.":"; no local model is configured, so the request cannot proceed."),
+  confirmLabel:"Allow cloud processing"
+ });
+ if(approved){cloudSessionApproval=approvalKey;return true;}
+ return localProviders.length?false:null;
+}
+
+async function sendMessage(msg,{voice=false,voiceSession=callSession,images=[],onDelta=null,environment=voice?"call":"intelligence",cloudConsent=false}={}){
+ const allowCloudProcessing=voice
+  ? voiceModelCloudConsentSession===voiceSession
+  : cloudConsent===true;
   const requestConversation=environment==="call"?callConversation:intelligenceConversation;
   const rememberConversation=id=>{if(environment==="call")callConversation=id;else intelligenceConversation=id;persistConversationContext(environment,id);};
  if(!active)throw Error("Choose a workspace first.");
  setCoreState("thinking");const requestStarted=performance.now();
  if(images.length){
-  const d=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/chat",{method:"POST",body:JSON.stringify({message:msg,conversation_id:requestConversation,voice_mode:voice,images})});
+  const d=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/chat",{method:"POST",body:JSON.stringify({message:msg,conversation_id:requestConversation,voice_mode:voice,images,allow_cloud_processing:allowCloudProcessing})});
   rememberConversation(d.conversation_id);el("model-badge").textContent=d.provider+" · "+d.model+" · "+(d.runtime==="local"?"LOCAL":"CLOUD");
   if(voice){appendTranscript("SOVEREIGN",d.reply);if(callActive&&voiceSession===callSession)speak(d.reply,voiceSession);else setCoreState("idle");}else setCoreState("idle");return d.reply;
  }
@@ -1696,7 +2259,7 @@ async function sendMessage(msg,{voice=false,voiceSession=callSession,images=[],o
  if(voice){voiceStreamController=streamController;bargeInMonitoring=false;bargeInTriggered=false;}
  try{response=await fetch(base.replace(/\/$/,"")+"/api/v1/workspaces/"+encodeURIComponent(active)+"/chat/stream",{
   method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token,"Accept":"text/event-stream"},
-  body:JSON.stringify({message:msg,conversation_id:requestConversation,voice_mode:voice,images:[]}),
+  body:JSON.stringify({message:msg,conversation_id:requestConversation,voice_mode:voice,images:[],allow_cloud_processing:allowCloudProcessing}),
   signal:voice?AbortSignal.any([streamController.signal,AbortSignal.timeout(120000)]):AbortSignal.timeout(120000)
  });}catch(error){if(voice&&voiceStreamController===streamController)voiceStreamController=null;if(!(voice&&bargeInTriggered))setCoreState("error");throw error;}
  if(!response.ok){let detail="HTTP "+response.status;try{const data=await response.json();detail=data.detail||detail;}catch(error){}setCoreState("error");throw new Error(detail);}
@@ -1747,7 +2310,7 @@ async function sendMessage(msg,{voice=false,voiceSession=callSession,images=[],o
   setCoreState("error");throw error;
  }finally{if(voice&&voiceStreamController===streamController)voiceStreamController=null;}
 }
-el("workspace").onchange=async e=>{active=e.target.value;restoreConversationContexts();renderWorkspaces();updateCallSupport();try{await Promise.all([conversations(),approvals(),loadAgentTasks(),loadCollaborationHistory(),loadAgentCouncil(),loadSpecialists(),el("view-plugins").classList.contains("hidden")?Promise.resolve():loadPlugins(),el("view-briefing").classList.contains("hidden")?Promise.resolve():loadWorkspaceBriefing(),el("view-files").classList.contains("hidden")?Promise.resolve():loadWorkspaceFiles()]);}catch(err){notice(err.message,"error");}};
+el("workspace").onchange=async e=>{active=e.target.value;clearWorkspaceImagePreview();clearWorkspaceImageEditor();restoreConversationContexts();renderWorkspaces();updateCallSupport();try{await Promise.all([conversations(),approvals(),loadAgentTasks(),loadCollaborationHistory(),loadAgentCouncil(),loadSpecialists(),el("view-plugins").classList.contains("hidden")?Promise.resolve():loadPlugins(),el("view-briefing").classList.contains("hidden")?Promise.resolve():loadWorkspaceBriefing(),el("view-files").classList.contains("hidden")?Promise.resolve():loadWorkspaceFiles()]);}catch(err){notice(err.message,"error");}};
 el("connect").onclick=()=>{if(base&&token)connect();else view("settings");};
 el("save").onclick=autoConnectLocal;
 function populateVoiceOptions(){const select=el("voice-choice");if(!select||!window.speechSynthesis)return;const current=prefs.voiceName;select.replaceChildren();const automatic=document.createElement("option");automatic.value="";automatic.textContent="Automatic · recommended";select.append(automatic);window.speechSynthesis.getVoices().forEach(v=>{const o=document.createElement("option");o.value=v.name;o.textContent=v.name+" · "+v.lang;select.append(o);});select.value=current;}
@@ -1758,7 +2321,35 @@ document.querySelectorAll("[data-prompt]").forEach(b=>b.onclick=()=>{const field
 el("model-activate").onclick=activateModel;el("agent-plan-button").onclick=createAgentPlan;
 el("run-group-chat").onclick=runSpecialistGroup;
 el("refresh-models").onclick=async()=>{setBusy(el("refresh-models"),true,"Refreshing…");try{await models();notice("Model health refreshed.");}finally{setBusy(el("refresh-models"),false);}};
-el("chatform").onsubmit=async e=>{e.preventDefault();const msg=el("message").value.trim()||(pendingImages.length?"Please examine the attached image(s).":"");if(!msg)return;const images=pendingImages.slice();const selected=routerData?.providers?.find(p=>p.active);const cloudProviders=(routerData?.providers||[]).filter(p=>p.runtime==="cloud");const providerName=selected?(selected.provider+" · "+selected.model):"the selected AI provider";const cloudNames=cloudProviders.map(p=>p.provider+" · "+p.model).join(", ");const approvalKey=active+"|"+cloudProviders.map(p=>p.provider+"|"+p.model).sort().join(";");if(cloudProviders.length&&cloudSessionApproval!==approvalKey){if(!await inAppConfirm({title:"External AI processing",message:"This workspace request may be sent outside this computer to a configured cloud AI model: "+cloudNames+". The router may use a different model from the one manually selected, including for image understanding or availability fallback. Text and attached images may be processed under the provider’s terms. Do not send passwords, identity documents, financial records or confidential material. Allow cloud processing for this workspace session?",confirmLabel:"Allow cloud processing"}))return;cloudSessionApproval=approvalKey;}if(images.length&&!await inAppConfirm({title:"Image privacy check",message:"The attached images will be sent to the vision-capable model selected by SovereignOS. It may differ from your manually selected chat model. Continue only if you are authorised to share these images and they contain no sensitive information.",confirmLabel:"Share images"}))return;addBubble("user",msg,pendingImages);el("message").value="";fitMessageComposer();const button=el("send-button");setBusy(button,true,"Thinking…");setCoreState("thinking");const pending=addBubble("assistant","Sovereign is thinking…");pending.classList.add("thinking-bubble");try{const reply=await sendMessage(msg,{images,onDelta:(_delta,full)=>{pending.textContent=full;pending.classList.remove("thinking-bubble");}});pending.remove();addBubble("assistant",reply);pendingImages=[];renderAttachmentPreview();}catch(err){pending.textContent="I couldn't complete that request: "+err.message;pending.classList.remove("thinking-bubble");notice(err.message,"error");setCoreState("error");}finally{setBusy(button,false);}};
+el("chatform").onsubmit=async e=>{
+ e.preventDefault();
+ const msg=el("message").value.trim()||(pendingImages.length?"Please examine the attached image(s).":"");
+ if(!msg)return;
+ const cloudConsent=await requestCloudProcessingConsent("chat request");
+ if(cloudConsent===null)return;
+ const images=pendingImages.slice();
+ if(images.length&&!await inAppConfirm({title:"Image privacy check",message:"The attached images will be sent to the vision-capable model selected by SovereignOS. It may differ from your manually selected chat model. Continue only if you are authorised to share these images and they contain no sensitive information.",confirmLabel:"Share images"}))return;
+ addBubble("user",msg,pendingImages);
+ el("message").value="";
+ fitMessageComposer();
+ const button=el("send-button");
+ setBusy(button,true,"Thinking…");
+ setCoreState("thinking");
+ const pending=addBubble("assistant","Sovereign is thinking…");
+ pending.classList.add("thinking-bubble");
+ try{
+  const reply=await sendMessage(msg,{images,cloudConsent,onDelta:(_delta,full)=>{pending.textContent=full;pending.classList.remove("thinking-bubble");}});
+  pending.remove();
+  addBubble("assistant",reply);
+  pendingImages=[];
+  renderAttachmentPreview();
+ }catch(err){
+  pending.textContent="I couldn't complete that request: "+err.message;
+  pending.classList.remove("thinking-bubble");
+  notice(err.message,"error");
+  setCoreState("error");
+ }finally{setBusy(button,false);}
+};
 function renderAttachmentPreview(){const box=el("attachment-preview");if(!box)return;box.replaceChildren();box.classList.toggle("hidden",!pendingImages.length);pendingImages.forEach((src,index)=>{const item=document.createElement("div");item.className="attachment-thumb";const img=document.createElement("img");img.src=src;img.alt="Image attachment "+(index+1);const remove=document.createElement("button");remove.type="button";remove.textContent="×";remove.setAttribute("aria-label","Remove image");remove.onclick=()=>{pendingImages.splice(index,1);renderAttachmentPreview();};item.append(img,remove);box.append(item);});}
 el("attach-image").onclick=()=>el("image-input").click();
 el("image-input").onchange=async event=>{const files=Array.from(event.target.files||[]).slice(0,4-pendingImages.length);for(const file of files){if(!["image/png","image/jpeg","image/webp"].includes(file.type)||file.size>4*1024*1024){notice("Choose PNG, JPEG or WebP images up to 4 MB each.","warning");continue;}const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=reject;reader.readAsDataURL(file);});pendingImages.push(data);}event.target.value="";renderAttachmentPreview();};
@@ -2280,6 +2871,8 @@ async function startCall(){
   return;
  }
  if(callActive)return;
+ const cloudConsent=await requestCloudProcessingConsent("voice conversation");
+ if(cloudConsent===null)return;
  const approved=await inAppConfirm({
   title:"Allow cloud speech recognition for this call?",
   message:"SovereignOS uses your browser speech-recognition service for normal turns. If you interrupt spoken replies, it may send a short microphone recording to Google's speech-recognition service as a fallback. These services may process audio online; SovereignOS does not save the raw recording. If you decline, the microphone will not start.",
@@ -2288,6 +2881,7 @@ async function startCall(){
  if(!approved)return;
  callSession++;
  voiceCloudConsentSession=callSession;
+ voiceModelCloudConsentSession=cloudConsent?callSession:0;
  bargeInMonitoring=false;bargeInTriggered=false;
  clearListenTimer();
  stopMicrophone(true);
@@ -2367,7 +2961,26 @@ el("open-latest-paint").onclick=async()=>{
  finally{setBusy(button,false);}
 };
 el("run-libreoffice-test").onclick=async()=>{const button=el("run-libreoffice-test"),status=el("libreoffice-test-status");if(!await inAppConfirm({title:"Create LibreOffice test",message:"SovereignOS will create one new test document in its own agent workspace and ask LibreOffice to open it. It will not inspect or change your existing files.",confirmLabel:"Create and open"}))return;setBusy(button,true,"Creating document…");status.textContent="Creating a local test document and locating LibreOffice…";try{const result=await api("/api/v1/desktop/libreoffice/test",{method:"POST",body:JSON.stringify({})});status.textContent="Opened "+result.file_name+" in LibreOffice. Saved only in the SovereignOS agent workspace.";notice("LibreOffice integration test launched successfully.");}catch(error){status.textContent=error.message;notice("LibreOffice test could not complete: "+error.message,"error");}finally{setBusy(button,false);}};
-el("call-text-form").addEventListener("submit",async event=>{event.preventDefault();const field=el("call-text"),send=el("call-send"),message=field.value.trim();if(!message)return;if(!apiConnected||!active){notice("Connect the API and choose a workspace before messaging Sovereign.","warning");return;}if(!routerData?.providers?.length){notice("No AI model is configured. Add a provider credential to the project's local .env file and restart the API.","warning");return;}field.value="";field.style.height="48px";appendTranscript("YOU",message);send.disabled=true;try{const reply=await sendMessage(message,{voice:callActive,environment:"call"});if(!callActive)appendTranscript("SOVEREIGN",reply);}catch(error){appendTranscript("SYSTEM",error.message||"Message could not be sent.");notice(error.message||"Message could not be sent.","error");}finally{send.disabled=false;field.focus();}});
+el("call-text-form").addEventListener("submit",async event=>{
+ event.preventDefault();
+ const field=el("call-text"),send=el("call-send"),message=field.value.trim();
+ if(!message)return;
+ if(!apiConnected||!active){notice("Connect the API and choose a workspace before messaging Sovereign.","warning");return;}
+ if(!routerData?.providers?.length){notice("No AI model is configured. Add a provider credential to the project's local .env file and restart the API.","warning");return;}
+ const cloudConsent=callActive?voiceModelCloudConsentSession===callSession:await requestCloudProcessingConsent("call-text request");
+ if(cloudConsent===null)return;
+ field.value="";
+ field.style.height="48px";
+ appendTranscript("YOU",message);
+ send.disabled=true;
+ try{
+  const reply=await sendMessage(message,{voice:callActive,environment:"call",cloudConsent});
+  if(!callActive)appendTranscript("SOVEREIGN",reply);
+ }catch(error){
+  appendTranscript("SYSTEM",error.message||"Message could not be sent.");
+  notice(error.message||"Message could not be sent.","error");
+ }finally{send.disabled=false;field.focus();}
+});
 el("call-text").addEventListener("input",event=>{event.target.style.height="48px";event.target.style.height=Math.min(event.target.scrollHeight,132)+"px";});
 el("call-attach").onclick=()=>{view("chat");window.setTimeout(()=>el("attach-image").click(),0);};
 if("serviceWorker" in navigator)window.addEventListener("load",async()=>{try{if(import.meta.env.DEV){const registrations=await navigator.serviceWorker.getRegistrations();await Promise.all(registrations.map(r=>r.unregister()));if("caches" in window){const keys=await caches.keys();await Promise.all(keys.map(k=>caches.delete(k)));}if(navigator.serviceWorker.controller&&!sessionStorage.getItem("so-dev-worker-cleared")){sessionStorage.setItem("so-dev-worker-cleared","1");window.location.reload();}return;}await navigator.serviceWorker.register(import.meta.env.BASE_URL+"sw.js",{updateViaCache:"none"});}catch(error){console.warn("SovereignOS worker update skipped:",error);}});

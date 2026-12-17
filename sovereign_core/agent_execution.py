@@ -39,6 +39,7 @@ def execute_registered_step(
     problem_id: str,
     step_id: str | None = None,
     recover_interrupted: bool = False,
+    plugin_runtime=None,
 ) -> dict:
     """Execute exactly one registered plan step within its owning workspace.
 
@@ -204,7 +205,10 @@ def execute_registered_step(
                 "tool_result": saved_result, "verified": True, "duration_ms": 0,
                 "task_status": store.get_problem(problem.id).status, "reconciled": True,
             }
-        elif spec["tool_name"] not in {"workspace.list_files", "workspace.search_files", "workspace.read_file"}:
+        elif spec["tool_name"] not in {
+            "workspace.list_files", "workspace.search_files", "workspace.read_file",
+            "mailbox.search_inbox", "mailbox.read_message", "browser.read_public_page",
+        }:
             raise AgentStepExecutionError(409, "This execution receipt requires manual reconciliation; the tool will not be repeated.")
 
     if problem.status in {"blocked", "failed", "completed", "cancelled"} and not receipt:
@@ -254,7 +258,25 @@ def execute_registered_step(
         started_at = _timestamp()
         started_clock = time.perf_counter()
 
-        result = execute_workspace_tool(spec["tool_name"], arguments, root)
+        if spec["tool_name"].startswith(("mailbox.", "browser.")):
+            if plugin_runtime is None:
+                raise RuntimeError("The authenticated workspace plugin runtime is unavailable.")
+            plugin_id = (
+                "sovereign.mailbox" if spec["tool_name"].startswith("mailbox.")
+                else "sovereign.browser.reader"
+            )
+            try:
+                result = plugin_runtime.invoke(
+                    workspace.id, plugin_id, spec["tool_name"], arguments,
+                    actor="agent_collaboration",
+                )
+            except Exception as exc:
+                capability_label = "Mailbox" if plugin_id == "sovereign.mailbox" else "Public web reader"
+                raise PermissionError(
+                    capability_label + " access was denied by the workspace plugin policy."
+                ) from exc
+        else:
+            result = execute_workspace_tool(spec["tool_name"], arguments, root)
         store.update_step_execution_receipt(
             workspace.id, selected.id, "effect_applied", result=result,
         )
@@ -263,7 +285,13 @@ def execute_registered_step(
         )
         store.update_step_status(selected.id, "verifying")
         output_summary = (
-            f"Listed {result.get('count')} workspace files"
+            f"Searched connected mailbox; found {result.get('count', 0)} messages"
+            if spec["tool_name"] == "mailbox.search_inbox"
+            else "Read one selected message from the connected mailbox"
+            if spec["tool_name"] == "mailbox.read_message"
+            else f"Read public page {result.get('url')} ({len(result.get('text', ''))} characters)"
+            if spec["tool_name"] == "browser.read_public_page"
+            else f"Listed {result.get('count')} workspace files"
             if spec["tool_name"] == "workspace.list_files"
             else (
                 "Found " + str(result.get("count", 0)) + " matching filenames: "
@@ -356,7 +384,7 @@ def execute_registered_step(
         ) from exc
 
 
-def registered_agent_step_executor(store, db_path):
+def registered_agent_step_executor(store, db_path, plugin_runtime=None):
     """Build the durable-worker adapter for one persisted registered agent step.
 
     Mission payload contract:
@@ -394,6 +422,7 @@ def registered_agent_step_executor(store, db_path):
                 problem_id.strip(),
                 step_id=step_id.strip(),
                 recover_interrupted=True,
+                plugin_runtime=plugin_runtime,
             )
         except AgentStepExecutionError as exc:
             # Permission failures, invalid task references, and uncertain external

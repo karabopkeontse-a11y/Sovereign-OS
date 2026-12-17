@@ -9,6 +9,13 @@ import test from "node:test";import assert from "node:assert/strict";import{read
  assert.match(css,/\.model-unverified/);
 });
 test("chat path is workspace scoped",async()=>{const s=await readFile(new URL("src/main.js",root),"utf8");assert.match(s,/api\/v1\/workspaces/)});
+test("chat and voice send server-verifiable cloud consent",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(js,/function requestCloudProcessingConsent/);
+ assert.match(js,/allow_cloud_processing:allowCloudProcessing/);
+ assert.match(js,/voiceModelCloudConsentSession===voiceSession/);
+ assert.match(js,/voiceModelCloudConsentSession=cloudConsent\?callSession:0/);
+});
 test("voice settings expose Southern African and Mandarin recognition with visible fallback",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
  const html=await readFile(new URL("index.html",root),"utf8");
@@ -130,7 +137,7 @@ test("voice capture preserves ordered MediaRecorder chunks and asks for cloud co
 test("workspace plugins queue low-risk actions and expose mission results",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
  assert.match(js,/async function queuePluginCapability/);
- assert.match(js,/\/plugins\/".*\/invoke/);
+ assert.match(js,/const endpoint=elevated\?"request-approval":"invoke"/);
  assert.match(js,/const \[catalog,workspace,missionData\]/);
  assert.match(js,/missions=missionData\.missions\|\|\[\]/);
  assert.match(js,/function renderInstalledPlugins\(installed,missions=\[\]\)/);
@@ -235,6 +242,64 @@ test("Agent Collaboration shows bounded filename-search results in task activity
  assert.match(js,/details\.push\(event\.output_summary\)/);
 });
 
+
+test("workspace selection renders workspace-specific capabilities and deliverables",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ const html=await readFile(new URL("index.html",root),"utf8");
+ assert.match(html,/id="workspace-focus"/);
+ assert.match(js,/"Opportunity Finder":\{subtitle:/);
+ assert.match(js,/"Social Lead Hunter":\{subtitle:/);
+ assert.match(js,/"SmartFlow BW":\{subtitle:/);
+ assert.match(js,/function renderWorkspaceProfile/);
+ assert.match(js,/Specialist capabilities & deliverables/);
+});
+
+test("Sovereign Security Centre displays inventory-only local tool discovery",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ const html=await readFile(new URL("index.html",root),"utf8");
+ assert.match(html,/data-view="security"/);
+ assert.match(html,/id="view-security"/);
+ assert.match(js,/async function loadLocalTools/);
+ assert.match(js,/\/api\/v1\/local-tools\/scan/);
+ assert.match(js,/UNKNOWN · DISABLED/);
+});
+
+
+test("browser plugin UI collects a URL and makes medium-risk approval explicit",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(js,/browser\.open_url/);
+ assert.match(js,/Approved website URL/);
+ assert.match(js,/Request approval & open/);
+ assert.match(js,/payload\.url=url/);
+ assert.match(js,/request-approval/);
+ assert.match(js,/view\("approvals"\)/);
+ assert.match(js,/\["low","medium"\]\.includes\(cap\.risk_level\)/);
+});
+
+
+test("workspace plugin UI exposes the separately granted public web reader for direct and scheduled reads",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(js,/browser\.read_public_page/);
+ assert.match(js,/Public page URL for read-only text extraction/);
+ assert.match(js,/else if\(cap\.capability_id==="browser\.read_public_page"\)/);
+ assert.match(js,/Enter the public page URL you want Sovereign to read/);
+ assert.match(js,/async function schedulePluginCapability/);
+});
+
+test("Morning Intelligence inspects bounded schedule lifecycle history without exposing payloads",async()=>{
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(html,/id="briefing-schedule-timeline"/);
+ assert.match(js,/Inspect schedule/);
+ assert.match(js,/async function inspectScheduledMissionTimeline/);
+ assert.match(js,/mission-schedules\/"\+encodeURIComponent\(scheduleId\)/);
+ assert.match(js,/events\.slice\(-100\)\.reverse\(\)/);
+ const inspect=js.slice(js.indexOf("async function inspectScheduledMissionTimeline"),js.indexOf("async function cancelMissionSchedule"));
+ assert.match(inspect,/event\.event_type/);
+ assert.doesNotMatch(inspect,/event\.detail|payload_json|payload\.payload/);
+});
+
+ 
 test("agent planner connects saved plans to explicit Agent Council execution and health-aware defaults",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
  const html=await readFile(new URL("index.html",root),"utf8");
