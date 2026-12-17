@@ -1103,6 +1103,36 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(own.status_code,200)
         self.assertEqual(len(own.json()["messages"]),2)
         self.assertEqual(other.status_code,404)
+    def test_non_stream_chat_hides_provider_cooldown_details(self):
+        from sovereign_core.model_router import ModelRoutingError
+
+        class ExhaustedRouter(FakeRouter):
+            def invoke(self, messages, **kwargs):
+                raise ModelRoutingError(
+                    "Groq Qwen model cooldown; SambaNova account quota exhausted"
+                )
+
+        client = TestClient(create_app(
+            Path(self.temp.name) / "exhausted-chat.sqlite3",
+            router=ExhaustedRouter(), token="test-secret",
+        ))
+        self._extra_clients.append(client)
+        client.__enter__()
+        workspace = client.get(
+            "/api/v1/workspaces", headers=self.headers
+        ).json()["workspaces"][0]
+        response = client.post(
+            f"/api/v1/workspaces/{workspace['id']}/chat",
+            headers=self.headers, json={"message": "Please answer safely."},
+        )
+        self.assertEqual(response.status_code, 503)
+        detail = response.json()["detail"]
+        self.assertIn("No configured model completed this response", detail)
+        self.assertNotIn("Groq", detail)
+        self.assertNotIn("SambaNova", detail)
+        self.assertNotIn("cooldown", detail.casefold())
+        self.assertNotIn("quota", detail.casefold())
+
     def test_chat_cloud_only_provider_requires_server_verified_consent(self):
         router = FakeCloudOnlyRouter()
         client = TestClient(create_app(
