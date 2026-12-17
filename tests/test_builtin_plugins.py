@@ -334,6 +334,7 @@ class BuiltinPaintPluginTests(unittest.TestCase):
         from sovereign_core.plugin_runtime import PluginExecutionContext
         from sovereign_core.agent_tools import workspace_root
         import struct
+        from types import MappingProxyType
         context = PluginExecutionContext(
             workspace_id=self.workspace.id, plugin_id=self.plugin_id,
             capability_id="paint.open_workspace_image", actor="test",
@@ -352,8 +353,9 @@ class BuiltinPaintPluginTests(unittest.TestCase):
         source_file.write_bytes(original)
         with patch("shutil.which", return_value="C:/Windows/System32/mspaint.exe"):
             with patch("subprocess.Popen", return_value=type("Process", (), {"pid": 123})()) as launch:
+                # PluginRuntime intentionally supplies an immutable MappingProxyType.
                 result = PaintOpenWorkspaceImageAdapter(self.db_path).execute(
-                    context, {"path": "paint/source.bmp"})
+                    context, MappingProxyType({"path": "paint/source.bmp"}))
         self.assertEqual(result["status"], "opened")
         self.assertEqual(result["application"], "Microsoft Paint")
         self.assertTrue(result["original_preserved"])
