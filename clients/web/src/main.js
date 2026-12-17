@@ -914,7 +914,8 @@ async function connect(){
   const results=await Promise.allSettled([models(),devices(),approvals(),conversations(),voiceStatus()]);
   const failed=results.filter(x=>x.status==="rejected");
   el("connection").textContent=routerData?.providers?.length?"API connected · models configured":"API connected · no model configured";
-  el("core-status").textContent=routerData?.providers?.length?"CORE READY":"API ONLINE · NO MODEL";
+  const healthyProvider=routerData?.providers?.some(provider=>provider.status==="ready");
+  el("core-status").textContent=healthyProvider?"CORE READY":routerData?.providers?.length?"API ONLINE · VERIFYING MODELS":"API ONLINE · NO MODEL";
   if(failed.length){
    const msg=failed.length+" optional service panel(s) could not load. The API connection is still active.";
    el("settings-feedback").textContent=msg;
@@ -963,6 +964,7 @@ async function models(){
   const count=status=>configured.filter(item=>item.status===status).length;
   const ready=count("ready"),configuredCount=count("configured"),stale=count("stale"),offline=count("offline"),cooldown=count("cooldown");
   const activeModel=configured.find(item=>item.active);
+  el("core-status").textContent=ready>0?"CORE READY":configured.length?"API ONLINE · VERIFYING MODELS":"API ONLINE · NO MODEL";
   const statusLabel=status=>({
    ready:"READY",configured:"CONFIGURED · NOT YET TESTED",stale:"HEALTH NOT RECENT",offline:"OFFLINE",cooldown:"TEMPORARILY UNAVAILABLE"
   }[status]||"UNAVAILABLE");
