@@ -940,6 +940,9 @@ async function conversations(){
   box.append(rail);await showHistory(chosen);
 }
 async function models(){
+ const healthLabel=el("model-ready-label"),healthDetail=el("model-ready-detail");
+ if(healthLabel)healthLabel.textContent="Checking provider configuration…";
+ if(healthDetail)healthDetail.textContent="Reading configured providers without sending a model request.";
  try{
   const data=await api("/api/v1/models/health");routerData=data;
   const list=el("model-list");list.replaceChildren();
@@ -1014,7 +1017,19 @@ async function models(){
   if(data.warnings?.length){warning.textContent=data.warnings.join(" ");warning.classList.remove("hidden");warningDetails.hidden=false;}
   else{warning.classList.add("hidden");warningDetails.hidden=true;}
   return data;
- }catch(error){notice("Could not read model health: "+error.message,"error");throw error;}
+ }catch(error){
+  const message=error?.name==="TimeoutError"||error?.name==="AbortError"
+   ?"The API did not finish building the model health snapshot before the request timed out. No model prompt was sent. Retry after the API settles."
+   :"Model health could not be loaded: "+(error?.message||"Unknown API error");
+  if(healthLabel)healthLabel.textContent="MODEL HEALTH UNAVAILABLE";
+  if(healthDetail)healthDetail.textContent=message;
+  const select=el("model-select");if(select)select.replaceChildren();
+  const activate=el("model-activate");if(activate)activate.disabled=true;
+  const summary=el("model-summary");if(summary)summary.textContent=message;
+  const state=el("router-state");if(state){state.textContent="HEALTH CHECK FAILED";state.className="status-tag status-warn";}
+  setConnectionBadge("API ONLINE · MODEL HEALTH UNAVAILABLE");
+  notice(message,"error");throw error;
+ }
 }
 async function loadAgentCouncil(){
  const list=el("agent-council-roster");if(!list||!active)return;
