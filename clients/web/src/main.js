@@ -1063,7 +1063,7 @@ async function loadSpecialists(){
   run.disabled=list.querySelectorAll("input:checked").length<2||!el("council-mission-select")?.value;
  }catch(error){list.textContent="Specialist roster unavailable: "+error.message;run.disabled=true;}
 }
-async function runSpecialistGroup(missionTaskId=null,missionOverride=null){
+async function runSpecialistGroup(missionTaskId=null,missionOverride=null,existingRunId=null){
  const selected=[...el("specialist-list").querySelectorAll("input:checked")].map(x=>x.value);
  const button=el("run-group-chat"),output=el("group-chat-output");
  const taskId=missionTaskId||el("council-mission-select")?.value;
@@ -1199,15 +1199,20 @@ async function runSpecialistGroup(missionTaskId=null,missionOverride=null){
  }
  let runId=null;
  try{
-  const queued=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/orchestrate",{
-   method:"POST",
-   headers:{"Idempotency-Key":pending.key},
-   body:JSON.stringify({message:mission,mission_task_id:taskId,conversation_id:collaborationConversation,specialist_ids:selected,max_agents:selected.length,allow_cloud_processing:allowCloudProcessing}),
-   timeoutMs:20000
-  });
-  runId=queued.run_id;
+  let queued;
+  if(existingRunId){
+   queued=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent-collaboration-runs/"+encodeURIComponent(existingRunId)+"/retry",{method:"POST",body:"{}"});
+  }else{
+   queued=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/orchestrate",{
+    method:"POST",
+    headers:{"Idempotency-Key":pending.key},
+    body:JSON.stringify({message:mission,mission_task_id:taskId,conversation_id:collaborationConversation,specialist_ids:selected,max_agents:selected.length,allow_cloud_processing:allowCloudProcessing}),
+    timeoutMs:20000
+   });
+  }
+  runId=queued.run_id||existingRunId;
   if(!runId)throw Error("The API did not return a durable run ID.");
-  sessionStorage.setItem("so-collab-active:"+active,JSON.stringify({runId,mission,key:pending.key}));
+  sessionStorage.setItem("so-collab-active:"+active,JSON.stringify({runId,mission,missionTaskId:taskId,key:pending.key}));
   status.textContent="Mission "+runId.slice(0,8)+" queued. Sovereign is saving each completed stage as it works...";
   const roster=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agents");
   let identities=Object.fromEntries((roster.agents||[]).map(agent=>[agent.id,agent]));
@@ -1240,7 +1245,7 @@ async function runSpecialistGroup(missionTaskId=null,missionOverride=null){
    if(["retryable","failed"].includes(run.status)){
     status.textContent="Mission paused ("+run.status+"). Completed checkpoints are saved. "+collaborationFailureMessage(run.last_error);
     const retry=document.createElement("button");retry.type="button";retry.className="primary";retry.textContent="Resume unfinished stages";
-    retry.onclick=async()=>{retry.disabled=true;try{await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent-collaboration-runs/"+encodeURIComponent(runId)+"/retry",{method:"POST",body:"{}"});status.textContent="Resuming from the last completed checkpoint...";await wait(1200);button.click();}catch(error){status.textContent="Retry could not be queued: "+error.message;retry.disabled=false;}};
+    retry.onclick=async()=>{retry.disabled=true;try{status.textContent="Resuming from the last completed checkpoint...";await wait(500);await runSpecialistGroup(taskId,mission,runId);}catch(error){status.textContent="Retry could not be queued: "+error.message;retry.disabled=false;}};
     output.append(retry);return;
    }
    await wait(1500);
@@ -1938,6 +1943,21 @@ async function loadCollaborationHistory(){
      fileButton.onclick=()=>{requestedWorkspaceFile=run.deliverable.path;launchRequestedWorkspaceFile=false;view("files");};
      card.append(fileButton);
     }
+   }else if(["failed","retryable"].includes(run.status)&&run.mission_task_id){
+    const resume=document.createElement("button");resume.type="button";resume.className="primary";
+    resume.textContent="Resume Council review";
+    resume.onclick=async()=>{
+     resume.disabled=true;
+     try{
+      const taskData=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent/tasks");
+      const linked=(taskData.tasks||[]).find(item=>item.task?.id===run.mission_task_id);
+      if(!linked)throw Error("The linked mission is no longer available in this workspace.");
+      el("council-mission-select").value=run.mission_task_id;
+      document.querySelector('[data-agent-tab="council"]')?.click();
+      await runSpecialistGroup(run.mission_task_id,linked.task.description,run.id);
+     }catch(error){notice("Council review could not resume: "+error.message,"error");resume.disabled=false;}
+    };
+    card.append(resume);
    }
    host.append(card);
   });
@@ -1962,7 +1982,8 @@ async function loadAgentTasks(){
   const missions=missionData.missions||[];
   const councilSelect=el("council-mission-select");
   if(councilSelect){
-   const previousSelection=councilSelect.value;
+   const pendingCouncil=(()=>{try{return JSON.parse(sessionStorage.getItem("so-collab-pending:"+active)||"null");}catch(error){return null;}})();
+   const previousSelection=councilSelect.value||pendingCouncil?.missionTaskId||"";
    councilSelect.replaceChildren();
    const placeholder=document.createElement("option");placeholder.value="";
    placeholder.textContent=data.tasks.some(entry=>!["completed","failed","blocked","cancelled"].includes(entry.task.status))?"Choose a saved mission…":"Create an open mission in Mission Executor first…";
