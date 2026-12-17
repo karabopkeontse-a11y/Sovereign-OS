@@ -961,7 +961,7 @@ async function models(){
   const ready=count("ready"),configuredCount=count("configured"),stale=count("stale"),offline=count("offline"),cooldown=count("cooldown");
   const activeModel=configured.find(item=>item.active);
   const statusLabel=status=>({
-   ready:"READY",configured:"CONFIGURED · NOT YET TESTED",stale:"STALE",offline:"OFFLINE",cooldown:"COOLDOWN"
+   ready:"READY",configured:"CONFIGURED · NOT YET TESTED",stale:"HEALTH NOT RECENT",offline:"OFFLINE",cooldown:"TEMPORARILY UNAVAILABLE"
   }[status]||"UNAVAILABLE");
   el("models-count").textContent=activeModel?"1 ACTIVE":"0 ACTIVE";
   el("overview-model-detail").textContent=activeModel
@@ -970,7 +970,7 @@ async function models(){
   el("model-summary").textContent=(activeModel
    ?"Selected: "+activeModel.provider+" · "+activeModel.model
    :"No active selection")+" · "+ready+" ready · "+configuredCount+" configured/not yet tested · "+
-   stale+" stale · "+offline+" offline · "+cooldown+" cooling down";
+   stale+" stale · "+offline+" offline · "+cooldown+" temporarily unavailable";
   el("model-badge").textContent=activeModel
    ?activeModel.provider+" · "+activeModel.model+" · "+statusLabel(activeModel.status)
    :"SELECT A MODEL";
@@ -978,7 +978,7 @@ async function models(){
    ?configured.length+" model"+(configured.length===1?"":"s")+" configured"
    :"No model provider configured";
   el("model-ready-detail").textContent=
-   "READY = successful request in the last 5 minutes. CONFIGURED · NOT YET TESTED = provider credentials and client are loaded, so the model is available for routing, but it has not completed a successful request yet. This does not mean the model is missing. NOT CONFIGURED = the API process has no credentials for that provider. STALE = last success was more than 5 minutes ago; current connectivity is unknown. OFFLINE = a recent request confirmed a connection failure. COOLDOWN = temporarily unavailable or quota-limited. Startup does not make billable probe requests.";
+   "READY = successful request in the last 5 minutes. CONFIGURED · NOT YET TESTED = provider credentials and client are loaded, so the model is available for routing, but it has not completed a successful request yet. This does not mean the model is missing. NOT CONFIGURED = the API process has no credentials for that provider. STALE = last success was more than 5 minutes ago; current connectivity is unknown. OFFLINE = a recent request confirmed a connection failure. TEMPORARILY UNAVAILABLE = a provider is recovering or rate-limited; Sovereign routes to another configured provider when possible. Startup does not make billable probe requests.";
   const routeStatus=activeModel?.status==="ready"?"SELECTED MODEL VERIFIED":
    ready>0?"VERIFIED FALLBACK AVAILABLE":
    activeModel?.status==="stale"?"SELECTED MODEL STALE · FALLBACK UNVERIFIED":
@@ -1022,8 +1022,9 @@ async function models(){
   el("model-activate").disabled=!configured.length;
   updateCallSupport();await loadSpecialists();
   const warning=el("model-warnings");
-  if(data.warnings?.length){warning.textContent=data.warnings.join(" ");warning.classList.remove("hidden");}
-  else warning.classList.add("hidden");
+  const warningDetails=warning.closest("details");
+  if(data.warnings?.length){warning.textContent=data.warnings.join(" ");warning.classList.remove("hidden");warningDetails.hidden=false;}
+  else{warning.classList.add("hidden");warningDetails.hidden=true;}
   return data;
  }catch(error){notice("Could not read model health: "+error.message,"error");throw error;}
 }
