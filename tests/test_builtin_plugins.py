@@ -156,6 +156,37 @@ class BuiltinBrowserPluginTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
+    def test_public_web_reader_is_separately_registered_and_workspace_granted(self):
+        from unittest.mock import patch
+        from sovereign_core.builtin_plugins import (
+            BROWSER_READER_PLUGIN_ID, register_builtin_browser_reader_plugin,
+        )
+        from sovereign_core.plugin_runtime import PluginExecutionContext
+        self.assertTrue(register_builtin_browser_reader_plugin(self.lifecycle, self.runtime))
+        metadata = self.lifecycle.get_registry_plugin(BROWSER_READER_PLUGIN_ID)
+        self.assertEqual(metadata["source_type"], "builtin")
+        self.assertEqual(metadata["capabilities"][0]["risk_level"], "low")
+        self.assertIsNone(
+            self.lifecycle.get_workspace_plugin(self.workspace.id, BROWSER_READER_PLUGIN_ID)
+        )
+        context = PluginExecutionContext(
+            workspace_id=self.workspace.id, plugin_id=BROWSER_READER_PLUGIN_ID,
+            capability_id="browser.read_public_page", actor="test", request_id="test",
+            version="1", execution_target="local", risk_level="low", contract={},
+        )
+        expected = {
+            "url": "https://example.com", "title": "Example",
+            "text": "Public page", "truncated": False,
+        }
+        with patch("sovereign_core.safe_web_reader.fetch_public_page_text", return_value=expected) as reader:
+            result = self.runtime._adapters[(BROWSER_READER_PLUGIN_ID, "browser.read_public_page")].execute(
+                context, {"url": "https://example.com"}
+            )
+        reader.assert_called_once_with("https://example.com")
+        self.assertEqual(result["content_trust"], "untrusted_external_web_content")
+        self.assertFalse(result["cookies_sent"])
+        self.assertFalse(result["scripts_executed"])
+
     def test_browser_plugin_is_first_party_medium_risk_and_not_auto_installed(self):
         metadata = self.lifecycle.get_registry_plugin(self.plugin_id)
         self.assertEqual(metadata["source_type"], "builtin")
