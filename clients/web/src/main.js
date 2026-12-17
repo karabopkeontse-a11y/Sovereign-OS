@@ -3215,30 +3215,6 @@ function endCall(){
 }
 el("call-start").onclick=startCall;el("call-end").onclick=endCall;el("call-interrupt").onclick=interruptCall;
 el("call-replay").onclick=()=>{if(lastSpokenText)speak(lastSpokenText,callSession,true,true);};
-el("run-paint-test").onclick=async()=>{
- const button=el("run-paint-test"),status=el("paint-test-status");
- if(!active){notice("Choose a workspace before creating a Paint illustration.","warning");return;}
- if(!await inAppConfirm({title:"Create and open Paint illustration?",message:"SovereignOS will draw a new sample illustration inside the active workspace's agent folder and open that new BMP in Microsoft Paint. It will not read or change existing personal files.",confirmLabel:"Create and open Paint"}))return;
- setBusy(button,true,"Drawing canvas…");status.textContent="Drawing a new workspace illustration and locating Microsoft Paint…";
- try{
-  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/desktop/paint/test",{method:"POST",body:JSON.stringify({})});
-  status.textContent="Paint integration sample "+result.file_name+" created and opened. Saved only in the active workspace agent folder.";
-  notice("Paint integration sample created and opened.");
- }catch(error){status.textContent=error.message;notice("Paint integration could not complete: "+error.message,"error");}
- finally{setBusy(button,false);}
-};
-el("open-latest-paint").onclick=async()=>{
- const button=el("open-latest-paint"),status=el("paint-test-status");
- if(!active){notice("Choose a workspace before opening its Paint illustration.","warning");return;}
- setBusy(button,true,"Opening Paint…");
- try{
-  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/desktop/paint/open-latest",{method:"POST",body:JSON.stringify({})});
-  status.textContent="Opened "+result.file_name+" in Microsoft Paint. File: "+result.path;
-  notice("Latest workspace illustration opened in Paint.");
- }catch(error){status.textContent=error.message;notice("Could not open the latest Paint illustration: "+error.message,"error");}
- finally{setBusy(button,false);}
-};
-el("run-libreoffice-test").onclick=async()=>{const button=el("run-libreoffice-test"),status=el("libreoffice-test-status");if(!await inAppConfirm({title:"Create LibreOffice test",message:"SovereignOS will create one new test document in its own agent workspace and ask LibreOffice to open it. It will not inspect or change your existing files.",confirmLabel:"Create and open"}))return;setBusy(button,true,"Creating document…");status.textContent="Creating a local test document and locating LibreOffice…";try{const result=await api("/api/v1/desktop/libreoffice/test",{method:"POST",body:JSON.stringify({})});status.textContent="Opened "+result.file_name+" in LibreOffice. Saved only in the SovereignOS agent workspace.";notice("LibreOffice integration test launched successfully.");}catch(error){status.textContent=error.message;notice("LibreOffice test could not complete: "+error.message,"error");}finally{setBusy(button,false);}};
 el("call-text-form").addEventListener("submit",async event=>{
  event.preventDefault();
  const field=el("call-text"),send=el("call-send"),message=field.value.trim();
