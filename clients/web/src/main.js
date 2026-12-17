@@ -250,6 +250,13 @@ el("briefing-missions")?.addEventListener("click",event=>{
  const button=event.target.closest("button[data-mission-id]");if(!button)return;
  inspectMissionTimeline(button.dataset.missionId,button);
 });
+function setAgentTab(name){
+ const allowed=["plan","queue","council"],selected=allowed.includes(name)?name:"plan";
+ document.querySelectorAll("[data-agent-tab]").forEach(button=>{const activeTab=button.dataset.agentTab===selected;button.classList.toggle("active",activeTab);button.setAttribute("aria-selected",String(activeTab));button.tabIndex=activeTab?0:-1;});
+ document.querySelectorAll("[data-agent-panel]").forEach(panel=>panel.classList.toggle("hidden",panel.dataset.agentPanel!==selected));
+}
+el("view-agent")?.addEventListener("click",event=>{const button=event.target.closest("[data-agent-tab]");if(button)setAgentTab(button.dataset.agentTab);});
+el("view-agent")?.addEventListener("keydown",event=>{if(!event.target.matches("[data-agent-tab]"))return;const tabs=[...document.querySelectorAll("[data-agent-tab]")],index=tabs.indexOf(event.target);if(event.key==="ArrowRight"||event.key==="ArrowLeft"){event.preventDefault();const next=tabs[(index+(event.key==="ArrowRight"?1:-1)+tabs.length)%tabs.length];next.focus();next.click();}});
 function paintAgentAvatar(avatar,name,role,id,speaker="agent"){
  if(!avatar)return;
  const kind=speaker==="user"?"user":speaker==="leader"?"leader":"agent";
@@ -312,7 +319,8 @@ async function loadWorkspaceBriefing(){
  try{
   const [report,scheduleReport]=await Promise.all([api("/api/v1/workspaces/"+encodeURIComponent(active)+"/briefing?limit=8"),api("/api/v1/workspaces/"+encodeURIComponent(active)+"/mission-schedules?limit=20")]);
   renderScheduledMissionCards(scheduleReport.schedules||[]);
-  renderMorningHero(report);\n  const summary=report.summary||{},summaryHost=el("briefing-summary");
+  renderMorningHero(report);
+  const summary=report.summary||{},summaryHost=el("briefing-summary");
   summaryHost.replaceChildren();
   const metrics=[
    ["Missions",summary.missions_total||0],
@@ -2387,7 +2395,9 @@ async function copyMessageText(value){
 function addBubble(role,text,images=[]){
  const box=el("messages");const welcome=box.querySelector(".chat-welcome");if(welcome)welcome.remove();
  if(box.childNodes.length===1&&box.firstChild.nodeType===3&&/No conversations|Connect the API/.test(box.textContent))box.replaceChildren();
- const turn=document.createElement("article");turn.className="message-turn message-turn--"+(role==="user"?"user":"assistant");\n const avatar=document.createElement("div");paintAgentAvatar(avatar,role==="user"?"You":"Sovereign Intelligence",role==="user"?"User":"Sovereign Lead",role==="user"?"local-user":"sovereign-core",role==="user"?"user":"leader");\n const bubble=document.createElement("div");bubble.className="bubble "+(role==="user"?"user":"assistant");
+ const turn=document.createElement("article");turn.className="message-turn message-turn--"+(role==="user"?"user":"assistant");
+ const avatar=document.createElement("div");paintAgentAvatar(avatar,role==="user"?"You":"Sovereign Intelligence",role==="user"?"User":"Sovereign Lead",role==="user"?"local-user":"sovereign-core",role==="user"?"user":"leader");
+ const bubble=document.createElement("div");bubble.className="bubble "+(role==="user"?"user":"assistant");
  const content=document.createElement("div");content.className="message-content";
  let source=String(text??"");
  const render=()=>{
