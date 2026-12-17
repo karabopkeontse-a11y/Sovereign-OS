@@ -694,7 +694,9 @@ IMAGE_EDITOR_SPECS = {
 
 
 
-def _verified_workspace_editor_image(db_path: str | Path, workspace_id: str, relative_path: str):
+def _verified_workspace_editor_image(
+    db_path: str | Path, workspace_id: str, relative_path: str, *, normalize_for_paint: bool = True
+):
     """Read a bounded, verified raster image and normalize editor-incompatible formats."""
     import io
     import warnings
@@ -790,7 +792,7 @@ def _verified_workspace_editor_image(db_path: str | Path, workspace_id: str, rel
         ".bmp", ".dib", ".png", ".jpg", ".jpeg", ".jpe", ".jfif",
         ".gif", ".tif", ".tiff",
     }
-    converted_to_png = suffix not in paint_native_extensions or frame_count > 1
+    converted_to_png = normalize_for_paint and (suffix not in paint_native_extensions or frame_count > 1)
     editable_data = data
     editable_suffix = suffix
     if converted_to_png:
@@ -864,7 +866,7 @@ class WorkspaceImageEditorAdapter(PluginAdapter):
             raise ValueError(f"{self.spec['capability_id']} requires exactly one path field.")
         context.check_cancelled()
         source = _verified_workspace_editor_image(
-            self.db_path, context.workspace_id, payload.get("path")
+            self.db_path, context.workspace_id, payload.get("path"), normalize_for_paint=False
         )
         executable = self._executable()
         root = workspace_root(self.db_path, context.workspace_id)
