@@ -192,10 +192,16 @@ function renderMissionCards(items){
  items.forEach(item=>{
   const card=document.createElement("article");card.className="panel";
   const heading=document.createElement("h3");heading.textContent=item.title||"Untitled mission";
-  const copy=document.createElement("p");copy.textContent=(item.status||"unknown").replaceAll("_"," ").toUpperCase()+" · "+(item.has_error?"Saved error recorded":"No saved error")+" · "+(item.updated_at||"time unavailable");
+  const copy=document.createElement("p");copy.textContent=(item.status||"unknown").replaceAll("_"," ").toUpperCase()+" · "+(item.has_error?"Failure recorded ("+(item.failure_category||"unclassified")+")":"No saved error")+" · "+(item.updated_at||"time unavailable");
+  if(item.has_error){
+   const next=document.createElement("p");next.className="muted";
+   next.textContent="Next action: "+(item.next_action||"Inspect the saved mission timeline before retrying.");
+   card.append(heading,copy,next);
+  }else{card.append(heading,copy);}
+
   const button=document.createElement("button");button.type="button";button.className="secondary";button.textContent="Inspect timeline";
   button.dataset.missionId=String(item.id||"");button.disabled=!item.id;
-  card.append(heading,copy,button);host.append(card);
+  card.append(button);host.append(card);
  });
 }
 async function inspectMissionTimeline(missionId,button){
