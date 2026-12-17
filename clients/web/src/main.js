@@ -666,6 +666,13 @@ async function loadLocalTools(){
    const caps=document.createElement("p");caps.textContent=(item.capabilities||[]).length?"Candidate capabilities: "+item.capabilities.join(", "):"No capabilities assigned.";
    const footer=document.createElement("small");footer.className="muted";footer.textContent="Not connected · Review and trusted adapter required";
    card.append(heading,status,category,path,caps,footer);
+   if(item.trust_state==="detected_unverified"){
+    const workflowButton=document.createElement("button");workflowButton.type="button";workflowButton.className="secondary";
+    const workflow=item.category==="creative"?["Open Image Studio","image-studio"]:item.category==="productivity"?["Open Workspace Files","files"]:["Review trusted plugins","plugins"];
+    workflowButton.textContent=workflow[0];
+    workflowButton.addEventListener("click",()=>view(workflow[1]));
+    card.append(workflowButton);
+   }
    if(item.trust_state==="unknown_unverified"){
     const requestButton=document.createElement("button");requestButton.type="button";requestButton.className="secondary";requestButton.textContent="Request integration";
     requestButton.addEventListener("click",async()=>{
