@@ -2233,7 +2233,7 @@ function offerAgentPlanExecution(taskId,targetHost=null){
  const host=targetHost||el("agent-plan-actions");if(!host)return;
  host.replaceChildren();
  const button=document.createElement("button");button.type="button";button.className="primary";
- button.textContent="Execute saved plan ↗";
+ button.textContent="Execute / continue mission ↗";
  button.onclick=async()=>{
   setBusy(button,true,"Checking saved plan…");
   try{
