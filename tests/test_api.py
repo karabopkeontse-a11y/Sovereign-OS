@@ -324,8 +324,8 @@ class SovereignAPITests(unittest.TestCase):
         self.client.__exit__(None, None, None)
         self.temp.cleanup()
     def test_workspace_image_upload_is_authenticated_validated_and_workspace_scoped(self):
-        import struct
-        import zlib
+        import io
+        from PIL import Image
         workspaces = self.client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
         workspace_id = workspaces[0]["id"]
         denied = self.client.post(
@@ -334,11 +334,9 @@ class SovereignAPITests(unittest.TestCase):
             content=b"not authenticated",
         )
         self.assertEqual(denied.status_code, 401)
-        header = (
-            b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR"
-            + struct.pack(">II", 2, 3) + bytes([8, 2, 0, 0, 0])
-        )
-        png = header + struct.pack(">I", zlib.crc32(header[12:]) & 0xFFFFFFFF)
+        png_buffer = io.BytesIO()
+        Image.new("RGB", (2, 3), (20, 80, 140)).save(png_buffer, format="PNG")
+        png = png_buffer.getvalue()
         response = self.client.post(
             f"/api/v1/workspaces/{workspace_id}/images",
             headers={**self.headers, "X-File-Name": "upload.png", "Content-Type": "image/png"},
@@ -353,6 +351,21 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(listed_images.status_code, 200, listed_images.text)
         self.assertIn("paint/upload.png", listed_images.json()["files"])
         self.assertEqual(response.json()["dimensions"], {"width": 2, "height": 3})
+        self.assertEqual(response.json()["source_format"], "PNG")
+
+        # Other common image formats are decoded and normalised to PNG.
+        jpeg_buffer = io.BytesIO()
+        Image.new("RGB", (4, 5), (180, 60, 20)).save(jpeg_buffer, format="JPEG")
+        converted = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/images",
+            headers={**self.headers, "X-File-Name": "from-camera.jpeg", "Content-Type": "image/jpeg"},
+            content=jpeg_buffer.getvalue(),
+        )
+        self.assertEqual(converted.status_code, 201, converted.text)
+        self.assertEqual(converted.json()["path"], "paint/from-camera.png")
+        self.assertEqual(converted.json()["source_format"], "JPEG")
+        self.assertEqual(converted.json()["format"], "PNG")
+
         preview = self.client.get(
             f"/api/v1/workspaces/{workspace_id}/images/paint/upload.png",
             headers=self.headers,
