@@ -255,8 +255,8 @@ def resume_collaboration(
                 reply = ""
                 if candidates:
                     origin_index = int(selected_index)
-                    # Try every remaining configured candidate once, in router
-                    # order, while preserving this exact stage prompt and context.
+                    # Try only the other user-selected candidates once, preserving
+                    # this exact stage prompt and the mission's cloud-consent boundary.
                     for fallback_index in selected_candidate_indices:
                         if fallback_index == origin_index:
                             continue
