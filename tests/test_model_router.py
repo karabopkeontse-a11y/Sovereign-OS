@@ -264,6 +264,28 @@ class ModelRouterTests(unittest.TestCase):
 
 
 
+
+    def test_zai_free_default_is_available_but_paid_model_requires_opt_in(self):
+        with patch.object(ModelRouter, "_openai_compatible", return_value=object()):
+            free = ModelRouter(environ={"ZAI_API_KEY": "test-key"})
+            paid_disabled = ModelRouter(environ={
+                "ZAI_API_KEY": "test-key", "ZAI_MODEL": "glm-5.3"
+            })
+            paid_enabled = ModelRouter(environ={
+                "ZAI_API_KEY": "test-key", "ZAI_MODEL": "glm-5.3",
+                "SOVEREIGN_ENABLE_PAID_ZAI": "true",
+            })
+        self.assertTrue(any(candidate.info.provider == "Z.AI"
+                            and candidate.info.model == "glm-4.7-flash"
+                            for candidate in free.candidates))
+        self.assertFalse(any(candidate.info.provider == "Z.AI"
+                             for candidate in paid_disabled.candidates))
+        self.assertTrue(any("SOVEREIGN_ENABLE_PAID_ZAI" in warning
+                            for warning in paid_disabled.configuration_warnings))
+        self.assertTrue(any(candidate.info.provider == "Z.AI"
+                            and candidate.info.model == "glm-5.3"
+                            for candidate in paid_enabled.candidates))
+
     def test_sambanova_requires_explicit_paid_opt_in(self):
         env = {"SAMBANOVA_API_KEY": "test-key", "SAMBANOVA_MODEL": "GLM-5.3"}
         with patch.object(ModelRouter, "_openai_compatible", return_value=object()):
