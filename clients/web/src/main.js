@@ -1545,29 +1545,33 @@ el("workspace-image-existing")?.addEventListener("change",async event=>{
 async function watchWorkspaceEditorMission(missionId,workspaceId){
  if(!missionId)return;
  const status=el("workspace-image-status");
- for(let attempt=0;attempt<60;attempt++){
+ let delay=1500;
+ while(true){
   if(active!==workspaceId)return;
-  await new Promise(resolve=>setTimeout(resolve,1500));
+  await new Promise(resolve=>setTimeout(resolve,delay));
   try{
-   const data=await api("/api/v1/workspaces/"+encodeURIComponent(workspaceId)+"/missions/"+encodeURIComponent(missionId));
+   const data=await api("/api/v1/workspaces/"+encodeURIComponent(workspaceId)+"/missions/"+encodeURIComponent(missionId),{timeoutMs:15000});
    const mission=data.mission||{},state=String(mission.status||"").toLowerCase();
-   if(status)status.textContent="Editor mission "+state+" · "+missionId.slice(0,8);
+   if(status)status.textContent="Paint mission "+state+" · "+missionId.slice(0,8)+" · monitoring until completion";
    if(state==="completed"){
     const payload=mission.result||{},output=payload.result||{},path=output.editable_copy_path||output.result?.editable_copy_path;
-    if(path){if(status)status.textContent="Editor completed · saved output: "+path;await loadWorkspaceFiles(path);await refreshSavedWorkspaceImages();}
-    else if(status)status.textContent="Editor mission completed. Refresh Workspace Files to inspect its result.";
+    if(path){if(status)status.textContent="Paint completed · editable copy saved: "+path;await loadWorkspaceFiles(path);await refreshSavedWorkspaceImages();}
+    else if(status)status.textContent="Paint mission completed. Refresh Workspace Files to inspect its result.";
+    notice("Paint completed. The original image was preserved; its editable copy is saved in this workspace.");
     return;
    }
    if(["failed","cancelled","dead_letter"].includes(state)){
     const detail=safeMissionError(mission.last_error);
-    const message="Editor mission "+state+". "+(detail?"Failure: "+detail:"Open Mission Control for the recorded failure details.");
+    const message="Paint mission "+state+". "+(detail?"Failure: "+detail:"Open Mission Control for the recorded failure details.");
     if(status)status.textContent=message;
-    if(state==="failed")notice(message,"error");
+    if(state==="failed"||state==="dead_letter")notice(message,"error");
     return;
    }
-  }catch(error){if(status)status.textContent="Editor mission status unavailable: "+error.message;return;}
+  }catch(error){
+   if(status)status.textContent="Paint mission "+missionId.slice(0,8)+" remains saved. Status connection interrupted; retrying automatically: "+error.message;
+  }
+  delay=Math.min(15000,Math.round(delay*1.5));
  }
- if(status)status.textContent="Editor mission is still running or queued. Check Mission Control for its latest status.";
 }
 async function refreshWorkspaceImageEditors(){
  const host=el("workspace-image-editors"),status=el("workspace-image-status");
