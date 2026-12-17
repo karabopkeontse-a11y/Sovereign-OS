@@ -772,7 +772,7 @@ class SovereignAPITests(unittest.TestCase):
             f"/api/v1/workspaces/{workspace_id}/orchestrate",
             headers=headers,
             json={
-                "message": goal,
+                "message": planned.json()["task"]["description"],
                 "mission_task_id": mission_id,
                 "specialist_ids": ["specialist-0", "specialist-1"],
                 "max_agents": 2,
