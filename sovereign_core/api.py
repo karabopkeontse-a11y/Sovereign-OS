@@ -351,10 +351,13 @@ class SovereignAPI:
                 messages.append(HumanMessage(content=content))
             else:
                 messages.append(HumanMessage(content=payload.message))
-            request_start_index = getattr(router, "active_index", 0)
-            preferred_index = router.preferred_candidate_index(
-                candidate_indices, start_index=request_start_index,
-                require_vision=bool(payload.images),
+            request_start_index = getattr(router, "preferred_index", 0)
+            preferred_selector = getattr(router, "preferred_candidate_index", None)
+            preferred_index = (
+                preferred_selector(
+                    candidate_indices, start_index=request_start_index,
+                    require_vision=bool(payload.images),
+                ) if callable(preferred_selector) else request_start_index
             )
             model_started = time.perf_counter()
             response, info, used_index = router.invoke(
@@ -463,9 +466,11 @@ class SovereignAPI:
                         else AIMessage(content=item["content"])
                     )
                 messages.append(HumanMessage(content=payload.message))
-                request_start_index = getattr(router, "active_index", 0)
-                preferred_index = router.preferred_candidate_index(
-                    candidate_indices, start_index=request_start_index
+                request_start_index = getattr(router, "preferred_index", 0)
+                preferred_selector = getattr(router, "preferred_candidate_index", None)
+                preferred_index = (
+                    preferred_selector(candidate_indices, start_index=request_start_index)
+                    if callable(preferred_selector) else request_start_index
                 )
                 started = time.perf_counter()
                 reply_parts = []
