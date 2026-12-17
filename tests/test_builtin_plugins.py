@@ -334,6 +334,7 @@ class BuiltinPaintPluginTests(unittest.TestCase):
         from sovereign_core.plugin_runtime import PluginExecutionContext
         from sovereign_core.agent_tools import workspace_root
         import struct
+        from types import MappingProxyType
         context = PluginExecutionContext(
             workspace_id=self.workspace.id, plugin_id=self.plugin_id,
             capability_id="paint.open_workspace_image", actor="test",
@@ -352,18 +353,52 @@ class BuiltinPaintPluginTests(unittest.TestCase):
         source_file.write_bytes(original)
         with patch("shutil.which", return_value="C:/Windows/System32/mspaint.exe"):
             with patch("subprocess.Popen", return_value=type("Process", (), {"pid": 123})()) as launch:
+                # PluginRuntime intentionally supplies an immutable MappingProxyType.
                 result = PaintOpenWorkspaceImageAdapter(self.db_path).execute(
-                    context, {"path": "paint/source.bmp"})
+                    context, MappingProxyType({"path": "paint/source.bmp"}))
         self.assertEqual(result["status"], "opened")
         self.assertEqual(result["application"], "Microsoft Paint")
         self.assertTrue(result["original_preserved"])
         self.assertEqual(source_file.read_bytes(), original)
         self.assertEqual((root / result["editable_copy_path"]).read_bytes(), original)
-        self.assertTrue(result["editable_copy_path"].startswith("paint/source-paint-edit-"))
+        self.assertTrue(result["editable_copy_path"].startswith("paint-edits/so-paint-"))
         self.assertFalse(launch.call_args.kwargs["shell"])
         with self.assertRaises(ValueError):
             PaintOpenWorkspaceImageAdapter(self.db_path).execute(
                 context, {"path": "../outside.bmp"})
+
+    def test_paint_adapter_accepts_nested_workspace_image_paths_without_manual_paint_folder(self):
+        import struct
+        from unittest.mock import patch
+        from sovereign_core.agent_tools import workspace_root
+        from sovereign_core.builtin_plugins import PaintOpenWorkspaceImageAdapter
+        from sovereign_core.plugin_runtime import PluginExecutionContext
+        context = PluginExecutionContext(
+            workspace_id=self.workspace.id, plugin_id=self.plugin_id,
+            capability_id="paint.open_workspace_image", actor="test",
+            request_id="nested-path", version="1", execution_target="local",
+            risk_level="medium", contract={},
+        )
+        root = workspace_root(self.db_path, self.workspace.id)
+        folder = root / "campaign assets" / "final exports"
+        folder.mkdir(parents=True)
+        source = folder / "paint-canva.bmp"
+        original = (
+            struct.pack("<2sIHHI", b"BM", 58, 0, 0, 54)
+            + struct.pack("<IiiHHIIiiII", 40, 1, 1, 1, 24, 0, 4, 2835, 2835, 0, 0)
+            + bytes(4)
+        )
+        source.write_bytes(original)
+        with patch("shutil.which", return_value="mspaint.exe"), patch(
+            "subprocess.Popen", return_value=type("Process", (), {"pid": 987})()
+        ):
+            result = PaintOpenWorkspaceImageAdapter(self.db_path).execute(
+                context, {"path": "campaign assets/final exports/paint-canva.bmp"}
+            )
+        self.assertEqual(result["source_path"], "campaign assets/final exports/paint-canva.bmp")
+        self.assertTrue(result["editable_copy_path"].startswith("paint-edits/so-paint-"))
+        self.assertEqual((root / result["editable_copy_path"]).read_bytes(), original)
+        self.assertEqual(source.read_bytes(), original)
 
     def test_paint_adapter_accepts_png_and_jpeg_without_modifying_originals(self):
         from unittest.mock import patch
@@ -405,6 +440,83 @@ class BuiltinPaintPluginTests(unittest.TestCase):
                         self.assertEqual(result["image_format"], image_format)
                         self.assertEqual(source.read_bytes(), content)
                         self.assertEqual((root / result["editable_copy_path"]).read_bytes(), content)
+
+    def test_paint_approved_mission_executes_and_consumes_approval(self):
+        import json
+        import struct
+        from unittest.mock import patch
+        from sovereign_core.agent_tools import workspace_root
+        from sovereign_core.plugin_runtime import (
+            PluginApprovalRequired, plugin_runtime_invocation_executor,
+        )
+
+        self.lifecycle.install(self.workspace.id, self.plugin_id)
+        self.lifecycle.set_permission(
+            self.workspace.id, self.plugin_id, "paint.open_workspace_image", True,
+            note="Approved Paint execution test",
+        )
+        self.lifecycle.set_enabled(self.workspace.id, self.plugin_id, True)
+
+        root = workspace_root(self.db_path, self.workspace.id)
+        paint_dir = root / "paint"
+        paint_dir.mkdir(parents=True, exist_ok=True)
+        source = paint_dir / "mission-source.bmp"
+        source.write_bytes(
+            struct.pack("<2sIHHI", b"BM", 58, 0, 0, 54)
+            + struct.pack("<IiiHHIIiiII", 40, 1, 1, 1, 24, 0, 4, 2835, 2835, 0, 0)
+            + bytes(4)
+        )
+
+        with self.assertRaises(PluginApprovalRequired) as raised:
+            self.runtime.invoke(
+                self.workspace.id, self.plugin_id, "paint.open_workspace_image",
+                {"path": "paint/mission-source.bmp"},
+            )
+        approval_id = raised.exception.approval_id
+        self.tasks.decide_plugin_approval_request(
+            self.workspace.id, approval_id, "approved",
+            decided_by="test_owner", note="Execute this exact Paint action",
+        )
+        mission = self.tasks.create_mission_job(
+            self.workspace.id,
+            "Paint: open approved workspace image",
+            {
+                "kind": "plugin_runtime_invocation",
+                "plugin_id": self.plugin_id,
+                "capability_id": "paint.open_workspace_image",
+                "approval_id": approval_id,
+                "payload": {"path": "paint/mission-source.bmp"},
+            },
+            idempotency_key="plugin-approval:" + approval_id,
+            max_attempts=1,
+        )
+
+        class MissionContext:
+            workspace_id = self.workspace.id
+            mission_id = mission["id"]
+
+            @staticmethod
+            def check_cancelled():
+                return None
+
+        with patch(
+            "sovereign_core.builtin_plugins.shutil.which",
+            return_value="mspaint.exe",
+        ), patch(
+            "subprocess.Popen",
+            return_value=type("Process", (), {"pid": 987})(),
+        ):
+            result = plugin_runtime_invocation_executor(self.runtime)(
+                mission, MissionContext()
+            )
+
+        self.assertEqual(result["result"]["status"], "opened")
+        self.assertTrue(result["result"]["original_preserved"])
+        self.assertTrue((root / result["result"]["editable_copy_path"]).is_file())
+        completed_approval = self.tasks.get_plugin_approval_request(
+            self.workspace.id, approval_id
+        )
+        self.assertEqual(completed_approval["status"], "consumed")
 
     def test_paint_open_requires_workspace_grant_and_durable_approval(self):
         from sovereign_core.plugin_runtime import PluginApprovalRequired

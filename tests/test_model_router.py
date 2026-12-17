@@ -356,6 +356,35 @@ class ModelRouterTests(unittest.TestCase):
         self.assertTrue(is_capacity_error(HttpError(429, "rate limited")))
         self.assertTrue(is_capacity_error(HttpError(503, "service unavailable")))
 
+    def test_interrupted_stream_only_cools_the_failed_model_not_its_provider(self):
+        clock = FakeClock()
+        router = ModelRouter(environ={}, clock=clock)
+        router.candidates = [
+            ModelCandidate(
+                ModelInfo("Provider A", "interrupted-model", "cloud"),
+                FakeStreamClient(["partial answer", RuntimeError(
+                    "stream ended before completion event"
+                )]),
+            ),
+            ModelCandidate(
+                ModelInfo("Provider A", "healthy-sibling", "cloud"),
+                FakeStreamClient([" continued answer"]),
+            ),
+        ]
+        chunks = list(router.stream([]))
+        self.assertEqual(
+            "".join(item if isinstance(item, str) else getattr(item, "content", "")
+                    for item, _, _ in chunks),
+            "partial answer continued answer",
+        )
+        health = router.health_snapshot()
+        self.assertEqual(health[0]["status"], "cooldown")
+        self.assertEqual(health[1]["status"], "ready")
+        self.assertTrue(health[0]["cooldown_reason"].startswith("model cooldown"))
+        self.assertEqual(router._provider_cooldowns, {})
+        clock.advance(8.1)
+        self.assertTrue(router._eligible(router.candidates[0])[0])
+
     def test_model_specific_failure_does_not_cool_down_entire_provider(self):
         class HttpError(Exception):
             status_code = 404
@@ -372,6 +401,38 @@ class ModelRouterTests(unittest.TestCase):
         self.assertEqual(index, 1)
         self.assertEqual(router.health_snapshot()[0]["status"], "cooldown")
         self.assertNotEqual(router.health_snapshot()[1]["status"], "cooldown")
+
+    def test_active_model_tracks_successful_candidate(self):
+        router = ModelRouter(environ={})
+        router.candidates = [
+            candidate("Provider A", "model-a", FakeError("429 rate limit")),
+            candidate("Provider B", "model-b", "fallback reply"),
+        ]
+        self.assertEqual(router.active_index, 0)
+        result, info, index = router.invoke([], tools=[])
+        self.assertEqual(info.provider, "Provider B")
+        self.assertEqual(index, 1)
+        self.assertEqual(router.active_index, 1)
+        self.assertTrue(router.health_snapshot()[1]["active"])
+
+    def test_fallback_ranking_learns_from_observed_candidate_reliability(self):
+        router = ModelRouter(environ={})
+        router.candidates = [
+            candidate("Primary", "primary", FakeError("429 rate limit")),
+            candidate("Provider B", "less-reliable", "wrong fallback"),
+            candidate("Provider C", "reliable", "best fallback"),
+        ]
+        key_b = router._cooldown_key(router.candidates[1])
+        key_c = router._cooldown_key(router.candidates[2])
+        router._candidate_successes[key_b] = 1
+        router._candidate_failures[key_b] = 4
+        router._candidate_successes[key_c] = 5
+        result, info, index = router.invoke([], tools=[])
+        self.assertEqual(result, "best fallback")
+        self.assertEqual(info.provider, "Provider C")
+        self.assertEqual(index, 2)
+        self.assertEqual(router.active_index, 2)
+        self.assertEqual(router.preferred_index, 0)
 
     def test_falls_back_after_rate_limit(self):
         router = ModelRouter(environ={})
@@ -407,6 +468,8 @@ class ModelRouterTests(unittest.TestCase):
         self.assertEqual(result, "primary recovered")
         self.assertEqual(info.provider, "Provider A")
         self.assertEqual(index, 0)
+        self.assertEqual(router.active_index, 0)
+        self.assertEqual(router.preferred_index, 0)
 
     def test_start_index_does_not_retry_exhausted_primary(self):
         router = ModelRouter(environ={})
@@ -617,6 +680,20 @@ class ModelRouterTests(unittest.TestCase):
         self.assertEqual([item[0] for item in chunks], ["fallback text"])
         self.assertEqual(chunks[0][1].provider, "Provider B")
         self.assertEqual(router.health_snapshot()[0]["status"], "cooldown")
+
+    def test_stream_fails_over_on_completion_event_truncation_and_preserves_partial_context(self):
+        router = ModelRouter(environ={})
+        fallback = SequenceStreamClient([[" continued safely"]])
+        router.candidates = [
+            ModelCandidate(ModelInfo("Provider A", "model-a", "cloud"),
+                           FakeStreamClient(["partial answer", FakeError("stream ended before completion event")])),
+            ModelCandidate(ModelInfo("Provider B", "model-b", "local"), fallback),
+        ]
+        chunks = list(router.stream([]))
+        self.assertEqual([item[0] for item in chunks], ["partial answer", " continued safely"])
+        self.assertEqual(chunks[-1][1].provider, "Provider B")
+        self.assertIn("partial answer", fallback.received_messages[0][-2].content)
+        self.assertIn("Continue it from its final words", fallback.received_messages[0][-1].content)
 
     def test_stream_continues_partial_answer_on_next_model_with_context(self):
         router = ModelRouter(environ={})

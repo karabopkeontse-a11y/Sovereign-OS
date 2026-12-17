@@ -24,17 +24,67 @@ def _failure_category(error):
     return name if name.endswith(("Error", "Exception")) else "unclassified"
 
 
-def _failure_next_action(category):
-    if category in {"TimeoutError", "ConnectionError"}:
-        return "Check model/provider health, then resume the saved mission."
-    if category in {"PermissionError"}:
-        return "Review workspace permissions and approvals before retrying."
-    if category in {"FileNotFoundError"}:
-        return "Check the referenced workspace file, then resume the saved mission."
-    if category in {"unclassified", None}:
-        return "Inspect the saved mission timeline for the failure event before retrying."
-    return "Inspect the saved mission timeline, correct the reported cause, then resume."
+def _recovery_plan(category, status):
+    """Return safe, concrete recovery guidance without exposing raw errors."""
+    plans = {
+        "TimeoutError": {
+            "cause": "The operation did not finish before its time limit.",
+            "steps": ["Check provider or worker health.", "Review the saved mission timeline.", "Resume only after confirming the previous attempt stopped safely."],
+            "destination": "models",
+            "destination_label": "Model health",
+            "tip": "Avoid submitting a duplicate mission while the original run may still be active.",
+        },
+        "ConnectionError": {
+            "cause": "A required service could not be reached.",
+            "steps": ["Check the local API and relevant provider connection.", "Confirm the service is available.", "Resume the saved mission after connectivity returns."],
+            "destination": "settings",
+            "destination_label": "Connection settings",
+            "tip": "A connection failure does not prove that the remote action did not complete; inspect the receipt first.",
+        },
+        "PermissionError": {
+            "cause": "The active workspace does not have the required permission.",
+            "steps": ["Open Security Centre for this workspace.", "Review the exact capability and its risk.", "Grant only the permission needed, then request approval if required."],
+            "destination": "security",
+            "destination_label": "Security Centre",
+            "tip": "Installation, permission grants and approval are separate gates.",
+        },
+        "FileNotFoundError": {
+            "cause": "A referenced workspace file could not be found.",
+            "steps": ["Open Workspace Files.", "Check the file name and workspace location.", "Restore or upload the required file, then return to the mission."],
+            "destination": "files",
+            "destination_label": "Workspace Files",
+            "tip": "Keep the original source file; use an editable copy for repair work.",
+        },
+        "unclassified": {
+            "cause": "The saved record does not identify a safe failure category.",
+            "steps": ["Open the saved task or mission timeline.", "Read the sanitized failure detail and last completed checkpoint.", "Correct the cause before retrying."],
+            "destination": "agent",
+            "destination_label": "Agent Collaboration",
+            "tip": "Do not blindly retry an operation whose completion state is uncertain.",
+        },
+    }
+    plan = dict(plans.get(category, plans["unclassified"]))
+    if status in {"awaiting_approval", "blocked"}:
+        plan.update({
+            "cause": "Progress is paused at a permission, dependency or decision boundary.",
+            "steps": ["Inspect the blocked step and its evidence.", "Provide the missing input or resolve the dependency.", "Review and approve consequential actions explicitly."],
+            "destination": "approvals" if status == "awaiting_approval" else "agent",
+            "destination_label": "Approval Centre" if status == "awaiting_approval" else "Agent Collaboration",
+            "tip": "Approving a request records consent; it does not bypass the worker's permission checks.",
+        })
+    elif status in {"running", "verifying"}:
+        plan.update({
+            "cause": "The task is still processing or verifying its latest step.",
+            "steps": ["Inspect the current run and last checkpoint.", "Wait for verification or use the recovery controls if the run is interrupted.", "Do not create a duplicate mission."],
+            "destination": "agent",
+            "destination_label": "Agent Collaboration",
+            "tip": "A running state is not proof of success; wait for a persisted terminal result.",
+        })
+    return plan
 
+
+def _failure_next_action(category):
+    return _recovery_plan(category, "failed")["steps"][0]
 
 def _status_counts(items):
     counts = {}
@@ -67,6 +117,7 @@ def build_workspace_briefing(
                 "title": str(_value(problem, "title", "Untitled task"))[:240],
                 "status": status,
                 "updated_at": _value(problem, "updated_at"),
+                "recovery": _recovery_plan(_failure_category(_value(problem, "last_error")), status),
             })
 
     actionable.sort(
@@ -88,8 +139,11 @@ def build_workspace_briefing(
             "has_error": bool(_value(mission, "last_error")),
             "failure_category": _failure_category(_value(mission, "last_error")),
             "next_action": (
-                _failure_next_action(_failure_category(_value(mission, "last_error")))
-                if _value(mission, "last_error") else None
+                _recovery_plan(_failure_category(_value(mission, "last_error")), str(_value(mission, "status", "unknown")))
+                if _value(mission, "last_error") else (
+                    _recovery_plan("unclassified", str(_value(mission, "status", "unknown")))
+                    if str(_value(mission, "status", "unknown")) in {"failed", "blocked", "awaiting_approval", "running", "verifying"} else None
+                )
             ),
         })
 

@@ -94,7 +94,11 @@ def is_capacity_error(exc: Exception) -> bool:
         "insufficient_quota", "resource_exhausted", "tokens per minute",
         "requests per minute", "temporarily unavailable",
         "service unavailable", "timed out", "connection refused",
-        "connection reset", "overloaded",
+        "connection reset", "overloaded", "stream ended before completion event",
+        "stream ended before the completion event", "incomplete chunked read",
+        "incomplete read", "response ended prematurely", "remote protocol error",
+        "unexpected eof", "unexpected end of stream", "server disconnected",
+        "peer closed connection",
     )
     if any(marker in message for marker in quota_markers):
         return True
@@ -272,6 +276,9 @@ class ModelRouter:
         self._candidate_last_success_at: dict[str, float] = {}
         self._provider_offline_until: dict[str, tuple[float, str]] = {}
         self.candidates = self._build_candidates()
+        # Preferred is policy/configuration; active is the last successful responder.
+        # Keeping them separate lets a recovered preferred model re-enter routing.
+        self.preferred_index = 0
         self.active_index = 0
 
     def select_model(self, provider: str, model: str) -> dict:
@@ -282,6 +289,7 @@ class ModelRouter:
                 eligible, reason = self._eligible(candidate)
                 if not eligible:
                     raise ValueError(f"Model is cooling down: {reason}")
+                self.preferred_index = index
                 self.active_index = index
                 return {"provider": candidate.info.provider, "model": candidate.info.model,
                         "runtime": candidate.info.runtime, "active": True}
@@ -521,6 +529,19 @@ class ModelRouter:
         retry = _retry_after_seconds(exc)
         if retry is not None:
             return retry
+        message = str(exc).casefold()
+        # A truncated stream is a failed model attempt, not proof that the
+        # provider account is exhausted. Keep this short and candidate-scoped
+        # so one interrupted response cannot disable every model at a provider.
+        if any(marker in message for marker in (
+            "stream ended before completion event",
+            "stream ended before the completion event",
+            "incomplete chunked read", "incomplete read",
+            "response ended prematurely", "remote protocol error",
+            "unexpected eof", "unexpected end of stream",
+            "server disconnected", "peer closed connection",
+        )):
+            return 8.0
         if status == 429:
             return 60.0
         if status == 402:
@@ -552,10 +573,21 @@ class ModelRouter:
             self._provider_offline_until[provider] = (
                 self._clock() + 60.0, "last connection attempt could not reach the provider"
             )
+        stream_interrupted = any(marker in message for marker in (
+            "stream ended before completion event",
+            "stream ended before the completion event",
+            "incomplete chunked read", "incomplete read",
+            "response ended prematurely", "remote protocol error",
+            "unexpected eof", "unexpected end of stream",
+            "server disconnected", "peer closed connection",
+        ))
         candidate_fault = (
             # Groq publishes separate free-plan limits per model. A 429 on
             # Qwen must not disable the GPT-OSS fallbacks on the same account.
             (status == 429 and provider == "groq")
+            # An interrupted stream is isolated to the attempted model. It
+            # must not put every model sharing that provider into cooldown.
+            or stream_interrupted
             or status == 404 or "model not found" in message
             or "unknown model" in message or "unsupported tool" in message
             or "does not support tool" in message
@@ -591,7 +623,11 @@ class ModelRouter:
             "rate limit", "rate_limit", "too many requests",
             "temporarily unavailable", "service unavailable",
             "timed out", "connection refused", "connection reset",
-            "connection aborted", "overloaded",
+            "connection aborted", "overloaded", "stream ended before completion event",
+            "stream ended before the completion event", "incomplete chunked read",
+            "incomplete read", "response ended prematurely", "remote protocol error",
+            "unexpected eof", "unexpected end of stream", "server disconnected",
+            "peer closed connection",
         ))
 
     def _retry_wait(self, exc: Exception, retry_number: int,
@@ -626,6 +662,41 @@ class ModelRouter:
         if provider_state and provider_state[0] > now:
             return False, f"provider cooldown ({int(provider_state[0] - now)}s): {provider_state[1]}"
         return True, ""
+
+    def preferred_candidate_index(self, candidate_indices: list[int] | None = None,
+                                  start_index: int | None = None,
+                                  require_vision: bool = False) -> int | None:
+        """Return the first eligible, request-compatible candidate after the privacy allowlist."""
+        if not self.candidates:
+            return None
+        start = self.preferred_index if start_index is None else int(start_index)
+        start = max(0, min(start, len(self.candidates) - 1))
+        order = list(range(start, len(self.candidates))) + list(range(0, start))
+        if candidate_indices is not None:
+            allowed = {int(index) for index in candidate_indices
+                       if isinstance(index, int) and 0 <= index < len(self.candidates)}
+            order = [index for index in order if index in allowed]
+        if require_vision:
+            order = [index for index in order if _supports_vision(self.candidates[index])]
+        return next((index for index in order if self._eligible(self.candidates[index])[0]), None)
+
+    def _rank_candidate_order(self, order: list[int]) -> list[int]:
+        """Keep the preferred candidate first; rank alternatives using observed reliability."""
+        if len(order) < 3:
+            return order
+        preferred, alternatives = order[0], order[1:]
+        now = self._clock()
+        def score(index: int):
+            key = self._cooldown_key(self.candidates[index])
+            successes = self._candidate_successes.get(key, 0)
+            failures = self._candidate_failures.get(key, 0)
+            reliability = (successes + 1) / (successes + failures + 2)
+            last_success = self._candidate_last_success_at.get(key)
+            recency = 0.05 if last_success is not None and now - last_success <= 300 else 0.0
+            return (reliability + recency, reliability, -failures)
+        ranked = sorted(enumerate(alternatives),
+                        key=lambda item: (score(item[1]), -item[0]), reverse=True)
+        return [preferred, *(index for _, index in ranked)]
 
     def health_snapshot(self) -> list[dict]:
         """Return credential-free, candidate-specific readiness and connectivity."""
@@ -675,7 +746,7 @@ class ModelRouter:
                candidate_indices: list[int] | None = None):
         """Stream with context-preserving fallback, including after partial output."""
         if start_index is None:
-            start_index = self.active_index
+            start_index = self.preferred_index
         failures: list[str] = []
         if not self.candidates:
             details = " ".join(self.configuration_warnings)
@@ -691,6 +762,7 @@ class ModelRouter:
             order = [index for index in order if index in allowed]
             if not order:
                 raise ModelRoutingError("No permitted model candidate is available for this request.")
+        order = self._rank_candidate_order(order)
         deadline = self._clock() + self.total_deadline_seconds
         assembled_text = ""
         for index in order:
@@ -814,6 +886,7 @@ class ModelRouter:
                     self._candidate_successes[candidate_key] = self._candidate_successes.get(candidate_key, 0) + 1
                     self._candidate_last_success_at[candidate_key] = self._clock()
                     self._provider_offline_until.pop(provider, None)
+                    self.active_index = index
                     return
                 except GeneratorExit:
                     raise
@@ -851,7 +924,7 @@ class ModelRouter:
                candidate_indices: list[int] | None = None):
         """Invoke an eligible model with bounded transient retries and failover."""
         if start_index is None:
-            start_index = self.active_index
+            start_index = self.preferred_index
         failures: list[str] = []
         if not self.candidates:
             details = " ".join(self.configuration_warnings)
@@ -877,6 +950,7 @@ class ModelRouter:
                     "Configure an enabled vision model in your local provider settings; "
                     "text-only models will not receive image data."
                 )
+        order = self._rank_candidate_order(order)
         deadline = self._clock() + self.total_deadline_seconds
         for index in order:
             if self._clock() >= deadline:
@@ -905,6 +979,7 @@ class ModelRouter:
                     self._candidate_successes[candidate_key] = self._candidate_successes.get(candidate_key, 0) + 1
                     self._candidate_last_success_at[candidate_key] = self._clock()
                     self._provider_offline_until.pop(provider, None)
+                    self.active_index = index
                     return result, candidate.info, index
                 except Exception as exc:
                     failures.append(

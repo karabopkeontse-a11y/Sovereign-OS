@@ -106,16 +106,45 @@ async function api(path,options={}){if(!base||!token)throw Error("The local Sove
 function setCoreState(state){document.body.dataset.coreState=state;document.querySelectorAll(".orb-wrap,.chat-welcome,.call-shell").forEach(node=>{node.dataset.coreState=state;});const indicator=el("chat-state");if(indicator){const labels={idle:"CORE READY",thinking:"PROCESSING",speaking:"RESPONDING",listening:"LISTENING",error:"ATTENTION REQUIRED",connecting:"CONNECTING"};indicator.textContent=labels[state]||"CORE READY";indicator.dataset.state=state;}}
 function briefingCard(target,title,body){
  const host=el(target);if(!host)return;
- const card=document.createElement("article");card.className="panel";
- const heading=document.createElement("h3");heading.textContent=title;
+ const isSummary=target==="briefing-summary";
+ if(isSummary){
+  const card=document.createElement("article");card.className="briefing-stat-card";
+  const heading=document.createElement("small");heading.textContent=title;
+  const copy=document.createElement("strong");copy.textContent=body;
+  card.append(heading,copy);host.append(card);return;
+ }
+ const card=document.createElement("details");card.className="briefing-story-card";
+ const heading=document.createElement("summary");const label=document.createElement("strong");label.textContent=title;
+ const hint=document.createElement("span");hint.textContent="OPEN";heading.append(label,hint);
  const copy=document.createElement("p");copy.textContent=body;
  card.append(heading,copy);host.append(card);
+}
+function renderRecoveryGuidance(card,recovery){
+ if(!recovery||typeof recovery!=="object")return;
+ const section=document.createElement("div");section.className="briefing-recovery";
+ const title=document.createElement("strong");title.textContent="A practical way forward";
+ const cause=document.createElement("p");cause.textContent=recovery.cause||"Review the saved evidence before taking action.";
+ const list=document.createElement("ol");
+ (Array.isArray(recovery.steps)?recovery.steps:[]).slice(0,5).forEach(step=>{const item=document.createElement("li");item.textContent=step;list.append(item);});
+ section.append(title,cause,list);
+ if(recovery.tip){const tip=document.createElement("p");tip.className="briefing-recovery-tip";tip.textContent="Sovereign tip · "+recovery.tip;section.append(tip);}
+ const destinations={agent:"agent",security:"security",files:"files",approvals:"approvals",models:"settings",settings:"settings"};
+ const destination=destinations[recovery.destination];
+ if(destination){const button=document.createElement("button");button.type="button";button.className="secondary";button.textContent="Open "+(recovery.destination_label||"relevant workspace");button.addEventListener("click",()=>view(destination));section.append(button);}
+ card.append(section);
 }
 function renderBriefingCards(target,items,empty,format){
  const host=el(target);if(!host)return;
  host.replaceChildren();
  if(!items.length){const note=document.createElement("p");note.className="muted";note.textContent=empty;host.append(note);return;}
- items.forEach(item=>{const view= format(item);briefingCard(target,view.title,view.body);});
+ items.forEach(item=>{
+  const data=format(item);
+  const card=document.createElement("details");card.className="briefing-story-card";
+  const heading=document.createElement("summary"),label=document.createElement("strong"),hint=document.createElement("span");
+  label.textContent=data.title||"Workspace item";hint.textContent="OPEN";heading.append(label,hint);
+  const body=document.createElement("p");body.textContent=data.body||"";
+  card.append(heading,body);renderRecoveryGuidance(card,data.recovery);host.append(card);
+ });
 }
 function renderScheduledMissionCards(items){
  const host=el("briefing-schedules");if(!host)return;host.replaceChildren();
@@ -201,11 +230,13 @@ function renderMissionCards(items){
   const card=document.createElement("article");card.className="panel";
   const heading=document.createElement("h3");heading.textContent=item.title||"Untitled mission";
   const copy=document.createElement("p");copy.textContent=(item.status||"unknown").replaceAll("_"," ").toUpperCase()+" · "+(item.has_error?"Failure recorded ("+(item.failure_category||"unclassified")+")":"No saved error")+" · "+(item.updated_at||"time unavailable");
-  if(item.has_error){
-   const next=document.createElement("p");next.className="muted";
-   next.textContent="Next action: "+(item.next_action||"Inspect the saved mission timeline before retrying.");
-   card.append(heading,copy,next);
-  }else{card.append(heading,copy);}
+  card.append(heading,copy);
+  if(item.next_action){
+   const recovery=document.createElement("details");recovery.className="briefing-story-card";
+   const summary=document.createElement("summary"),label=document.createElement("strong"),hint=document.createElement("span");
+   label.textContent="How to recover";hint.textContent="OPEN";summary.append(label,hint);recovery.append(summary);
+   renderRecoveryGuidance(recovery,item.next_action);card.append(recovery);
+  }
 
   const button=document.createElement("button");button.type="button";button.className="secondary";button.textContent="Inspect timeline";
   button.dataset.missionId=String(item.id||"");button.disabled=!item.id;
@@ -249,13 +280,76 @@ el("briefing-missions")?.addEventListener("click",event=>{
  const button=event.target.closest("button[data-mission-id]");if(!button)return;
  inspectMissionTimeline(button.dataset.missionId,button);
 });
+function setAgentTab(name){
+ const allowed=["plan","queue","council"],selected=allowed.includes(name)?name:"plan";
+ document.querySelectorAll("[data-agent-tab]").forEach(button=>{const activeTab=button.dataset.agentTab===selected;button.classList.toggle("active",activeTab);button.setAttribute("aria-selected",String(activeTab));button.tabIndex=activeTab?0:-1;});
+ document.querySelectorAll("[data-agent-panel]").forEach(panel=>panel.classList.toggle("hidden",panel.dataset.agentPanel!==selected));
+}
+el("view-agent")?.addEventListener("click",event=>{const button=event.target.closest("[data-agent-tab]");if(button)setAgentTab(button.dataset.agentTab);});
+el("view-agent")?.addEventListener("keydown",event=>{if(!event.target.matches("[data-agent-tab]"))return;const tabs=[...document.querySelectorAll("[data-agent-tab]")],index=tabs.indexOf(event.target);if(event.key==="ArrowRight"||event.key==="ArrowLeft"){event.preventDefault();const next=tabs[(index+(event.key==="ArrowRight"?1:-1)+tabs.length)%tabs.length];next.focus();next.click();}});
+function paintAgentAvatar(avatar,name,role,id,speaker="agent"){
+ if(!avatar)return;
+ const kind=speaker==="user"?"user":speaker==="leader"?"leader":"agent";
+ avatar.className="agent-chat-avatar agent-chat-avatar--"+kind;
+ const label=String(name||"Agent").trim();
+ avatar.textContent=kind==="user"?"YOU":kind==="leader"?"SL":label.split(/\s+/).filter(Boolean).slice(0,2).map(part=>part[0]).join("").toUpperCase()||"AI";
+ const roleText=String(role||"specialist").toLowerCase();
+ const roleCode=roleText.includes("strateg")?"STR":roleText.includes("research")?"RES":roleText.includes("engineer")?"ENG":roleText.includes("creative")?"CRE":kind==="leader"?"LEAD":kind==="user"?"USER":"AGT";
+ avatar.dataset.role=roleCode;
+ let hash=0;for(const char of String(id||label))hash=(hash*31+char.charCodeAt(0))>>>0;
+ avatar.style.setProperty("--agent-hue",String(kind==="leader"?38:kind==="user"?190:hash%360));
+ avatar.setAttribute("aria-label",label+" · "+(role||kind));
+}
+function setBriefingTab(name){
+ const allowed=["overview","attention","approvals","schedule","missions","activity"];
+ const selected=allowed.includes(name)?name:"overview";
+ document.querySelectorAll("[data-briefing-tab]").forEach(button=>{
+  const activeTab=button.dataset.briefingTab===selected;
+  button.classList.toggle("active",activeTab);button.setAttribute("aria-selected",String(activeTab));button.tabIndex=activeTab?0:-1;
+ });
+ document.querySelectorAll("[data-briefing-panel]").forEach(panel=>panel.classList.toggle("hidden",panel.dataset.briefingPanel!==selected));
+}
+el("view-briefing")?.addEventListener("click",event=>{
+ const button=event.target.closest("[data-briefing-tab]");if(button)setBriefingTab(button.dataset.briefingTab);
+});
+el("view-briefing")?.addEventListener("keydown",event=>{
+ if(!event.target.matches("[data-briefing-tab]"))return;
+ const tabs=[...document.querySelectorAll("[data-briefing-tab]")],index=tabs.indexOf(event.target);
+ if(event.key==="ArrowRight"||event.key==="ArrowLeft"){event.preventDefault();const next=tabs[(index+(event.key==="ArrowRight"?1:-1)+tabs.length)%tabs.length];next.focus();next.click();}
+});
+function renderMorningHero(report){
+ const host=el("briefing-hero");if(!host)return;
+ const summary=report.summary||{},attention=report.attention||[],approvals=report.pending_approvals||[],missions=report.recent_missions||[];
+ const failed=Number(summary.failed_checks||0),pending=Number(summary.pending_approvals||0),blocked=attention.length;
+ const hour=new Date().getHours(),greeting=hour<11?"Good morning":hour<17?"Good afternoon":"Good evening";
+ const headline=failed>0?"A result needs a closer look.":pending>0?"A decision is waiting on you.":blocked>0?"A few things need your attention.":Number(summary.missions_total||0)>0?"Your work is moving.":"A clear view of your workspace.";
+ const lead=failed>0?failed+" verification check"+(failed===1?"":"s")+" recorded a failure. Review the evidence before moving on.":pending>0?pending+" approval"+(pending===1?" is":"s are")+" waiting. Your decision keeps consequential work under your control.":blocked>0?blocked+" active item"+(blocked===1?"":"s")+" need attention. Start with the highest-priority item below.":Number(summary.missions_total||0)>0?Number(summary.missions_total)+" saved mission"+(Number(summary.missions_total)===1?"":"s")+" in this workspace. Your latest progress is ready to review.":"No active blockers or pending approvals are recorded. Use the space to decide what deserves your focus next.";
+ const priority=attention[0]?.title||approvals[0]?.title||missions[0]?.title||"No urgent item is recorded";
+ const date=new Date().toLocaleDateString(undefined,{weekday:"long",day:"numeric",month:"long",year:"numeric"});
+ host.replaceChildren();
+ const copy=document.createElement("div");copy.className="briefing-hero-copy";
+ const kicker=document.createElement("span");kicker.className="briefing-kicker";kicker.textContent=report.workspace_name||"YOUR WORKSPACE";
+ const h=document.createElement("h2");h.textContent=greeting+". "+headline;
+ const p=document.createElement("p");p.textContent=lead;
+ const priorityLine=document.createElement("div");priorityLine.className="briefing-priority";
+ const priorityLabel=document.createElement("small");priorityLabel.textContent="START HERE";
+ const priorityTitle=document.createElement("strong");priorityTitle.textContent=priority;
+ priorityLine.append(priorityLabel,priorityTitle);copy.append(kicker,h,p,priorityLine);
+ const side=document.createElement("div");side.className="briefing-hero-side";
+ const dateNode=document.createElement("span");dateNode.className="briefing-date";dateNode.textContent=date.toUpperCase();
+ const mark=document.createElement("span");mark.className="briefing-hero-mark";mark.setAttribute("aria-hidden","true");mark.textContent="✦";
+ const totals=document.createElement("div");totals.className="briefing-hero-totals";
+ [[pending,"DECISIONS"],[blocked,"ATTENTION"],[Number(summary.missions_total||0),"MISSIONS"]].forEach(([value,label])=>{const cell=document.createElement("div");const n=document.createElement("b");n.textContent=String(value);const t=document.createElement("small");t.textContent=label;cell.append(n,t);totals.append(cell);});
+ side.append(dateNode,mark,totals);host.append(copy,side);
+}
 async function loadWorkspaceBriefing(){
- const targets=["briefing-summary","briefing-attention","briefing-approvals","briefing-missions","briefing-activity","briefing-schedules","briefing-schedule-timeline"];
+ const targets=["briefing-hero","briefing-summary","briefing-attention","briefing-approvals","briefing-missions","briefing-activity","briefing-schedules","briefing-schedule-timeline"];
  if(!active){targets.forEach(id=>{const host=el(id);if(host)host.textContent="Select a workspace to load its briefing.";});return;}
  const button=el("refresh-briefing");setBusy(button,true,"Refreshing…");
  try{
   const [report,scheduleReport]=await Promise.all([api("/api/v1/workspaces/"+encodeURIComponent(active)+"/briefing?limit=8"),api("/api/v1/workspaces/"+encodeURIComponent(active)+"/mission-schedules?limit=20")]);
   renderScheduledMissionCards(scheduleReport.schedules||[]);
+  renderMorningHero(report);
   const summary=report.summary||{},summaryHost=el("briefing-summary");
   summaryHost.replaceChildren();
   const metrics=[
@@ -270,11 +364,13 @@ async function loadWorkspaceBriefing(){
   if(statusLine)briefingCard("briefing-summary","Mission status",statusLine);
   renderBriefingCards("briefing-attention",report.attention||[],"No blocked, failed or approval-waiting tasks.",item=>({
    title:item.title||"Untitled task",
-   body:(item.status||"unknown").replaceAll("_"," ").toUpperCase()+" · Updated "+(item.updated_at||"time unavailable")
+   body:(item.status||"unknown").replaceAll("_"," ").toUpperCase()+" · Updated "+(item.updated_at||"time unavailable"),
+   recovery:item.recovery
   }));
   renderBriefingCards("briefing-approvals",report.pending_approvals||[],"No pending approvals.",item=>({
    title:item.title||"Approval required",
-   body:(item.type||"approval").replaceAll("_"," ")+" · "+(item.risk_level||"risk unspecified")+" · Expires "+(item.expires_at||"not supplied")
+   body:(item.type||"approval").replaceAll("_"," ")+" · "+(item.risk_level||"risk unspecified")+" · Expires "+(item.expires_at||"not supplied"),
+   recovery:{cause:"This action is paused until you review it.",steps:["Read the exact requested action and its scope.","Check the risk level and workspace permissions.","Approve or reject it in the Approval Centre."],destination:"approvals",destination_label:"Approval Centre",tip:"Approval records your decision; execution still passes through the trusted worker and permission checks."}
   }));
   renderMissionCards(report.recent_missions||[]);
   const timeline=el("briefing-mission-timeline");timeline.classList.add("hidden");timeline.replaceChildren();
@@ -339,7 +435,7 @@ function openWorkspaceMediaDialog(path,kind,sourceUrl){
  el("workspace-media-title").textContent=path;
  el("workspace-media-meta").textContent=(kind==="video"?"Video":"Image")+" · private to "+(workspaces.find(item=>item.id===active)?.name||"the active workspace");
  el("workspace-media-action-status").textContent="Original file remains unchanged.";
- el("workspace-media-edit").hidden=kind!=="image"||!/^paint\//i.test(path)||! /\.(?:png|jpe?g|bmp)$/i.test(path);
+ el("workspace-media-edit").hidden=kind!=="image"||! /\.(?:png|jpe?g|bmp)$/i.test(path);
  el("workspace-media-edit").textContent="Open in Image Studio";
  el("workspace-media-prompt").value="";
  dialog.showModal();
@@ -1087,11 +1183,7 @@ async function runSpecialistGroup(){
    const timestamp=message.created_at?new Date(message.created_at).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}):"";
    const kind=speaker==="user"?"user":speaker==="leader"?"leader":"agent";
    view.turn.className="agent-chat-turn agent-chat-turn--"+kind;
-   view.avatar.textContent=name.split(/\s+/).filter(Boolean).slice(0,2).map(part=>part[0]).join("").toUpperCase()||"AI";
-   if(kind==="agent"){
-    let hash=0;for(const char of String(message.agent_id||name))hash=(hash*31+char.charCodeAt(0))>>>0;
-    view.avatar.style.setProperty("--agent-hue",String(hash%360));
-   }else view.avatar.style.removeProperty("--agent-hue");
+   paintAgentAvatar(view.avatar,name,role,message.agent_id,kind);
    view.name.textContent=name;
    view.role.textContent=role;
    view.meta.textContent=[label?label[1]:"Mission brief",timestamp].filter(Boolean).join(" · ");
@@ -1238,6 +1330,19 @@ async function pluginMutation(button,action,success){
  catch(error){notice("Plugin change failed: "+error.message,"error");}
  finally{setBusy(button,false);}
 }
+async function populateWorkspaceImageSelect(select){
+ const workspaceAtStart=active;
+ select.replaceChildren();
+ const placeholder=document.createElement("option");placeholder.value="";placeholder.textContent="Loading workspace images…";select.append(placeholder);
+ try{
+  const data=await api("/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/files");
+  if(active!==workspaceAtStart)return;
+  const images=(data.files||[]).filter(path=>/\.(?:bmp|png|jpe?g)$/i.test(path));
+  select.replaceChildren();
+  const empty=document.createElement("option");empty.value="";empty.textContent=images.length?"Choose an image from this workspace…":"No BMP, PNG or JPEG images found in this workspace";select.append(empty);
+  images.forEach(path=>{const option=document.createElement("option");option.value=path;option.textContent=path;select.append(option);});
+ }catch(error){placeholder.textContent="Workspace images unavailable";select.title=error.message;}
+}
 function renderPluginCapabilities(container,plugin,installed,allowRun=true){
  const list=pluginElement("div","plugin-capability-list");
  (plugin.capabilities||[]).forEach(cap=>{
@@ -1280,8 +1385,9 @@ function renderPluginCapabilities(container,plugin,installed,allowRun=true){
      pathInput.setAttribute("aria-label","Public page URL for read-only text extraction");
      row.append(pathInput);
     }else if(cap.capability_id==="paint.open_workspace_image"){
-     pathInput=pluginElement("input","plugin-path-input");
-     pathInput.type="text";pathInput.placeholder="paint/image-name.png";pathInput.setAttribute("aria-label","Workspace Paint image path");
+     pathInput=pluginElement("select","plugin-path-input");
+     pathInput.setAttribute("aria-label","Choose a workspace image to open in Paint");
+     populateWorkspaceImageSelect(pathInput);
      row.append(pathInput);
     }else if(cap.capability_id==="documents.open_workspace_odt"){
      pathInput=pluginElement("input","plugin-path-input");
@@ -1361,7 +1467,7 @@ async function queuePluginCapability(plugin,cap,pathInput,button){
   payload.url=url;
  }else if(cap.capability_id==="paint.open_workspace_image"||cap.capability_id==="documents.open_workspace_odt"){
   const path=pathInput?.value.trim();
-  if(!path){notice(cap.capability_id==="documents.open_workspace_odt"?"Enter a workspace-relative ODT document path first.":"Enter an image path from this workspace's paint folder first.","warning");pathInput?.focus();return;}
+  if(!path){notice(cap.capability_id==="documents.open_workspace_odt"?"Enter a workspace-relative ODT document path first.":"Choose an image from this workspace first.","warning");pathInput?.focus();return;}
   payload.path=path;
  }
  setBusy(button,true,"Queueing…");
@@ -1528,7 +1634,7 @@ async function refreshSavedWorkspaceImages(){
  try{
   const data=await api("/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/files");
   if(active!==workspaceAtStart)return;
-  const images=(data.files||[]).filter(path=>/^paint\/[^/]+\.(?:bmp|png|jpe?g)$/i.test(path));
+  const images=(data.files||[]).filter(path=>/\.(?:bmp|png|jpe?g)$/i.test(path));
   for(const path of images){const option=document.createElement("option");option.value=path;option.textContent=path;select.append(option);}
   if(!images.length)placeholder.textContent="No saved images in this workspace yet";
   if(images.includes(previous))select.value=previous;
@@ -2335,6 +2441,8 @@ async function copyMessageText(value){
 function addBubble(role,text,images=[]){
  const box=el("messages");const welcome=box.querySelector(".chat-welcome");if(welcome)welcome.remove();
  if(box.childNodes.length===1&&box.firstChild.nodeType===3&&/No conversations|Connect the API/.test(box.textContent))box.replaceChildren();
+ const turn=document.createElement("article");turn.className="message-turn message-turn--"+(role==="user"?"user":"assistant");
+ const avatar=document.createElement("div");paintAgentAvatar(avatar,role==="user"?"You":"Sovereign Intelligence",role==="user"?"User":"Sovereign Lead",role==="user"?"local-user":"sovereign-core",role==="user"?"user":"leader");
  const bubble=document.createElement("div");bubble.className="bubble "+(role==="user"?"user":"assistant");
  const content=document.createElement("div");content.className="message-content";
  let source=String(text??"");
@@ -2361,7 +2469,7 @@ function addBubble(role,text,images=[]){
   else await copyMessageText(source);}
   catch(error){if(error.name!=="AbortError")notice("Sharing is unavailable; use Copy instead.","warning");}
  });
- bubble.append(content,toolbar);box.append(bubble);box.scrollTop=box.scrollHeight;return bubble;
+ bubble.append(content,toolbar);turn.append(avatar,bubble);box.append(turn);box.scrollTop=box.scrollHeight;return bubble;
 }
 
 // Live voice starts speaking while the rest of the answer is generated.
@@ -2477,7 +2585,7 @@ async function sendMessage(msg,{voice=false,voiceSession=callSession,images=[],o
   const reader=response.body.getReader(),decoder=new TextDecoder();
   while(true){const {value,done:ended}=await reader.read();if(ended)break;buffer+=decoder.decode(value,{stream:true});const frames=buffer.split(/\r?\n\r?\n/);buffer=frames.pop()||"";for(const frame of frames)handleFrame(frame);}
   buffer+=decoder.decode();if(buffer.trim())handleFrame(buffer);
-  if(!done)throw new Error("The stream ended before the completion event.");if(!fullReply.trim())throw new Error("The model returned no text.");
+  if(!done)throw new Error("The connection closed before Sovereign confirmed the response. Partial text has been kept; reconnect and retry if the answer is incomplete.");if(!fullReply.trim())throw new Error("The model returned no text.");
   const requestMs=Math.round(performance.now()-requestStarted),modelMs=Number(done.model_latency_ms)||Math.round(performance.now()-startedAt);
   el("model-badge").textContent=done.provider+" · "+done.model+" · "+(done.runtime==="local"?"LOCAL":"CLOUD");
   el("model-badge").title="First streamed text: "+Math.round(startedAt-requestStarted)+" ms · Model completion: "+modelMs+" ms · Total: "+requestMs+" ms";

@@ -364,8 +364,16 @@ def plugin_runtime_invocation_executor(runtime: PluginRuntime):
             )
         except Exception as exc:
             # Approval is claimed before elevated-risk dispatch; all failures are terminal.
+            # Include bounded validation detail for ValueError so users can correct
+            # bad inputs instead of seeing only an exception class. Other exception
+            # messages may contain provider or environment details, so keep those typed.
+            detail = type(exc).__name__
+            if isinstance(exc, ValueError):
+                message = " ".join(str(exc).split())
+                if message:
+                    detail += ": " + message[:320]
             raise MissionExecutionError(
-                "Plugin invocation stopped safely (" + type(exc).__name__ + ").",
+                "Plugin invocation failed (" + detail + ").",
                 retryable=False,
             ) from exc
 

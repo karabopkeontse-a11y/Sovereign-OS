@@ -79,6 +79,17 @@ test("voice workspace exposes replay for the latest spoken answer",async()=>{
  assert.match(js,/!callActive&&!allowOutsideCall/);
 });
 
+test("Paint plugin selects an existing workspace image instead of requiring a manually typed path",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(js,/populateWorkspaceImageSelect\(pathInput\)/);
+ assert.match(js,/Choose an image from this workspace/);
+ assert.doesNotMatch(js,/pathInput\.type="text";pathInput\.placeholder="paint\/image-name\.png"/);
+});
+test("an interrupted stream does not expose the raw missing-completion error",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(js,/connection closed before Sovereign confirmed the response/i);
+ assert.doesNotMatch(js,/The stream ended before the completion event/);
+});
 test("chat consumes authenticated server-sent text deltas",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
  assert.match(js,/\/chat\/stream/);
@@ -317,4 +328,42 @@ test("agent planner connects saved plans to explicit Agent Council execution and
  assert.match(js,/function collaborationFailureMessage\(value\)/);
  assert.match(js,/No available model completed this stage/);
  assert.match(html,/id="agent-plan-actions"/);
+});
+
+test("Morning Intelligence presents a dynamic editorial briefing with expandable, keyboard-accessible tabs",async()=>{
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ const css=await readFile(new URL("src/style.css",root),"utf8");
+ for(const tab of ["overview","attention","approvals","schedule","missions","activity"]){
+  assert.match(html,new RegExp('data-briefing-tab="'+tab+'"'));
+  assert.match(html,new RegExp('data-briefing-panel="'+tab+'"'));
+ }
+ assert.match(js,/function renderMorningHero/);
+ assert.match(js,/function setBriefingTab/);
+ assert.match(js,/ArrowRight/);
+ assert.match(js,/A decision is waiting on you/);
+ assert.match(js,/START HERE/);
+ assert.match(js,/document\.createElement\("details"\)/);
+ assert.match(css,/\.briefing-hero/);
+ assert.match(css,/\.briefing-tab\.active/);
+ assert.match(css,/\.briefing-story-card>summary/);
+});
+test("Agent identities use consistent visual avatars in Intelligence and group discussion",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ const css=await readFile(new URL("src/style.css",root),"utf8");
+ assert.match(js,/function paintAgentAvatar/);
+ assert.match(js,/paintAgentAvatar\(view\.avatar/);
+ assert.match(js,/paintAgentAvatar\(avatar,role==="user"/);
+ assert.match(js,/message-turn message-turn--/);
+ assert.match(css,/\.agent-chat-avatar--leader/);
+ assert.match(css,/\.agent-chat-avatar--user/);
+});
+test("Agent Collaboration groups planning, queue and council into focused tabs",async()=>{
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ for(const tab of ["plan","queue","council"]){
+  assert.match(html,new RegExp('data-agent-tab="'+tab+'"'));
+  assert.match(html,new RegExp('data-agent-panel="'+tab+'"'));
+ }
+ assert.match(js,/function setAgentTab/);
 });

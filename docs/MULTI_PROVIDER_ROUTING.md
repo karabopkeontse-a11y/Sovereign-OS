@@ -67,12 +67,15 @@ py -3.11 -m pip install langchain-openai
 ## Circuit-breaker behavior
 
 - 429: provider cooldown uses Retry-After or 60 seconds, except Groq where the affected model is cooled down independently because Groq publishes per-model free-plan limits.
+- Interrupted/incomplete streams: only the attempted model is cooled down for 8 seconds (or the provider-supplied Retry-After when present). A truncated response is not treated as proof that every model on the provider account is exhausted.
 - 402: provider cooldown defaults to one hour.
 - 401/403: provider cooldown defaults to 30 minutes.
 - 5xx/network/timeout: provider cooldown defaults to 45 seconds.
 - 404/model-not-found: only that model is cooled down for 24 hours.
 - Cooldowns are process-local, not persisted across application restarts.
 - Failures are not retried against the same exhausted provider in the same turn. Other configured eligible providers are attempted in order.
+- The chat API translates exhausted routing into a calm, provider-neutral recovery message. Provider names, quota details and raw cooldown diagnostics remain in the operator Model Health view, not the client conversation.
+- Free-tier model endpoints do not provide guaranteed capacity or an SLA. A production deployment promising uninterrupted AI service must pair adaptive multi-provider routing with owned local inference fallback or contracted/reserved inference capacity, plus durable request recovery. Paid providers must never be silently enabled.
 
 ## Health data
 
