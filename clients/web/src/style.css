@@ -1386,7 +1386,8 @@ video.workspace-media-full{width:100%;height:100%}
 
 .security-event-explanation{grid-column:1/-1;margin:4px 0 2px;color:#d6e5ed;font-size:.78rem;line-height:1.5}
 .security-diagnostic-copy{grid-column:1/-1;justify-self:start;margin:2px 0 4px;padding:7px 10px;font-size:.72rem}
-\n/* Mission Control: compact by default, details on demand. */
+
+/* Mission Control: compact by default, details on demand. */
 .agent-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 16px}
 .mission-queue-disclosure,.mission-council-roster,.mission-history-disclosure,.agent-task-details{border:1px solid #293750;border-radius:12px;background:#10192b;padding:12px 14px;margin:12px 0}
 .mission-queue-disclosure>summary,.mission-council-roster>summary,.mission-history-disclosure>summary,.agent-task-details>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer;list-style:none;font-weight:700;color:#dce7ff}
