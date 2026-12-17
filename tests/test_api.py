@@ -372,7 +372,7 @@ class SovereignAPITests(unittest.TestCase):
         )
         self.assertEqual(preview.status_code, 200, preview.text)
         self.assertEqual(preview.headers["content-type"], "image/png")
-        self.assertTrue(preview.content.startswith(b"\\x89PNG\\r\\n\\x1a\\n"))
+        self.assertTrue(preview.content.startswith(b"\x89PNG\r\n\x1a\n"))
         self.assertEqual(preview.headers["cache-control"], "private, no-store")
         cross_workspace_preview = self.client.get(
             f"/api/v1/workspaces/{workspaces[-1]['id']}/images/paint/upload.png",
