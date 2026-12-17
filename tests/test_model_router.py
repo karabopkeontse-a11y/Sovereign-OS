@@ -652,6 +652,20 @@ class ModelRouterTests(unittest.TestCase):
         self.assertEqual(chunks[0][1].provider, "Provider B")
         self.assertEqual(router.health_snapshot()[0]["status"], "cooldown")
 
+    def test_stream_fails_over_on_completion_event_truncation_and_preserves_partial_context(self):
+        router = ModelRouter(environ={})
+        fallback = SequenceStreamClient([[" continued safely"]])
+        router.candidates = [
+            ModelCandidate(ModelInfo("Provider A", "model-a", "cloud"),
+                           FakeStreamClient(["partial answer", FakeError("stream ended before completion event")])),
+            ModelCandidate(ModelInfo("Provider B", "model-b", "local"), fallback),
+        ]
+        chunks = list(router.stream([]))
+        self.assertEqual([item[0] for item in chunks], ["partial answer", " continued safely"])
+        self.assertEqual(chunks[-1][1].provider, "Provider B")
+        self.assertIn("partial answer", fallback.received_messages[0][-2].content)
+        self.assertIn("Continue it from its final words", fallback.received_messages[0][-1].content)
+
     def test_stream_continues_partial_answer_on_next_model_with_context(self):
         router = ModelRouter(environ={})
         fallback = SequenceStreamClient([[" continued"]])
