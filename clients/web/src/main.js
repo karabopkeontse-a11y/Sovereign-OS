@@ -107,9 +107,16 @@ function setCoreState(state){document.body.dataset.coreState=state;document.quer
 function briefingCard(target,title,body){
  const host=el(target);if(!host)return;
  const isSummary=target==="briefing-summary";
- const card=document.createElement("article");card.className=isSummary?"briefing-stat-card":"panel briefing-story-card";
- const heading=document.createElement(isSummary?"small":"h3");heading.textContent=title;
- const copy=document.createElement(isSummary?"strong":"p");copy.textContent=body;
+ if(isSummary){
+  const card=document.createElement("article");card.className="briefing-stat-card";
+  const heading=document.createElement("small");heading.textContent=title;
+  const copy=document.createElement("strong");copy.textContent=body;
+  card.append(heading,copy);host.append(card);return;
+ }
+ const card=document.createElement("details");card.className="briefing-story-card";
+ const heading=document.createElement("summary");const label=document.createElement("strong");label.textContent=title;
+ const hint=document.createElement("span");hint.textContent="OPEN";heading.append(label,hint);
+ const copy=document.createElement("p");copy.textContent=body;
  card.append(heading,copy);host.append(card);
 }
 function renderBriefingCards(target,items,empty,format){
