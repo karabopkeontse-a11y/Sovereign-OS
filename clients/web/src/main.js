@@ -2027,7 +2027,12 @@ async function loadAgentTasks(){
     meta.textContent=step.permission_level.replaceAll("_"," ")+" · "+step.status.replaceAll("_"," ")+(spec?" · "+spec.tool_name:"")+(mission?" · mission "+mission.status.replaceAll("_"," "):"");
     item.append(action,meta);steps.append(item);
    });
-   card.append(heading,status,progress);\n   const detailPanel=document.createElement("details");detailPanel.className="agent-task-details";\n   const detailSummary=document.createElement("summary");detailSummary.textContent="Mission details · "+entry.steps.length+" steps";\if(verifiedCount>0){
+   card.append(heading,status,progress);
+   const detailPanel=document.createElement("details");detailPanel.className="agent-task-details";
+   const detailSummary=document.createElement("summary");detailSummary.textContent="Mission details · "+entry.steps.length+" steps";
+   detailPanel.append(detailSummary,description,steps);card.append(detailPanel);
+   const taskDeliverables=entry.deliverables||[];
+   if(verifiedCount>0){
     const deliverables=document.createElement("section");deliverables.className="agent-deliverables";
     const deliverableTitle=document.createElement("strong");deliverableTitle.textContent="Verified work · task outputs";
     deliverables.append(deliverableTitle);
@@ -2237,10 +2242,90 @@ function showAgentOutcomeQuestions(goal,questions){
   const answers=fields.map((field,index)=>({question:questions[index],answer:field.value.trim()}));
   if(answers.some(item=>!item.answer)){el("agent-plan-feedback").textContent="Please answer each essential question, or refine the goal to remove the missing requirement.";return;}
   const additions=answers.map(item=>"Sovereign asked: "+item.question+"\nMy answer: "+item.answer).join("\n\n");
-  el("agent-goal").value=goal+"\n\nOutcome interview:\  feedback.textContent="Mission saved · "+result.steps.length+" ordered steps. Execution starts only when the durable worker confirms it.";\n  offerAgentPlanExecution(result.task.id);
+  el("agent-goal").value=goal+"\n\nOutcome interview:\n"+additions;
+  host.classList.add("hidden");createAgentPlan();
+ };
+ actions.append(submit);host.append(actions);
+ host.scrollIntoView({behavior:"smooth",block:"nearest"});
+}
+function collaborationFailureMessage(value){
+ const detail=String(value||"").trim();
+ if(!detail)return "The unfinished stages can be resumed after checking Model health.";
+ if(/ModelRoutingError|No model returned a usable response|configured model candidates/i.test(detail)){
+  return "No available model completed this stage. Sovereign saved completed checkpoints and paused safely. Check Model health, select a verified Specialist team, then resume the unfinished stages. No unverified work was marked complete.";
+ }
+ return detail.replace(/\s+/g," ").slice(0,420);
+}
+function offerAgentPlanExecution(taskId){
+ const host=el("agent-plan-actions");if(!host)return;
+ host.replaceChildren();
+ const button=document.createElement("button");button.type="button";button.className="primary";
+ button.textContent="Execute saved plan ↗";
+ button.onclick=async()=>{
+  setBusy(button,true,"Checking saved plan…");
+  try{
+   const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent/tasks");
+   const entry=(result.tasks||[]).find(item=>item.task?.id===taskId);
+   if(!entry)throw Error("The saved task was not found in this workspace. Refresh Agent Collaboration and try again.");
+   const steps=entry.steps||[];
+   const nextIndex=steps.findIndex(step=>!["verified","cancelled","failed","blocked"].includes(step.status));
+   if(nextIndex<0){
+    notice("Every saved plan step is already verified or closed. No duplicate work was queued.","info");
+    await loadAgentTasks();return;
+   }
+   if(steps.slice(0,nextIndex).some(step=>step.status!=="verified")){
+    throw Error("The previous plan step must be verified before the next step can run.");
+   }
+   const step=steps[nextIndex];
+   if(step.status==="awaiting_approval"){
+    notice("The next plan step is waiting for your approval. Review it in Approvals; execution has not started.","warning");
+    await approvals();return;
+   }
+   if(!((step.status==="planned"&&step.permission_level==="read_only")||step.status==="approved")){
+    throw Error("The next plan step is not ready to execute (current status: "+step.status+").");
+   }
+   const spec=(entry.tool_specs||[]).find(item=>item.step_id===step.id);
+   if(!spec){
+    notice("The next plan step has no registered tool. It cannot be executed automatically; the plan needs a supported tool mapping.","warning");
+    return;
+   }
+   await runAgentStep(taskId,step.id,button);
+  }catch(error){
+   el("agent-plan-feedback").textContent="Saved plan execution did not start: "+error.message;
+   notice("Saved plan execution was not queued: "+error.message,"error");
+  }finally{setBusy(button,false);}
+ };
+ const note=document.createElement("small");note.className="muted";
+ note.textContent="The durable worker executes registered steps in order, verifies each result and pauses for approval or unsupported tools. Council discussion is review, not proof of execution.";
+ host.append(button,note);
+}
+async function createAgentPlan(){
+ const field=el("agent-goal"),button=el("agent-plan-button"),feedback=el("agent-plan-feedback"),goal=field.value.trim();
+ if(goal.length<10){feedback.textContent="Describe the goal in at least 10 characters.";return;}
+ if(!apiConnected||!active){feedback.textContent="Connect the local API and choose a workspace first.";return;}
+ if(!routerData?.providers?.length){feedback.textContent="No model is configured. Check Model health first.";return;}
+ const eligibleCloud=(routerData.providers||[]).filter(p=>p.runtime==="cloud");
+ const eligibleLocal=(routerData.providers||[]).filter(p=>p.runtime==="local");
+ const cloudRequired=eligibleCloud.length>0&&eligibleLocal.length===0;
+ const approvalKey=active+"|agent-planner|"+eligibleCloud.map(p=>p.provider+"|"+p.model).sort().join(";");
+ if(cloudRequired&&cloudSessionApproval!==approvalKey){
+  if(!await inAppConfirm({title:"External AI planning",message:"Your goal and workspace name may be sent to these configured cloud models for planning: "+eligibleCloud.map(p=>p.provider+" · "+p.model).join(", ")+". This includes every provider in your configured model order. Do not include passwords, identity documents, financial records or confidential material. Allow cloud planning for this workspace session?",confirmLabel:"Allow cloud planning"}))return;
+  cloudSessionApproval=approvalKey;
+ }
+ setBusy(button,true,"Planning…");feedback.textContent="Sovereign is structuring the goal into a workspace-specific mission. Nothing is being executed yet.";
+ try{
+  const allowCloudProcessing=cloudRequired&&cloudSessionApproval===approvalKey;
+  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent/plan",{method:"POST",body:JSON.stringify({goal,allow_cloud_processing:allowCloudProcessing}),timeoutMs:90000});
+  if(result.status==="needs_clarification"){
+   feedback.textContent="Sovereign needs a little more context before it can make a sound mission. No task or tool steps were saved.";
+   showAgentOutcomeQuestions(goal,result.questions||[]);return;
+  }
+  el("agent-intake-questions")?.classList.add("hidden");
+  feedback.textContent="Mission saved · "+result.steps.length+" ordered steps. Execution starts only when the durable worker confirms it.";
+  offerAgentPlanExecution(result.task.id);
   await loadAgentTasks();await approvals();
   notice("Mission saved. The Executor is ready to dispatch the next registered step.");
- }catch(error){feedback.textContent="Plan creation failed: "+error.message;notice("Agent planner failed: "+error.message,"error");}
+ }catch(error){feedback.textContent="Mission creation failed: "+error.message;notice("Mission creation failed: "+error.message,"error");}
  finally{setBusy(button,false);}
 }
 function cleanAssistantText(value){return String(value??"").replace(/\r\n?/g,"\n").replace(/\u00a0/g," ").replace(/^[\x60]{3}[\w-]*\s*$/gm,"").replace(/!\[([^\]]*)\]\([^)]+\)/g,"$1").replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g,"$1 ($2)").replace(/[\x60]([^\x60]+)[\x60]/g,"$1").replace(/^\s{0,3}#{1,6}\s+/gm,"").replace(/^\s*>\s?/gm,"").replace(/^\s*[-*+]\s+/gm,"• ").replace(/^\s*[-*_]{3,}\s*$/gm,"").replace(/\*\*(.*?)\*\*/g,"$1").replace(/__(.*?)__/g,"$1").replace(/(?<!\w)\*(.*?)\*(?!\w)/g,"$1").replace(/(?<!\w)_(.*?)_(?!\w)/g,"$1").replace(/[ \t]+\n/g,"\n").replace(/\n{3,}/g,"\n\n").trim();}
