@@ -83,6 +83,8 @@ test("Paint plugin selects an existing workspace image instead of requiring a ma
  const js=await readFile(new URL("src/main.js",root),"utf8");
  assert.match(js,/populateWorkspaceImageSelect\(pathInput\)/);
  assert.match(js,/Choose an image from this workspace/);
+ assert.match(js,/bmp\|dib\|png\|apng\|jpe\?g\|jpe\|jfif\|gif\|tif\|tiff\|ico\|cur\|webp\|heic\|heif\|hif\|avif/);
+ assert.match(js,/No supported raster images found in this workspace/);
  assert.doesNotMatch(js,/pathInput\.type="text";pathInput\.placeholder="paint\/image-name\.png"/);
 });
 test("an interrupted stream does not expose the raw missing-completion error",async()=>{
