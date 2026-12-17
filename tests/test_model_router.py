@@ -738,6 +738,20 @@ class ModelRouterTests(unittest.TestCase):
         self.assertEqual(info.model, "safe-model")
         self.assertEqual(index, 1)
 
+    def test_capacity_failover_uses_only_permitted_candidates(self):
+        router = ModelRouter(environ={})
+        router.candidates = [
+            candidate("Provider A", "primary", FakeError("quota exhausted")),
+            candidate("Provider B", "approved-backup", "backup response"),
+            candidate("Provider C", "unselected", "must not run"),
+        ]
+        result, info, index = router.invoke(
+            [], tools=[], candidate_indices=[0, 1]
+        )
+        self.assertEqual(result, "backup response")
+        self.assertEqual(info.model, "approved-backup")
+        self.assertEqual(index, 1)
+
     def test_empty_candidate_allowlist_fails_closed(self):
         router = ModelRouter(environ={})
         router.candidates = [candidate("Groq", "qwen/qwen3.8-27b", "must not run")]
