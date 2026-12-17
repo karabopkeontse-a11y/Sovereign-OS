@@ -2895,6 +2895,16 @@ def create_app(
                 "human_approval_required": True,
                 "workspace_confined": False,
             },
+            {
+                "plugin_id": "sovereign.browser.reader",
+                "capability_id": "browser.read_public_page",
+                "name": "Public web reader",
+                "supported_app_names": {"msedge", "chrome", "firefox", "brave", "opera"},
+                "description": "Read bounded text from one public page without browser credentials, cookies, scripts, forms, downloads or private-network access. Returned text is untrusted.",
+                "risk_level": "low",
+                "human_approval_required": False,
+                "workspace_confined": False,
+            },
         )
         adapters = []
         for definition in definitions:
