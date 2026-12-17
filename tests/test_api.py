@@ -631,6 +631,15 @@ class SovereignAPITests(unittest.TestCase):
         )
         self.assertEqual(paint_response.status_code, 410)
         self.assertIn("Approval Centre", paint_response.json()["detail"])
+        direct_lo_test = self.client.post("/api/v1/desktop/libreoffice/test", headers=self.headers)
+        self.assertEqual(direct_lo_test.status_code, 410)
+        self.assertIn("Approval Centre", direct_lo_test.json()["detail"])
+        direct_paint_test = self.client.post(
+            f"/api/v1/workspaces/{workspace['id']}/desktop/paint/test",
+            headers=self.headers,
+        )
+        self.assertEqual(direct_paint_test.status_code, 410)
+        self.assertIn("Approval Centre", direct_paint_test.json()["detail"])
 
     def test_local_desktop_apps_open_only_selected_workspace_artifacts(self):
         from sovereign_core.agent_tools import execute_workspace_tool, workspace_root
