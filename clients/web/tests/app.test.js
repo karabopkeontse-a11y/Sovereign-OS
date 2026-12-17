@@ -417,3 +417,15 @@ test("Primary navigation keeps system controls collapsed",async()=>{
  assert.match(nav,/data-view="call"/);
  assert.match(nav,/<summary><span>System<\/span>/);
 });
+
+test("Council review is tied to the selected saved mission",async()=>{
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(html,/id="council-mission-select"/);
+ assert.doesNotMatch(html,/id="group-mission"/);
+ assert.match(js,/mission_task_id:taskId/);
+ assert.match(js,/existing_task_id:taskId/);
+ assert.match(js,/council_run_id:runId/);
+ assert.match(js,/Send Council recommendation to Executor/);
+ assert.match(js,/Council review/);
+});
