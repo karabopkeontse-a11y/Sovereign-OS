@@ -529,6 +529,19 @@ class ModelRouter:
         retry = _retry_after_seconds(exc)
         if retry is not None:
             return retry
+        message = str(exc).casefold()
+        # A truncated stream is a failed model attempt, not proof that the
+        # provider account is exhausted. Keep this short and candidate-scoped
+        # so one interrupted response cannot disable every model at a provider.
+        if any(marker in message for marker in (
+            "stream ended before completion event",
+            "stream ended before the completion event",
+            "incomplete chunked read", "incomplete read",
+            "response ended prematurely", "remote protocol error",
+            "unexpected eof", "unexpected end of stream",
+            "server disconnected", "peer closed connection",
+        )):
+            return 8.0
         if status == 429:
             return 60.0
         if status == 402:
@@ -560,10 +573,21 @@ class ModelRouter:
             self._provider_offline_until[provider] = (
                 self._clock() + 60.0, "last connection attempt could not reach the provider"
             )
+        stream_interrupted = any(marker in message for marker in (
+            "stream ended before completion event",
+            "stream ended before the completion event",
+            "incomplete chunked read", "incomplete read",
+            "response ended prematurely", "remote protocol error",
+            "unexpected eof", "unexpected end of stream",
+            "server disconnected", "peer closed connection",
+        ))
         candidate_fault = (
             # Groq publishes separate free-plan limits per model. A 429 on
             # Qwen must not disable the GPT-OSS fallbacks on the same account.
             (status == 429 and provider == "groq")
+            # An interrupted stream is isolated to the attempted model. It
+            # must not put every model sharing that provider into cooldown.
+            or stream_interrupted
             or status == 404 or "model not found" in message
             or "unknown model" in message or "unsupported tool" in message
             or "does not support tool" in message
