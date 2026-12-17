@@ -2712,12 +2712,14 @@ el("message").addEventListener("input",fitMessageComposer);
 function updateCallSupport(){
  const supported=!!(navigator.mediaDevices?.getUserMedia&&window.MediaRecorder&&(window.AudioContext||window.webkitAudioContext));
  const ready=apiConnected&&!!active;
- const modelReady=!!routerData?.providers?.length;
- const activeModel=routerData?.providers?.find(provider=>provider.active);
+ const configuredProviders=routerData?.providers||[];
+ const modelReady=configuredProviders.length>0&&configuredProviders.some(provider=>!["offline","cooldown"].includes(provider.status));
+ const activeModel=configuredProviders.find(provider=>provider.active);
  const routeBadge=el("call-processing-mode");
  if(routeBadge){
   if(!apiConnected)routeBadge.textContent="API OFFLINE";
   else if(!active)routeBadge.textContent="WORKSPACE REQUIRED";
+  else if(!modelReady)routeBadge.textContent="NO HEALTHY ROUTE";
   else if(!activeModel)routeBadge.textContent="AUTO ROUTING";
   else routeBadge.textContent=(activeModel.runtime==="local"?"LOCAL MODEL":"CLOUD MODEL")+(activeModel.status==="ready"?" · VERIFIED":" · NOT TESTED");
  }
@@ -2726,7 +2728,7 @@ function updateCallSupport(){
  if(!supported)el("call-description").textContent="Microphone capture is unavailable in this browser. Open SovereignOS in Microsoft Edge and allow microphone access for localhost.";
  else if(!apiConnected)el("call-description").textContent="Connect the SovereignOS API in Settings first.";
  else if(!active)el("call-description").textContent="Choose a workspace before starting a voice session.";
- else if(!modelReady)el("call-description").textContent="No AI model is configured. Check Model health.";
+ else if(!modelReady)el("call-description").textContent=configuredProviders.length?"All configured providers are temporarily unavailable. Voice is paused until a permitted route recovers.":"No AI model is configured. Check Model health.";
  else if(!voiceCapabilities)el("call-description").textContent="Checking microphone and transcription services…";
  else if(!voiceReady)el("call-description").textContent=(voiceCapabilities.reason||"Voice services are unavailable.")+" You can still message Sovereign using the text box below.";
  else el("call-description").textContent="Voice link ready · "+(workspaces.find(w=>w.id===active)?.name||"your active workspace")+". Sovereign will use the configured route and permitted fallbacks.";
