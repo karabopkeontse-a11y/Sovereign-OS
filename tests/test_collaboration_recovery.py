@@ -212,6 +212,27 @@ class CollaborationRecoveryStoreTests(unittest.TestCase):
         self.store.set_problem_status(problem.id, "planned")
         self.store.set_problem_status(problem.id, "awaiting_approval")
 
+        leader = self.store.create_agent_identity(
+            self.workspace.id, "leader", "Sovereign Lead"
+        )
+        council_run = self.store.create_agent_collaboration_run_with_discussion(
+            self.workspace.id, leader["id"], "Council review for launch plan",
+            request_key="council-review-for-launch-plan",
+            mission_task_id=problem.id,
+        )
+        self.store.update_agent_collaboration_run(
+            self.workspace.id, council_run["id"],
+            status="completed", current_stage="leader_synthesis",
+        )
+        checkpoint = self.store.create_agent_collaboration_checkpoint(
+            self.workspace.id, council_run["id"], council_run["discussion_id"],
+            "leader_synthesis", leader["id"],
+        )
+        self.store.complete_agent_collaboration_checkpoint(
+            self.workspace.id, checkpoint["id"],
+            "Council recommends preserving the original goal and sequencing the deliverable.",
+            "leader", leader["id"],
+        )
         revised, steps = self.store.revise_problem_plan(
             self.workspace.id,
             problem.id,
@@ -221,7 +242,7 @@ class CollaborationRecoveryStoreTests(unittest.TestCase):
                 ("Review the verified launch requirements", "read_only", None, {}, "Confirm the scope."),
                 ("Prepare the approved launch deliverable", "external_effect", None, {}, "Verify the saved output."),
             ],
-            "council-run-123",
+            council_run["id"],
         )
 
         self.assertEqual(revised.id, problem.id)
@@ -240,7 +261,7 @@ class CollaborationRecoveryStoreTests(unittest.TestCase):
                 "SELECT decision FROM approval_events WHERE step_id=? ORDER BY created_at DESC LIMIT 1",
                 (old_approval.id,),
             ).fetchone()
-        self.assertIn("council-run-123", event["detail"])
+        self.assertIn(council_run["id"], event["detail"])
         self.assertEqual(approval["decision"], "cancelled")
 
 
