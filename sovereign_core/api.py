@@ -1423,9 +1423,16 @@ def create_app(
         import re
         import warnings
         from PIL import Image, ImageOps, UnidentifiedImageError
+        # Optional Pillow plugins register additional camera/phone formats.
+        # Unsupported, malformed or unsafe vector files are rejected rather than
+        # being treated as trusted raster images.
         try:
             from pillow_heif import register_heif_opener
             register_heif_opener()
+        except ImportError:
+            pass
+        try:
+            import pillow_avif  # noqa: F401 - registers AVIF support with Pillow
         except ImportError:
             pass
 
