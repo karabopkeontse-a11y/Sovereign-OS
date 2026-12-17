@@ -350,6 +350,36 @@ class SovereignAPITests(unittest.TestCase):
             client.close()
         self.client.__exit__(None, None, None)
         self.temp.cleanup()
+    def test_workspace_image_preview_supports_native_tiff_and_normalized_webp(self):
+        from PIL import Image
+        from sovereign_core.agent_tools import workspace_root
+
+        workspace_id = self._workspace_id("Nikolai Creative Studio")
+        root = workspace_root(Path(self.temp.name) / "api.sqlite3", workspace_id)
+        paint_folder = root / "paint"
+        paint_folder.mkdir(parents=True, exist_ok=True)
+
+        Image.new("RGB", (8, 6), (20, 80, 140)).save(
+            paint_folder / "native.tiff", format="TIFF"
+        )
+        native = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/images/paint/native.tiff",
+            headers=self.headers,
+        )
+        self.assertEqual(native.status_code, 200, native.text)
+        self.assertEqual(native.headers["content-type"], "image/tiff")
+
+        Image.new("RGB", (8, 6), (140, 80, 20)).save(
+            paint_folder / "converted.webp", format="WEBP"
+        )
+        converted = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/images/paint/converted.webp",
+            headers=self.headers,
+        )
+        self.assertEqual(converted.status_code, 200, converted.text)
+        self.assertEqual(converted.headers["content-type"], "image/png")
+        self.assertTrue(converted.content.startswith(b"\\x89PNG\\r\\n\\x1a\\n"))
+
     def test_workspace_image_upload_is_authenticated_validated_and_workspace_scoped(self):
         import io
         from PIL import Image
