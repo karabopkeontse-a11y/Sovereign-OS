@@ -404,3 +404,20 @@ test("scheduled mission history uses the schedule response without an undefined 
  assert.match(handler,/const schedule=data\.schedule\|\|\{\}/);
  assert.doesNotMatch(handler,/\bmission\.last_error\b/);
 });
+
+test("Mission Control keeps saved mission history discoverable and preserves open details across polling refreshes",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ const load=js.slice(js.indexOf("async function loadAgentTasks()"),js.indexOf("function localDateTimeToOffsetIso"));
+ assert.match(load,/const renderSignature=JSON\.stringify\(\{tasks:data\.tasks,missions\}\)/);
+ assert.match(load,/if\(list\.dataset\.renderSignature===renderSignature\)return/);
+ assert.match(load,/queueDisclosure\.open=true/);
+ assert.match(load,/const historyWasOpen=existingHistory\?existingHistory\.open:closedEntries\.length>0/);
+ assert.match(load,/openTaskDetails\.has\(entry\.task\.id\)/);
+ assert.match(load,/card\.dataset\.taskId=entry\.task\.id/);
+});
+test("saved Council history cards use the saved run ID without referencing an undefined task entry",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ const history=js.slice(js.indexOf("async function loadCollaborationHistory()"),js.indexOf("el(\"refresh-agent-history\")"));
+ assert.match(history,/card\.dataset\.runId=String\(run\.id\|\|""\)/);
+ assert.doesNotMatch(history,/entry\.task\.id/);
+});
