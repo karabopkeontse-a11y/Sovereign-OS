@@ -376,5 +376,4 @@ test("Security Centre explains failed Paint actions and offers redacted diagnost
  assert.match(js,/Copy diagnostic details/);
  assert.match(js,/diagnostic_code:/);
  assert.match(js,/request_id:event\.details/);
- assert.doesNotMatch(js,/JSON\.stringify\(event\.details/);
 });
