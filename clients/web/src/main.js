@@ -1077,10 +1077,13 @@ async function runSpecialistGroup(missionTaskId=null,missionOverride=null,existi
  if(!mission){
   setBusy(button,true,"Loading saved mission…");
   try{
-   const tasks=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent/tasks");
-   const entry=(tasks.tasks||[]).find(item=>item.task?.id===taskId);
-   if(!entry)throw Error("The selected mission is no longer available in this workspace.");
-   mission=String(entry.task.description||entry.task.title||"").trim();
+   // Resolve the selected mission by its workspace-scoped resource URL.
+   // A list refresh can be stale or incomplete; it must not decide whether
+   // an already-selected mission exists.
+   const detail=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent/tasks/"+encodeURIComponent(taskId));
+   const task=detail.task;
+   if(!task||task.id!==taskId)throw Error("The selected mission is no longer available in this workspace.");
+   mission=String(task.description||task.title||"").trim();
   }catch(error){notice("Council review could not load the saved mission: "+error.message,"error");return;}
   finally{setBusy(button,false);}
  }
@@ -1112,14 +1115,7 @@ async function runSpecialistGroup(missionTaskId=null,missionOverride=null,existi
   const node=document.createElement("section");node.className="specialist-report-section";
   const heading=document.createElement("h3");heading.textContent=headingText;node.append(heading);output.append(node);return node;
  };
- const stageTitles={
-  proposals:"Independent specialist proposals",
-  reviews:"Peer reviews and challenges",
-  responses:"Direct agent-to-agent replies",
-  leader_synthesis:"Sovereign Lead · Final synthesis"
- };
- const stageSections=new Map(),checkpointCards=new Map();
- const liveSection=section("AGENT COUNCIL DISCUSSION");
+ const liveSection=section("ONE COORDINATED GROUP CONVERSATION");
  const liveChatStatus=document.createElement("small");
  liveChatStatus.className="agent-live-chat-status";
  liveChatStatus.textContent="Live transcript · waiting for the first agent turn";
@@ -1160,37 +1156,17 @@ async function runSpecialistGroup(missionTaskId=null,missionOverride=null,existi
    if(view.lastContent!==bodyText){renderAssistantMarkdown(view.body,bodyText);view.lastContent=bodyText;}
   });
   if(messages&&messages.length){
-   liveChatStatus.textContent="LIVE TRANSCRIPT · "+messages.length+" persisted turns · "+"distinct agent identities";
+   liveChatStatus.textContent="LIVE GROUP CHAT · "+messages.length+" persisted turns · named specialists and roles";
    const nearBottom=liveChatFeed.scrollHeight-liveChatFeed.scrollTop-liveChatFeed.clientHeight<72;
    if(nearBottom)liveChatFeed.scrollTop=liveChatFeed.scrollHeight;
   }
  };
- const renderCheckpointFeed=(checkpoints,identities)=>{
-  (checkpoints||[]).forEach(item=>{
-   const stage=item.stage||"other";
-   let parent=stageSections.get(stage);
-   if(!parent){parent=section(stageTitles[stage]||stage.replaceAll("_"," "));stageSections.set(stage,parent);}
-   const key=item.id||stage+":"+String(item.agent_id||"unknown");
-   let view=checkpointCards.get(key);
-   if(!view){
-    const card=document.createElement("article");card.className="specialist-response";
-    const heading=document.createElement("b"),meta=document.createElement("small"),body=document.createElement("p");
-    card.append(heading,meta,body);parent.append(card);
-    view={card,heading,meta,body};checkpointCards.set(key,view);
-   }
-   const identity=identities[item.agent_id]||{};
-   const name=stage==="leader_synthesis"?"Sovereign Lead":identity.name||item.agent_id||"Specialist";
-   const role=stage==="leader_synthesis"?"Leader":identity.role||"Specialist";
-   const state=String(item.status||"pending").replaceAll("_"," ").toUpperCase();
-   view.heading.textContent=name+" · "+role;
-   view.meta.textContent=[stageTitles[stage]||stage,item.provider,item.model,state].filter(Boolean).join(" · ");
-   view.card.dataset.status=item.status||"pending";
-   view.body.textContent=item.status==="completed"
-    ?(item.result||"No content returned.")
-    :item.status==="failed"
-     ?"This stage could not complete. "+(item.last_error||"Resume after checking model health.")
-     :"Working on this stage…";
-  });
+ const updateCheckpointStatus=(checkpoints)=>{
+  const items=checkpoints||[];
+  const completed=items.filter(item=>item.status==="completed").length;
+  const activeStage=[...items].reverse().find(item=>["running","pending","retryable"].includes(item.status));
+  const failed=items.filter(item=>item.status==="failed").length;
+  liveChatStatus.textContent="GROUP CHAT · "+liveMessageCards.size+" persisted turns · "+completed+"/"+items.length+" internal checkpoints complete"+(activeStage?" · "+String(activeStage.stage||"").replaceAll("_"," "):"")+(failed?" · "+failed+" checkpoint(s) need attention":"");
  };
  const wait=ms=>new Promise(resolve=>window.setTimeout(resolve,ms));
  const pendingKey="so-collab-pending:"+active;
@@ -1225,14 +1201,14 @@ async function runSpecialistGroup(missionTaskId=null,missionOverride=null,existi
    snapshot=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent-collaboration-runs/"+encodeURIComponent(runId),{timeoutMs:15000});
    const run=snapshot.run;
    status.textContent="Mission "+runId.slice(0,8)+" · "+(run.current_stage||run.status).replaceAll("_"," ")+" · attempt "+(run.attempts||0);
-   renderCheckpointFeed(snapshot.checkpoints||[],identities);
+   updateCheckpointStatus(snapshot.checkpoints||[]);
    // The API queues the worker before specialist identities are created. Refresh
    // once checkpoints appear so the persisted agent IDs resolve to real names/roles.
    if(!identitiesRefreshed&&(snapshot.checkpoints||[]).length){
     const updatedRoster=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agents");
     identities=Object.fromEntries((updatedRoster.agents||[]).map(agent=>[agent.id,agent]));
     identitiesRefreshed=true;
-    renderCheckpointFeed(snapshot.checkpoints||[],identities);
+    updateCheckpointStatus(snapshot.checkpoints||[]);
    }
    if(run.discussion_id){
     try{
@@ -1257,7 +1233,7 @@ async function runSpecialistGroup(missionTaskId=null,missionOverride=null,existi
    status.textContent="The mission is still running. Its run ID is "+runId+". Reopen Agent Collaboration and resume/check this run; do not submit a new mission.";
    return;
   }
-  renderCheckpointFeed(snapshot.checkpoints||[],identities);
+  updateCheckpointStatus(snapshot.checkpoints||[]);
   if(snapshot.run.discussion_id){
    try{
     const discussion=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent-discussions/"+encodeURIComponent(snapshot.run.discussion_id)+"/messages",{timeoutMs:8000});
@@ -1279,6 +1255,15 @@ async function runSpecialistGroup(missionTaskId=null,missionOverride=null,existi
    output.append(openFiles);
   }
   const synthesis=(snapshot.checkpoints||[]).find(item=>item.stage==="leader_synthesis"&&item.status==="completed"&&String(item.result||"").trim());
+  if(synthesis){
+   const joint=section("SOVEREIGN LEAD · JOINT OUTPUT");
+   joint.classList.add("agent-joint-output");
+   const jointMeta=document.createElement("small");jointMeta.className="agent-joint-output-meta";
+   jointMeta.textContent="ONE CONSOLIDATED RECOMMENDATION · SYNTHESIZED FROM THE GROUP DISCUSSION";
+   const jointBody=document.createElement("div");jointBody.className="agent-chat-body agent-joint-output-body";
+   renderAssistantMarkdown(jointBody,String(synthesis.result||""));
+   joint.append(jointMeta,jointBody);
+  }
   if(synthesis&&taskId){
    const handoff=document.createElement("button");handoff.type="button";handoff.className="primary";
    handoff.textContent="Send Council recommendation to Executor ↗";
@@ -1926,7 +1911,7 @@ async function loadCollaborationHistory(){
   const runs=data.runs||[];
   if(!runs.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="No saved collaboration missions in this workspace yet.";host.append(empty);return;}
   runs.forEach(run=>{
-   const card=document.createElement("article");card.className="agent-task-card";card.dataset.taskId=entry.task.id;
+   const card=document.createElement("article");card.className="agent-task-card";card.dataset.runId=String(run.id||"");
    const heading=document.createElement("h3");heading.textContent=run.task||"Untitled collaboration mission";
    const status=document.createElement("span");status.className="status-tag "+(run.status==="completed"?"status-safe":["failed","retryable"].includes(run.status)?"status-warn":"status-idle");
    status.textContent=String(run.status||"unknown").replaceAll("_"," ").toUpperCase();
@@ -2005,12 +1990,22 @@ async function loadAgentTasks(){
    const selectedCount=el("specialist-list")?.querySelectorAll("input:checked").length||0;
    el("run-group-chat").disabled=selectedCount<2||!councilSelect.value;
   }
-  const historyWasOpen=Boolean(list.querySelector(".mission-closed-history")?.open);
+  const renderSignature=JSON.stringify({tasks:data.tasks,missions});
+  if(list.dataset.renderSignature===renderSignature)return;
+  list.dataset.renderSignature=renderSignature;
+  const queueDisclosure=list.closest(".mission-queue-disclosure");
+  if(queueDisclosure&&!queueDisclosure.dataset.initialized&&data.tasks.length){
+   queueDisclosure.open=true;
+   queueDisclosure.dataset.initialized="true";
+  }
+  const closedEntries=data.tasks.filter(entry=>["completed","failed","cancelled"].includes(entry.task.status));
+  const existingHistory=list.querySelector(".mission-closed-history");
+  const historyWasOpen=existingHistory?existingHistory.open:closedEntries.length>0;
+  const openTaskDetails=new Set([...list.querySelectorAll(".agent-task-card")].filter(card=>card.querySelector(".agent-task-details")?.open).map(card=>card.dataset.taskId).filter(Boolean));
   list.replaceChildren();
   const activeHost=document.createElement("div");activeHost.className="mission-active-list";
   const closedDetails=document.createElement("details");closedDetails.className="mission-closed-history";closedDetails.open=historyWasOpen;
   const closedSummary=document.createElement("summary");
-  const closedEntries=data.tasks.filter(entry=>["completed","failed","cancelled"].includes(entry.task.status));
   closedSummary.textContent="Mission history · "+closedEntries.length;
   const closedHost=document.createElement("div");closedHost.className="mission-closed-list";
   if(!data.tasks.length){
@@ -2026,7 +2021,7 @@ async function loadAgentTasks(){
   data.tasks.forEach(entry=>{
    const isClosed=["completed","failed","cancelled"].includes(entry.task.status);
    const target=isClosed?closedHost:activeHost;
-   const card=document.createElement("article");card.className="agent-task-card";
+   const card=document.createElement("article");card.className="agent-task-card";card.dataset.taskId=entry.task.id;
    const heading=document.createElement("h3");heading.textContent=entry.task.title;
    const status=document.createElement("span");status.className="status-tag "+(entry.task.status==="completed"?"status-safe":entry.task.status==="awaiting_approval"?"status-warn":"status-idle");status.textContent=entry.task.status.replaceAll("_"," ").toUpperCase();
    const description=document.createElement("p");description.textContent=entry.task.description;
@@ -2059,7 +2054,7 @@ async function loadAgentTasks(){
    card.append(heading,status,progress);
    const meter=document.createElement("div");meter.className="agent-progress-track";meter.setAttribute("role","progressbar");meter.setAttribute("aria-label","Verified mission steps");meter.setAttribute("aria-valuemin","0");meter.setAttribute("aria-valuemax",String(activeSteps.length));meter.setAttribute("aria-valuenow",String(verifiedCount));
    const fill=document.createElement("span");fill.className="agent-progress-fill";fill.style.width=(activeSteps.length?Math.round(verifiedCount/activeSteps.length*100):0)+"%";meter.append(fill);card.append(meter);
-   const detailPanel=document.createElement("details");detailPanel.className="agent-task-details";
+   const detailPanel=document.createElement("details");detailPanel.className="agent-task-details";detailPanel.open=openTaskDetails.has(entry.task.id);
    const detailSummary=document.createElement("summary");detailSummary.textContent="Mission details · "+activeSteps.length+" active steps"+(archivedSteps.length?" · "+archivedSteps.length+" replaced":"");
    detailPanel.append(detailSummary,description,steps);
    if(archivedSteps.length){
@@ -2071,8 +2066,10 @@ async function loadAgentTasks(){
    }
    card.append(detailPanel);
    const executionHost=document.createElement("div");executionHost.className="agent-plan-actions";card.append(executionHost);
-   if(!["completed","failed","blocked","cancelled"].includes(entry.task.status)&&activeSteps.some(step=>!["verified","failed","blocked","cancelled"].includes(step.status))){
-    offerAgentPlanExecution(entry.task.id,executionHost);
+   const terminalTask=["completed","failed","blocked","cancelled"].includes(entry.task.status);
+   const completedAndClosed=entry.task.status==="completed"&&entry.steps.length>0&&entry.steps.every(step=>["verified","cancelled","failed","blocked"].includes(step.status));
+   if((!terminalTask&&activeSteps.some(step=>!["verified","failed","blocked","cancelled"].includes(step.status)))||completedAndClosed){
+    offerAgentPlanExecution(entry.task.id,executionHost,completedAndClosed);
    }
    if(!["completed","failed","blocked","cancelled"].includes(entry.task.status)){
     const councilButton=document.createElement("button");councilButton.type="button";councilButton.className="secondary";
@@ -2371,11 +2368,11 @@ async function applyCouncilReviewToExecutor(taskId,mission,runId,button){
   notice("Council handoff did not change the mission: "+error.message,"error");
  }finally{setBusy(button,false);}
 }
-function offerAgentPlanExecution(taskId,targetHost=null){
+function offerAgentPlanExecution(taskId,targetHost=null,completedCheck=false){
  const host=targetHost||el("agent-plan-actions");if(!host)return;
  host.replaceChildren();
  const button=document.createElement("button");button.type="button";button.className="primary";
- button.textContent="Execute / continue mission ↗";
+ button.textContent=completedCheck?"Check completed mission ↗":"Execute / continue mission ↗";
  button.onclick=async()=>{
   setBusy(button,true,"Checking saved plan…");
   try{

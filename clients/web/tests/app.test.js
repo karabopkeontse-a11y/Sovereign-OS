@@ -58,7 +58,7 @@ test("Workspace image editing requests require explicit Paint plugin approval",a
 test("Agent Collaboration renders real persisted multi-speaker discussion turns",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
  const css=await readFile(new URL("src/style.css",root),"utf8");
- assert.match(js,/AGENT COUNCIL DISCUSSION/);
+ assert.match(js,/ONE COORDINATED GROUP CONVERSATION/);
  assert.match(js,/renderLiveMessages/);
  assert.match(js,/agent-discussions/);
  assert.match(js,/speaker_type/);
@@ -334,7 +334,7 @@ test("saved-plan execution queues the next registered step instead of launching 
  assert.match(js,/defaultSpecialistIds=preferredSpecialists\.slice/);
  assert.match(js,/agentTasksRefreshRequested=true/);
  assert.match(js,/Promise\.resolve\(\)\.then\(loadAgentTasks\)/);
- assert.ok(js.includes("function offerAgentPlanExecution(taskId,targetHost=null)"));
+ assert.ok(js.includes("function offerAgentPlanExecution(taskId,targetHost=null,completedCheck=false)"));
  assert.match(js,/steps\.findIndex\(step=>!\["verified","cancelled","failed","blocked"\]\.includes\(step\.status\)\)/);
  assert.match(js,/entry\.tool_specs\|\|\[\]/);
  assert.match(js,/runAgentStep\(taskId,step\.id,button\)/);
@@ -403,4 +403,55 @@ test("scheduled mission history uses the schedule response without an undefined 
  const handler=s.slice(start,end);
  assert.match(handler,/const schedule=data\.schedule\|\|\{\}/);
  assert.doesNotMatch(handler,/\bmission\.last_error\b/);
+});
+
+test("Mission Control keeps saved mission history discoverable and preserves open details across polling refreshes",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ const load=js.slice(js.indexOf("async function loadAgentTasks()"),js.indexOf("function localDateTimeToOffsetIso"));
+ assert.match(load,/const renderSignature=JSON\.stringify\(\{tasks:data\.tasks,missions\}\)/);
+ assert.match(load,/if\(list\.dataset\.renderSignature===renderSignature\)return/);
+ assert.match(load,/queueDisclosure\.open=true/);
+ assert.match(load,/const historyWasOpen=existingHistory\?existingHistory\.open:closedEntries\.length>0/);
+ assert.match(load,/openTaskDetails\.has\(entry\.task\.id\)/);
+ assert.match(load,/card\.dataset\.taskId=entry\.task\.id/);
+});
+test("completed missions expose a status check without enabling duplicate execution",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(js,/function offerAgentPlanExecution\(taskId,targetHost=null,completedCheck=false\)/);
+ assert.match(js,/button\.textContent=completedCheck\?"Check completed mission ↗":"Execute \/ continue mission ↗"/);
+ assert.match(js,/const completedAndClosed=entry\.task\.status==="completed"&&entry\.steps\.length>0&&entry\.steps\.every\(step=>\["verified","cancelled","failed","blocked"\]\.includes\(step\.status\)\)/);
+ assert.match(js,/\|\|completedAndClosed\)\{\s*offerAgentPlanExecution\(entry\.task\.id,executionHost,completedAndClosed\)/);
+ const handler=js.slice(js.indexOf("function offerAgentPlanExecution("),js.indexOf("\nasync function createAgentPlan()"));
+ assert.match(handler,/Every saved plan step is already verified or closed\. No duplicate work was queued\./);
+});
+test("saved Council history cards use the saved run ID without referencing an undefined task entry",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ const history=js.slice(js.indexOf("async function loadCollaborationHistory()"),js.indexOf("el(\"refresh-agent-history\")"));
+ assert.match(history,/card\.dataset\.runId=String\(run\.id\|\|""\)/);
+ assert.doesNotMatch(history,/entry\.task\.id/);
+});
+
+test("Council resolves its selected mission through the workspace-scoped task endpoint",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ const start=js.indexOf("async function runSpecialistGroup");
+ const end=js.indexOf("\nasync function ",start+1);
+ const council=js.slice(start,end<0?undefined:end);
+ assert.match(council,/\/agent\/tasks\/\"\+encodeURIComponent\(taskId\)/);
+ assert.match(council,/task\.id!==taskId/);
+ assert.doesNotMatch(council,/\(tasks\.tasks\|\|\[\]\)\.find\(item=>item\.task\?\.id===taskId\)/);
+});
+
+test("Agent Council presents one continuous group chat and one Sovereign Lead joint output",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ const start=js.indexOf("async function runSpecialistGroup");
+ const end=js.indexOf("\nasync function ",start+1);
+ const council=js.slice(start,end<0?undefined:end);
+ assert.match(council,/ONE COORDINATED GROUP CONVERSATION/);
+ assert.match(council,/LIVE GROUP CHAT/);
+ assert.match(council,/paintAgentAvatar/);
+ assert.match(council,/renderAssistantMarkdown\(jointBody,String\(synthesis\.result\|\|""\)\)/);
+ assert.match(council,/SOVEREIGN LEAD · JOINT OUTPUT/);
+ assert.doesNotMatch(council,/Independent specialist proposals|Peer reviews and challenges|Direct agent-to-agent replies/);
+ assert.match(council,/snapshot\.checkpoints/);
+ assert.match(council,/Resume unfinished stages/);
 });
