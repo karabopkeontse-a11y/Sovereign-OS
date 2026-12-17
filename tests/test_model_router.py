@@ -327,7 +327,7 @@ class ModelRouterTests(unittest.TestCase):
         env = {"SAMBANOVA_API_KEY": "test-key", "SAMBANOVA_MODEL": "GLM-5.3"}
         with patch.object(ModelRouter, "_openai_compatible", return_value=object()):
             disabled = ModelRouter(environ=env)
-            self.assertFalse(any(candidate.info.provider == "SambaNova"
+            self.assertFalse(any(candidate.info.provider == "SambaNova (paid opt-in)"
                                  for candidate in disabled.candidates))
             self.assertTrue(any("SOVEREIGN_ENABLE_PAID_SAMBANOVA" in warning
                                 for warning in disabled.configuration_warnings))
