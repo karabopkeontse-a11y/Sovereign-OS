@@ -336,6 +336,8 @@ test("saved-plan execution queues the next registered step instead of launching 
  assert.match(js,/function collaborationFailureMessage\(value\)/);
  assert.match(js,/No available model completed this stage/);
  assert.match(html,/id="agent-plan-actions"/);
+ assert.match(html,/<details id="agent-execution-receipt"/);
+ assert.match(js,/Mission queued · worker active/);
 });
 
 test("Morning Intelligence presents a dynamic editorial briefing in compact expandable sections",async()=>{
