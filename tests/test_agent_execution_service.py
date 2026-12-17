@@ -162,6 +162,28 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
             for event in lifecycle.audit(self.workspace.id, BROWSER_READER_PLUGIN_ID)
         ))
 
+    def test_public_web_reader_agent_step_is_denied_without_workspace_grant(self):
+        from sovereign_core.builtin_plugins import (
+            BROWSER_READER_PLUGIN_ID, register_builtin_browser_reader_plugin,
+        )
+        lifecycle = PluginLifecycleStore(self.db_path)
+        runtime = PluginRuntime(lifecycle, approval_store=self.store)
+        self.assertTrue(register_builtin_browser_reader_plugin(lifecycle, runtime))
+        problem, step = self.create_task(
+            tool="browser.read_public_page",
+            arguments={"url": "https://example.com/report"},
+        )
+        with patch("sovereign_core.safe_web_reader.fetch_public_page_text") as reader:
+            with self.assertRaisesRegex(PermissionError, "Public web reader access was denied"):
+                execute_registered_step(
+                    self.store, self.db_path, self.workspace.id, problem.id, step.id,
+                    plugin_runtime=runtime,
+                )
+        reader.assert_not_called()
+        self.assertIsNone(
+            lifecycle.get_workspace_plugin(self.workspace.id, BROWSER_READER_PLUGIN_ID)
+        )
+
     def test_cross_workspace_task_reference_is_rejected(self):
         problem, step = self.create_task(self.workspace)
         with self.assertRaises(AgentStepExecutionError) as caught:
