@@ -187,11 +187,6 @@ async function inspectScheduledMissionTimeline(scheduleId,button){
    " · Run at: "+String(schedule.run_at_utc||"time unavailable")+
    " · Timezone: "+String(schedule.timezone_name||"timezone unavailable");
   panel.append(title,summary);
-  if(mission.last_error){
-   const failure=document.createElement("p");failure.className="muted";
-   failure.textContent="Saved failure detail: "+safeMissionError(mission.last_error)+" · Next: correct this cause, then retry or resume the saved mission.";
-   panel.append(failure);
-  }
   if(!events.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="No schedule events have been recorded.";panel.append(empty);}
   else{
    const list=document.createElement("ol");list.className="mission-timeline";
