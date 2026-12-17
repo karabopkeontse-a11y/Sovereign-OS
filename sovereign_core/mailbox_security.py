@@ -189,7 +189,7 @@ class MailboxConnectionManager:
         self.vault = vault
         self.redirect_uri = (redirect_uri or os.getenv(
             "SOVEREIGN_MAILBOX_REDIRECT_URI",
-            "http://127.0.0.1:8765/api/v1/mailbox/oauth/callback",
+            "http://localhost:8765/api/v1/mailbox/oauth/callback",
         )).strip()
         self._pending = {}
         self._lock = threading.Lock()
