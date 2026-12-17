@@ -74,9 +74,11 @@ class SequenceInvokeBound:
     def __init__(self, outcomes):
         self.outcomes = list(outcomes)
         self.calls = 0
+        self.received_messages = []
 
     def invoke(self, messages):
         self.calls += 1
+        self.received_messages.append(messages)
         outcome = self.outcomes.pop(0)
         if isinstance(outcome, Exception):
             raise outcome
@@ -112,11 +114,133 @@ class SequenceStreamClient:
             yield item
 
 
+class StreamAndInvokeClient:
+    def __init__(self, stream_chunks, continuation):
+        self.stream_chunks = list(stream_chunks)
+        self.continuation = continuation
+        self.received_messages = []
+
+    def stream(self, messages):
+        for chunk in self.stream_chunks:
+            yield chunk
+
+    def invoke(self, messages):
+        self.received_messages.append(messages)
+        return self.continuation
+
+
 class ModelRouterTests(unittest.TestCase):
 
     def test_default_output_budget_allows_substantially_longer_answers(self):
         router = ModelRouter(environ={})
         self.assertEqual(router.max_tokens, 4096)
+
+    def test_invoke_continues_response_when_provider_reports_output_length_limit(self):
+        from types import SimpleNamespace
+
+        first = SimpleNamespace(
+            content="The first section is complete.",
+            response_metadata={"finish_reason": "length"},
+        )
+        second = SimpleNamespace(
+            content=" The remaining section is complete.",
+            response_metadata={"finish_reason": "stop"},
+        )
+        client = SequenceInvokeClient([first, second])
+        router = ModelRouter(environ={})
+        router.candidates = [
+            ModelCandidate(ModelInfo("Provider A", "model-a", "cloud"), client)
+        ]
+
+        result, info, index = router.invoke([], tools=[])
+
+        self.assertEqual(info.provider, "Provider A")
+        self.assertEqual(index, 0)
+        self.assertEqual(
+            result.content,
+            "The first section is complete. The remaining section is complete.",
+        )
+        self.assertEqual(client.bound.calls, 2)
+        continuation = client.bound.received_messages[1]
+        self.assertIn("The first section is complete.", continuation[-2].content)
+        self.assertIn("Do not repeat", continuation[-1].content)
+
+    def test_stream_continues_when_provider_reports_output_length_limit(self):
+        from types import SimpleNamespace
+
+        client = StreamAndInvokeClient(
+            [SimpleNamespace(
+                content="First streamed section.",
+                response_metadata={"finish_reason": "length"},
+            )],
+            SimpleNamespace(
+                content=" Second streamed section.",
+                response_metadata={"finish_reason": "stop"},
+            ),
+        )
+        router = ModelRouter(environ={})
+        router.candidates = [
+            ModelCandidate(ModelInfo("Provider A", "model-a", "cloud"), client)
+        ]
+
+        chunks = list(router.stream([]))
+        text = "".join(
+            item if isinstance(item, str) else getattr(item, "content", "")
+            for item, _, _ in chunks
+        )
+
+        self.assertEqual(text, "First streamed section. Second streamed section.")
+        self.assertEqual(len(client.received_messages), 1)
+        self.assertIn("First streamed section.", client.received_messages[0][-2].content)
+
+    def test_invoke_marks_answer_incomplete_when_continuation_budget_is_exhausted(self):
+        from types import SimpleNamespace
+
+        limited = lambda text: SimpleNamespace(
+            content=text, response_metadata={"finish_reason": "length"}
+        )
+        client = SequenceInvokeClient([limited("First segment."), limited("Second segment.")])
+        router = ModelRouter(
+            environ={"SOVEREIGN_MAX_RESPONSE_CONTINUATIONS": "1"}
+        )
+        router.candidates = [
+            ModelCandidate(ModelInfo("Provider A", "model-a", "cloud"), client)
+        ]
+
+        result, _, _ = router.invoke([], tools=[])
+
+        self.assertIn("First segment.Second segment.", result.content)
+        self.assertIn("[Response incomplete:", result.content)
+        self.assertTrue(result.response_metadata["sovereign_incomplete"])
+
+    def test_stream_marks_answer_incomplete_when_provider_keeps_hitting_limit(self):
+        from types import SimpleNamespace
+
+        client = StreamAndInvokeClient(
+            [SimpleNamespace(
+                content="Initial stream.",
+                response_metadata={"finish_reason": "length"},
+            )],
+            SimpleNamespace(
+                content=" Continuation still limited.",
+                response_metadata={"finish_reason": "length"},
+            ),
+        )
+        router = ModelRouter(environ={})
+        router.candidates = [
+            ModelCandidate(ModelInfo("Provider A", "model-a", "cloud"), client)
+        ]
+
+        chunks = list(router.stream([]))
+        text = "".join(
+            item if isinstance(item, str) else getattr(item, "content", "")
+            for item, _, _ in chunks
+        )
+
+        self.assertIn("Initial stream.", text)
+        self.assertIn("Continuation still limited.", text)
+        self.assertIn("[Response incomplete:", text)
+        self.assertEqual(len(client.received_messages), 3)
 
     def test_invoke_retries_transient_failure_with_injected_backoff(self):
         clock = FakeClock()

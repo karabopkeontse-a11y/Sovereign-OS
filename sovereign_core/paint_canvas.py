@@ -125,6 +125,105 @@ def validate_drawing_spec(arguments):
     }
 
 
+
+def create_pencil_sketch(root: Path, arguments: dict) -> dict:
+    """Create a non-destructive pencil-style edge sketch from a workspace BMP."""
+    if not isinstance(arguments, dict) or set(arguments) != {"path", "filename"}:
+        raise ValueError("workspace.pencil_sketch requires path and filename.")
+    relative = arguments["path"]
+    filename = arguments["filename"]
+    if (not isinstance(relative, str) or not re.fullmatch(
+        r"paint/[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.bmp", relative
+    )):
+        raise ValueError("Source must be a BMP directly inside the workspace paint folder.")
+    if not isinstance(filename, str) or not _FILENAME.fullmatch(filename):
+        raise ValueError("Sketch filename must be a simple .bmp filename.")
+    root = Path(root).resolve()
+    folder_candidate = root / "paint"
+    if folder_candidate.is_symlink():
+        raise ValueError("The Paint folder cannot be a symbolic link.")
+    if not folder_candidate.is_dir():
+        raise FileNotFoundError("The workspace Paint folder does not exist.")
+    folder = folder_candidate.resolve()
+    folder.relative_to(root)
+    source = folder / Path(relative).name
+    if source.is_symlink() or not source.is_file():
+        raise FileNotFoundError("The source image is not a regular workspace file.")
+    source = source.resolve()
+    source.relative_to(folder)
+    data = source.read_bytes()
+    if len(data) < 54 or len(data) > 12 * 1024 * 1024 or data[:2] != b"BM":
+        raise ValueError("Source must be a valid BMP no larger than 12 MB.")
+    try:
+        declared_size = struct.unpack_from("<I", data, 2)[0]
+        pixel_offset = struct.unpack_from("<I", data, 10)[0]
+        dib_size = struct.unpack_from("<I", data, 14)[0]
+        width, signed_height, planes, bits, compression = struct.unpack_from("<iiHHI", data, 18)
+    except struct.error as exc:
+        raise ValueError("BMP header is incomplete.") from exc
+    height = abs(signed_height)
+    if (declared_size != len(data) or dib_size < 40 or pixel_offset < 54
+        or width < 1 or width > MAX_WIDTH or height < 1 or height > MAX_HEIGHT
+        or width * height > 750_000 or planes != 1 or bits != 24 or compression != 0):
+        raise ValueError("Only bounded, uncompressed 24-bit BMP images are supported.")
+    stride = (width * 3 + 3) & ~3
+    if pixel_offset + stride * height > len(data):
+        raise ValueError("BMP pixel data is truncated.")
+    top_down = signed_height < 0
+    gray = [[0] * width for _ in range(height)]
+    for y in range(height):
+        stored_y = y if top_down else height - 1 - y
+        row = pixel_offset + stored_y * stride
+        for x in range(width):
+            b, g, r = data[row + x * 3:row + x * 3 + 3]
+            gray[y][x] = (299 * r + 587 * g + 114 * b) // 1000
+    pixels = bytearray()
+    for y in range(height):
+        row = bytearray()
+        for x in range(width):
+            center = gray[y][x]
+            north = gray[y - 1][x] if y else center
+            south = gray[y + 1][x] if y + 1 < height else center
+            west = gray[y][x - 1] if x else center
+            east = gray[y][x + 1] if x + 1 < width else center
+            edge = abs(4 * center - north - south - east - west)
+            pencil = max(0, 255 - min(255, edge * 2))
+            row.extend((pencil, pencil, pencil))
+        row.extend(b"\x00" * (stride - width * 3))
+        pixels.extend(row)
+    output_height = -height if top_down else height
+    header = struct.pack("<2sIHHI", b"BM", 54 + len(pixels), 0, 0, 54)
+    info = struct.pack("<IiiHHIIiiII", 40, width, output_height, 1, 24, 0,
+                       len(pixels), 2835, 2835, 0, 0)
+    result_data = header + info + pixels
+    target = folder / filename
+    if target.exists() or target.is_symlink():
+        raise FileExistsError("Sketch output already exists; choose a new filename.")
+    temporary = folder / ("." + filename + "." + uuid4().hex + ".tmp")
+    try:
+        with temporary.open("xb") as handle:
+            handle.write(result_data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        # Re-check the destination immediately before the atomic no-overwrite link.
+        if target.exists() or target.is_symlink():
+            raise FileExistsError("Sketch output already exists; choose a new filename.")
+        os.link(temporary, target)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return {
+        "tool": "workspace.pencil_sketch",
+        "source_path": relative,
+        "path": "paint/" + filename,
+        "width": width, "height": height,
+        "bytes": len(result_data),
+        "sha256": hashlib.sha256(result_data).hexdigest(),
+        "created": True, "format": "BMP",
+        "style": "monochrome pencil edge sketch",
+        "original_preserved": True,
+    }
+
+
 def render_workspace_illustration(root: Path, arguments: dict) -> dict:
     spec = validate_drawing_spec(arguments)
     root = Path(root).resolve()

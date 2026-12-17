@@ -3,7 +3,7 @@ import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 
-from sovereign_core.orchestration import run_collaboration
+from sovereign_core.orchestration import run_collaboration, _content
 from sovereign_core.store import TaskStore
 
 
@@ -113,7 +113,7 @@ class FakeRouter:
             str(getattr(message, "content", message))
             for message in messages
         )
-        self.invocations.append({"index": index, "prompt": prompt})
+        self.invocations.append({"index": index, "prompt": prompt, "candidate_indices": kwargs.get("candidate_indices")})
         response = SimpleNamespace(
             content=(
                 "" if self.empty_all or self.empty_at == self.calls or self.calls in self.empty_calls
@@ -136,6 +136,13 @@ class OrchestrationTests(unittest.TestCase):
             name="Nikolai Creative Studio",
             purpose="Creative work",
         )
+
+    def test_token_limited_response_is_not_treated_as_completed_agent_content(self):
+        response = SimpleNamespace(
+            content="A partial response that looks long enough to pass.",
+            response_metadata={"sovereign_incomplete": True},
+        )
+        self.assertEqual(_content(response), "")
 
     def test_agents_propose_review_and_leader_reports(self):
         result = run_collaboration(
@@ -197,6 +204,22 @@ class OrchestrationTests(unittest.TestCase):
         self.assertTrue(all(
             item["status"] == "completed"
             for item in result["assignments"]
+        ))
+
+    def test_collaboration_routes_only_through_selected_specialist_models(self):
+        self.router.candidates.append(SimpleNamespace(info=SimpleNamespace(
+            provider="local", model="third-specialist", runtime="local"
+        )))
+        result = run_collaboration(
+            self.store, self.router, self.workspace,
+            "Develop a practical project plan.",
+            specialist_ids=["specialist-0", "specialist-2"],
+        )
+        self.assertEqual(len(result["proposals"]), 2)
+        self.assertTrue(self.router.invocations)
+        self.assertTrue(all(
+            invocation["candidate_indices"] == [0, 2]
+            for invocation in self.router.invocations
         ))
 
     def test_unknown_specialist_is_rejected_before_creating_records(self):
@@ -451,5 +474,136 @@ class DurableOrchestrationRecoveryTests(unittest.TestCase):
             self.assertEqual(router.calls, 2)
 
 
+    def test_requested_business_deliverable_is_saved_inside_owning_workspace(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = TaskStore(Path(directory) / "deliverable.sqlite3")
+            workspace = store.create_workspace(
+                "Hustle Pack BW", "Business-building workspace"
+            )
+            leader = store.create_agent_identity(
+                workspace.id, "leader", "Sovereign Lead"
+            )
+            discussion = store.create_agent_discussion(
+                workspace.id, "Develop a business idea", leader["id"]
+            )
+            task = "Come up with a business idea and prepare a practical launch package."
+            run = store.create_agent_collaboration_run(
+                workspace.id, discussion["id"], task,
+                specialist_ids=["specialist-0", "specialist-1"],
+                max_agents=2, request_key="business-deliverable-test",
+            )
+
+            result = run_collaboration(
+                store, FakeRouter(), workspace, task,
+                specialist_ids=["specialist-0", "specialist-1"],
+                run_id=run["id"], discussion_id=discussion["id"],
+            )
+
+            self.assertTrue(result["deliverable"])
+            target = Path(directory) / "agent_workspace" / workspace.id / result["deliverable"]["path"]
+            self.assertTrue(target.is_file())
+            saved = target.read_text(encoding="utf-8")
+            self.assertIn("# Mission deliverable", saved)
+            self.assertIn("practical launch package", saved)
+            self.assertIn(result["report"], saved)
+
+    def test_ordinary_non_read_only_mission_always_saves_a_workspace_deliverable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = TaskStore(Path(directory) / "ordinary-deliverable.sqlite3")
+            workspace = store.create_workspace("General", "General workspace")
+            leader = store.create_agent_identity(workspace.id, "leader", "Sovereign Lead")
+            discussion = store.create_agent_discussion(
+                workspace.id, "Explain the current workspace structure", leader["id"]
+            )
+            task = "Explain the current workspace structure and recommend the next action."
+            run = store.create_agent_collaboration_run(
+                workspace.id, discussion["id"], task,
+                specialist_ids=["specialist-0", "specialist-1"], max_agents=2,
+                request_key="ordinary-deliverable-test",
+            )
+            result = run_collaboration(
+                store, FakeRouter(), workspace, task,
+                specialist_ids=["specialist-0", "specialist-1"], max_agents=2,
+                run_id=run["id"], discussion_id=discussion["id"],
+            )
+            self.assertTrue(result["deliverable"])
+            target = Path(directory) / "agent_workspace" / workspace.id / result["deliverable"]["path"]
+            self.assertTrue(target.is_file())
+            self.assertIn(task, target.read_text(encoding="utf-8"))
+
+    def test_explicit_read_only_mission_does_not_create_deliverable_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = TaskStore(Path(directory) / "read-only.sqlite3")
+            workspace = store.create_workspace(
+                "Read Only", "Read-only acceptance workspace"
+            )
+            leader = store.create_agent_identity(
+                workspace.id, "leader", "Sovereign Lead"
+            )
+            discussion = store.create_agent_discussion(
+                workspace.id, "Read-only reliability review", leader["id"]
+            )
+            task = (
+                "Analyse operational readiness and identify risks. "
+                "This is read-only: do not modify files or create files."
+            )
+            run = store.create_agent_collaboration_run(
+                workspace.id, discussion["id"], task,
+                specialist_ids=["specialist-0", "specialist-1"],
+                max_agents=2, request_key="read-only-no-artifact-test",
+            )
+
+            result = run_collaboration(
+                store, FakeRouter(), workspace, task,
+                specialist_ids=["specialist-0", "specialist-1"],
+                run_id=run["id"], discussion_id=discussion["id"],
+            )
+
+            self.assertIsNone(result["deliverable"])
+            root = Path(directory) / "agent_workspace" / workspace.id
+            self.assertFalse((root / "deliverables").exists())
+
+
 if __name__ == "__main__":
     unittest.main()
+
+
+
+class DurableShortReplyRejectionTests(unittest.TestCase):
+    def test_short_replies_from_every_provider_never_complete_a_checkpoint(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = TaskStore(Path(directory) / "short-replies.sqlite3")
+            workspace = store.create_workspace(
+                "Short Reply Test", "Reject incomplete collaboration output"
+            )
+            leader = store.create_agent_identity(
+                workspace.id, "leader", "Sovereign Lead"
+            )
+            discussion = store.create_agent_discussion(
+                workspace.id, "Reject fragmentary output", leader["id"]
+            )
+            run = store.create_agent_collaboration_run(
+                workspace.id, discussion["id"], "Prepare a safe launch plan",
+                specialist_ids=["specialist-0", "specialist-1"],
+                max_agents=2, request_key="short-reply-rejection-test",
+            )
+            router = FakeRouter()
+            router.short_calls = set(range(1, 20))
+
+            with self.assertRaisesRegex(RuntimeError, "No model returned a usable response"):
+                run_collaboration(
+                    store, router, workspace, run["task"],
+                    specialist_ids=["specialist-0", "specialist-1"],
+                    run_id=run["id"], discussion_id=discussion["id"],
+                )
+
+            checkpoints = store.list_agent_collaboration_checkpoints(
+                workspace.id, run["id"]
+            )
+            self.assertEqual(len(checkpoints), 1)
+            self.assertEqual(checkpoints[0]["status"], "failed")
+            self.assertEqual(checkpoints[0]["result"], "")
+            self.assertEqual(
+                store.get_agent_collaboration_run(workspace.id, run["id"])["status"],
+                "retryable",
+            )

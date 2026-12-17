@@ -14,14 +14,92 @@ def _get(item, key, default=None):
 
 
 def _content(response):
+    metadata = getattr(response, "response_metadata", {}) or {}
+    if metadata.get("sovereign_incomplete"):
+        return ""
     value = getattr(response, "content", response)
     if value is None:
         return ""
-    return value if isinstance(value, str) else str(value)
+    if isinstance(value, str):
+        return value
+    if isinstance(value, list):
+        return "".join(
+            item if isinstance(item, str) else item.get("text", "")
+            for item in value
+            if isinstance(item, str) or (isinstance(item, dict) and isinstance(item.get("text"), str))
+        )
+    return str(value)
 
 
 
 MIN_COLLABORATION_REPLY_CHARS = 80
+
+
+def _task_requests_workspace_deliverable(task: str) -> bool:
+    """Only write an artifact when the mission asks for useful output, not read-only analysis."""
+    normalized = " ".join((task or "").casefold().split())
+    read_only_markers = (
+        "read-only", "read only", "do not modify files", "don't modify files",
+        "do not create files", "don't create files", "no file creation",
+        "without creating files", "do not write files", "don't write files",
+    )
+    if any(marker in normalized for marker in read_only_markers):
+        return False
+    # Every non-read-only mission must leave a reviewable result in its workspace.
+    # The Leader report is the minimum deliverable; specialised tools may add files.
+    return True
+
+
+def _save_collaboration_deliverable(store, workspace_id: str, run_id: str,
+                                    workspace_name: str, task: str, report: str):
+    """Save a requested, reversible Markdown deliverable inside its owning workspace."""
+    if not _task_requests_workspace_deliverable(task):
+        return None
+    if not getattr(store, "db_path", None):
+        return None
+    import os
+    import re
+    from pathlib import Path
+    from uuid import uuid4
+    from .agent_tools import workspace_root
+
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", str(run_id or "")):
+        raise ValueError("The collaboration run identifier is not safe for a workspace filename.")
+    root = workspace_root(store.db_path, workspace_id)
+    folder = root / "deliverables"
+    if folder.is_symlink():
+        raise ValueError("The workspace deliverables folder cannot be a symbolic link.")
+    folder.mkdir(parents=True, exist_ok=True)
+    resolved_folder = folder.resolve()
+    resolved_folder.relative_to(root.resolve())
+    target = resolved_folder / ("mission-" + run_id + ".md")
+    if target.is_symlink():
+        raise ValueError("A deliverable path cannot be a symbolic link.")
+    content = (
+        "# Mission deliverable\n\n"
+        f"- Mission ID: {run_id}\n"
+        f"- Workspace: {workspace_name}\n"
+        f"- Requested outcome: {task.strip()}\n\n"
+        "---\n\n"
+        + report.strip() + "\n"
+    )
+    temporary = resolved_folder / ("." + target.name + "." + uuid4().hex + ".tmp")
+    try:
+        with temporary.open("x", encoding="utf-8", newline="\n") as handle:
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        # A retry may refresh this same mission's generated artifact, but never
+        # follows a symlink or writes outside the workspace root.
+        os.replace(temporary, target)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return {
+        "path": target.relative_to(root.resolve()).as_posix(),
+        "bytes": target.stat().st_size,
+        "sha256": __import__("hashlib").sha256(target.read_bytes()).hexdigest(),
+        "created": True,
+    }
 
 
 def resume_collaboration(
@@ -76,7 +154,7 @@ def resume_collaboration(
     selected_ids = specialist_ids if specialist_ids is not None else run.get("specialist_ids")
     if selected_ids:
         requested = list(dict.fromkeys(selected_ids))
-        if len(requested) < 2 or len(requested) > max_agents:
+        if len(requested) < 1 or len(requested) > max_agents:
             raise ValueError("The saved Specialist selection is invalid.")
         available = {item[0]["id"] for item in roster}
         unknown = set(requested) - available
@@ -90,7 +168,7 @@ def resume_collaboration(
     leader = identity_for(
         "leader", "Sovereign Lead",
         "Coordinate agents, resolve disagreements and verify the final report.",
-        candidates[0].info,
+        roster[0][1].info,
     )
     leader_id = _get(leader, "id")
     specialists = [
@@ -165,7 +243,11 @@ def resume_collaboration(
                 # reporting success. Do not let a token-limited reply complete
                 # a mission stage; try the remaining configured candidates.
                 candidates = getattr(router, "candidates", [])
-                fallback_failures = []
+                fallback_failures = [
+                    f"{selected_index}: unusable response ({len(reply)} chars) from "
+                    f"{info.provider}/{info.model}"
+                ]
+                reply = ""
                 if candidates:
                     origin_index = int(selected_index)
                     # Try every remaining configured candidate once, in router
@@ -314,14 +396,36 @@ def resume_collaboration(
             "answered and unanswered criticisms, resolve disagreements only where "
             "evidence permits, disclose unresolved issues, separate facts from "
             "assumptions, identify unverified claims and required human approvals. "
-            "Never claim external actions were completed without evidence."
+            "Never claim external actions were completed without evidence. "
+            "When the user's request asks to create, build, draft, design, develop, "
+            "prepare or produce something, deliver the actual copy-ready work product "
+            "inside the report, not merely a mission briefing, plan or list of advice. "
+            "Make the output usable without requiring the user to rewrite it. "
+            "For business-building work, include the recommended concept and why it "
+            "is the strongest fit, target customer, customer problem, offer, revenue "
+            "model, pricing assumptions, startup requirements, low-cost validation, "
+            "first 30 days of execution, launch copy and operational checklist. "
+            "Separate researched facts from estimates and assumptions; never invent "
+            "market evidence, customer demand, supplier quotes or guaranteed revenue. "
+            "If essential information is missing, state the one most important "
+            "question that must be answered before committing money or irreversible work."
         )
+        if "hustle pack" in (workspace_name + " " + workspace_purpose).casefold():
+            leader_system += (
+                " This is the Hustle Pack BW business-building workspace. Prioritise "
+                "practical, low-capital and locally testable Botswana opportunities. "
+                "Consider local customer access, mobile-first selling, realistic "
+                "operations and affordability, but mark any Botswana market details "
+                "that have not been independently verified as assumptions."
+            )
         set_assignment(leader_id, "in_progress")
         report, provider, model = checkpoint_reply(
             "leader_synthesis", leader_id, "leader", leader_system,
             context + "\n\nAgent discussion:\n" + team_record, 0,
         )
-
+        deliverable = _save_collaboration_deliverable(
+            store, workspace_id, run_id, workspace_name, task, report
+        )
         for proposal in proposals:
             agent_id = proposal["agent_id"]
             review = next(x["reply"] for x in reviews if x["agent_id"] == agent_id)
@@ -353,7 +457,8 @@ def resume_collaboration(
             "proposals": proposals, "peer_reviews": reviews,
             "agent_responses": responses,
             "assignments": store.list_agent_assignments(workspace_id, discussion_id),
-            "report": report, "status": "completed",
+            "report": report, "deliverable": deliverable,
+            "status": "completed",
         }
     except Exception as exc:
         store.update_agent_collaboration_run(
@@ -434,8 +539,8 @@ def run_collaboration(
 
     if specialist_ids is not None:
         requested = list(dict.fromkeys(specialist_ids))
-        if len(requested) < 2:
-            raise ValueError("Select at least two Specialists.")
+        if len(requested) < 1:
+            raise ValueError("Select at least one Specialist.")
         if len(requested) > max_agents:
             raise ValueError("Selected Specialists exceed the agent limit.")
         available = {item[0]["id"] for item in roster}
@@ -452,7 +557,7 @@ def run_collaboration(
     if not roster:
         raise RuntimeError("No worker agents could be assigned.")
 
-    leader_info = candidates[0].info
+    leader_info = roster[0][1].info
     leader = ensure_identity(
         "leader", "Sovereign Lead",
         "Coordinate agents, resolve disagreements and verify the final report.",
@@ -469,6 +574,7 @@ def run_collaboration(
             specialist["mission"], candidate.info,
         )
         specialists.append((specialist, identity))
+    selected_candidate_indices = [specialist["index"] for specialist, _ in specialists]
 
     discussion = store.create_agent_discussion(
         workspace_id=workspace_id,
@@ -538,6 +644,7 @@ def run_collaboration(
             response, info, used_index = router.invoke(
                 [SystemMessage(content=system), HumanMessage(content=context)],
                 start_index=specialist["index"],
+                candidate_indices=selected_candidate_indices,
             )
             reply = _content(response)
         except Exception as exc:
@@ -577,6 +684,7 @@ def run_collaboration(
                     HumanMessage(content=context + "\n\nColleagues' proposals:\n" + peers),
                 ],
                 start_index=specialist["index"],
+                candidate_indices=selected_candidate_indices,
             )
             reply = _content(response)
         except Exception as exc:
@@ -640,6 +748,7 @@ def run_collaboration(
             response, info, used_index = router.invoke(
                 [SystemMessage(content=system), HumanMessage(content=prompt)],
                 start_index=specialist["index"],
+                candidate_indices=selected_candidate_indices,
             )
             reply = _content(response)
         except Exception as exc:
@@ -684,8 +793,19 @@ def run_collaboration(
         "evidence permits; otherwise disclose them. Check that the response "
         "addresses the user's task, separates facts from assumptions, identifies "
         "unverified claims and lists any required human approvals. Never claim "
-        "that tools were run or external actions completed unless evidence proves it."
+        "that tools were run or external actions completed unless evidence proves it. "
+        "When the user asks to create, build, draft, design, develop, prepare or "
+        "produce something, include the actual copy-ready work product rather than "
+        "only a briefing or plan. For business-building work, include a recommended "
+        "concept, target customer, offer, revenue model, assumptions, validation "
+        "steps, first 30 days, launch copy and an operational checklist."
     )
+    if "hustle pack" in (workspace_name + " " + workspace_purpose).casefold():
+        leader_system += (
+            " This is the Hustle Pack BW business-building workspace. Prioritise "
+            "practical, low-capital and locally testable Botswana opportunities; "
+            "mark unverified local market details as assumptions."
+        )
     store.update_agent_assignment(
         workspace_id, leader_assignment_id, "in_progress"
     )
@@ -695,7 +815,8 @@ def run_collaboration(
                 SystemMessage(content=leader_system),
                 HumanMessage(content=context + "\n\nAgent discussion:\n" + team_record),
             ],
-            start_index=0,
+            start_index=selected_candidate_indices[0],
+            candidate_indices=selected_candidate_indices,
         )
         report = _content(final_response)
     except Exception as exc:
@@ -705,6 +826,9 @@ def run_collaboration(
         )
         raise
 
+    deliverable = _save_collaboration_deliverable(
+        store, workspace_id, discussion_id, workspace_name, task, report
+    )
     record("leader", report, leader_id)
 
     for proposal in proposals:
@@ -749,5 +873,6 @@ def run_collaboration(
             workspace_id, discussion_id
         ),
         "report": report,
+        "deliverable": deliverable,
         "status": "completed",
     }

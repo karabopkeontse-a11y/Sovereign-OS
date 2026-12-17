@@ -2382,6 +2382,7 @@ class TaskStore:
         }
         now = _now()
         with self._connection() as db:
+            db.execute("BEGIN IMMEDIATE")
             current = db.execute("SELECT * FROM problems WHERE id=?", (problem_id,)).fetchone()
             if not current:
                 raise ValueError("Problem does not exist")
@@ -2641,6 +2642,145 @@ class TaskStore:
             ).fetchall()
         return [dict(row) for row in rows]
 
+    def decide_step_approval(self, workspace_id: str, problem_id: str,
+                             step_id: str, approved: bool, note: str = "") -> dict:
+        """Apply an approval decision and its audit events in one serialized transaction.
+
+        A stale request from a terminal task is reconciled and committed before the
+        caller receives the conflict. A decision can only consume a currently pending
+        approval, exactly once.
+        """
+        stale_error = None
+        result = None
+        with self._connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                """SELECT p.workspace_id, p.status AS problem_status,
+                          s.status AS step_status
+                   FROM problems p JOIN plan_steps s ON s.problem_id=p.id
+                   WHERE p.id=? AND s.id=?""",
+                (problem_id, step_id),
+            ).fetchone()
+            if not row or row["workspace_id"] != workspace_id:
+                raise ValueError("Task or approval step was not found in this workspace.")
+
+            terminal = {"blocked", "failed", "completed", "cancelled"}
+            stamp = _now()
+            if row["problem_status"] in terminal:
+                pending = db.execute(
+                    "SELECT id FROM plan_steps WHERE problem_id=? AND status='awaiting_approval'",
+                    (problem_id,),
+                ).fetchall()
+                for pending_step in pending:
+                    updated = db.execute(
+                        "UPDATE plan_steps SET status='cancelled' "
+                        "WHERE id=? AND status='awaiting_approval'",
+                        (pending_step["id"],),
+                    )
+                    if updated.rowcount == 1:
+                        db.execute(
+                            """INSERT INTO approval_events
+                               (id, workspace_id, problem_id, step_id, decision, note, created_at)
+                               VALUES (?, ?, ?, ?, 'cancelled', ?, ?)""",
+                            (str(uuid4()), workspace_id, problem_id, pending_step["id"],
+                             "Automatically cancelled because the task was already "
+                             + row["problem_status"] + ".", stamp),
+                        )
+                stale_error = (
+                    "This approval was closed because its task is "
+                    + row["problem_status"] + ". No action was executed."
+                )
+            elif row["step_status"] != "awaiting_approval":
+                raise ValueError("This step is no longer awaiting approval.")
+            else:
+                decision = "approved" if approved else "rejected"
+                next_status = "approved" if approved else "cancelled"
+                updated = db.execute(
+                    "UPDATE plan_steps SET status=? "
+                    "WHERE id=? AND status='awaiting_approval'",
+                    (next_status, step_id),
+                )
+                if updated.rowcount != 1:
+                    raise ValueError("This step is no longer awaiting approval.")
+
+                event = {
+                    "id": str(uuid4()), "workspace_id": workspace_id,
+                    "problem_id": problem_id, "step_id": step_id,
+                    "decision": decision, "note": (note or "").strip()[:1000],
+                    "created_at": stamp,
+                }
+                db.execute(
+                    "INSERT INTO approval_events VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    tuple(event.values()),
+                )
+
+                current_status = row["problem_status"]
+                if not approved:
+                    pending = db.execute(
+                        "SELECT id FROM plan_steps WHERE problem_id=? AND status='awaiting_approval'",
+                        (problem_id,),
+                    ).fetchall()
+                    for pending_step in pending:
+                        changed = db.execute(
+                            "UPDATE plan_steps SET status='cancelled' "
+                            "WHERE id=? AND status='awaiting_approval'",
+                            (pending_step["id"],),
+                        )
+                        if changed.rowcount == 1:
+                            db.execute(
+                                """INSERT INTO approval_events
+                                   (id, workspace_id, problem_id, step_id, decision, note, created_at)
+                                   VALUES (?, ?, ?, ?, 'cancelled', ?, ?)""",
+                                (str(uuid4()), workspace_id, problem_id,
+                                 pending_step["id"], "Cancelled because another step was rejected.",
+                                 stamp),
+                            )
+                    if current_status in {"planned", "awaiting_approval", "running"}:
+                        changed = db.execute(
+                            "UPDATE problems SET status='blocked', updated_at=? "
+                            "WHERE id=? AND status=?",
+                            (stamp, problem_id, current_status),
+                        )
+                        if changed.rowcount == 1:
+                            db.execute(
+                                """INSERT INTO task_events
+                                   (id, workspace_id, problem_id, event_type,
+                                    from_status, to_status, detail, created_at)
+                                   VALUES (?, ?, ?, 'status_changed', ?, 'blocked', '', ?)""",
+                                (str(uuid4()), workspace_id, problem_id, current_status, stamp),
+                            )
+                else:
+                    remaining = db.execute(
+                        "SELECT 1 FROM plan_steps WHERE problem_id=? "
+                        "AND status='awaiting_approval' LIMIT 1",
+                        (problem_id,),
+                    ).fetchone()
+                    if not remaining and current_status == "awaiting_approval":
+                        changed = db.execute(
+                            "UPDATE problems SET status='planned', updated_at=? "
+                            "WHERE id=? AND status='awaiting_approval'",
+                            (stamp, problem_id),
+                        )
+                        if changed.rowcount == 1:
+                            db.execute(
+                                """INSERT INTO task_events
+                                   (id, workspace_id, problem_id, event_type,
+                                    from_status, to_status, detail, created_at)
+                                   VALUES (?, ?, ?, 'status_changed', 'awaiting_approval',
+                                           'planned', '', ?)""",
+                                (str(uuid4()), workspace_id, problem_id, stamp),
+                            )
+
+                final = db.execute(
+                    "SELECT status FROM problems WHERE id=?", (problem_id,)
+                ).fetchone()
+                result = {"decision": event, "task_status": final["status"],
+                          "execution_started": False}
+
+        if stale_error:
+            raise ValueError(stale_error)
+        return result
+
     def record_approval_event(self, workspace_id: str, problem_id: str,
                               step_id: str, decision: str, note: str = "") -> dict:
         if decision not in {"approved", "rejected", "cancelled"}:
@@ -2791,6 +2931,67 @@ class TaskStore:
                 events.append(item)
 
         return sorted(events, key=lambda item: (item.get("created_at") or "", item.get("id") or ""))
+
+
+    def list_task_deliverables(self, workspace_id: str, problem_id: str) -> list[dict]:
+        """Return verified file outputs for one task, never raw tool arguments or file contents."""
+        import json
+        file_tools = {
+            "workspace.create_note", "workspace.create_document",
+            "workspace.draw_illustration", "workspace.pencil_sketch",
+            "workspace.update_note",
+        }
+        with self._connection() as db:
+            owner = db.execute(
+                "SELECT 1 FROM problems WHERE id=? AND workspace_id=?",
+                (problem_id, workspace_id),
+            ).fetchone()
+            if not owner:
+                raise ValueError("Task does not exist in this workspace")
+            rows = db.execute(
+                """SELECT r.step_id, r.tool_name, r.status AS receipt_status,
+                          r.result_json, r.evidence_reference,
+                          s.action, s.status AS step_status,
+                          v.criterion, v.method, v.passed,
+                          v.evidence_reference AS verification_evidence
+                   FROM agent_execution_receipts r
+                   JOIN plan_steps s ON s.id=r.step_id
+                   LEFT JOIN verifications v ON v.id=(
+                       SELECT v2.id FROM verifications v2
+                       WHERE v2.step_id=r.step_id ORDER BY v2.created_at DESC, v2.id DESC LIMIT 1
+                   )
+                   WHERE r.workspace_id=? AND r.problem_id=?
+                   ORDER BY s.step_number""",
+                (workspace_id, problem_id),
+            ).fetchall()
+        deliverables = []
+        for row in rows:
+            item = dict(row)
+            if item["tool_name"] not in file_tools or item["receipt_status"] != "verified":
+                continue
+            try:
+                result = json.loads(item.pop("result_json") or "{}")
+            except (TypeError, ValueError):
+                continue
+            path = result.get("path")
+            if not isinstance(path, str):
+                continue
+            from pathlib import PurePosixPath
+            candidate = PurePosixPath(path)
+            if candidate.is_absolute() or not candidate.parts or any(part in {"", ".", ".."} for part in candidate.parts):
+                continue
+            deliverables.append({
+                "step_id": item["step_id"],
+                "action": item["action"],
+                "tool_name": item["tool_name"],
+                "path": candidate.as_posix(),
+                "bytes": result.get("bytes") if isinstance(result.get("bytes"), int) else None,
+                "verified": item["step_status"] == "verified" and bool(item.get("passed")),
+                "verification_criterion": item.get("criterion") or "",
+                "verification_method": item.get("method") or "",
+                "verification_evidence": item.get("verification_evidence") or item.get("evidence_reference") or "",
+            })
+        return deliverables
 
 
     def _migrate_plugin_approvals(self, db) -> None:

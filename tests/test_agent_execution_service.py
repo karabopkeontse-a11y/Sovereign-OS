@@ -8,6 +8,9 @@ from pathlib import Path
 
 from sovereign_core.agent_execution import AgentStepExecutionError, execute_registered_step
 from sovereign_core.store import TaskStore
+from sovereign_core.mailbox_security import MAILBOX_PLUGIN_ID, MailboxConnectionManager, register_builtin_mailbox_plugin
+from sovereign_core.plugin_lifecycle import PluginLifecycleStore
+from sovereign_core.plugin_runtime import PluginRuntime
 
 
 class RegisteredAgentExecutionServiceTests(unittest.TestCase):
@@ -91,6 +94,99 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
         self.assertEqual(
             self.store.get_step_execution_receipt(self.workspace.id, step.id)["status"],
             "verified",
+        )
+
+    def test_mailbox_agent_step_dispatches_through_workspace_plugin_grants(self):
+        lifecycle = PluginLifecycleStore(self.db_path)
+        manager = MailboxConnectionManager(vault=object())
+        runtime = PluginRuntime(lifecycle, approval_store=self.store)
+        self.assertTrue(register_builtin_mailbox_plugin(lifecycle, runtime, manager))
+        lifecycle.install(self.workspace.id, MAILBOX_PLUGIN_ID)
+        lifecycle.set_permission(self.workspace.id, MAILBOX_PLUGIN_ID, "mailbox.search_inbox", True)
+        lifecycle.set_permission(self.workspace.id, MAILBOX_PLUGIN_ID, "mailbox.read_message", True)
+        lifecycle.set_enabled(self.workspace.id, MAILBOX_PLUGIN_ID, True)
+        expected = {
+            "provider": "gmail", "count": 1,
+            "messages": [{"id": "inbox-message-1", "subject": "Invoice", "snippet": "Invoice attached"}],
+            "read_only": True, "content_trust": "untrusted_external_email",
+        }
+        problem, step = self.create_task(
+            tool="mailbox.search_inbox",
+            arguments={"provider": "gmail", "query": "subject:invoice", "limit": 5},
+        )
+        with patch.object(manager, "search", return_value=expected) as search:
+            result = execute_registered_step(
+                self.store, self.db_path, self.workspace.id, problem.id, step.id,
+                plugin_runtime=runtime,
+            )
+        self.assertTrue(result["verified"])
+        self.assertEqual(result["tool_result"], expected)
+        search.assert_called_once_with(self.workspace.id, "gmail", "subject:invoice", 5)
+        events = lifecycle.audit(self.workspace.id, MAILBOX_PLUGIN_ID)
+        self.assertTrue(any(event["event_type"] == "execution_completed" for event in events))
+
+    def test_public_web_reader_agent_step_uses_workspace_plugin_grant(self):
+        from sovereign_core.builtin_plugins import (
+            BROWSER_READER_PLUGIN_ID, register_builtin_browser_reader_plugin,
+        )
+        lifecycle = PluginLifecycleStore(self.db_path)
+        runtime = PluginRuntime(lifecycle, approval_store=self.store)
+        self.assertTrue(register_builtin_browser_reader_plugin(lifecycle, runtime))
+        lifecycle.install(self.workspace.id, BROWSER_READER_PLUGIN_ID)
+        lifecycle.set_permission(
+            self.workspace.id, BROWSER_READER_PLUGIN_ID, "browser.read_public_page", True,
+            note="Workspace owner explicitly enabled public web reading",
+        )
+        lifecycle.set_enabled(self.workspace.id, BROWSER_READER_PLUGIN_ID, True)
+        expected = {
+            "url": "https://example.com/report", "title": "Public report",
+            "text": "Report contents", "truncated": False,
+        }
+        problem, step = self.create_task(
+            tool="browser.read_public_page",
+            arguments={"url": "https://example.com/report"},
+        )
+        with patch(
+            "sovereign_core.safe_web_reader.fetch_public_page_text",
+            return_value=expected,
+        ) as reader:
+            result = execute_registered_step(
+                self.store, self.db_path, self.workspace.id, problem.id, step.id,
+                plugin_runtime=runtime,
+            )
+        self.assertTrue(result["verified"])
+        self.assertEqual(result["tool_result"]["content_trust"], "untrusted_external_web_content")
+        reader.assert_called_once_with("https://example.com/report")
+        self.assertTrue(any(
+            event["event_type"] == "execution_completed"
+            for event in lifecycle.audit(self.workspace.id, BROWSER_READER_PLUGIN_ID)
+        ))
+        activity = self.store.list_task_activity(self.workspace.id, problem.id)
+        tool_event = next(item for item in activity if item["event_type"] == "tool_run")
+        self.assertIn("Read public page https://example.com/report", tool_event["output_summary"])
+        self.assertNotIn("Report contents", tool_event["output_summary"])
+
+    def test_public_web_reader_agent_step_is_denied_without_workspace_grant(self):
+        from sovereign_core.builtin_plugins import (
+            BROWSER_READER_PLUGIN_ID, register_builtin_browser_reader_plugin,
+        )
+        lifecycle = PluginLifecycleStore(self.db_path)
+        runtime = PluginRuntime(lifecycle, approval_store=self.store)
+        self.assertTrue(register_builtin_browser_reader_plugin(lifecycle, runtime))
+        problem, step = self.create_task(
+            tool="browser.read_public_page",
+            arguments={"url": "https://example.com/report"},
+        )
+        with patch("sovereign_core.safe_web_reader.fetch_public_page_text") as reader:
+            with self.assertRaises(AgentStepExecutionError) as denied:
+                execute_registered_step(
+                    self.store, self.db_path, self.workspace.id, problem.id, step.id,
+                    plugin_runtime=runtime,
+                )
+        self.assertIn("Public web reader access was denied", denied.exception.detail)
+        reader.assert_not_called()
+        self.assertIsNone(
+            lifecycle.get_workspace_plugin(self.workspace.id, BROWSER_READER_PLUGIN_ID)
         )
 
     def test_cross_workspace_task_reference_is_rejected(self):
@@ -212,6 +308,28 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
         self.assertEqual(target.read_text(encoding="utf-8"), "# Approved\nPersisted safely.")
         approvals = self.store.list_approval_events(self.workspace.id, problem.id)
         self.assertEqual([event["decision"] for event in approvals], ["approved"])
+
+    def test_task_deliverables_expose_only_verified_workspace_file_outputs(self):
+        problem, step = self.create_task(
+            tool="workspace.create_note",
+            arguments={"filename": "deliverable.md", "content": "Private body must not be returned."},
+            permission="external_effect",
+        )
+        self.store.update_step_status(step.id, "approved")
+        self.store.record_approval_event(
+            self.workspace.id, problem.id, step.id, "approved", "Approved."
+        )
+        execute_registered_step(
+            self.store, self.db_path, self.workspace.id, problem.id, step.id
+        )
+        outputs = self.store.list_task_deliverables(self.workspace.id, problem.id)
+        self.assertEqual(len(outputs), 1)
+        self.assertEqual(outputs[0]["path"], "deliverable.md")
+        self.assertTrue(outputs[0]["verified"])
+        self.assertTrue(outputs[0]["verification_evidence"])
+        self.assertNotIn("content", outputs[0])
+        with self.assertRaises(ValueError):
+            self.store.list_task_deliverables(self.other_workspace.id, problem.id)
 
     def test_concurrent_execution_claims_step_only_once(self):
         problem, step = self.create_task()
