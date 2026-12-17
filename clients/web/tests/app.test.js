@@ -413,6 +413,7 @@ test("Primary navigation keeps system controls collapsed",async()=>{
  assert.match(nav,/<details class="nav-group">/);
  assert.match(nav,/data-view="models"/);
  assert.match(nav,/data-view="security"/);
- assert.doesNotMatch(nav.slice(0,nav.indexOf("<details class=\"nav-group\"")),/data-view="call"/);\n assert.match(nav,/data-view="call"/);
+ assert.doesNotMatch(nav.slice(0,nav.indexOf("<details class=\"nav-group\"")),/data-view="call"/);
+ assert.match(nav,/data-view="call"/);
  assert.match(nav,/<summary><span>System<\/span>/);
 });
