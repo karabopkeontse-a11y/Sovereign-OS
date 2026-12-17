@@ -281,7 +281,7 @@ el("briefing-missions")?.addEventListener("click",event=>{
  inspectMissionTimeline(button.dataset.missionId,button);
 });
 function setAgentTab(name){
- const allowed=["plan","queue","council"],selected=allowed.includes(name)?name:"plan";
+ const allowed=["plan","council"],selected=allowed.includes(name)?name:"plan";
  document.querySelectorAll("[data-agent-tab]").forEach(button=>{const activeTab=button.dataset.agentTab===selected;button.classList.toggle("active",activeTab);button.setAttribute("aria-selected",String(activeTab));button.tabIndex=activeTab?0:-1;});
  document.querySelectorAll("[data-agent-panel]").forEach(panel=>panel.classList.toggle("hidden",panel.dataset.agentPanel!==selected));
 }
