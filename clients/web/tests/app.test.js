@@ -430,3 +430,13 @@ test("saved Council history cards use the saved run ID without referencing an un
  assert.match(history,/card\.dataset\.runId=String\(run\.id\|\|""\)/);
  assert.doesNotMatch(history,/entry\.task\.id/);
 });
+
+test("Council resolves its selected mission through the workspace-scoped task endpoint",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ const start=js.indexOf("async function runSpecialistGroup");
+ const end=js.indexOf("\nasync function ",start+1);
+ const council=js.slice(start,end<0?undefined:end);
+ assert.match(council,/\/agent\/tasks\"\+encodeURIComponent\(taskId\)/);
+ assert.match(council,/task\.id!==taskId/);
+ assert.doesNotMatch(council,/\(tasks\.tasks\|\|\[\]\)\.find\(item=>item\.task\?\.id===taskId\)/);
+});
