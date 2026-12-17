@@ -197,9 +197,8 @@ class RegisteredAgentWorkerTests(unittest.TestCase):
         self.assertEqual(saved_first["status"], "completed")
         self.assertEqual(self.store.get_step(replaced.id).status, "cancelled")
         self.assertEqual(len(revised_jobs), 1)
-        self.assertEqual(revised_jobs[0]["status"], "queued")
+        self.assertEqual(revised_jobs[0]["status"], "completed")
 
-        self.worker().run_once()
         self.assertEqual(self.store.get_step(revised.id).status, "verified")
         self.assertEqual(self.store.get_problem(problem.id).status, "completed")
         self.assertEqual(
