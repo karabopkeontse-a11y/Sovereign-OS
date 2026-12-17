@@ -342,6 +342,8 @@ class ModelRouter:
                 "z.ai": "zai",
                 "nvidia nim": "nvidia",
                 "mistral api (paid opt-in)": "mistral",
+                "cerebras inference (paid opt-in)": "cerebras",
+                "sambanova (paid opt-in)": "sambanova",
             }.get(provider.casefold(), provider.casefold())
             groups[provider_key].append(
                 ModelCandidate(ModelInfo(provider, model, runtime), client)
@@ -372,7 +374,7 @@ class ModelRouter:
     def _build_candidates(self) -> list[ModelCandidate]:
         groups = {name: [] for name in (
             "groq", "openrouter", "cloudflare", "zai", "sambanova",
-            "nvidia", "ollama", "llamacpp", "localai", "vllm", "mistral"
+            "nvidia", "ollama", "llamacpp", "localai", "vllm", "mistral", "cerebras"
         )}
         groq_key = self.env.get("GROQ_API_KEY", "").strip()
         if groq_key:
@@ -391,10 +393,21 @@ class ModelRouter:
                     "openai/gpt-oss-120b",
                     "openai/gpt-oss-20b",
                 ]
+                paid_groq_enabled = self.env.get("SOVEREIGN_ENABLE_PAID_GROQ", "").casefold() in {"1", "true", "yes", "on"}
+                free_groq_models = {"qwen/qwen3.8-27b", "openai/gpt-oss-120b", "openai/gpt-oss-20b"}
                 models = []
+                paid_groq_warning = False
                 for model in [primary, *free_fallbacks, *configured_fallbacks]:
-                    if model and model.casefold() not in {item.casefold() for item in models}:
-                        models.append(model)
+                    if not model or model.casefold() in {item.casefold() for item in models}:
+                        continue
+                    if model.casefold() not in free_groq_models and not paid_groq_enabled:
+                        if not paid_groq_warning:
+                            self.configuration_warnings.append(
+                                "Paid or unverified Groq models are skipped; set SOVEREIGN_ENABLE_PAID_GROQ=true only after reviewing billing."
+                            )
+                            paid_groq_warning = True
+                        continue
+                    models.append(model)
                 for model in models:
                     kwargs = dict(api_key=groq_key, model=model,
                                   max_tokens=self.max_tokens, temperature=self.temperature,
@@ -434,19 +447,30 @@ class ModelRouter:
             "google/gemma-4-31b-it:free",
             "recursive/flint-v1.1:free",
         ]
-        openrouter_models = [
-            self.env.get("OPENROUTER_MODEL", "openrouter/free").strip(),
+        openrouter_primary = self.env.get("OPENROUTER_MODEL", "openrouter/free").strip()
+        openrouter_fallbacks = [
             *free_openrouter_models,
             *[value.strip() for value in self.env.get(
                 "OPENROUTER_FALLBACK_MODELS", ""
             ).split(",") if value.strip()],
         ]
+        openrouter_models = [openrouter_primary, *openrouter_fallbacks]
+        paid_openrouter_enabled = self.env.get("SOVEREIGN_ENABLE_PAID_OPENROUTER", "").casefold() in {"1", "true", "yes", "on"}
         seen_openrouter = set()
-        for index, model in enumerate(openrouter_models):
+        paid_openrouter_warning = False
+        for model in openrouter_models:
             if not model or model.casefold() in seen_openrouter:
                 continue
             seen_openrouter.add(model.casefold())
-            if index == 0:
+            is_free_model = model.casefold() == "openrouter/free" or model.casefold().endswith(":free")
+            if not is_free_model and not paid_openrouter_enabled:
+                if not paid_openrouter_warning:
+                    self.configuration_warnings.append(
+                        "Paid OpenRouter models are skipped; set SOVEREIGN_ENABLE_PAID_OPENROUTER=true only after reviewing billing."
+                    )
+                    paid_openrouter_warning = True
+                continue
+            if model.casefold() == openrouter_primary.casefold():
                 self._add_compatible(groups, "OpenRouter Free", "OPENROUTER_API_KEY",
                     "OPENROUTER_MODEL", "openrouter/free", "https://openrouter.ai/api/v1",
                     headers={"X-Title": "SovereignOS"})
@@ -464,23 +488,61 @@ class ModelRouter:
         account = self.env.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
         cf_key = self.env.get("CLOUDFLARE_API_TOKEN", "").strip()
         if cf_key and account:
-            self._add_compatible(groups, "Cloudflare Workers AI", "CLOUDFLARE_API_TOKEN",
-                "CLOUDFLARE_MODEL", "@cf/zai-org/glm-4.7-flash",
-                f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1")
+            cf_model = self.env.get("CLOUDFLARE_MODEL", "@cf/zai-org/glm-4.7-flash").strip()
+            cf_billing_mode = self.env.get("CLOUDFLARE_BILLING_MODE", "unconfirmed").casefold()
+            cf_paid_opt_in = self.env.get("SOVEREIGN_ENABLE_PAID_CLOUDFLARE", "").casefold() in {"1", "true", "yes", "on"}
+            if cf_billing_mode == "free" and cf_model.casefold() == "@cf/zai-org/glm-4.7-flash":
+                self._add_compatible(groups, "Cloudflare Workers AI", "CLOUDFLARE_API_TOKEN",
+                    "CLOUDFLARE_MODEL", "@cf/zai-org/glm-4.7-flash",
+                    f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1")
+            elif cf_billing_mode == "paid" and cf_paid_opt_in:
+                self._add_compatible(groups, "Cloudflare Workers AI", "CLOUDFLARE_API_TOKEN",
+                    "CLOUDFLARE_MODEL", "@cf/zai-org/glm-4.7-flash",
+                    f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1")
+            else:
+                self.configuration_warnings.append(
+                    "Cloudflare is configured but disabled until its billing mode is confirmed. "
+                    "Set CLOUDFLARE_BILLING_MODE=free for the Free plan, or set it to paid and "
+                    "enable SOVEREIGN_ENABLE_PAID_CLOUDFLARE=true after reviewing usage pricing. "
+                    "Non-default Cloudflare models require paid opt-in."
+                )
         elif cf_key or account:
             self.configuration_warnings.append("Cloudflare requires both CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN.")
 
+        zai_model = self.env.get("ZAI_MODEL", "glm-4.7-flash").strip()
+        zai_free_models = {"glm-4.7-flash", "glm-4.5-flash", "glm-4.6v-flash"}
+        zai_opt_in = None if zai_model.casefold() in zai_free_models else "SOVEREIGN_ENABLE_PAID_ZAI"
         self._add_compatible(groups, "Z.AI", "ZAI_API_KEY", "ZAI_MODEL",
-            "glm-4.7-flash", self.env.get("ZAI_BASE_URL", "https://api.z.ai/api/paas/v4"))
-        self._add_compatible(groups, "SambaNova", "SAMBANOVA_API_KEY", "SAMBANOVA_MODEL",
-            "DeepSeek-V3.1", self.env.get("SAMBANOVA_BASE_URL", "https://api.sambanova.ai/v1"))
+            "glm-4.7-flash", self.env.get("ZAI_BASE_URL", "https://api.z.ai/api/paas/v4"),
+            require_opt_in=zai_opt_in)
+        # SambaCloud currently bills model usage per token; require an explicit
+        # opt-in instead of treating a configured key as consent to spend.
+        self._add_compatible(groups, "SambaNova (paid opt-in)", "SAMBANOVA_API_KEY", "SAMBANOVA_MODEL",
+            "GLM-5.3", self.env.get("SAMBANOVA_BASE_URL", "https://api.sambanova.ai/v1"),
+            require_opt_in="SOVEREIGN_ENABLE_PAID_SAMBANOVA")
         self._add_compatible(groups, "NVIDIA NIM", "NVIDIA_API_KEY", "NVIDIA_MODEL",
-            "meta/llama-3.3-70b-instruct", self.env.get("NVIDIA_BASE_URL", "https://integrate.api.nvidia.com/v1"))
+            "nvidia/nemotron-3.5-super-vl-120b-a12b", self.env.get("NVIDIA_BASE_URL", "https://integrate.api.nvidia.com/v1"))
         # Mistral API is not treated as a free tier. It is impossible to activate
         # accidentally: key plus an explicit opt-in are both required.
         self._add_compatible(groups, "Mistral API (paid opt-in)", "MISTRAL_API_KEY",
             "MISTRAL_MODEL", "mistral-small-latest",
             "https://api.mistral.ai/v1", require_opt_in="SOVEREIGN_ENABLE_PAID_MISTRAL")
+        # Cerebras hosts open-weight models at very high inference speed. Its
+        # developer offer is a one-time trial credit, not a production free tier;
+        # require a separate explicit opt-in and keep it behind all free providers.
+        cerebras_key = self.env.get("CEREBRAS_API_KEY", "").strip()
+        cerebras_opt_in = self.env.get("SOVEREIGN_ENABLE_PAID_CEREBRAS", "").casefold() in {"1", "true", "yes", "on"}
+        if cerebras_key and not cerebras_opt_in:
+            self.configuration_warnings.append(
+                "Cerebras key is present but disabled; set SOVEREIGN_ENABLE_PAID_CEREBRAS=true only after reviewing its usage and billing terms."
+            )
+        elif cerebras_key:
+            self._add_compatible(groups, "Cerebras Inference (paid opt-in)", "CEREBRAS_API_KEY",
+                "CEREBRAS_MODEL", "qwen-3.8-27b", "https://api.cerebras.ai/v1")
+            self._add_compatible(groups, "Cerebras Inference (paid opt-in)", "CEREBRAS_API_KEY",
+                "CEREBRAS_FALLBACK_MODEL", "gpt-oss-120b", "https://api.cerebras.ai/v1")
+            self._add_compatible(groups, "Cerebras Inference (paid opt-in)", "CEREBRAS_API_KEY",
+                "CEREBRAS_SECONDARY_MODEL", "inkling-2-small", "https://api.cerebras.ai/v1")
 
         ollama_model = self.env.get("OLLAMA_MODEL", "").strip()
         if ollama_model:
@@ -507,7 +569,7 @@ class ModelRouter:
 
         order = [part.strip().casefold() for part in self.env.get(
             "SOVEREIGN_MODEL_ORDER",
-            "ollama,llamacpp,localai,vllm,groq,openrouter,cloudflare,zai,sambanova,nvidia"
+            "ollama,llamacpp,localai,vllm,groq,openrouter,cloudflare,zai,sambanova,nvidia,cerebras,mistral"
         ).split(",") if part.strip()]
         result = []
         for provider in order:
@@ -751,7 +813,7 @@ class ModelRouter:
         if not self.candidates:
             details = " ".join(self.configuration_warnings)
             raise ModelRoutingError(
-                "No model provider is configured. " + details,
+                "No model provider is configured. Check provider billing consent and local model setup. " + details,
                 checkout_url=self.checkout_url,
             )
         start_index = max(0, min(int(start_index), len(self.candidates) - 1))
@@ -892,6 +954,13 @@ class ModelRouter:
                     raise
                 except Exception as exc:
                     if not is_capacity_error(exc):
+                        if _status_code(exc) in {401, 403}:
+                            failures.append(
+                                f"{candidate.info.label}: provider authentication was rejected; "
+                                "skipping this provider for the current session and trying another configured provider"
+                            )
+                            self._record_failure(candidate, exc)
+                            break
                         raise
                     failures.append(
                         f"{candidate.info.label} attempt {attempt}/{self.max_attempts}: "
@@ -929,9 +998,9 @@ class ModelRouter:
         if not self.candidates:
             details = " ".join(self.configuration_warnings)
             raise ModelRoutingError(
-                "No model provider is configured. Configure Groq, OpenRouter Free, "
-                "Cloudflare Workers AI, Z.AI, SambaNova, NVIDIA NIM, or an explicitly "
-                "configured local Ollama model. " + details,
+                "No model provider is configured. Configure Groq, OpenRouter Free, Z.AI, NVIDIA NIM, "
+                "a confirmed Cloudflare plan, or an explicitly configured local model. "
+                "Paid SambaNova, Mistral and Cerebras providers require explicit opt-in. " + details,
                 checkout_url=self.checkout_url,
             )
         start_index = max(0, min(int(start_index), len(self.candidates) - 1))
@@ -987,6 +1056,9 @@ class ModelRouter:
                         f"{type(exc).__name__}: {exc}"
                     )
                     if not is_capacity_error(exc):
+                        if _status_code(exc) in {401, 403}:
+                            self._record_failure(candidate, exc)
+                            break
                         raise
                     message = str(exc).casefold()
                     status = _status_code(exc)

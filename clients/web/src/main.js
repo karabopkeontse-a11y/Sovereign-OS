@@ -1,4 +1,5 @@
 const el=id=>document.getElementById(id);
+function setConnectionBadge(value){["core-status","chat-core-status"].forEach(id=>{const node=el(id);if(node)node.textContent=value;});}
 function inAppConfirm({title="Approval required",message,confirmLabel="Continue"}){
  return new Promise(resolve=>{
   const overlay=document.createElement("div");overlay.className="so-approval-overlay";overlay.setAttribute("role","presentation");
@@ -95,14 +96,14 @@ function stopVoicePlayback(){
 }
 
 function notificationSound(){if(!prefs.sound)return;try{const Ctx=window.AudioContext||window.webkitAudioContext;if(!Ctx)return;audioContext=audioContext||new Ctx();if(audioContext.state==="suspended")audioContext.resume();const now=audioContext.currentTime;[660,880].forEach((hz,i)=>{const osc=audioContext.createOscillator(),gain=audioContext.createGain();osc.type="sine";osc.frequency.value=hz;gain.gain.setValueAtTime(0.0001,now+i*.13);gain.gain.exponentialRampToValueAtTime(.075,now+i*.13+.025);gain.gain.exponentialRampToValueAtTime(.0001,now+i*.13+.18);osc.connect(gain);gain.connect(audioContext.destination);osc.start(now+i*.13);osc.stop(now+i*.13+.2);});}catch(e){/* audio is optional */}}
-const providers=["Ollama","llama.cpp","LocalAI","vLLM","Groq","OpenRouter Free","Cloudflare Workers AI","Z.AI","SambaNova","NVIDIA NIM","Mistral API (paid opt-in)"];
-const titles={briefing:["Morning Intelligence","Evidence-backed workspace activity, outcomes and next actions."],plugins:["Plugin ecosystem","Manage trusted capabilities and workspace-local permissions."],security:["Sovereign Security Centre","Identity, privileges, audit and workspace protection."],agent:["Agent Collaboration","Mission Control, Agent Council, durable tasks and verified progress."],files:["Workspace files","Find, preview and save documents created in this workspace."],"image-studio":["Workspace Image Studio","Preview, prepare and edit workspace media."],tools:["Local tools","Discover and connect trusted local capabilities."],overview:["Command centre","Your intelligence. Your devices. Your control."],chat:["Workspace intelligence","A private intelligence workspace."],call:["Call your agent","Talk naturally. Hear Sovereign respond."],models:["Model health","Know which intelligence is ready and why."],iot:["IoT operations","Observe connected systems safely."],approvals:["Approval centre","Your permission is required for consequential actions."],settings:["Settings","Configure your local intelligence connection."]};
+const providers=["Ollama","llama.cpp","LocalAI","vLLM","Groq","OpenRouter Free","Cloudflare Workers AI","Z.AI","SambaNova (paid opt-in)","NVIDIA NIM","Cerebras Inference (paid opt-in)","Mistral API (paid opt-in)"];
+const titles={briefing:["Morning Intelligence","Evidence-backed workspace activity, outcomes and next actions."],plugins:["Plugin ecosystem","Manage trusted capabilities and workspace-local permissions."],security:["Sovereign Security Centre","Identity, privileges, audit and workspace protection."],agent:["Mission Control","One mission. Council review, approved execution and verified outcomes."],files:["Workspace files","Find, preview and save documents created in this workspace."],"image-studio":["Workspace Image Studio","Preview, prepare and edit workspace media."],tools:["Local tools","Discover and connect trusted local capabilities."],overview:["Command centre","Your intelligence. Your devices. Your control."],chat:["Workspace intelligence","A private intelligence workspace."],call:["Call your agent","Talk naturally. Hear Sovereign respond."],models:["Model health","Know which intelligence is ready and why."],iot:["IoT operations","Observe connected systems safely."],approvals:["Approval centre","Your permission is required for consequential actions."],settings:["Settings","Configure your local intelligence connection."]};
 function safeMissionError(value){
  return String(value||"").replace(/(authorization|bearer|token|api[_ -]?key|password|secret)\s*[:=]\s*[^\s,;]+/gi,"$1=[redacted]").replace(/sk-[A-Za-z0-9_-]{12,}/g,"[redacted]").slice(0,360);
 }
 function notice(msg,kind="info"){const stack=el("notification-stack");if(!stack)return;const card=document.createElement("article");card.className="toast toast-"+(kind==="error"?"error":kind==="warning"?"warning":"info");const icon=document.createElement("span");icon.className="toast-icon";icon.textContent=kind==="error"?"!":kind==="warning"?"△":"✦";const copy=document.createElement("div");copy.className="toast-copy";const title=document.createElement("b");title.textContent=kind==="error"?"Needs attention":kind==="warning"?"System notice":"SovereignOS";const body=document.createElement("p");body.textContent=msg;copy.append(title,body);const close=document.createElement("button");close.className="toast-close";close.type="button";close.setAttribute("aria-label","Dismiss notification");close.textContent="×";close.onclick=()=>card.remove();card.append(icon,copy,close);stack.append(card);notificationSound();const duration=Math.max(6,Number(prefs.noticeSeconds)||10)*1000;if(kind!=="error")window.setTimeout(()=>{card.classList.add("toast-leaving");window.setTimeout(()=>card.remove(),350);},duration);while(stack.children.length>5){const removable=[...stack.children].find(item=>!item.classList.contains("toast-error"));if(!removable)break;removable.remove();}}
 function setBusy(button,busy,label){if(!button)return;button.disabled=busy;if(busy){button.dataset.label=button.textContent;button.textContent=label||"Working…";}else if(button.dataset.label){button.textContent=button.dataset.label;delete button.dataset.label;}}
-async function api(path,options={}){if(!base||!token)throw Error("The local SovereignOS session has not been established. Restart the desktop launcher and reconnect.");const {timeoutMs=45000,...request}=options;const signal=request.signal||AbortSignal.timeout(timeoutMs);const r=await fetch(base.replace(/\/$/,"")+path,{...request,signal,headers:{"Content-Type":"application/json","Authorization":"Bearer "+token,...request.headers}});const d=await r.json().catch(()=>({detail:"Invalid response"}));if(!r.ok)throw Error(d.detail||("HTTP "+r.status));return d;}
+async function api(path,options={}){if(!base||!token)throw Error("The local SovereignOS session has not been established. Restart the desktop launcher and reconnect.");const {timeoutMs=45000,...request}=options;const signal=request.signal||AbortSignal.timeout(timeoutMs);let r;try{r=await fetch(base.replace(/\/$/,"")+path,{...request,signal,headers:{"Content-Type":"application/json","Authorization":"Bearer "+token,...request.headers}});}catch(error){if(error?.name==="TypeError"){apiConnected=false;setConnectionBadge("OFFLINE");setCoreState("idle");el("dot").classList.remove("online");el("connection").textContent="API disconnected";el("connect").textContent="Reconnect API";el("footer").textContent="Connection lost";el("mode").textContent="OFFLINE";updateCallSupport();}throw error;}const d=await r.json().catch(()=>({detail:"Invalid response"}));if(!r.ok)throw Error(d.detail||("HTTP "+r.status));return d;}
 function setCoreState(state){document.body.dataset.coreState=state;document.querySelectorAll(".orb-wrap,.chat-welcome,.call-shell").forEach(node=>{node.dataset.coreState=state;});const indicator=el("chat-state");if(indicator){const labels={idle:"CORE READY",thinking:"PROCESSING",speaking:"RESPONDING",listening:"LISTENING",error:"ATTENTION REQUIRED",connecting:"CONNECTING"};indicator.textContent=labels[state]||"CORE READY";indicator.dataset.state=state;}}
 function briefingCard(target,title,body){
  const host=el(target);if(!host)return;
@@ -186,11 +187,6 @@ async function inspectScheduledMissionTimeline(scheduleId,button){
    " · Run at: "+String(schedule.run_at_utc||"time unavailable")+
    " · Timezone: "+String(schedule.timezone_name||"timezone unavailable");
   panel.append(title,summary);
-  if(mission.last_error){
-   const failure=document.createElement("p");failure.className="muted";
-   failure.textContent="Saved failure detail: "+safeMissionError(mission.last_error)+" · Next: correct this cause, then retry or resume the saved mission.";
-   panel.append(failure);
-  }
   if(!events.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="No schedule events have been recorded.";panel.append(empty);}
   else{
    const list=document.createElement("ol");list.className="mission-timeline";
@@ -281,7 +277,7 @@ el("briefing-missions")?.addEventListener("click",event=>{
  inspectMissionTimeline(button.dataset.missionId,button);
 });
 function setAgentTab(name){
- const allowed=["plan","queue","council"],selected=allowed.includes(name)?name:"plan";
+ const allowed=["plan","council"],selected=allowed.includes(name)?name:"plan";
  document.querySelectorAll("[data-agent-tab]").forEach(button=>{const activeTab=button.dataset.agentTab===selected;button.classList.toggle("active",activeTab);button.setAttribute("aria-selected",String(activeTab));button.tabIndex=activeTab?0:-1;});
  document.querySelectorAll("[data-agent-panel]").forEach(panel=>panel.classList.toggle("hidden",panel.dataset.agentPanel!==selected));
 }
@@ -300,23 +296,6 @@ function paintAgentAvatar(avatar,name,role,id,speaker="agent"){
  avatar.style.setProperty("--agent-hue",String(kind==="leader"?38:kind==="user"?190:hash%360));
  avatar.setAttribute("aria-label",label+" · "+(role||kind));
 }
-function setBriefingTab(name){
- const allowed=["overview","attention","approvals","schedule","missions","activity"];
- const selected=allowed.includes(name)?name:"overview";
- document.querySelectorAll("[data-briefing-tab]").forEach(button=>{
-  const activeTab=button.dataset.briefingTab===selected;
-  button.classList.toggle("active",activeTab);button.setAttribute("aria-selected",String(activeTab));button.tabIndex=activeTab?0:-1;
- });
- document.querySelectorAll("[data-briefing-panel]").forEach(panel=>panel.classList.toggle("hidden",panel.dataset.briefingPanel!==selected));
-}
-el("view-briefing")?.addEventListener("click",event=>{
- const button=event.target.closest("[data-briefing-tab]");if(button)setBriefingTab(button.dataset.briefingTab);
-});
-el("view-briefing")?.addEventListener("keydown",event=>{
- if(!event.target.matches("[data-briefing-tab]"))return;
- const tabs=[...document.querySelectorAll("[data-briefing-tab]")],index=tabs.indexOf(event.target);
- if(event.key==="ArrowRight"||event.key==="ArrowLeft"){event.preventDefault();const next=tabs[(index+(event.key==="ArrowRight"?1:-1)+tabs.length)%tabs.length];next.focus();next.click();}
-});
 function renderMorningHero(report){
  const host=el("briefing-hero");if(!host)return;
  const summary=report.summary||{},attention=report.attention||[],approvals=report.pending_approvals||[],missions=report.recent_missions||[];
@@ -812,28 +791,32 @@ async function loadLocalTools(){
     card.append(workflowButton);
    }
    if(item.trust_state==="unknown_unverified"){
-    const requestButton=document.createElement("button");requestButton.type="button";requestButton.className="secondary";requestButton.textContent="Request integration";
+    const requestDetails=document.createElement("details");requestDetails.className="local-tool-request-form";
+    const requestSummary=document.createElement("summary");requestSummary.textContent="Request integration";
+    const workflowInput=document.createElement("textarea");workflowInput.rows=2;workflowInput.maxLength=1000;workflowInput.placeholder="What should SovereignOS be able to do with this application?";
+    const requestButton=document.createElement("button");requestButton.type="button";requestButton.className="secondary";requestButton.textContent="Submit request";
+    const requestFeedback=document.createElement("small");requestFeedback.className="muted";
     requestButton.addEventListener("click",async()=>{
-     const workflow=window.prompt("Describe what SovereignOS should be able to do with "+(item.name||"this application")+". This request grants no access:");
-     if(workflow===null)return;
-     if(workflow.trim().length<10){notice("Please describe the requested workflow in at least 10 characters.","warning");return;}
-     requestButton.disabled=true;
+     const workflow=workflowInput.value.trim();
+     if(workflow.length<10){requestFeedback.textContent="Describe the requested workflow in at least 10 characters.";return;}
+     requestButton.disabled=true;requestButton.textContent="Submitting…";
      try{
-      await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/local-tool-requests",{method:"POST",body:JSON.stringify({candidate_id:item.id,requested_workflow:workflow.trim()})});
-      requestButton.textContent="Request submitted";footer.textContent="Request pending trusted adapter review · no permissions granted";
-      await loadLocalToolRequests();notice("Integration request saved for this workspace. The application remains disabled.");
-     }catch(error){notice("Could not save integration request: "+error.message,"error");requestButton.disabled=false;}
+      await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/local-tool-requests",{method:"POST",body:JSON.stringify({candidate_id:item.id,requested_workflow:workflow})});
+      requestDetails.open=false;workflowInput.value="";requestFeedback.textContent="Request saved · no application access granted.";
+      footer.textContent="Request pending trusted adapter review · no permissions granted";
+      await loadLocalToolRequests();notice("Integration request saved. The application remains disabled.");
+     }catch(error){requestFeedback.textContent="Request could not be saved. Reconnect the local engine and try again.";requestButton.disabled=false;requestButton.textContent="Submit request";}
     });
-    card.append(requestButton);
+    requestDetails.append(requestSummary,workflowInput,requestButton,requestFeedback);card.append(requestDetails);
    }
    host.append(card);
   });
- }catch(error){summary.textContent="Local tool inventory unavailable: "+error.message;const note=document.createElement("p");note.className="muted";note.textContent="Reconnect the local engine and try again.";host.append(note);}
+ }catch(error){summary.textContent="Local tool inventory unavailable.";const note=document.createElement("p");note.className="muted";note.textContent="Reconnect the local engine and refresh. No tool was launched or permission changed.";host.append(note);}
  await loadLocalToolRequests();
  await loadTrustedLocalAdapters();
 }
 el("refresh-local-tools")?.addEventListener("click",()=>loadLocalTools());
-function view(name){document.querySelectorAll(".view").forEach(x=>x.classList.add("hidden"));el("view-"+name).classList.remove("hidden");document.querySelectorAll(".nav").forEach(x=>x.classList.toggle("active",x.dataset.view===name));el("title").textContent=titles[name][0];el("header-sub").textContent=titles[name][1];if(name==="call")updateCallSupport();if(name==="files"){const focusPath=requestedWorkspaceFile,launch=launchRequestedWorkspaceFile;requestedWorkspaceFile=null;launchRequestedWorkspaceFile=false;loadWorkspaceFiles(focusPath,launch);}if(name==="agent"){loadAgentTasks();loadCollaborationHistory();loadAgentCouncil();if(!el("specialist-list").querySelector("input"))loadSpecialists();}if(name==="briefing")loadWorkspaceBriefing();if(name==="plugins")loadPlugins().catch(error=>notice("Plugin catalogue unavailable: "+error.message,"error"));if(name==="security"){loadMailboxConnections();loadSecurityOverview();}if(name==="tools")loadLocalTools();if(name==="image-studio"){refreshSavedWorkspaceImages().catch(error=>notice(error.message,"error"));refreshWorkspaceImageEditors().catch(error=>notice(error.message,"error"));}if(name==="approvals")approvals().catch(error=>notice(error.message,"error"));if(name==="settings")bindPreferences();}
+function view(name){document.querySelectorAll(".view").forEach(x=>x.classList.add("hidden"));el("view-"+name).classList.remove("hidden");document.querySelectorAll(".nav").forEach(x=>x.classList.toggle("active",x.dataset.view===name));el("title").textContent=titles[name][0];el("header-sub").textContent=titles[name][1];if(name==="call")updateCallSupport();if(name==="files"){const focusPath=requestedWorkspaceFile,launch=launchRequestedWorkspaceFile;requestedWorkspaceFile=null;launchRequestedWorkspaceFile=false;loadWorkspaceFiles(focusPath,launch);}if(name==="agent"){loadAgentTasks();loadCollaborationHistory();loadAgentCouncil();if(!el("specialist-list").querySelector("input"))loadSpecialists();}if(name==="briefing")loadWorkspaceBriefing();if(name==="plugins")loadPlugins().catch(error=>notice("Plugin catalogue unavailable: "+error.message,"error"));if(name==="security"){loadMailboxConnections();loadSecurityOverview();}if(name==="tools")loadLocalTools();if(name==="image-studio"){refreshSavedWorkspaceImages().catch(error=>notice(error.message,"error"));refreshWorkspaceImageEditors().catch(error=>notice(error.message,"error"));}if(name==="approvals")approvals().catch(error=>notice(error.message,"error"));if(name==="iot")devices().catch(error=>notice("IoT telemetry unavailable: "+error.message,"error"));if(name==="settings")bindPreferences();}
 document.querySelectorAll(".nav").forEach(b=>b.onclick=()=>view(b.dataset.view));
 document.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>view(b.dataset.go));
 const workspaceProfiles={
@@ -890,7 +873,7 @@ async function autoConnectLocal(){
 }
 async function connect(){
  const button=el("save");
- apiConnected=false;updateCallSupport();
+ apiConnected=false;updateCallSupport();setConnectionBadge("CONNECTING");
  setBusy(button,true,"Connecting…");
  el("settings-feedback").textContent="Checking API and authenticating…";
  try{
@@ -908,11 +891,14 @@ async function connect(){
   el("connect").textContent="API connected ✓";
   el("footer").textContent="API authenticated";
   el("mode").textContent="LIVE API";
+  setConnectionBadge("API ONLINE");
   el("settings-feedback").textContent="API authenticated successfully. Loading workspace services…";
   notice("SovereignOS API authenticated. Loading workspace services…");
-  const results=await Promise.allSettled([models(),devices(),approvals(),conversations(),voiceStatus()]);
+  const results=await Promise.allSettled([models(),approvals(),conversations(),voiceStatus()]);
   const failed=results.filter(x=>x.status==="rejected");
   el("connection").textContent=routerData?.providers?.length?"API connected · models configured":"API connected · no model configured";
+  const healthyProvider=routerData?.providers?.some(provider=>provider.status==="ready");
+  setConnectionBadge(healthyProvider?"CORE READY":routerData?.providers?.length?"API ONLINE · VERIFYING MODELS":"API ONLINE · NO MODEL");
   if(failed.length){
    const msg=failed.length+" optional service panel(s) could not load. The API connection is still active.";
    el("settings-feedback").textContent=msg;
@@ -928,6 +914,7 @@ async function connect(){
   el("connect").textContent="Connect API";
   el("footer").textContent="Connection failed";
   el("mode").textContent="OFFLINE";
+  el("core-status").textContent="OFFLINE";
   el("settings-feedback").textContent=e.message;
   notice(e.message,"error");
  }finally{setBusy(button,false);}
@@ -960,8 +947,9 @@ async function models(){
   const count=status=>configured.filter(item=>item.status===status).length;
   const ready=count("ready"),configuredCount=count("configured"),stale=count("stale"),offline=count("offline"),cooldown=count("cooldown");
   const activeModel=configured.find(item=>item.active);
+  setConnectionBadge(ready>0?"CORE READY":configured.length?"API ONLINE · VERIFYING MODELS":"API ONLINE · NO MODEL");
   const statusLabel=status=>({
-   ready:"READY",configured:"CONFIGURED · NOT YET TESTED",stale:"STALE",offline:"OFFLINE",cooldown:"COOLDOWN"
+   ready:"READY",configured:"CONFIGURED · NOT YET TESTED",stale:"HEALTH NOT RECENT",offline:"OFFLINE",cooldown:"TEMPORARILY UNAVAILABLE"
   }[status]||"UNAVAILABLE");
   el("models-count").textContent=activeModel?"1 ACTIVE":"0 ACTIVE";
   el("overview-model-detail").textContent=activeModel
@@ -970,7 +958,7 @@ async function models(){
   el("model-summary").textContent=(activeModel
    ?"Selected: "+activeModel.provider+" · "+activeModel.model
    :"No active selection")+" · "+ready+" ready · "+configuredCount+" configured/not yet tested · "+
-   stale+" stale · "+offline+" offline · "+cooldown+" cooling down";
+   stale+" stale · "+offline+" offline · "+cooldown+" temporarily unavailable";
   el("model-badge").textContent=activeModel
    ?activeModel.provider+" · "+activeModel.model+" · "+statusLabel(activeModel.status)
    :"SELECT A MODEL";
@@ -978,7 +966,7 @@ async function models(){
    ?configured.length+" model"+(configured.length===1?"":"s")+" configured"
    :"No model provider configured";
   el("model-ready-detail").textContent=
-   "READY = successful request in the last 5 minutes. CONFIGURED · NOT YET TESTED = provider credentials and client are loaded, so the model is available for routing, but it has not completed a successful request yet. This does not mean the model is missing. NOT CONFIGURED = the API process has no credentials for that provider. STALE = last success was more than 5 minutes ago; current connectivity is unknown. OFFLINE = a recent request confirmed a connection failure. COOLDOWN = temporarily unavailable or quota-limited. Startup does not make billable probe requests.";
+   "READY = successful request in the last 5 minutes. CONFIGURED · NOT YET TESTED = provider credentials and client are loaded, so the model is available for routing, but it has not completed a successful request yet. This does not mean the model is missing. NOT CONFIGURED = the API process has no credentials for that provider. STALE = last success was more than 5 minutes ago; current connectivity is unknown. OFFLINE = a recent request confirmed a connection failure. TEMPORARILY UNAVAILABLE = a provider is recovering or rate-limited; Sovereign routes to another configured provider when possible. Startup does not make billable probe requests.";
   const routeStatus=activeModel?.status==="ready"?"SELECTED MODEL VERIFIED":
    ready>0?"VERIFIED FALLBACK AVAILABLE":
    activeModel?.status==="stale"?"SELECTED MODEL STALE · FALLBACK UNVERIFIED":
@@ -1022,8 +1010,9 @@ async function models(){
   el("model-activate").disabled=!configured.length;
   updateCallSupport();await loadSpecialists();
   const warning=el("model-warnings");
-  if(data.warnings?.length){warning.textContent=data.warnings.join(" ");warning.classList.remove("hidden");}
-  else warning.classList.add("hidden");
+  const warningDetails=warning.closest("details");
+  if(data.warnings?.length){warning.textContent=data.warnings.join(" ");warning.classList.remove("hidden");warningDetails.hidden=false;}
+  else{warning.classList.add("hidden");warningDetails.hidden=true;}
   return data;
  }catch(error){notice("Could not read model health: "+error.message,"error");throw error;}
 }
@@ -1056,68 +1045,34 @@ async function loadSpecialists(){
   if(!data.specialists.length){const empty=document.createElement("p");empty.textContent="No configured model candidates yet. Add provider credentials in the local API environment and restart SovereignOS.";list.append(empty);run.disabled=true;return;}
   let saved=null;
   try{saved=JSON.parse(sessionStorage.getItem("so-collab-pending:"+active)||"null");}catch(error){}
-  if(saved?.mission)el("group-mission").value=saved.mission;
   const healthRank={ready:0,configured:1,stale:2,cooldown:3,offline:4};
   const preferredSpecialists=[...data.specialists].sort((a,b)=>(healthRank[a.status]??5)-(healthRank[b.status]??5));
-  const defaultSpecialistIds=preferredSpecialists.slice(0,Math.min(1,data.specialists.length)).map(item=>item.id);
-  data.specialists.forEach((sp,index)=>{const label=document.createElement("label");label.className="specialist-option";const input=document.createElement("input");input.type="checkbox";input.value=sp.id;input.dataset.runtime=sp.runtime||"unknown";input.dataset.provider=sp.provider||"";input.dataset.model=sp.model||"";input.dataset.status=sp.status||"unknown";input.checked=saved?.selected?.length?saved.selected.includes(sp.id):defaultSpecialistIds.includes(sp.id);const copy=document.createElement("span");const name=document.createElement("b");name.textContent=sp.title;const detail=document.createElement("small");detail.textContent=sp.provider+" · "+sp.model+" · "+String(sp.runtime||"unknown").toUpperCase()+" · "+sp.status;copy.append(name,detail);label.append(input,copy);list.append(label);input.onchange=()=>{const checked=list.querySelectorAll("input:checked");if(checked.length>4){input.checked=false;notice("A group can include up to four Specialists.","warning");}run.disabled=list.querySelectorAll("input:checked").length<1;};});
-  run.disabled=list.querySelectorAll("input:checked").length<1;
-  if(saved?.mission)notice("An unfinished collaboration was restored. Select Run Specialists to reconnect to its saved run without creating a duplicate.");
+  const defaultSpecialistIds=preferredSpecialists.slice(0,Math.min(3,data.specialists.length)).map(item=>item.id);
+  data.specialists.forEach((sp,index)=>{const label=document.createElement("label");label.className="specialist-option";const input=document.createElement("input");input.type="checkbox";input.value=sp.id;input.dataset.runtime=sp.runtime||"unknown";input.dataset.provider=sp.provider||"";input.dataset.model=sp.model||"";input.dataset.status=sp.status||"unknown";input.checked=saved?.selected?.length?saved.selected.includes(sp.id):defaultSpecialistIds.includes(sp.id);const copy=document.createElement("span");const name=document.createElement("b");name.textContent=sp.title;const detail=document.createElement("small");detail.textContent=sp.provider+" · "+sp.model+" · "+String(sp.runtime||"unknown").toUpperCase()+" · "+sp.status;copy.append(name,detail);label.append(input,copy);list.append(label);input.onchange=()=>{const checked=list.querySelectorAll("input:checked");if(checked.length>4){input.checked=false;notice("A group can include up to four Specialists.","warning");}run.disabled=list.querySelectorAll("input:checked").length<2||!el("council-mission-select")?.value;};});
+  run.disabled=list.querySelectorAll("input:checked").length<2||!el("council-mission-select")?.value;
  }catch(error){list.textContent="Specialist roster unavailable: "+error.message;run.disabled=true;}
 }
-async function requestOutcomeIntake(goal){
- if(!routerData?.providers?.length)throw Error("No configured model is available for outcome discovery.");
- const eligibleCloud=(routerData.providers||[]).filter(provider=>provider.runtime==="cloud");
- const eligibleLocal=(routerData.providers||[]).filter(provider=>provider.runtime==="local");
- const cloudRequired=eligibleCloud.length>0&&eligibleLocal.length===0;
- const approvalKey=active+"|agent-planner|"+eligibleCloud.map(provider=>provider.provider+"|"+provider.model).sort().join(";");
- if(cloudRequired&&cloudSessionApproval!==approvalKey){
-  if(!await inAppConfirm({
-   title:"External AI outcome interview",
-   message:"Sovereign can ask the outcome questions using configured cloud models: "+eligibleCloud.map(provider=>provider.provider+" · "+provider.model).join(", ")+". Your mission and answers may be sent to these providers. Allow cloud processing for this workspace session?",
-   confirmLabel:"Allow cloud outcome interview"
-  }))throw Error("Cloud outcome interview was not approved. Choose a local model or explicitly allow cloud processing.");
-  cloudSessionApproval=approvalKey;
- }
- const allowCloudProcessing=cloudRequired&&cloudSessionApproval===approvalKey;
- return api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent/plan",{
-  method:"POST",
-  body:JSON.stringify({goal,allow_cloud_processing:allowCloudProcessing,intake_only:true}),
-  timeoutMs:90000
- });
-}
-function showCollaborationOutcomeQuestions(goal,questions){
- const host=el("collaboration-intake-questions");if(!host)return;
- host.replaceChildren();host.classList.remove("hidden");
- const heading=document.createElement("h3");heading.textContent="Let's define the outcome first";
- const intro=document.createElement("p");intro.textContent="Sovereign is clarifying the intended result and any essential constraints. No mission has been queued yet.";
- host.append(heading,intro);
- const fields=[];
- questions.forEach(question=>{
-  const label=document.createElement("label");label.className="agent-intake-question";
-  const title=document.createElement("span");title.textContent=question;
-  const input=document.createElement("textarea");input.rows=2;input.maxLength=800;input.placeholder="Your answer…";
-  label.append(title,input);host.append(label);fields.push(input);
- });
- const actions=document.createElement("div");actions.className="agent-intake-actions";
- const submit=document.createElement("button");submit.type="button";submit.className="primary";submit.textContent="Continue with my answers ↗";
- submit.onclick=()=>{
-  const answers=fields.map((field,index)=>({question:questions[index],answer:field.value.trim()}));
-  if(answers.some(item=>!item.answer)){notice("Please answer each essential outcome question before continuing.","error");return;}
-  const additions=answers.map(item=>"Sovereign asked: "+item.question+"\nMy answer: "+item.answer).join("\n\n");
-  el("group-mission").value=goal+"\n\nOutcome interview:\n"+additions;
-  host.classList.add("hidden");runSpecialistGroup();
- };
- actions.append(submit);host.append(actions);
- host.scrollIntoView({behavior:"smooth",block:"nearest"});
-}
-async function runSpecialistGroup(){
- const mission=el("group-mission").value.trim();
+async function runSpecialistGroup(missionTaskId=null,missionOverride=null,existingRunId=null){
  const selected=[...el("specialist-list").querySelectorAll("input:checked")].map(x=>x.value);
  const button=el("run-group-chat"),output=el("group-chat-output");
- if(!mission||selected.length<1)return;
+ const taskId=missionTaskId||el("council-mission-select")?.value;
+ if(!taskId){notice("Create or select a saved mission in Mission Executor before requesting Council review.","warning");return;}
+ if(selected.length<2){notice("Select at least two Specialists for an Agent Council review.","warning");return;}
+ let mission=String(missionOverride||"").trim();
+ if(!mission){
+  setBusy(button,true,"Loading saved mission…");
+  try{
+   const tasks=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent/tasks");
+   const entry=(tasks.tasks||[]).find(item=>item.task?.id===taskId);
+   if(!entry)throw Error("The selected mission is no longer available in this workspace.");
+   mission=String(entry.task.description||entry.task.title||"").trim();
+  }catch(error){notice("Council review could not load the saved mission: "+error.message,"error");return;}
+  finally{setBusy(button,false);}
+ }
+ if(!mission){notice("The selected mission has no usable brief. Reopen it in Mission Executor.","warning");return;}
+ if(el("council-mission-select"))el("council-mission-select").value=taskId;
  output.replaceChildren();
- const activeWorkspace=workspaces.find(workspace=>workspace.id===active);
+ const liveDetails=output.closest("details");if(liveDetails)liveDetails.open=true;
  const selectedInputs=[...el("specialist-list").querySelectorAll("input:checked")];
  const cloudInputs=selectedInputs.filter(input=>input.dataset.runtime==="cloud");
  let allowCloudProcessing=false;
@@ -1133,21 +1088,6 @@ async function runSpecialistGroup(){
   }
   allowCloudProcessing=cloudSessionApproval===approvalKey;
  }
- if(activeWorkspace&&!/outcome interview:/i.test(mission)){
-  setBusy(button,true,"Understanding the outcome…");
-  try{
-   const intake=await requestOutcomeIntake(mission);
-   if(intake.status==="needs_clarification"){
-    showCollaborationOutcomeQuestions(mission,intake.questions||[]);
-    return;
-   }
-   if(intake.status!=="ready")throw Error("Outcome discovery did not return a ready state.");
-   el("collaboration-intake-questions")?.classList.add("hidden");
-  }catch(error){
-   notice("Sovereign could not complete the outcome interview, so the mission was not queued: "+error.message,"error");
-   return;
-  }finally{setBusy(button,false);}
- }
  setBusy(button,true,"Queueing mission...");
  output.replaceChildren();
  const status=document.createElement("p");
@@ -1157,15 +1097,14 @@ async function runSpecialistGroup(){
   const node=document.createElement("section");node.className="specialist-report-section";
   const heading=document.createElement("h3");heading.textContent=headingText;node.append(heading);output.append(node);return node;
  };
- const soloMission=selected.length===1;
  const stageTitles={
-  proposals:soloMission?"Selected agent · Initial analysis":"Independent specialist proposals",
-  reviews:soloMission?"Selected agent · Critical self-review":"Peer reviews and challenges",
-  responses:soloMission?"Selected agent · Refined response":"Direct agent-to-agent replies",
+  proposals:"Independent specialist proposals",
+  reviews:"Peer reviews and challenges",
+  responses:"Direct agent-to-agent replies",
   leader_synthesis:"Sovereign Lead · Final synthesis"
  };
  const stageSections=new Map(),checkpointCards=new Map();
- const liveSection=section(soloMission?"LIVE SINGLE-AGENT SESSION":"LIVE AI GROUP CHAT");
+ const liveSection=section("AGENT COUNCIL DISCUSSION");
  const liveChatStatus=document.createElement("small");
  liveChatStatus.className="agent-live-chat-status";
  liveChatStatus.textContent="Live transcript · waiting for the first agent turn";
@@ -1206,7 +1145,7 @@ async function runSpecialistGroup(){
    if(view.lastContent!==bodyText){renderAssistantMarkdown(view.body,bodyText);view.lastContent=bodyText;}
   });
   if(messages&&messages.length){
-   liveChatStatus.textContent="LIVE TRANSCRIPT · "+messages.length+" persisted turns · "+(soloMission?"single-agent session":"distinct agent identities");
+   liveChatStatus.textContent="LIVE TRANSCRIPT · "+messages.length+" persisted turns · "+"distinct agent identities";
    const nearBottom=liveChatFeed.scrollHeight-liveChatFeed.scrollTop-liveChatFeed.clientHeight<72;
    if(nearBottom)liveChatFeed.scrollTop=liveChatFeed.scrollHeight;
   }
@@ -1242,21 +1181,26 @@ async function runSpecialistGroup(){
  const pendingKey="so-collab-pending:"+active;
  let pending=null;
  try{pending=JSON.parse(sessionStorage.getItem(pendingKey)||"null");}catch(error){}
- if(!pending||pending.mission!==mission||JSON.stringify(pending.selected)!==JSON.stringify(selected)){
-  pending={mission,selected,key:(crypto.randomUUID?crypto.randomUUID():Date.now()+"-"+Math.random())};
+ if(!pending||pending.missionTaskId!==taskId||pending.mission!==mission||JSON.stringify(pending.selected)!==JSON.stringify(selected)){
+  pending={missionTaskId:taskId,mission,selected,key:(crypto.randomUUID?crypto.randomUUID():Date.now()+"-"+Math.random())};
   sessionStorage.setItem(pendingKey,JSON.stringify(pending));
  }
  let runId=null;
  try{
-  const queued=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/orchestrate",{
-   method:"POST",
-   headers:{"Idempotency-Key":pending.key},
-   body:JSON.stringify({message:mission,conversation_id:collaborationConversation,specialist_ids:selected,max_agents:selected.length,allow_cloud_processing:allowCloudProcessing}),
-   timeoutMs:20000
-  });
-  runId=queued.run_id;
+  let queued;
+  if(existingRunId){
+   queued=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent-collaboration-runs/"+encodeURIComponent(existingRunId)+"/retry",{method:"POST",body:"{}"});
+  }else{
+   queued=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/orchestrate",{
+    method:"POST",
+    headers:{"Idempotency-Key":pending.key},
+    body:JSON.stringify({message:mission,mission_task_id:taskId,conversation_id:collaborationConversation,specialist_ids:selected,max_agents:selected.length,allow_cloud_processing:allowCloudProcessing}),
+    timeoutMs:20000
+   });
+  }
+  runId=queued.run_id||existingRunId;
   if(!runId)throw Error("The API did not return a durable run ID.");
-  sessionStorage.setItem("so-collab-active:"+active,JSON.stringify({runId,mission,key:pending.key}));
+  sessionStorage.setItem("so-collab-active:"+active,JSON.stringify({runId,mission,missionTaskId:taskId,key:pending.key}));
   status.textContent="Mission "+runId.slice(0,8)+" queued. Sovereign is saving each completed stage as it works...";
   const roster=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agents");
   let identities=Object.fromEntries((roster.agents||[]).map(agent=>[agent.id,agent]));
@@ -1289,7 +1233,7 @@ async function runSpecialistGroup(){
    if(["retryable","failed"].includes(run.status)){
     status.textContent="Mission paused ("+run.status+"). Completed checkpoints are saved. "+collaborationFailureMessage(run.last_error);
     const retry=document.createElement("button");retry.type="button";retry.className="primary";retry.textContent="Resume unfinished stages";
-    retry.onclick=async()=>{retry.disabled=true;try{await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent-collaboration-runs/"+encodeURIComponent(runId)+"/retry",{method:"POST",body:"{}"});status.textContent="Resuming from the last completed checkpoint...";await wait(1200);button.click();}catch(error){status.textContent="Retry could not be queued: "+error.message;retry.disabled=false;}};
+    retry.onclick=async()=>{retry.disabled=true;try{status.textContent="Resuming from the last completed checkpoint...";await wait(500);await runSpecialistGroup(taskId,mission,runId);}catch(error){status.textContent="Retry could not be queued: "+error.message;retry.disabled=false;}};
     output.append(retry);return;
    }
    await wait(1500);
@@ -1319,6 +1263,13 @@ async function runSpecialistGroup(){
    };
    output.append(openFiles);
   }
+  const synthesis=(snapshot.checkpoints||[]).find(item=>item.stage==="leader_synthesis"&&item.status==="completed"&&String(item.result||"").trim());
+  if(synthesis&&taskId){
+   const handoff=document.createElement("button");handoff.type="button";handoff.className="primary";
+   handoff.textContent="Send Council recommendation to Executor ↗";
+   handoff.onclick=()=>applyCouncilReviewToExecutor(taskId,mission,runId,handoff);
+   output.append(handoff);
+  }
   sessionStorage.removeItem(pendingKey);
   notice(snapshot.run.deliverable
    ?"The Leader completed the mission and saved a deliverable inside this workspace."
@@ -1333,7 +1284,30 @@ async function runSpecialistGroup(){
 }
 
 async function activateModel(){try{const choice=JSON.parse(el("model-select").value);await api("/api/v1/models/select",{method:"POST",body:JSON.stringify(choice)});await models();notice("Manual model selection updated: "+choice.provider+" · "+choice.model+".");}catch(e){notice("Model switch failed: "+e.message,"error");}}
-async function devices(){const d=await api("/api/v1/iot/devices");el("devices-count").textContent=d.simulation?d.devices.length+" simulated":"Connected";const list=el("device-list");list.replaceChildren();d.devices.forEach(x=>{const c=document.createElement("article");c.className="device-card";const b=document.createElement("b");b.textContent=x.name;const s=document.createElement("span");s.className="status-tag status-warn";s.textContent="SIMULATION";const p=document.createElement("p");p.textContent=x.value+" "+x.unit+" · "+x.kind;c.append(b,s,p);list.append(c);});}
+async function devices(){
+ const count=el("devices-count"),list=el("device-list");
+ if(!list)return;
+ list.replaceChildren();
+ if(count)count.textContent="Loading telemetry…";
+ try{
+  const data=await api("/api/v1/iot/devices");
+  const items=Array.isArray(data.devices)?data.devices:[];
+  if(count)count.textContent=data.simulation?items.length+" simulated":"Connected";
+  if(!items.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="No device telemetry is currently available.";list.append(empty);return;}
+  items.forEach(device=>{
+   const card=document.createElement("article");card.className="device-card";
+   const name=document.createElement("b");name.textContent=device.name||"Unnamed device";
+   const status=document.createElement("span");status.className="status-tag status-warn";status.textContent=data.simulation?"SIMULATION":"READ ONLY";
+   const reading=document.createElement("p");reading.textContent=String(device.value??"—")+" "+String(device.unit??"")+" · "+String(device.kind??"telemetry");
+   card.append(name,status,reading);list.append(card);
+  });
+ }catch(error){
+  if(count)count.textContent="UNAVAILABLE";
+  const note=document.createElement("p");note.className="muted";note.textContent="Telemetry could not be loaded: "+error.message;list.append(note);
+  throw error;
+ }
+}
+el("refresh-iot")?.addEventListener("click",()=>devices().catch(error=>notice("IoT telemetry unavailable: "+error.message,"error")));
 function pluginElement(tag,className,text){
  const node=document.createElement(tag);if(className)node.className=className;if(text!==undefined)node.textContent=String(text);return node;
 }
@@ -1636,8 +1610,7 @@ async function showPluginAudit(pluginId,button){
 let workspaceImageMeta=null,workspaceImageWorkspace="";
 function clearWorkspaceImageEditor(){
  workspaceImageMeta=null;workspaceImageWorkspace=active;
- const input=el("workspace-image-input"),status=el("workspace-image-status"),host=el("workspace-image-editors");
- if(input)input.value="";
+ const status=el("workspace-image-status"),host=el("workspace-image-editors");
  const existing=el("workspace-image-existing");if(existing)existing.value="";
  if(status)status.textContent="No image selected for editing.";
  if(host){host.replaceChildren();host.append(pluginElement("p","muted","Upload an image to see trusted editor options for this workspace."));}
@@ -1650,7 +1623,7 @@ async function refreshSavedWorkspaceImages(){
  try{
   const data=await api("/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/files");
   if(active!==workspaceAtStart)return;
-  const images=(data.files||[]).filter(path=>/\.(?:bmp|png|jpe?g)$/i.test(path));
+  const images=(data.files||[]).filter(path=>/\.(?:bmp|dib|png|apng|jpe?g|jpe|jfif|gif|tif|tiff|ico|cur|webp|heic|heif|hif|avif|avifs|blp|bufr|dcx|dds|fit|fits|flc|fli|ftc|ftu|gbr|grib|h5|hdf|icns|iim|im|j2c|j2k|jp2|jpc|jpf|jpx|msp|pbm|pfm|pgm|pnm|ppm|psd|pxr|qoi|ras|rgb|rgba|sgi|tga|vda|vst|xbm|xpm)$/i.test(path));
   for(const path of images){const option=document.createElement("option");option.value=path;option.textContent=path;select.append(option);}
   if(!images.length)placeholder.textContent="No saved images in this workspace yet";
   if(images.includes(previous))select.value=previous;
@@ -1661,7 +1634,6 @@ el("workspace-image-existing")?.addEventListener("change",async event=>{
  const path=event.target.value;if(!path)return;
  if(!active||!apiConnected)return;
  workspaceImageWorkspace=active;workspaceImageMeta={path};
- const input=el("workspace-image-input");if(input)input.value="";
  await refreshWorkspaceImageEditors();
 });
 async function watchWorkspaceEditorMission(missionId,workspaceId){
@@ -1690,7 +1662,7 @@ async function watchWorkspaceEditorMission(missionId,workspaceId){
     return;
    }
   }catch(error){
-   if(status)status.textContent="Paint mission "+missionId.slice(0,8)+" remains saved. Status connection interrupted; retrying automatically: "+error.message;
+   if(status)status.textContent="Paint mission "+missionId.slice(0,8)+" remains saved. Status connection interrupted; retrying automatically.";
   }
   delay=Math.min(15000,Math.round(delay*1.5));
  }
@@ -1757,32 +1729,8 @@ async function refreshWorkspaceImageEditors(){
    host.append(card);
   }
   if(!readyCount)host.prepend(pluginElement("p","muted","No editor is ready yet. Install and enable a trusted adapter. Detected applications alone are not executable."));
- }catch(error){host.textContent="Could not load workspace editor permissions: "+error.message;}
+ }catch(error){host.textContent="Could not load editor permissions. Reconnect the local engine and refresh."; }
 }
-async function saveWorkspaceImage(){
- const input=el("workspace-image-input"),button=el("workspace-image-upload"),file=input?.files?.[0];
- if(!active||!apiConnected){notice("Connect the API and select a workspace first.","warning");return;}
- if(!file){notice("Choose an image file first.","warning");return;}
- if(!file.type.startsWith("image/")||file.size>25*1024*1024){notice("Choose a decodable image no larger than 25 MB. SVG and non-image files are not accepted.","warning");return;}
- const workspaceAtStart=active;
- setBusy(button,true,"Saving…");
- try{
-  const response=await fetch(base.replace(/\/$/,"")+"/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/images",{
-   method:"POST",headers:{"Authorization":"Bearer "+token,"Content-Type":file.type||"application/octet-stream","X-File-Name":file.name},
-   body:file,signal:AbortSignal.timeout(45000)
-  });
-  const result=await response.json().catch(()=>({detail:"Invalid upload response"}));
-  if(!response.ok)throw Error(result.detail||("HTTP "+response.status));
-  if(active!==workspaceAtStart)throw Error("Workspace changed during upload. The image was saved only to the original workspace; reselect that workspace to continue.");
-  workspaceImageWorkspace=workspaceAtStart;workspaceImageMeta=result;
-  await refreshSavedWorkspaceImages();
-  const existing=el("workspace-image-existing");if(existing)existing.value=result.path;
-  notice("Image converted to PNG and saved inside the active workspace. The original upload was not modified.");
-  await refreshWorkspaceImageEditors();
- }catch(error){notice("Workspace image upload failed: "+error.message,"error");}
- finally{setBusy(button,false);}
-}
-el("workspace-image-upload")?.addEventListener("click",saveWorkspaceImage);
 async function loadPlugins(){
  const registryList=el("plugin-registry-list"),installedList=el("plugin-installed-list");
  if(!registryList||!installedList)return;
@@ -1963,12 +1911,12 @@ async function loadCollaborationHistory(){
   const runs=data.runs||[];
   if(!runs.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="No saved collaboration missions in this workspace yet.";host.append(empty);return;}
   runs.forEach(run=>{
-   const card=document.createElement("article");card.className="agent-task-card";
+   const card=document.createElement("article");card.className="agent-task-card";card.dataset.taskId=entry.task.id;
    const heading=document.createElement("h3");heading.textContent=run.task||"Untitled collaboration mission";
    const status=document.createElement("span");status.className="status-tag "+(run.status==="completed"?"status-safe":["failed","retryable"].includes(run.status)?"status-warn":"status-idle");
    status.textContent=String(run.status||"unknown").replaceAll("_"," ").toUpperCase();
    const meta=document.createElement("p");meta.className="muted";
-   meta.textContent=String(run.current_stage||"stage unavailable").replaceAll("_"," ")+" · "+String(run.attempts||0)+" attempts · "+String(run.updated_at||"time unavailable");
+   meta.textContent=String(run.current_stage||"stage unavailable").replaceAll("_"," ")+" · "+String(run.attempts||0)+" attempts · "+String(run.updated_at||"time unavailable")+(run.mission_task_id?" · linked mission "+String(run.mission_task_id).slice(0,8):"");
    card.append(heading,status,meta);
    if(run.status==="completed"){
     const button=document.createElement("button");button.type="button";button.className="secondary";button.textContent="Open Leader report";
@@ -1980,6 +1928,21 @@ async function loadCollaborationHistory(){
      fileButton.onclick=()=>{requestedWorkspaceFile=run.deliverable.path;launchRequestedWorkspaceFile=false;view("files");};
      card.append(fileButton);
     }
+   }else if(["failed","retryable"].includes(run.status)&&run.mission_task_id){
+    const resume=document.createElement("button");resume.type="button";resume.className="primary";
+    resume.textContent="Resume Council review";
+    resume.onclick=async()=>{
+     resume.disabled=true;
+     try{
+      const taskData=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent/tasks");
+      const linked=(taskData.tasks||[]).find(item=>item.task?.id===run.mission_task_id);
+      if(!linked)throw Error("The linked mission is no longer available in this workspace.");
+      el("council-mission-select").value=run.mission_task_id;
+      document.querySelector('[data-agent-tab="council"]')?.click();
+      await runSpecialistGroup(run.mission_task_id,linked.task.description,run.id);
+     }catch(error){notice("Council review could not resume: "+error.message,"error");resume.disabled=false;}
+    };
+    card.append(resume);
    }
    host.append(card);
   });
@@ -2002,55 +1965,139 @@ async function loadAgentTasks(){
    api(workspacePath+"/missions")
   ]);
   const missions=missionData.missions||[];
+  const councilSelect=el("council-mission-select");
+  if(councilSelect){
+   const pendingCouncil=(()=>{try{return JSON.parse(sessionStorage.getItem("so-collab-pending:"+active)||"null");}catch(error){return null;}})();
+   const previousSelection=councilSelect.value||pendingCouncil?.missionTaskId||"";
+   councilSelect.replaceChildren();
+   const placeholder=document.createElement("option");placeholder.value="";
+   placeholder.textContent=data.tasks.some(entry=>!["completed","failed","blocked","cancelled"].includes(entry.task.status))?"Choose a saved mission…":"Create an open mission in Mission Executor first…";
+   councilSelect.append(placeholder);
+   data.tasks.filter(entry=>!["completed","failed","blocked","cancelled"].includes(entry.task.status)).forEach(entry=>{
+    const option=document.createElement("option");option.value=entry.task.id;
+    option.textContent=entry.task.title;
+    councilSelect.append(option);
+   });
+   if(data.tasks.some(entry=>entry.task.id===previousSelection&&!["completed","failed","blocked","cancelled"].includes(entry.task.status)))councilSelect.value=previousSelection;
+   else if(councilSelect.options.length>1)councilSelect.value=councilSelect.options[1].value;
+   if(!councilSelect.dataset.bound){
+    councilSelect.addEventListener("change",()=>{
+     const selectedCount=el("specialist-list")?.querySelectorAll("input:checked").length||0;
+     el("run-group-chat").disabled=selectedCount<2||!councilSelect.value;
+    });
+    councilSelect.dataset.bound="1";
+   }
+   const selectedCount=el("specialist-list")?.querySelectorAll("input:checked").length||0;
+   el("run-group-chat").disabled=selectedCount<2||!councilSelect.value;
+  }
+  const historyWasOpen=Boolean(list.querySelector(".mission-closed-history")?.open);
   list.replaceChildren();
-  if(!data.tasks.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="No agent plans in this workspace yet. Give SovereignOS a goal above to create the first plan.";list.append(empty);}
+  const activeHost=document.createElement("div");activeHost.className="mission-active-list";
+  const closedDetails=document.createElement("details");closedDetails.className="mission-closed-history";closedDetails.open=historyWasOpen;
+  const closedSummary=document.createElement("summary");
+  const closedEntries=data.tasks.filter(entry=>["completed","failed","cancelled"].includes(entry.task.status));
+  closedSummary.textContent="Mission history · "+closedEntries.length;
+  const closedHost=document.createElement("div");closedHost.className="mission-closed-list";
+  if(!data.tasks.length){
+   const empty=document.createElement("p");empty.className="muted";
+   empty.textContent="No missions yet. Describe an outcome above to begin.";
+   activeHost.append(empty);
+  }else if(data.tasks.every(entry=>["completed","failed","cancelled"].includes(entry.task.status))){
+   const empty=document.createElement("p");empty.className="muted";
+   empty.textContent="Nothing active. Open Mission history to revisit previous work.";
+   activeHost.append(empty);
+  }
+  list.append(activeHost);
   data.tasks.forEach(entry=>{
+   const isClosed=["completed","failed","cancelled"].includes(entry.task.status);
+   const target=isClosed?closedHost:activeHost;
    const card=document.createElement("article");card.className="agent-task-card";
    const heading=document.createElement("h3");heading.textContent=entry.task.title;
    const status=document.createElement("span");status.className="status-tag "+(entry.task.status==="completed"?"status-safe":entry.task.status==="awaiting_approval"?"status-warn":"status-idle");status.textContent=entry.task.status.replaceAll("_"," ").toUpperCase();
    const description=document.createElement("p");description.textContent=entry.task.description;
-   const verifiedCount=entry.steps.filter(step=>step.status==="verified").length;
-   const approvalCount=entry.steps.filter(step=>step.status==="awaiting_approval").length;
-   const failedCount=entry.steps.filter(step=>["failed","blocked"].includes(step.status)).length;
+   const activeSteps=entry.steps.filter(step=>step.status!=="cancelled");
+   const archivedSteps=entry.steps.filter(step=>step.status==="cancelled");
+   const verifiedCount=activeSteps.filter(step=>step.status==="verified").length;
+   const approvalCount=activeSteps.filter(step=>step.status==="awaiting_approval").length;
+   const failedCount=activeSteps.filter(step=>["failed","blocked"].includes(step.status)).length;
    const progress=document.createElement("p");progress.className="muted agent-task-progress";
-   progress.textContent=verifiedCount+" of "+entry.steps.length+" steps verified"+
+   progress.textContent=(activeSteps.length?verifiedCount+" of "+activeSteps.length+" steps verified":"No active execution steps")+
     (approvalCount?" · "+approvalCount+" awaiting your approval":"")+
     (failedCount?" · "+failedCount+" blocked or failed":"");
    const specs=entry.tool_specs||[];
    const taskMissions=missions.filter(job=>job.payload?.problem_id===entry.task.id);
    const steps=document.createElement("ol");steps.className="agent-step-list";
-   entry.steps.forEach(step=>{
-    const item=document.createElement("li");const action=document.createElement("span");action.textContent=step.action;
+   activeSteps.forEach((step,index)=>{
+    const item=document.createElement("li");item.value=index+1;const action=document.createElement("span");action.textContent=step.action;
     const spec=specs.find(value=>value.step_id===step.id);
     const mission=taskMissions.find(value=>value.payload?.step_id===step.id);
     const meta=document.createElement("small");
     meta.textContent=step.permission_level.replaceAll("_"," ")+" · "+step.status.replaceAll("_"," ")+(spec?" · "+spec.tool_name:"")+(mission?" · mission "+mission.status.replaceAll("_"," "):"");
-    item.append(action,meta);steps.append(item);
+    item.append(action,meta);
+    if(step.recovery_available){
+     const recover=document.createElement("button");recover.type="button";recover.className="secondary agent-step-recover";recover.textContent="Recover interrupted step";
+     recover.addEventListener("click",()=>recoverAgentStep(entry.task.id,step.id,recover));
+     item.append(recover);
+    }
+    steps.append(item);
    });
-   card.append(heading,status,description,progress,steps);
-   const taskDeliverables=entry.deliverables||[];
-   if(!["completed","failed","blocked","cancelled"].includes(entry.task.status)){
-    const execution=document.createElement("section");execution.className="agent-deliverables";
-    const executionStatus=document.createElement("p");executionStatus.className="muted";
-    executionStatus.textContent="Next action: execute registered steps in saved order. Execution pauses at approval or unregistered-tool boundaries.";
-    const continueButton=document.createElement("button");continueButton.type="button";continueButton.className="primary";continueButton.textContent="Continue safe steps";
-    continueButton.onclick=async()=>{
-     setBusy(continueButton,true,"Executing and verifying…");
-     executionStatus.textContent="Sovereign is executing eligible steps and checking their results. This task card will retain the outcome.";
-     try{
-      const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent/tasks/"+encodeURIComponent(entry.task.id)+"/run-safe",{method:"POST",body:"{}",timeoutMs:120000});
-      const count=Number(result.executed_count||0);
-      executionStatus.textContent=count+" step(s) executed. "+(result.verified?"Executed steps passed verification. ":"Verification needs review. ")+String(result.stop_reason||"Execution batch finished")+" Current status: "+String(result.task_status||"unknown").replaceAll("_"," ")+".";
-      if(result.stopped_at_approval){continueButton.textContent="Waiting for your approval";continueButton.disabled=true;}
-      else if(["completed","failed","blocked","cancelled"].includes(result.task_status)){continueButton.remove();}
-      else if(count===0){continueButton.textContent="No runnable next step";continueButton.disabled=true;}
-      else{continueButton.disabled=false;continueButton.textContent="Continue safe steps";}
-      if(!result.stopped_at_approval&&count>0)await loadAgentTasks();
-      await approvals();
-     }catch(error){executionStatus.textContent="No successful result was confirmed. "+error.message+" The saved task remains available; resolve the cause before retrying.";continueButton.disabled=false;continueButton.textContent="Retry safe steps";}
-    };
-    execution.append(executionStatus,continueButton);card.append(execution);
+   card.append(heading,status,progress);
+   const meter=document.createElement("div");meter.className="agent-progress-track";meter.setAttribute("role","progressbar");meter.setAttribute("aria-label","Verified mission steps");meter.setAttribute("aria-valuemin","0");meter.setAttribute("aria-valuemax",String(activeSteps.length));meter.setAttribute("aria-valuenow",String(verifiedCount));
+   const fill=document.createElement("span");fill.className="agent-progress-fill";fill.style.width=(activeSteps.length?Math.round(verifiedCount/activeSteps.length*100):0)+"%";meter.append(fill);card.append(meter);
+   const detailPanel=document.createElement("details");detailPanel.className="agent-task-details";
+   const detailSummary=document.createElement("summary");detailSummary.textContent="Mission details · "+activeSteps.length+" active steps"+(archivedSteps.length?" · "+archivedSteps.length+" replaced":"");
+   detailPanel.append(detailSummary,description,steps);
+   if(archivedSteps.length){
+    const previous=document.createElement("details");previous.className="agent-previous-plan";
+    const previousSummary=document.createElement("summary");previousSummary.textContent="Previous plan · "+archivedSteps.length+" replaced steps";
+    const previousList=document.createElement("ol");previousList.className="agent-step-list";
+    archivedSteps.forEach(step=>{const item=document.createElement("li");const action=document.createElement("span");action.textContent=step.action;const meta=document.createElement("small");meta.textContent="REPLACED · "+step.permission_level.replaceAll("_"," ");item.append(action,meta);previousList.append(item);});
+    previous.append(previousSummary,previousList);detailPanel.append(previous);
    }
+   card.append(detailPanel);
+   const executionHost=document.createElement("div");executionHost.className="agent-plan-actions";card.append(executionHost);
+   if(!["completed","failed","blocked","cancelled"].includes(entry.task.status)&&activeSteps.some(step=>!["verified","failed","blocked","cancelled"].includes(step.status))){
+    offerAgentPlanExecution(entry.task.id,executionHost);
+   }
+   if(!["completed","failed","blocked","cancelled"].includes(entry.task.status)){
+    const councilButton=document.createElement("button");councilButton.type="button";councilButton.className="secondary";
+    councilButton.textContent="Council review";
+    councilButton.onclick=()=>{
+     const select=el("council-mission-select");if(select)select.value=entry.task.id;
+     document.querySelector('[data-agent-tab="council"]')?.click();
+     runSpecialistGroup(entry.task.id,entry.task.description);
+    };
+    executionHost.append(councilButton);
+   }
+   const nextSchedulableStep=entry.steps.find((step,index)=>{
+    if(entry.steps.slice(0,index).some(previous=>!["verified","cancelled"].includes(previous.status)))return false;
+    const spec=specs.find(value=>value.step_id===step.id);
+    const mission=taskMissions.find(value=>value.payload?.step_id===step.id);
+    const ready=(step.status==="planned"&&step.permission_level==="read_only")||step.status==="approved";
+    return !!spec&&ready&&!mission;
+   });
+   if(nextSchedulableStep&& !["completed","failed","blocked","cancelled"].includes(entry.task.status)){
+    const scheduleToggle=document.createElement("button");scheduleToggle.type="button";scheduleToggle.className="secondary";
+    scheduleToggle.textContent="Schedule next step";scheduleToggle.setAttribute("aria-expanded","false");
+    const scheduleForm=document.createElement("form");scheduleForm.className="agent-schedule-form hidden";
+    const scheduleLabel=document.createElement("label");scheduleLabel.textContent="Run at (your local time)";
+    const scheduleTime=document.createElement("input");scheduleTime.type="datetime-local";scheduleTime.required=true;scheduleTime.step="60";
+    const minTime=new Date(Date.now()+2*60*1000);minTime.setSeconds(0,0);
+    const pad=value=>String(value).padStart(2,"0");
+    scheduleTime.min=minTime.getFullYear()+"-"+pad(minTime.getMonth()+1)+"-"+pad(minTime.getDate())+"T"+pad(minTime.getHours())+":"+pad(minTime.getMinutes());
+    scheduleLabel.append(scheduleTime);
+    const zoneLabel=document.createElement("small");zoneLabel.className="muted";
+    const localZone=Intl.DateTimeFormat().resolvedOptions().timeZone||"UTC";
+    zoneLabel.textContent="Timezone: "+localZone+". The saved time is checked against this IANA timezone.";
+    const submit=document.createElement("button");submit.type="submit";submit.className="primary";submit.textContent="Save schedule";
+    const close=document.createElement("button");close.type="button";close.className="secondary";close.textContent="Close";
+    close.onclick=()=>{scheduleForm.classList.add("hidden");scheduleToggle.setAttribute("aria-expanded","false");};
+    scheduleForm.append(scheduleLabel,zoneLabel,submit,close);
+    scheduleToggle.onclick=()=>{const opening=scheduleForm.classList.contains("hidden");scheduleForm.classList.toggle("hidden",!opening);scheduleToggle.setAttribute("aria-expanded",String(opening));if(opening)scheduleTime.focus();};
+    scheduleForm.addEventListener("submit",event=>{event.preventDefault();createScheduledAgentStep(entry.task,nextSchedulableStep,scheduleTime,localZone,submit);});
+    executionHost.append(scheduleToggle,scheduleForm);
+   }
+   const taskDeliverables=entry.deliverables||[];
    if(verifiedCount>0){
     const deliverables=document.createElement("section");deliverables.className="agent-deliverables";
     const deliverableTitle=document.createElement("strong");deliverableTitle.textContent="Verified work · task outputs";
@@ -2082,7 +2129,7 @@ async function loadAgentTasks(){
      if(firstOutput){requestedWorkspaceFile=firstOutput.path;launchRequestedWorkspaceFile=false;}
      view("files");
     };
-    deliverables.append(openFiles);card.append(deliverables);
+    deliverables.append(openFiles);detailPanel.append(deliverables);
    }
    const activity=entry.activity||[];
    if(activity.length){
@@ -2114,63 +2161,35 @@ async function loadAgentTasks(){
      meta.textContent=details.filter(Boolean).join(" · ");
      item.append(label,meta);activityList.append(item);
     });
-    activitySection.append(activityHeading,activityList);card.append(activitySection);
+    activitySection.append(activityHeading,activityList);detailPanel.append(activitySection);
    }
-   const nextStep=entry.steps.find((step,index)=>{
-    if(entry.steps.slice(0,index).some(previous=>previous.status!=="verified"))return false;
-    const spec=specs.find(value=>value.step_id===step.id);
-    const mission=taskMissions.find(value=>value.payload?.step_id===step.id);
-    const ready=(step.status==="planned"&&step.permission_level==="read_only")||step.status==="approved";
-    return !!spec&&ready&&!mission;
-   });
-   if(nextStep&&!["blocked","failed","completed","cancelled"].includes(entry.task.status)){
-    const run=document.createElement("button");run.type="button";run.className="primary";run.textContent="Queue safe step ↗";
-    run.onclick=()=>runAgentStep(entry.task.id,nextStep.id,run);card.append(run);
-
-    const scheduleToggle=document.createElement("button");scheduleToggle.type="button";scheduleToggle.className="secondary";
-    scheduleToggle.textContent="Schedule this step";scheduleToggle.setAttribute("aria-expanded","false");
-    const scheduleForm=document.createElement("form");scheduleForm.className="agent-schedule-form hidden";
-    const scheduleLabel=document.createElement("label");scheduleLabel.textContent="Run at (your local time)";
-    const scheduleTime=document.createElement("input");scheduleTime.type="datetime-local";scheduleTime.required=true;scheduleTime.step="60";
-    const minTime=new Date(Date.now()+2*60*1000);minTime.setSeconds(0,0);
-    const pad=value=>String(value).padStart(2,"0");
-    scheduleTime.min=minTime.getFullYear()+"-"+pad(minTime.getMonth()+1)+"-"+pad(minTime.getDate())+"T"+pad(minTime.getHours())+":"+pad(minTime.getMinutes());
-    scheduleLabel.append(scheduleTime);
-    const zoneLabel=document.createElement("small");zoneLabel.className="muted";
-    const localZone=Intl.DateTimeFormat().resolvedOptions().timeZone||"UTC";
-    zoneLabel.textContent="Timezone: "+localZone+". The saved time is checked against this IANA timezone.";
-    const submit=document.createElement("button");submit.type="submit";submit.className="primary";submit.textContent="Save schedule";
-    const cancel=document.createElement("button");cancel.type="button";cancel.className="secondary";cancel.textContent="Close";
-    cancel.onclick=()=>{scheduleForm.classList.add("hidden");scheduleToggle.setAttribute("aria-expanded","false");};
-    scheduleForm.append(scheduleLabel,zoneLabel,submit,cancel);
-    scheduleToggle.onclick=()=>{const opening=scheduleForm.classList.contains("hidden");scheduleForm.classList.toggle("hidden",!opening);scheduleToggle.setAttribute("aria-expanded",String(opening));if(opening)scheduleTime.focus();};
-    scheduleForm.addEventListener("submit",event=>{event.preventDefault();createScheduledAgentStep(entry.task,nextStep,scheduleTime,localZone,submit);});
-    card.append(scheduleToggle,scheduleForm);
-   }
-   if(!["completed","cancelled"].includes(entry.task.status)){
+   if(!["completed","failed","blocked","cancelled"].includes(entry.task.status)){
     const cancel=document.createElement("button");cancel.type="button";cancel.className="agent-cancel";cancel.textContent="Cancel task";
-    cancel.onclick=()=>cancelAgentTask(entry.task.id,cancel);card.append(cancel);
+    cancel.onclick=()=>cancelAgentTask(entry.task.id,cancel);detailPanel.append(cancel);
    }
-   list.append(card);
+   target.append(card);
   });
+  if(closedEntries.length){
+   closedDetails.append(closedSummary,closedHost);list.append(closedDetails);
+  }
   const pluginMissions=missions.filter(job=>job.payload?.kind==="plugin_runtime_invocation");
   if(pluginMissions.length){
-   const panel=document.createElement("section");panel.className="agent-task-card plugin-agent-missions";
-   const heading=document.createElement("h3");heading.textContent="Workspace plugin missions";
-   const detail=document.createElement("p");detail.className="muted";detail.textContent="Low-risk plugin actions and human-approved plugin work appear here alongside agent plans.";
+   const disclosure=document.createElement("details");disclosure.className="plugin-agent-missions";
+   const summary=document.createElement("summary");summary.textContent="Plugin activity · "+pluginMissions.length+" records";
    const items=document.createElement("ol");items.className="agent-activity-list";
    pluginMissions.slice(-12).reverse().forEach(job=>{
     const item=document.createElement("li");
     const label=document.createElement("strong");label.textContent=(job.payload?.plugin_id||"Plugin")+" · "+(job.payload?.capability_id||"Capability");
-    const meta=document.createElement("small");meta.textContent=job.status.replaceAll("_"," ").toUpperCase()+" · "+(job.title||"Plugin mission")+" · "+job.id.slice(0,8);
+    const meta=document.createElement("small");meta.textContent=job.status.replaceAll("_"," ").toUpperCase()+" · "+(job.title||"Plugin action")+" · "+job.id.slice(0,8);
     item.append(label,meta);
-    if(job.status==="completed"&&job.result?.result){
-     const output=document.createElement("pre");output.className="plugin-mission-result";output.textContent=JSON.stringify(job.result.result,null,2);item.append(output);
+    if(job.result?.result){
+     const details=document.createElement("details");const detailsSummary=document.createElement("summary");detailsSummary.textContent="Execution result";
+     const output=document.createElement("pre");output.className="plugin-mission-result";output.textContent=JSON.stringify(job.result.result,null,2);details.append(detailsSummary,output);item.append(details);
     }
-    if(job.last_error){const error=document.createElement("small");error.textContent=job.last_error;item.append(error);}
+    if(job.last_error){const error=document.createElement("small");error.textContent=safeMissionError(job.last_error);item.append(error);}
     items.append(item);
    });
-   panel.append(heading,detail,items);list.append(panel);
+   disclosure.append(summary,items);list.append(disclosure);
   }
  }catch(error){list.textContent="Agent task list unavailable: "+error.message;}
  finally{
@@ -2183,9 +2202,7 @@ function localDateTimeToOffsetIso(value){
  if(Number.isNaN(date.getTime()))throw Error("Choose a valid local date and time.");
  const pad=number=>String(number).padStart(2,"0");
  const localStamp=date.getFullYear()+"-"+pad(date.getMonth()+1)+"-"+pad(date.getDate())+"T"+pad(date.getHours())+":"+pad(date.getMinutes());
- if(localStamp!==value.slice(0,16)){
-  throw Error("That local time does not exist because of a daylight-saving clock change. Choose another time.");
- }
+ if(localStamp!==value.slice(0,16))throw Error("That local time does not exist because of a daylight-saving clock change. Choose another time.");
  const offset=-date.getTimezoneOffset(),sign=offset>=0?"+":"-",absolute=Math.abs(offset);
  return localStamp+sign+pad(Math.floor(absolute/60))+":"+pad(absolute%60);
 }
@@ -2195,7 +2212,7 @@ async function createScheduledAgentStep(task,step,timeInput,timezoneName,button)
  setBusy(button,true,"Saving schedule…");
  try{
   const runAt=localDateTimeToOffsetIso(timeInput.value);
-  const idempotencyKey=(globalThis.crypto?.randomUUID?.()||("scheduled-agent-step:"+task.id+":"+step.id+":"+Date.now()));
+  const idempotencyKey="scheduled-agent-step:"+task.id+":"+step.id+":"+runAt;
   const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/mission-schedules",{
    method:"POST",
    body:JSON.stringify({
@@ -2205,6 +2222,7 @@ async function createScheduledAgentStep(task,step,timeInput,timezoneName,button)
    })
   });
   const schedule=result.schedule;
+  if(!schedule?.id)throw Error("The server did not confirm a saved schedule.");
   feedback.textContent="Scheduled "+(schedule.title||"task step")+" for "+schedule.run_at_utc+" ("+schedule.timezone_name+"). The worker rechecks workspace and approval state at dispatch.";
   notice("Registered task step scheduled.");
   await Promise.all([loadAgentTasks(),loadWorkspaceBriefing()]);
@@ -2222,17 +2240,43 @@ async function runAgentStep(taskId,stepId,button){
   const mission=result.mission;
   const workerEnabled=!!result.worker_enabled;
   feedback.textContent=workerEnabled
-   ? "Mission "+mission.id.slice(0,8)+" is "+mission.status+". It is saved in the durable queue and the mission worker is enabled; approved safe steps can continue in the background."
-   : "Mission "+mission.id.slice(0,8)+" is saved as "+mission.status+". The mission worker is disabled, so it will wait in the durable queue until the desktop/API worker is enabled. It has not started executing.";
-  output.textContent="MISSION "+mission.id+"\nStatus: "+mission.status+"\nWorker: "+(workerEnabled?"enabled":"disabled — waiting in queue")+"\nWorkspace: "+(workspaces.find(w=>w.id===active)?.name||active)+"\nThe browser can disconnect without cancelling this saved mission.";
-  output.classList.remove("hidden");
+   ? "Mission queued · worker active. Verified steps advance automatically and pause at approval or unsupported tools."
+   : "Mission saved · worker disabled. It remains queued and has not started executing.";
+  output.textContent="MISSION "+mission.id+"\nStatus: "+mission.status+"\nWorker: "+(workerEnabled?"enabled":"disabled — waiting in queue")+"\nWorkspace: "+(workspaces.find(w=>w.id===active)?.name||active)+"\nThe durable queue persists if the browser closes.";
+  el("agent-execution-receipt").hidden=false;
   await loadAgentTasks();
+  const savedMissions=el("agent-task-list")?.closest("details");if(savedMissions)savedMissions.open=true;
   notice(workerEnabled?"Registered agent mission queued. The mission worker is enabled.":"Mission saved safely, but the worker is disabled; execution is waiting.",workerEnabled?"info":"warning");
  }catch(error){
   feedback.textContent="Mission could not be queued: "+error.message;
   notice("Mission enqueue failed: "+error.message,"error");
  }finally{setBusy(button,false);}
 }
+
+async function recoverAgentStep(taskId,stepId,button){
+ const feedback=el("agent-plan-feedback"),output=el("agent-tool-result");
+ setBusy(button,true,"Recovering…");
+ try{
+  const requestKey=window.crypto?.randomUUID?.()||("recovery-"+Date.now()+"-"+Math.random().toString(36).slice(2));
+  const path="/api/v1/workspaces/"+encodeURIComponent(active)+"/agent/tasks/"+encodeURIComponent(taskId)+"/steps/"+encodeURIComponent(stepId)+"/recover";
+  const result=await api(path,{method:"POST",body:JSON.stringify({request_key:requestKey})});
+  const mission=result.mission,workerEnabled=!!result.worker_enabled;
+  feedback.textContent=workerEnabled
+   ?"Recovery queued · worker active. Sovereign will verify the saved effect and continue if safe; the tool will not be run again."
+   :"Recovery saved · worker disabled. It remains queued; no tool action will be repeated.";
+  output.textContent="RECOVERY "+mission.id+"\nStep: "+stepId+"\nWorker: "+(workerEnabled?"enabled":"disabled — waiting in queue")+"\nRecovery: reconcile the existing receipt; do not repeat the external action.";
+  el("agent-execution-receipt").hidden=false;
+  await loadAgentTasks();
+  const savedMissions=el("agent-task-list")?.closest("details");if(savedMissions)savedMissions.open=true;
+  const card=[...document.querySelectorAll(".agent-task-card")].find(item=>item.dataset.taskId===taskId);
+  const detail=card?.querySelector(".agent-task-details");if(detail)detail.open=true;
+  notice(workerEnabled?"Interrupted step recovery queued.":"Recovery saved; waiting for the mission worker.",workerEnabled?"info":"warning");
+ }catch(error){
+  feedback.textContent="Recovery was not queued. The saved receipt and task remain unchanged.";
+  notice("Mission recovery could not be queued. Check worker status and the task's recovery details.","error");
+ }finally{setBusy(button,false);}
+}
+
 async function cancelAgentTask(taskId,button){
  setBusy(button,true,"Cancelling…");
  try{
@@ -2275,31 +2319,84 @@ function collaborationFailureMessage(value){
  }
  return detail.replace(/\s+/g," ").slice(0,420);
 }
-function offerAgentCouncilExecution(goal,steps=[]){
- const host=el("agent-plan-actions");if(!host)return;
+async function applyCouncilReviewToExecutor(taskId,mission,runId,button){
+ if(!active||!taskId||!runId)return;
+ const feedback=el("agent-plan-feedback");
+ const eligibleCloud=(routerData?.providers||[]).filter(provider=>provider.runtime==="cloud");
+ const eligibleLocal=(routerData?.providers||[]).filter(provider=>provider.runtime==="local");
+ const cloudRequired=eligibleCloud.length>0&&eligibleLocal.length===0;
+ const approvalKey=active+"|agent-planner|"+eligibleCloud.map(provider=>provider.provider+"|"+provider.model).sort().join(";");
+ if(cloudRequired&&cloudSessionApproval!==approvalKey){
+  if(!await inAppConfirm({
+   title:"External AI plan revision",
+   message:"Sovereign will use the completed Council review to revise this mission. The mission brief, Council synthesis and workspace name may be sent to these configured cloud models: "+eligibleCloud.map(provider=>provider.provider+" · "+provider.model).join(", ")+". Allow cloud planning for this workspace session?",
+   confirmLabel:"Allow cloud plan revision"
+  }))return;
+  cloudSessionApproval=approvalKey;
+ }
+ setBusy(button,true,"Applying Council review…");
+ try{
+  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent/plan",{
+   method:"POST",
+   body:JSON.stringify({
+    goal:mission,
+    existing_task_id:taskId,
+    council_run_id:runId,
+    allow_cloud_processing:cloudRequired&&cloudSessionApproval===approvalKey
+   }),
+   timeoutMs:90000
+  });
+  if(!result.revised||result.task?.id!==taskId)throw Error("The server did not confirm a revision of the original mission.");
+  feedback.textContent="Council review applied to the same mission. Verified work was preserved; unstarted steps and old approvals were replaced.";
+  await loadAgentTasks();await approvals();
+  document.querySelector('[data-agent-tab="plan"]')?.click();
+  notice("Council recommendations are now part of the original mission's revised execution plan.");
+ }catch(error){
+  feedback.textContent="Council handoff was not applied: "+error.message;
+  notice("Council handoff did not change the mission: "+error.message,"error");
+ }finally{setBusy(button,false);}
+}
+function offerAgentPlanExecution(taskId,targetHost=null){
+ const host=targetHost||el("agent-plan-actions");if(!host)return;
  host.replaceChildren();
  const button=document.createElement("button");button.type="button";button.className="primary";
- button.textContent="Start Agent Council execution ↗";
- button.onclick=()=>{
-  const mission=el("group-mission"),run=el("run-group-chat");
-  if(!mission||!run){notice("Agent Council controls are unavailable. Refresh the workspace and try again.","error");return;}
-  const planSteps=(steps||[]).map((step,index)=>(index+1)+". "+step.action+" [permission: "+step.permission_level+"; verification: "+(step.verification_criterion||"not specified")+"]").join("\n");
-  const plannedMission=goal+(planSteps?"\n\nSaved plan steps to carry into the Agent Council mission:\n"+planSteps:"");
-  const previous=(()=>{try{return JSON.parse(sessionStorage.getItem("so-collab-pending:"+active)||"null");}catch(error){return null;}})();
-  if(previous?.mission!==plannedMission){
-   const list=el("specialist-list");
-   const rank={ready:0,configured:1,stale:2,cooldown:3,offline:4};
-   const inputs=[...(list?.querySelectorAll("input[type=checkbox]")||[])].sort((a,b)=>(rank[a.dataset.status]??5)-(rank[b.dataset.status]??5));
-   inputs.forEach((input,index)=>{input.checked=index<Math.min(2,inputs.length);});
-   run.disabled=inputs.length<2;
-  }
-  mission.value=plannedMission;
-  document.querySelector(".specialist-panel")?.scrollIntoView({behavior:"smooth",block:"start"});
-  if(run.disabled){notice("At least two configured Specialists are required. Check Model health and refresh the Specialist roster.","warning");return;}
-  runSpecialistGroup();
+ button.textContent="Execute / continue mission ↗";
+ button.onclick=async()=>{
+  setBusy(button,true,"Checking saved plan…");
+  try{
+   const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent/tasks");
+   const entry=(result.tasks||[]).find(item=>item.task?.id===taskId);
+   if(!entry)throw Error("The saved task was not found in this workspace. Refresh Agent Collaboration and try again.");
+   const steps=entry.steps||[];
+   const nextIndex=steps.findIndex(step=>!["verified","cancelled","failed","blocked"].includes(step.status));
+   if(nextIndex<0){
+    notice("Every saved plan step is already verified or closed. No duplicate work was queued.","info");
+    await loadAgentTasks();return;
+   }
+   if(steps.slice(0,nextIndex).some(step=>!["verified","cancelled"].includes(step.status))){
+    throw Error("The previous plan step must be verified before the next step can run.");
+   }
+   const step=steps[nextIndex];
+   if(step.status==="awaiting_approval"){
+    notice("The next plan step is waiting for your approval. Review it in Approvals; execution has not started.","warning");
+    await approvals();return;
+   }
+   if(!((step.status==="planned"&&step.permission_level==="read_only")||step.status==="approved")){
+    throw Error("The next plan step is not ready to execute (current status: "+step.status+").");
+   }
+   const spec=(entry.tool_specs||[]).find(item=>item.step_id===step.id);
+   if(!spec){
+    notice("The next plan step has no registered tool. It cannot be executed automatically; the plan needs a supported tool mapping.","warning");
+    return;
+   }
+   await runAgentStep(taskId,step.id,button);
+  }catch(error){
+   el("agent-plan-feedback").textContent="Saved plan execution did not start: "+error.message;
+   notice("Saved plan execution was not queued: "+error.message,"error");
+  }finally{setBusy(button,false);}
  };
  const note=document.createElement("small");note.className="muted";
- note.textContent="This starts a separate, durable multi-agent mission. Cloud processing still requires your approval. The Leader report is saved to this workspace when the mission completes.";
+ note.textContent="Verified steps advance automatically. Execution pauses for approval or unsupported tools.";
  host.append(button,note);
 }
 async function createAgentPlan(){
@@ -2324,17 +2421,10 @@ async function createAgentPlan(){
    showAgentOutcomeQuestions(goal,result.questions||[]);return;
   }
   el("agent-intake-questions")?.classList.add("hidden");
-  let safeOutcome=null;
-  try{
-   safeOutcome=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent/tasks/"+encodeURIComponent(result.task.id)+"/run-safe",{method:"POST",body:"{}",timeoutMs:120000});
-  }catch(safeError){
-   safeOutcome={executed_count:0,stop_reason:"The plan is saved, but the first safe step could not be confirmed: "+safeError.message,task_status:"planned"};
-  }
-  const safeCount=Number(safeOutcome.executed_count||0);
-  feedback.textContent="Plan saved · "+result.steps.length+" ordered steps. "+safeCount+" registered safe step(s) executed. "+String(safeOutcome.stop_reason||"Safe-step batch finished")+" Next: review the saved task card, approve any gated action, or start Agent Council for the requested work product.";
-  offerAgentCouncilExecution(goal,result.steps||[]);
+  feedback.textContent="Mission saved · "+result.steps.length+" ordered steps. The Executor is ready to dispatch the next registered step.";
+  offerAgentPlanExecution(result.task.id);
   await loadAgentTasks();await approvals();
-  notice("Plan saved. "+safeCount+" safe step(s) executed; next action and any approval boundary are shown on the task card.");
+  notice("Mission saved. The Executor is ready for the next registered step.");
  }catch(error){feedback.textContent="Plan creation failed: "+error.message;notice("Agent planner failed: "+error.message,"error");}
  finally{setBusy(button,false);}
 }
@@ -2604,8 +2694,10 @@ async function sendMessage(msg,{voice=false,voiceSession=callSession,images=[],o
   if(!done)throw new Error("The connection closed before Sovereign confirmed the response. Partial text has been kept; reconnect and retry if the answer is incomplete.");if(!fullReply.trim())throw new Error("The model returned no text.");
   const requestMs=Math.round(performance.now()-requestStarted),modelMs=Number(done.model_latency_ms)||Math.round(performance.now()-startedAt);
   el("model-badge").textContent=done.provider+" · "+done.model+" · "+(done.runtime==="local"?"LOCAL":"CLOUD");
+  if(el("call-processing-mode"))el("call-processing-mode").textContent=(done.runtime==="local"?"LOCAL MODEL":"CLOUD MODEL")+" · ACTIVE";
+  setConnectionBadge("CORE READY");
   el("model-badge").title="First streamed text: "+Math.round(startedAt-requestStarted)+" ms · Model completion: "+modelMs+" ms · Total: "+requestMs+" ms";
-  if(done.fallback_used)notice("Sovereign switched its active brain to "+done.provider+" · "+done.model+" because the selected model was unavailable. Your request continued without a paid-provider upgrade.","warning");
+  if(done.fallback_used)notice("Sovereign switched to "+done.provider+" · "+done.model+" because the previous model was unavailable. Routing stayed within your configured providers and billing permissions.","warning");
   if(voice){lastSpokenText=speechText(fullReply);if(el("call-replay"))el("call-replay").disabled=!lastSpokenText;if(speech){const finalSplit=takeSpeechPhrases(speechBuffer,true);finalSplit.phrases.map(speechText).filter(Boolean).forEach(phrase=>speech.enqueue(phrase));speech.finish();}else if(callActive&&voiceSession===callSession)speak(fullReply,voiceSession);else voiceBusy=false;}else setCoreState("idle");
   return fullReply;
  }catch(error){
@@ -2673,16 +2765,27 @@ el("message").addEventListener("input",fitMessageComposer);
 function updateCallSupport(){
  const supported=!!(navigator.mediaDevices?.getUserMedia&&window.MediaRecorder&&(window.AudioContext||window.webkitAudioContext));
  const ready=apiConnected&&!!active;
- const modelReady=!!routerData?.providers?.length;
+ const configuredProviders=routerData?.providers||[];
+ const modelReady=configuredProviders.length>0&&configuredProviders.some(provider=>!["offline","cooldown"].includes(provider.status));
+ const activeModel=configuredProviders.find(provider=>provider.active);
+ const routeBadge=el("call-processing-mode");
+ if(routeBadge){
+  if(!apiConnected)routeBadge.textContent="API OFFLINE";
+  else if(!active)routeBadge.textContent="WORKSPACE REQUIRED";
+  else if(!modelReady)routeBadge.textContent="NO HEALTHY ROUTE";
+  else if(!activeModel)routeBadge.textContent="AUTO ROUTING";
+  else if(["offline","cooldown"].includes(activeModel.status))routeBadge.textContent="FALLBACK ROUTING";
+  else routeBadge.textContent=(activeModel.runtime==="local"?"LOCAL MODEL":"CLOUD MODEL")+(activeModel.status==="ready"?" · VERIFIED":activeModel.status==="stale"?" · HEALTH STALE":" · NOT TESTED");
+ }
  const voiceReady=!!voiceCapabilities?.available&& (!!window.speechSynthesis||voiceCapabilities?.speech_output_available===true);
  el("call-start").disabled=!supported||!ready||!modelReady||!voiceReady||callActive;
  if(!supported)el("call-description").textContent="Microphone capture is unavailable in this browser. Open SovereignOS in Microsoft Edge and allow microphone access for localhost.";
  else if(!apiConnected)el("call-description").textContent="Connect the SovereignOS API in Settings first.";
  else if(!active)el("call-description").textContent="Choose a workspace before starting a voice session.";
- else if(!modelReady)el("call-description").textContent="No AI model is configured. Check Model health.";
+ else if(!modelReady)el("call-description").textContent=configuredProviders.length?"All configured providers are temporarily unavailable. Voice is paused until a permitted route recovers.":"No AI model is configured. Check Model health.";
  else if(!voiceCapabilities)el("call-description").textContent="Checking microphone and transcription services…";
  else if(!voiceReady)el("call-description").textContent=(voiceCapabilities.reason||"Voice services are unavailable.")+" You can still message Sovereign using the text box below.";
- else el("call-description").textContent="Voice link ready · "+(workspaces.find(w=>w.id===active)?.name||"your active workspace")+". Speak naturally at normal volume.";
+ else el("call-description").textContent="Voice link ready · "+(workspaces.find(w=>w.id===active)?.name||"your active workspace")+". Sovereign will use the configured route and permitted fallbacks.";
 }function appendTranscript(who,text){const empty=el("call-transcript").querySelector(".transcript-empty");if(empty)empty.remove();const item=document.createElement("div");item.className="transcript-line";const label=document.createElement("b");label.textContent=who;const body=document.createElement("p");body.textContent=text;item.append(label,body);el("call-transcript").append(item);el("call-transcript").scrollTop=el("call-transcript").scrollHeight;return item;}
 function setCallState(state,label,title,description){el("call-shell").dataset.state=state;el("call-status").textContent=label;el("call-status").className="status-tag "+(["listening","thinking","speaking"].includes(state)?"status-live":state==="error"?"status-warn":"status-idle");el("voice-orb").classList.toggle("voice-active",["listening","thinking","speaking"].includes(state));const visual=el("voice-state-indicator");if(visual){visual.dataset.state=state;el("voice-state-label").textContent=label;el("voice-state-detail").textContent=description;}setCoreState(state);el("call-title").textContent=title;el("call-description").textContent=description;}
 function clearListenTimer(){if(listenTimer!==null){window.clearTimeout(listenTimer);listenTimer=null;}}
@@ -3252,30 +3355,6 @@ function endCall(){
 }
 el("call-start").onclick=startCall;el("call-end").onclick=endCall;el("call-interrupt").onclick=interruptCall;
 el("call-replay").onclick=()=>{if(lastSpokenText)speak(lastSpokenText,callSession,true,true);};
-el("run-paint-test").onclick=async()=>{
- const button=el("run-paint-test"),status=el("paint-test-status");
- if(!active){notice("Choose a workspace before creating a Paint illustration.","warning");return;}
- if(!await inAppConfirm({title:"Create and open Paint illustration?",message:"SovereignOS will draw a new sample illustration inside the active workspace's agent folder and open that new BMP in Microsoft Paint. It will not read or change existing personal files.",confirmLabel:"Create and open Paint"}))return;
- setBusy(button,true,"Drawing canvas…");status.textContent="Drawing a new workspace illustration and locating Microsoft Paint…";
- try{
-  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/desktop/paint/test",{method:"POST",body:JSON.stringify({})});
-  status.textContent="Paint integration sample "+result.file_name+" created and opened. Saved only in the active workspace agent folder.";
-  notice("Paint integration sample created and opened.");
- }catch(error){status.textContent=error.message;notice("Paint integration could not complete: "+error.message,"error");}
- finally{setBusy(button,false);}
-};
-el("open-latest-paint").onclick=async()=>{
- const button=el("open-latest-paint"),status=el("paint-test-status");
- if(!active){notice("Choose a workspace before opening its Paint illustration.","warning");return;}
- setBusy(button,true,"Opening Paint…");
- try{
-  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/desktop/paint/open-latest",{method:"POST",body:JSON.stringify({})});
-  status.textContent="Opened "+result.file_name+" in Microsoft Paint. File: "+result.path;
-  notice("Latest workspace illustration opened in Paint.");
- }catch(error){status.textContent=error.message;notice("Could not open the latest Paint illustration: "+error.message,"error");}
- finally{setBusy(button,false);}
-};
-el("run-libreoffice-test").onclick=async()=>{const button=el("run-libreoffice-test"),status=el("libreoffice-test-status");if(!await inAppConfirm({title:"Create LibreOffice test",message:"SovereignOS will create one new test document in its own agent workspace and ask LibreOffice to open it. It will not inspect or change your existing files.",confirmLabel:"Create and open"}))return;setBusy(button,true,"Creating document…");status.textContent="Creating a local test document and locating LibreOffice…";try{const result=await api("/api/v1/desktop/libreoffice/test",{method:"POST",body:JSON.stringify({})});status.textContent="Opened "+result.file_name+" in LibreOffice. Saved only in the SovereignOS agent workspace.";notice("LibreOffice integration test launched successfully.");}catch(error){status.textContent=error.message;notice("LibreOffice test could not complete: "+error.message,"error");}finally{setBusy(button,false);}};
 el("call-text-form").addEventListener("submit",async event=>{
  event.preventDefault();
  const field=el("call-text"),send=el("call-send"),message=field.value.trim();

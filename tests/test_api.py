@@ -64,6 +64,33 @@ class FakeCollaborationRouter(FakeRouter):
         return Reply(), candidate.info, index
 
 
+class FakeCouncilPlanRouter(FakeCollaborationRouter):
+    def invoke(self, messages, **kwargs):
+        index = kwargs.get("start_index", 0)
+        candidate = self.candidates[index]
+        class Reply:
+            content = json.dumps({
+                "title": "Council-reviewed mission plan",
+                "description": "Prepare the requested outcome using the Council review.",
+                "clarifying_questions": [],
+                "steps": [
+                    {
+                        "action": "Review the mission requirements and constraints",
+                        "tool_name": None,
+                        "arguments": {},
+                        "verification_criterion": "Confirm the goal and constraints are reflected.",
+                    },
+                    {
+                        "action": "Prepare the requested work product",
+                        "tool_name": None,
+                        "arguments": {},
+                        "verification_criterion": "Verify the output is ready for approval.",
+                    },
+                ],
+            })
+        return Reply(), candidate.info, index
+
+
 class FakeMixedCollaborationRouter(FakeCollaborationRouter):
     candidates = [
         type("Candidate", (), {"info": type("Info", (), {
@@ -323,6 +350,36 @@ class SovereignAPITests(unittest.TestCase):
             client.close()
         self.client.__exit__(None, None, None)
         self.temp.cleanup()
+    def test_workspace_image_preview_supports_native_tiff_and_normalized_webp(self):
+        from PIL import Image
+        from sovereign_core.agent_tools import workspace_root
+
+        workspace_id = self._workspace_id("Nikolai Creative Studio")
+        root = workspace_root(Path(self.temp.name) / "api.sqlite3", workspace_id)
+        paint_folder = root / "paint"
+        paint_folder.mkdir(parents=True, exist_ok=True)
+
+        Image.new("RGB", (8, 6), (20, 80, 140)).save(
+            paint_folder / "native.tiff", format="TIFF"
+        )
+        native = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/images/paint/native.tiff",
+            headers=self.headers,
+        )
+        self.assertEqual(native.status_code, 200, native.text)
+        self.assertEqual(native.headers["content-type"], "image/tiff")
+
+        Image.new("RGB", (8, 6), (140, 80, 20)).save(
+            paint_folder / "converted.webp", format="WEBP"
+        )
+        converted = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/images/paint/converted.webp",
+            headers=self.headers,
+        )
+        self.assertEqual(converted.status_code, 200, converted.text)
+        self.assertEqual(converted.headers["content-type"], "image/png")
+        self.assertTrue(converted.content.startswith(bytes([137, 80, 78, 71, 13, 10, 26, 10])))
+
     def test_workspace_image_upload_is_authenticated_validated_and_workspace_scoped(self):
         import io
         from PIL import Image
@@ -631,6 +688,15 @@ class SovereignAPITests(unittest.TestCase):
         )
         self.assertEqual(paint_response.status_code, 410)
         self.assertIn("Approval Centre", paint_response.json()["detail"])
+        direct_lo_test = self.client.post("/api/v1/desktop/libreoffice/test", headers=self.headers)
+        self.assertEqual(direct_lo_test.status_code, 410)
+        self.assertIn("Approval Centre", direct_lo_test.json()["detail"])
+        direct_paint_test = self.client.post(
+            f"/api/v1/workspaces/{workspace['id']}/desktop/paint/test",
+            headers=self.headers,
+        )
+        self.assertEqual(direct_paint_test.status_code, 410)
+        self.assertIn("Approval Centre", direct_paint_test.json()["detail"])
 
     def test_local_desktop_apps_open_only_selected_workspace_artifacts(self):
         from sovereign_core.agent_tools import execute_workspace_tool, workspace_root
@@ -712,6 +778,67 @@ class SovereignAPITests(unittest.TestCase):
             headers=self.headers,
         )
         self.assertEqual(cross_workspace.status_code, 404)
+
+
+    def test_council_review_is_linked_and_revises_the_same_saved_mission(self):
+        db_path = Path(self.temp.name) / "council-handoff.sqlite3"
+        router = FakeCouncilPlanRouter()
+        client = TestClient(create_app(db_path, router=router, token="test-secret"))
+        headers = {**self.headers, "Idempotency-Key": "council-review-for-mission"}
+        workspaces = client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
+        workspace_id = next(item["id"] for item in workspaces
+                            if item["name"] == "Nikolai Creative Studio")
+        goal = "Prepare a practical launch plan for the workspace."
+        planned = client.post(
+            f"/api/v1/workspaces/{workspace_id}/agent/plan",
+            headers=self.headers,
+            json={"goal": goal},
+        )
+        self.assertEqual(planned.status_code, 200, planned.text)
+        mission_id = planned.json()["task"]["id"]
+        original_steps = planned.json()["steps"]
+
+        council = client.post(
+            f"/api/v1/workspaces/{workspace_id}/orchestrate",
+            headers=headers,
+            json={
+                "message": planned.json()["task"]["description"],
+                "mission_task_id": mission_id,
+                "specialist_ids": ["specialist-0", "specialist-1"],
+                "max_agents": 2,
+            },
+        )
+        self.assertEqual(council.status_code, 202, council.text)
+        run_id = council.json()["run_id"]
+        self.assertEqual(council.json()["mission_task_id"], mission_id)
+        run = client.get(
+            f"/api/v1/workspaces/{workspace_id}/agent-collaboration-runs/{run_id}",
+            headers=self.headers,
+        ).json()["run"]
+        self.assertEqual(run["status"], "completed")
+        self.assertEqual(run["mission_task_id"], mission_id)
+
+        revised = client.post(
+            f"/api/v1/workspaces/{workspace_id}/agent/plan",
+            headers=self.headers,
+            json={
+                "goal": goal,
+                "existing_task_id": mission_id,
+                "council_run_id": run_id,
+            },
+        )
+        self.assertEqual(revised.status_code, 200, revised.text)
+        self.assertTrue(revised.json()["revised"])
+        self.assertEqual(revised.json()["task"]["id"], mission_id)
+        self.assertEqual(len(revised.json()["steps"]), len(original_steps) * 2)
+        self.assertTrue(all(
+            step["status"] == "cancelled"
+            for step in revised.json()["steps"][:len(original_steps)]
+        ))
+        self.assertTrue(all(
+            step["status"] != "cancelled"
+            for step in revised.json()["steps"][len(original_steps):]
+        ))
 
     def test_orchestration_returns_durable_run_and_idempotent_replay(self):
         client = TestClient(create_app(
@@ -976,6 +1103,36 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(own.status_code,200)
         self.assertEqual(len(own.json()["messages"]),2)
         self.assertEqual(other.status_code,404)
+    def test_non_stream_chat_hides_provider_cooldown_details(self):
+        from sovereign_core.model_router import ModelRoutingError
+
+        class ExhaustedRouter(FakeRouter):
+            def invoke(self, messages, **kwargs):
+                raise ModelRoutingError(
+                    "Groq Qwen model cooldown; SambaNova account quota exhausted"
+                )
+
+        client = TestClient(create_app(
+            Path(self.temp.name) / "exhausted-chat.sqlite3",
+            router=ExhaustedRouter(), token="test-secret",
+        ))
+        self._extra_clients.append(client)
+        client.__enter__()
+        workspace = client.get(
+            "/api/v1/workspaces", headers=self.headers
+        ).json()["workspaces"][0]
+        response = client.post(
+            f"/api/v1/workspaces/{workspace['id']}/chat",
+            headers=self.headers, json={"message": "Please answer safely."},
+        )
+        self.assertEqual(response.status_code, 503)
+        detail = response.json()["detail"]
+        self.assertIn("No configured model completed this response", detail)
+        self.assertNotIn("Groq", detail)
+        self.assertNotIn("SambaNova", detail)
+        self.assertNotIn("cooldown", detail.casefold())
+        self.assertNotIn("quota", detail.casefold())
+
     def test_chat_cloud_only_provider_requires_server_verified_consent(self):
         router = FakeCloudOnlyRouter()
         client = TestClient(create_app(
@@ -1880,6 +2037,8 @@ class SovereignAPITests(unittest.TestCase):
             Path(self.temp.name)/"scheduled-agent-step.sqlite3",
             router=FakeToolPlanningRouter(), token="test-secret",
         ))
+        client.__enter__()
+        self._extra_clients.append(client)
         workspaces = client.get(
             "/api/v1/workspaces", headers=self.headers
         ).json()["workspaces"]
@@ -1980,6 +2139,42 @@ class SovereignAPITests(unittest.TestCase):
             headers=self.headers,
         )
         self.assertEqual(repeated_cancel.status_code, 409)
+
+        # A Council-revised plan may retain cancelled superseded steps before
+        # its next executable step. Scheduling must use the same eligibility
+        # rule as the registered-step executor.
+        revised = client.post(
+            f"/api/v1/workspaces/{workspace_id}/agent/plan",
+            headers=self.headers,
+            json={"goal": "Prepare a revised local workspace draft after superseding old steps."},
+        )
+        self.assertEqual(revised.status_code, 200, revised.text)
+        revised_task_id = revised.json()["task"]["id"]
+        revised_steps = revised.json()["steps"]
+        task_store = client.app.state.sovereign.workspaces.tasks
+        task_store.update_step_status(revised_steps[0]["id"], "cancelled")
+        task_store.update_step_status(revised_steps[1]["id"], "cancelled")
+        replacement = task_store.add_plan_step(
+            revised_task_id, 3, "List files after the superseded steps", "read_only"
+        )
+        task_store.add_step_spec(
+            replacement.id, "workspace.list_files", json.dumps({}),
+            "The active workspace file list is returned.",
+        )
+        revised_schedule = dict(payload)
+        revised_schedule["title"] = "Schedule the replacement read-only step"
+        revised_schedule["payload"] = {
+            "kind": "registered_agent_step",
+            "problem_id": revised_task_id,
+            "step_id": replacement.id,
+        }
+        revised_schedule["idempotency_key"] = "registered-step-schedule-after-cancel"
+        accepted = client.post(
+            f"/api/v1/workspaces/{workspace_id}/mission-schedules",
+            headers=self.headers, json=revised_schedule,
+        )
+        self.assertEqual(accepted.status_code, 201, accepted.text)
+        self.assertEqual(accepted.json()["schedule"]["status"], "scheduled")
 
     def test_workspace_mission_schedule_requires_registered_step_and_auth(self):
         workspaces = self.client.get(

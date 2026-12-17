@@ -51,6 +51,7 @@ class CollaborationRecoveryStoreTests(unittest.TestCase):
                 "SELECT 1 FROM schema_migrations WHERE version=6"
             ).fetchone())
         self.assertIn("request_key", run_columns)
+        self.assertIn("mission_task_id", run_columns)
         self.assertTrue({
             "plugins", "workspace_metadata", "workspace_plugins",
             "agent_discussions", "agent_assignments",
@@ -195,6 +196,73 @@ class CollaborationRecoveryStoreTests(unittest.TestCase):
         self.assertEqual(recovered["status"], "running")
         self.assertEqual(recovered["current_stage"], "proposals")
         self.assertEqual(recovered["attempts"], 1)
+
+
+    def test_council_plan_revision_keeps_the_same_mission_and_invalidates_old_approval(self):
+        problem = self.store.create_problem(
+            self.workspace.id, "Launch plan", "Prepare a practical launch plan."
+        )
+        self.store.set_problem_status(problem.id, "diagnosing")
+        old_read = self.store.add_plan_step(
+            problem.id, 1, "Review the current requirements", "read_only"
+        )
+        old_approval = self.store.add_plan_step(
+            problem.id, 2, "Prepare the launch package", "external_effect"
+        )
+        self.store.set_problem_status(problem.id, "planned")
+        self.store.set_problem_status(problem.id, "awaiting_approval")
+
+        leader = self.store.create_agent_identity(
+            self.workspace.id, "leader", "Sovereign Lead"
+        )
+        council_run = self.store.create_agent_collaboration_run_with_discussion(
+            self.workspace.id, leader["id"], "Prepare a practical launch plan.",
+            request_key="council-review-for-launch-plan",
+            mission_task_id=problem.id,
+        )
+        self.store.update_agent_collaboration_run(
+            self.workspace.id, council_run["id"],
+            status="completed", current_stage="leader_synthesis",
+        )
+        checkpoint = self.store.create_agent_collaboration_checkpoint(
+            self.workspace.id, council_run["id"], council_run["discussion_id"],
+            "leader_synthesis", leader["id"],
+        )
+        self.store.complete_agent_collaboration_checkpoint(
+            self.workspace.id, checkpoint["id"],
+            "Council recommends preserving the original goal and sequencing the deliverable.",
+            "leader", leader["id"],
+        )
+        revised, steps = self.store.revise_problem_plan(
+            self.workspace.id,
+            problem.id,
+            "Council-reviewed launch plan",
+            "Prepare a practical launch plan using Council recommendations.",
+            [
+                ("Review the verified launch requirements", "read_only", None, {}, "Confirm the scope."),
+                ("Prepare the approved launch deliverable", "external_effect", None, {}, "Verify the saved output."),
+            ],
+            council_run["id"],
+        )
+
+        self.assertEqual(revised.id, problem.id)
+        self.assertEqual(revised.status, "awaiting_approval")
+        self.assertEqual(self.store.get_step(old_read.id).status, "cancelled")
+        self.assertEqual(self.store.get_step(old_approval.id).status, "cancelled")
+        self.assertEqual(len(steps), 4)
+        self.assertTrue(all(step.status == "cancelled" for step in steps[:2]))
+        self.assertEqual([step.status for step in steps[2:]], ["planned", "awaiting_approval"])
+        with self.store._connection() as db:
+            event = db.execute(
+                "SELECT detail FROM task_events WHERE problem_id=? AND event_type='plan_revised'",
+                (problem.id,),
+            ).fetchone()
+            approval = db.execute(
+                "SELECT decision FROM approval_events WHERE step_id=? ORDER BY created_at DESC LIMIT 1",
+                (old_approval.id,),
+            ).fetchone()
+        self.assertIn(council_run["id"], event["detail"])
+        self.assertEqual(approval["decision"], "cancelled")
 
 
 if __name__ == "__main__":

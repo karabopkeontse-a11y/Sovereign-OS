@@ -168,6 +168,49 @@ class RegisteredAgentWorkerTests(unittest.TestCase):
         self.assertEqual(second_jobs[0]["status"], "completed")
         self.assertTrue(second_jobs[0]["result"]["verified"])
 
+
+    def test_worker_skips_cancelled_plan_revision_steps_and_completes_same_mission(self):
+        problem, first = self.create_step()
+        replaced = self.store.add_plan_step(
+            problem.id, 2, "Old plan step replaced by Council review", "read_only"
+        )
+        self.store.add_step_spec(
+            replaced.id, "workspace.list_files", json.dumps({}),
+            "This superseded step must never execute.",
+        )
+        self.store.update_step_status(replaced.id, "cancelled")
+        revised = self.store.add_plan_step(
+            problem.id, 3, "Continue with the Council-reviewed plan", "read_only"
+        )
+        self.store.add_step_spec(
+            revised.id, "workspace.list_files", json.dumps({}),
+            "The revised step returns a workspace-scoped file list.",
+        )
+        first_job = self.create_job(problem, first)
+
+        self.worker().run_once()
+        saved_first = self.store.get_mission_job(self.workspace.id, first_job["id"])
+        revised_jobs = [
+            job for job in self.store.list_mission_jobs(self.workspace.id)
+            if job["payload"].get("step_id") == revised.id
+        ]
+        self.assertEqual(saved_first["status"], "completed")
+        self.assertEqual(self.store.get_step(replaced.id).status, "cancelled")
+        self.assertEqual(len(revised_jobs), 1)
+        self.assertEqual(revised_jobs[0]["status"], "completed")
+
+        self.assertEqual(self.store.get_step(revised.id).status, "verified")
+        final_steps = self.store.list_steps(problem.id)
+        self.assertEqual(
+            [step.status for step in final_steps],
+            ["verified", "cancelled", "verified"],
+        )
+        self.assertEqual(
+            self.store.get_problem(problem.id).status,
+            "completed",
+            "Verified and cancelled step states should complete the same mission.",
+        )
+
     def test_worker_stops_automatic_chain_at_unapproved_step(self):
         problem, first = self.create_step()
         second = self.store.add_plan_step(

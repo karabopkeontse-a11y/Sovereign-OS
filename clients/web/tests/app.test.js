@@ -1,8 +1,20 @@
-import test from "node:test";import assert from "node:assert/strict";import{readFile}from"node:fs/promises";const root=new URL("../",import.meta.url);test("PWA manifest is standalone",async()=>{const m=JSON.parse(await readFile(new URL("public/manifest.webmanifest",root),"utf8"));assert.equal(m.display,"standalone");assert.ok(m.icons.length)});test("frontend does not embed provider secrets",async()=>{const s=await readFile(new URL("src/main.js",root),"utf8");assert.doesNotMatch(s,/GROQ_API_KEY|OPENROUTER_API_KEY|NVIDIA_API_KEY/)});test("physical actuation is disabled in UI",async()=>{const s=await readFile(new URL("index.html",root),"utf8");assert.match(s,/Device actuation disabled/)});test("model health distinguishes verified, untested and stale providers",async()=>{
+import test from "node:test";import assert from "node:assert/strict";import{readFile}from"node:fs/promises";const root=new URL("../",import.meta.url);test("PWA manifest is standalone",async()=>{const m=JSON.parse(await readFile(new URL("public/manifest.webmanifest",root),"utf8"));assert.equal(m.display,"standalone");assert.ok(m.icons.length)});test("frontend does not embed provider secrets",async()=>{const s=await readFile(new URL("src/main.js",root),"utf8");assert.doesNotMatch(s,/GROQ_API_KEY|OPENROUTER_API_KEY|NVIDIA_API_KEY/)});test("physical actuation is disabled in UI",async()=>{const s=await readFile(new URL("index.html",root),"utf8");assert.match(s,/Device actuation disabled/)});
+test("IoT operations is restored as read-only simulation telemetry",async()=>{
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(html,/data-view="iot"/);
+ assert.match(html,/id="view-iot"/);
+ assert.match(html,/SIMULATION ONLY/);
+ assert.match(html,/Device actuation disabled/);
+ assert.match(js,/async function devices\(\)/);
+ assert.match(js,/api\("\/api\/v1\/iot\/devices"\)/);
+ assert.match(js,/if\(name==="iot"\)devices\(\)/);
+ assert.doesNotMatch(html,/actuate device|toggle relay|unlock device/i);
+});test("model health distinguishes verified, untested and stale providers",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
  const css=await readFile(new URL("src/style.css",root),"utf8");
  assert.match(js,/configured:"CONFIGURED · NOT YET TESTED"/);
- assert.match(js,/stale:"STALE"/);
+ assert.match(js,/stale:"HEALTH NOT RECENT"/);
  assert.match(js,/CONFIGURED · NOT YET TESTED = provider credentials and client are loaded/);
  assert.match(js,/NOT CONFIGURED = the API process has no credentials for that provider/);
  assert.match(js,/matches\.map\(candidate=>candidate\.model/);
@@ -35,18 +47,18 @@ test("Intelligence, Call Your Agent and voice retain separate conversation conte
  assert.match(js,/persistConversationContext\("collaboration",collaborationConversation\)/);
  assert.match(js,/el\("call-replay"\)\.onclick=\(\)=>\{if\(lastSpokenText\)speak\(lastSpokenText,callSession,true,true\);\}/);
 });
-test("Agent Collaboration can create approved Paint artwork and open the latest workspace BMP",async()=>{
+test("Workspace image editing requests require explicit Paint plugin approval",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
  const html=await readFile(new URL("index.html",root),"utf8");
- assert.match(js,/desktop\/paint\/open-latest/);
- assert.match(js,/open-latest-paint/);
- assert.match(html,/id="open-latest-paint"/);
- assert.match(html,/Ask Sovereign in Agent Collaboration to draw an illustration/);
+ assert.ok(js.includes("/plugins/sovereign.paint/request-approval"));
+ assert.ok(js.includes('capability_id:"paint.open_workspace_image"'));
+ assert.ok(html.includes('id="open-workspace-file-paint"'));
+ assert.ok(!js.includes("/desktop/paint/open-latest"));
 });
 test("Agent Collaboration renders real persisted multi-speaker discussion turns",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
  const css=await readFile(new URL("src/style.css",root),"utf8");
- assert.match(js,/LIVE AI GROUP CHAT/);
+ assert.match(js,/AGENT COUNCIL DISCUSSION/);
  assert.match(js,/renderLiveMessages/);
  assert.match(js,/agent-discussions/);
  assert.match(js,/speaker_type/);
@@ -156,7 +168,7 @@ test("workspace plugins queue low-risk actions and expose mission results",async
  assert.match(js,/const \[catalog,workspace,missionData\]/);
  assert.match(js,/missions=missionData\.missions\|\|\[\]/);
  assert.match(js,/function renderInstalledPlugins\(installed,missions=\[\]\)/);
- assert.match(js,/Workspace plugin missions/);
+ assert.match(js,/Recent plugin missions/);
  assert.match(js,/job\.result\?\.result/);
 });
 
@@ -197,7 +209,7 @@ test("Morning Intelligence lists and safely cancels pending mission schedules",a
 
 test("Agent Collaboration can schedule an eligible registered task step in local time",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
- assert.match(js,/Schedule this step/);
+ assert.match(js,/Schedule next step/);
  assert.match(js,/scheduleTime\.type="datetime-local"/);
  assert.match(js,/Intl\.DateTimeFormat\(\)\.resolvedOptions\(\)\.timeZone/);
  assert.match(js,/function localDateTimeToOffsetIso/);
@@ -315,67 +327,80 @@ test("Morning Intelligence inspects bounded schedule lifecycle history without e
 });
 
  
-test("agent planner connects saved plans to explicit Agent Council execution and health-aware defaults",async()=>{
+test("saved-plan execution queues the next registered step instead of launching a separate discussion mission",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
  const html=await readFile(new URL("index.html",root),"utf8");
  assert.match(js,/const healthRank=\{ready:0,configured:1,stale:2,cooldown:3,offline:4\}/);
  assert.match(js,/defaultSpecialistIds=preferredSpecialists\.slice/);
  assert.match(js,/agentTasksRefreshRequested=true/);
  assert.match(js,/Promise\.resolve\(\)\.then\(loadAgentTasks\)/);
- assert.match(js,/function offerAgentCouncilExecution\(goal,steps=\[\]\)/);
- assert.match(js,/Saved plan steps to carry into the Agent Council mission/);
- assert.match(js,/offerAgentCouncilExecution\(goal,result\.steps\|\|\[\]\)/);
- assert.match(js,/Start Agent Council execution/);
- assert.match(js,/runSpecialistGroup\(\)/);
+ assert.ok(js.includes("function offerAgentPlanExecution(taskId,targetHost=null)"));
+ assert.match(js,/steps\.findIndex\(step=>!\["verified","cancelled","failed","blocked"\]\.includes\(step\.status\)\)/);
+ assert.match(js,/entry\.tool_specs\|\|\[\]/);
+ assert.match(js,/runAgentStep\(taskId,step\.id,button\)/);
+ assert.match(js,/offerAgentPlanExecution\(result\.task\.id\)/);
+ const execution=js.slice(js.indexOf("function offerAgentPlanExecution"),js.indexOf("async function createAgentPlan"));
+ assert.doesNotMatch(execution,/runSpecialistGroup\(\)/);
+ assert.match(execution,/Verified steps advance automatically\. Execution pauses for approval or unsupported tools\./);
+ assert.match(html,/Council challenges its approach and sends its synthesis back to the same Executor plan/);
+ assert.match(html,/id="council-mission-select"/);
+ assert.doesNotMatch(html,/id="group-mission"/);
  assert.match(js,/function collaborationFailureMessage\(value\)/);
  assert.match(js,/No available model completed this stage/);
  assert.match(html,/id="agent-plan-actions"/);
+ assert.match(html,/<details id="agent-execution-receipt"/);
+ assert.match(js,/Mission queued · worker active/);
 });
 
-test("Morning Intelligence presents a dynamic editorial briefing with expandable, keyboard-accessible tabs",async()=>{
+test("Morning Intelligence presents a dynamic editorial briefing in compact expandable sections",async()=>{
  const html=await readFile(new URL("index.html",root),"utf8");
  const js=await readFile(new URL("src/main.js",root),"utf8");
  const css=await readFile(new URL("src/style.css",root),"utf8");
- for(const tab of ["overview","attention","approvals","schedule","missions","activity"]){
-  assert.match(html,new RegExp('data-briefing-tab="'+tab+'"'));
-  assert.match(html,new RegExp('data-briefing-panel="'+tab+'"'));
- }
+ assert.doesNotMatch(html,/data-briefing-tab=/);
+ assert.doesNotMatch(js,/function setBriefingTab/);
  assert.match(js,/function renderMorningHero/);
- assert.match(js,/function setBriefingTab/);
- assert.match(js,/ArrowRight/);
  assert.match(js,/A decision is waiting on you/);
  assert.match(js,/START HERE/);
- assert.match(js,/document\.createElement\("details"\)/);
- assert.match(css,/\.briefing-hero/);
- assert.match(css,/\.briefing-tab\.active/);
+ assert.match(html,/<details class="briefing-section" open>/);
+ assert.match(css,/\.briefing-section/);
  assert.match(css,/\.briefing-story-card>summary/);
 });
-test("Agent identities use consistent visual avatars in Intelligence and group discussion",async()=>{
- const js=await readFile(new URL("src/main.js",root),"utf8");
- const css=await readFile(new URL("src/style.css",root),"utf8");
- assert.match(js,/function paintAgentAvatar/);
- assert.match(js,/paintAgentAvatar\(view\.avatar/);
- assert.match(js,/paintAgentAvatar\(avatar,role==="user"/);
- assert.match(js,/message-turn message-turn--/);
- assert.match(css,/\.agent-chat-avatar--leader/);
- assert.match(css,/\.agent-chat-avatar--user/);
-});
-test("Agent Collaboration groups planning, queue and council into focused tabs",async()=>{
+test("Morning Intelligence uses expandable sections instead of six tabs",async()=>{
  const html=await readFile(new URL("index.html",root),"utf8");
  const js=await readFile(new URL("src/main.js",root),"utf8");
- for(const tab of ["plan","queue","council"]){
-  assert.match(html,new RegExp('data-agent-tab="'+tab+'"'));
-  assert.match(html,new RegExp('data-agent-panel="'+tab+'"'));
- }
- assert.match(js,/function setAgentTab/);
+ assert.doesNotMatch(html,/data-briefing-tab=/);
+ assert.doesNotMatch(js,/function setBriefingTab/);
+ assert.match(html,/<details class="briefing-section" open>/);
+ assert.match(html,/id="briefing-approvals"/);
+ assert.match(html,/id="briefing-schedules"/);
+ assert.match(html,/id="briefing-missions"/);
+ assert.match(html,/id="briefing-activity"/);
 });
 
-
-test("Security Centre explains failed Paint actions and offers redacted diagnostics",async()=>{
+test("Image tools reuses workspace files instead of maintaining a second upload flow",async()=>{
+ const html=await readFile(new URL("index.html",root),"utf8");
  const js=await readFile(new URL("src/main.js",root),"utf8");
- assert.match(js,/event\.details\?\.user_message/);
- assert.match(js,/security-event-explanation/);
- assert.match(js,/Copy diagnostic details/);
- assert.match(js,/diagnostic_code:/);
- assert.match(js,/request_id:event\.details/);
+ assert.doesNotMatch(html,/id="workspace-image-input"/);
+ assert.doesNotMatch(html,/id="workspace-image-upload"/);
+ assert.match(html,/Upload new images or videos from Workspace files/);
+ assert.match(js,/async function refreshSavedWorkspaceImages/);
+ assert.doesNotMatch(js,/async function saveWorkspaceImage/);
+});
+
+test("Voice surface shows route type and keeps privacy detail collapsed",async()=>{
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(html,/id="call-processing-mode"/);
+ assert.match(html,/<details class="call-privacy-details">/);
+ assert.match(js,/activeModel\.runtime==="local"\?"LOCAL MODEL":"CLOUD MODEL"/);
+ assert.match(js,/AUTO ROUTING/);
+});
+test("scheduled mission history uses the schedule response without an undefined mission reference",async()=>{
+ const s=await readFile(new URL("src/main.js",root),"utf8");
+ const start=s.indexOf("async function inspectScheduledMissionTimeline(");
+ const end=s.indexOf("\nasync function cancelMissionSchedule(",start);
+ assert.ok(start>=0&&end>start,"schedule history handler is present");
+ const handler=s.slice(start,end);
+ assert.match(handler,/const schedule=data\.schedule\|\|\{\}/);
+ assert.doesNotMatch(handler,/\bmission\.last_error\b/);
 });

@@ -262,19 +262,155 @@ class ModelRouterTests(unittest.TestCase):
         self.assertEqual(client.bound.calls, 2)
         self.assertEqual(waits, [1.0])
 
-    def test_invoke_does_not_retry_authentication_or_bad_request(self):
+
+
+
+
+
+    def test_cloudflare_requires_billing_mode_confirmation_and_paid_opt_in(self):
+        base = {"CLOUDFLARE_ACCOUNT_ID": "account", "CLOUDFLARE_API_TOKEN": "token"}
+        with patch.object(ModelRouter, "_openai_compatible", return_value=object()):
+            unconfirmed = ModelRouter(environ=base)
+            free = ModelRouter(environ={**base, "CLOUDFLARE_BILLING_MODE": "free"})
+            paid_disabled = ModelRouter(environ={**base, "CLOUDFLARE_BILLING_MODE": "paid"})
+            paid_enabled = ModelRouter(environ={
+                **base, "CLOUDFLARE_BILLING_MODE": "paid",
+                "SOVEREIGN_ENABLE_PAID_CLOUDFLARE": "true",
+            })
+        self.assertFalse(any(candidate.info.provider == "Cloudflare Workers AI"
+                             for candidate in unconfirmed.candidates))
+        self.assertTrue(any("billing mode is confirmed" in warning
+                            for warning in unconfirmed.configuration_warnings))
+        self.assertTrue(any(candidate.info.provider == "Cloudflare Workers AI"
+                            for candidate in free.candidates))
+        self.assertFalse(any(candidate.info.provider == "Cloudflare Workers AI"
+                             for candidate in paid_disabled.candidates))
+        self.assertTrue(any(candidate.info.provider == "Cloudflare Workers AI"
+                            for candidate in paid_enabled.candidates))
+
+    def test_paid_openrouter_models_are_skipped_without_opt_in(self):
+        env = {"OPENROUTER_API_KEY": "test-key", "OPENROUTER_MODEL": "vendor/paid-model"}
+        with patch.object(ModelRouter, "_openai_compatible", return_value=object()):
+            disabled = ModelRouter(environ=env)
+            enabled = ModelRouter(environ={**env, "SOVEREIGN_ENABLE_PAID_OPENROUTER": "true"})
+        self.assertFalse(any(candidate.info.model == "vendor/paid-model"
+                             for candidate in disabled.candidates))
+        self.assertTrue(any(candidate.info.model.endswith(":free")
+                            for candidate in disabled.candidates))
+        self.assertTrue(any("SOVEREIGN_ENABLE_PAID_OPENROUTER" in warning
+                            for warning in disabled.configuration_warnings))
+        self.assertTrue(any(candidate.info.model == "vendor/paid-model"
+                            for candidate in enabled.candidates))
+
+    def test_zai_free_default_is_available_but_paid_model_requires_opt_in(self):
+        with patch.object(ModelRouter, "_openai_compatible", return_value=object()):
+            free = ModelRouter(environ={"ZAI_API_KEY": "test-key"})
+            paid_disabled = ModelRouter(environ={
+                "ZAI_API_KEY": "test-key", "ZAI_MODEL": "glm-5.3"
+            })
+            paid_enabled = ModelRouter(environ={
+                "ZAI_API_KEY": "test-key", "ZAI_MODEL": "glm-5.3",
+                "SOVEREIGN_ENABLE_PAID_ZAI": "true",
+            })
+        self.assertTrue(any(candidate.info.provider == "Z.AI"
+                            and candidate.info.model == "glm-4.7-flash"
+                            for candidate in free.candidates))
+        self.assertFalse(any(candidate.info.provider == "Z.AI"
+                             for candidate in paid_disabled.candidates))
+        self.assertTrue(any("SOVEREIGN_ENABLE_PAID_ZAI" in warning
+                            for warning in paid_disabled.configuration_warnings))
+        self.assertTrue(any(candidate.info.provider == "Z.AI"
+                            and candidate.info.model == "glm-5.3"
+                            for candidate in paid_enabled.candidates))
+
+    def test_sambanova_requires_explicit_paid_opt_in(self):
+        env = {"SAMBANOVA_API_KEY": "test-key", "SAMBANOVA_MODEL": "GLM-5.3"}
+        with patch.object(ModelRouter, "_openai_compatible", return_value=object()):
+            disabled = ModelRouter(environ=env)
+            self.assertFalse(any(candidate.info.provider == "SambaNova (paid opt-in)"
+                                 for candidate in disabled.candidates))
+            self.assertTrue(any("SOVEREIGN_ENABLE_PAID_SAMBANOVA" in warning
+                                for warning in disabled.configuration_warnings))
+            enabled = ModelRouter(environ={**env, "SOVEREIGN_ENABLE_PAID_SAMBANOVA": "true"})
+        self.assertTrue(any(candidate.info.provider == "SambaNova (paid opt-in)"
+                            and candidate.info.model == "GLM-5.3"
+                            for candidate in enabled.candidates))
+
+    def test_cerebras_requires_explicit_paid_opt_in_and_registers_open_models(self):
+        env = {
+            "CEREBRAS_API_KEY": "test-key",
+            "CEREBRAS_MODEL": "qwen-3.8-27b",
+            "CEREBRAS_FALLBACK_MODEL": "gpt-oss-120b",
+            "CEREBRAS_SECONDARY_MODEL": "inkling-2-small",
+        }
+        with patch.object(ModelRouter, "_openai_compatible", return_value=object()):
+            disabled = ModelRouter(environ=env)
+            self.assertFalse(any(
+                candidate.info.provider == "Cerebras Inference (paid opt-in)"
+                for candidate in disabled.candidates
+            ))
+            self.assertTrue(any("SOVEREIGN_ENABLE_PAID_CEREBRAS" in warning
+                                for warning in disabled.configuration_warnings))
+            enabled = ModelRouter(environ={**env, "SOVEREIGN_ENABLE_PAID_CEREBRAS": "true"})
+            models = [
+                candidate.info.model for candidate in enabled.candidates
+                if candidate.info.provider == "Cerebras Inference (paid opt-in)"
+            ]
+        self.assertEqual(models, ["qwen-3.8-27b", "gpt-oss-120b", "inkling-2-small"])
+
+    def test_invoke_skips_provider_with_rejected_credentials_and_fails_over(self):
         class HttpError(Exception):
             status_code = 401
 
-        client = SequenceInvokeClient([HttpError("invalid API key"), "must not run"])
+        rejected = SequenceInvokeClient([HttpError("invalid API key"), "must not retry"])
+        healthy = SequenceInvokeClient(["fallback response"])
         router = ModelRouter(
             environ={"SOVEREIGN_MODEL_MAX_ATTEMPTS": "4"},
-            sleeper=lambda delay: self.fail("non-transient error must not sleep"),
+            sleeper=lambda delay: self.fail("authentication faults must not retry"),
+        )
+        router.candidates = [
+            ModelCandidate(ModelInfo("Provider A", "model-a", "cloud"), rejected),
+            ModelCandidate(ModelInfo("Provider B", "model-b", "cloud"), healthy),
+        ]
+        result, info, index = router.invoke([], tools=[])
+        self.assertEqual(result, "fallback response")
+        self.assertEqual(info.provider, "Provider B")
+        self.assertEqual(index, 1)
+        self.assertEqual(rejected.bound.calls, 1)
+        self.assertEqual(healthy.bound.calls, 1)
+        health = router.health_snapshot()
+        self.assertEqual(health[0]["status"], "cooldown")
+        self.assertEqual(health[1]["status"], "ready")
+
+    def test_invoke_still_fails_fast_on_malformed_requests(self):
+        class BadRequestError(Exception):
+            status_code = 400
+
+        client = SequenceInvokeClient([BadRequestError("invalid request body"), "must not run"])
+        router = ModelRouter(
+            environ={"SOVEREIGN_MODEL_MAX_ATTEMPTS": "4"},
+            sleeper=lambda delay: self.fail("malformed requests must not sleep"),
         )
         router.candidates = [ModelCandidate(ModelInfo("Provider A", "model-a", "cloud"), client)]
-        with self.assertRaises(HttpError):
+        with self.assertRaises(BadRequestError):
             router.invoke([], tools=[])
         self.assertEqual(client.bound.calls, 1)
+
+    def test_stream_skips_provider_with_rejected_credentials_and_fails_over(self):
+        class HttpError(Exception):
+            status_code = 403
+
+        rejected = SequenceStreamClient([HttpError("account forbidden")])
+        healthy = SequenceStreamClient([["fallback stream"]])
+        router = ModelRouter(environ={})
+        router.candidates = [
+            ModelCandidate(ModelInfo("Provider A", "model-a", "cloud"), rejected),
+            ModelCandidate(ModelInfo("Provider B", "model-b", "cloud"), healthy),
+        ]
+        chunks = list(router.stream([]))
+        self.assertEqual([chunk for chunk, _, _ in chunks], ["fallback stream"])
+        self.assertEqual(rejected.calls, 1)
+        self.assertEqual(healthy.calls, 1)
 
 
     def test_retry_after_header_overrides_exponential_backoff(self):
@@ -511,7 +647,9 @@ class ModelRouterTests(unittest.TestCase):
             "openai/gpt-oss-120b",
             "openai/gpt-oss-20b",
         ])
-        self.assertIn("llama-3.3-70b-versatile", models)
+        self.assertIn("openai/gpt-oss-120b", models)
+        self.assertIn("openai/gpt-oss-20b", models)
+        self.assertNotIn("llama-3.3-70b-versatile", models)
 
     def test_openrouter_adds_current_free_models_and_preserves_custom_fallbacks(self):
         router = ModelRouter(environ={})
