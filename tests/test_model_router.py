@@ -740,6 +740,7 @@ class ModelRouterTests(unittest.TestCase):
 
     def test_capacity_failover_uses_only_permitted_candidates(self):
         router = ModelRouter(environ={})
+        router.max_attempts = 1
         router.candidates = [
             candidate("Provider A", "primary", FakeError("quota exhausted")),
             candidate("Provider B", "approved-backup", "backup response"),
