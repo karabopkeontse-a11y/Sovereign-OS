@@ -12,6 +12,30 @@ def _value(item, key, default=None):
     return getattr(item, key, default)
 
 
+def _failure_category(error):
+    """Expose a safe exception class, never raw provider text or credentials."""
+    if not error:
+        return None
+    import re
+    match = re.match(r"^([A-Za-z][A-Za-z0-9_]{0,39})(?:\s*:|$)", str(error).strip())
+    if not match:
+        return "unclassified"
+    name = match.group(1)
+    return name if name.endswith(("Error", "Exception")) else "unclassified"
+
+
+def _failure_next_action(category):
+    if category in {"TimeoutError", "ConnectionError"}:
+        return "Check model/provider health, then resume the saved mission."
+    if category in {"PermissionError"}:
+        return "Review workspace permissions and approvals before retrying."
+    if category in {"FileNotFoundError"}:
+        return "Check the referenced workspace file, then resume the saved mission."
+    if category in {"unclassified", None}:
+        return "Inspect the saved mission timeline for the failure event before retrying."
+    return "Inspect the saved mission timeline, correct the reported cause, then resume."
+
+
 def _status_counts(items):
     counts = {}
     for item in items:
@@ -62,6 +86,11 @@ def build_workspace_briefing(
             "status": str(_value(mission, "status", "unknown")),
             "updated_at": _value(mission, "updated_at"),
             "has_error": bool(_value(mission, "last_error")),
+            "failure_category": _failure_category(_value(mission, "last_error")),
+            "next_action": (
+                _failure_next_action(_failure_category(_value(mission, "last_error")))
+                if _value(mission, "last_error") else None
+            ),
         })
 
     safe_activity = []
