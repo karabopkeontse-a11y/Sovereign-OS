@@ -59,7 +59,7 @@ This checklist groups the mission scheduler, authenticated inbox, Security Centr
 - Bounded startup/on-demand application inventory. Discovery never launches, installs, imports or authorizes an application.
 - Known candidates are classified conservatively; unknown applications remain unclassified and disabled.
 - Reviewed first-party adapters provide supported workflows for Paint, GIMP, Krita, documents and browser operations.
-- Browser operations are constrained to approved HTTP/HTTPS URLs and bounded read-only public-page retrieval with DNS/redirect/IP validation, no cookies and no authenticated-page access.
+- Browser launch remains a medium-risk, per-action-approved operation. A separate `sovereign.browser.reader` plugin exposes `browser.read_public_page` to agent missions only after an explicit workspace grant; it uses pinned public IPs, revalidates redirects, blocks private networks and HTTPS downgrade, sends no cookies or browser credentials, executes no scripts, and labels returned text as untrusted.
 - Integration requests for unknown tools are durable review requests, not arbitrary code execution. A new tool becomes executable only after a reviewed, shipped trusted adapter and explicit workspace grant exist.
 
 **Release checks**
@@ -67,7 +67,7 @@ This checklist groups the mission scheduler, authenticated inbox, Security Centr
 - Confirm unknown applications remain disabled after rescanning.
 - Create a harmless workspace-owned test file/image and open it in the selected installed editor.
 - Confirm no personal folders are scanned or modified.
-- Confirm browser requests require the appropriate workspace grant and human approval; test rejection of private IPs, unsafe schemes and redirect pivots.
+- Confirm browser launch requires its per-action approval. Confirm agent page reading is unavailable until the public reader is installed and explicitly granted in that workspace; another workspace must not inherit the grant. Test private-IP rejection, unsafe schemes, mixed public/private DNS answers, redirect revalidation and HTTPS downgrade rejection.
 
 ## 5. Regression and release evidence
 
