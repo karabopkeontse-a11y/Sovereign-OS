@@ -32,6 +32,28 @@ def _timestamp() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _finalize_recovered_task(store, problem_id: str) -> str:
+    """Restore a blocked task only after its existing effect has been verified."""
+    problem = store.get_problem(problem_id)
+    if problem.status in {"completed", "failed", "cancelled"}:
+        return problem.status
+    remaining = store.list_steps(problem_id)
+    all_terminal = bool(remaining) and all(
+        item.status in {"verified", "cancelled"} for item in remaining
+    )
+    if problem.status == "blocked":
+        store.set_problem_status(problem_id, "planned")
+        problem = store.get_problem(problem_id)
+    elif problem.status == "verifying" and not all_terminal:
+        store.set_problem_status(problem_id, "running")
+        problem = store.get_problem(problem_id)
+    if all_terminal:
+        if problem.status == "planned":
+            store.set_problem_status(problem_id, "running")
+        store.complete_problem(problem_id)
+    return store.get_problem(problem_id).status
+
+
 def execute_registered_step(
     store,
     db_path: str | Path,
@@ -112,10 +134,11 @@ def execute_registered_step(
 
     if receipt and receipt["status"] == "verified":
         saved_result = json.loads(receipt["result_json"] or "{}")
+        task_status = _finalize_recovered_task(store, problem.id)
         return {
             "task_id": problem.id, "step": store.get_step(selected.id).__dict__,
             "tool_result": saved_result, "verified": True, "duration_ms": 0,
-            "task_status": store.get_problem(problem.id).status,
+            "task_status": task_status,
             "replayed": True,
         }
 
@@ -168,9 +191,7 @@ def execute_registered_step(
                 )
                 if not passed:
                     raise AgentStepExecutionError(500, "Recovered tool effect failed verification.")
-                remaining = store.list_steps(problem.id)
-                if remaining and all(item.status in {"verified", "cancelled"} for item in remaining):
-                    store.complete_problem(problem.id)
+                task_status = _finalize_recovered_task(store, problem.id)
                 return {
                     "task_id": problem.id, "step": store.get_step(selected.id).__dict__,
                     "tool_result": reconciled_result, "verified": True,
@@ -197,13 +218,11 @@ def execute_registered_step(
             )
             if not passed:
                 raise AgentStepExecutionError(500, "Recovered tool result failed verification.")
-            remaining = store.list_steps(problem.id)
-            if remaining and all(item.status in {"verified", "cancelled"} for item in remaining):
-                store.complete_problem(problem.id)
+            task_status = _finalize_recovered_task(store, problem.id)
             return {
                 "task_id": problem.id, "step": store.get_step(selected.id).__dict__,
                 "tool_result": saved_result, "verified": True, "duration_ms": 0,
-                "task_status": store.get_problem(problem.id).status, "reconciled": True,
+                "task_status": task_status, "reconciled": True,
             }
         elif spec["tool_name"] not in {
             "workspace.list_files", "workspace.search_files", "workspace.read_file",
