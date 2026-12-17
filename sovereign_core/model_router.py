@@ -487,9 +487,24 @@ class ModelRouter:
         account = self.env.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
         cf_key = self.env.get("CLOUDFLARE_API_TOKEN", "").strip()
         if cf_key and account:
-            self._add_compatible(groups, "Cloudflare Workers AI", "CLOUDFLARE_API_TOKEN",
-                "CLOUDFLARE_MODEL", "@cf/zai-org/glm-4.7-flash",
-                f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1")
+            cf_model = self.env.get("CLOUDFLARE_MODEL", "@cf/zai-org/glm-4.7-flash").strip()
+            cf_billing_mode = self.env.get("CLOUDFLARE_BILLING_MODE", "unconfirmed").casefold()
+            cf_paid_opt_in = self.env.get("SOVEREIGN_ENABLE_PAID_CLOUDFLARE", "").casefold() in {"1", "true", "yes", "on"}
+            if cf_billing_mode == "free" and cf_model.casefold() == "@cf/zai-org/glm-4.7-flash":
+                self._add_compatible(groups, "Cloudflare Workers AI", "CLOUDFLARE_API_TOKEN",
+                    "CLOUDFLARE_MODEL", "@cf/zai-org/glm-4.7-flash",
+                    f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1")
+            elif cf_billing_mode == "paid" and cf_paid_opt_in:
+                self._add_compatible(groups, "Cloudflare Workers AI", "CLOUDFLARE_API_TOKEN",
+                    "CLOUDFLARE_MODEL", "@cf/zai-org/glm-4.7-flash",
+                    f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1")
+            else:
+                self.configuration_warnings.append(
+                    "Cloudflare is configured but disabled until its billing mode is confirmed. "
+                    "Set CLOUDFLARE_BILLING_MODE=free for the Free plan, or set it to paid and "
+                    "enable SOVEREIGN_ENABLE_PAID_CLOUDFLARE=true after reviewing usage pricing. "
+                    "Non-default Cloudflare models require paid opt-in."
+                )
         elif cf_key or account:
             self.configuration_warnings.append("Cloudflare requires both CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN.")
 
