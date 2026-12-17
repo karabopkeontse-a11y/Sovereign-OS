@@ -40,7 +40,7 @@ test("Workspace image editing requests require explicit Paint plugin approval",a
  const html=await readFile(new URL("index.html",root),"utf8");
  assert.match(js,/plugins\\\/sovereign\.paint\\\/request-approval/);
  assert.match(js,/capability_id:"paint\.open_workspace_image"/);
- assert.match(html,/id="open-workspace-file-paint"/);
+ assert.ok(html.includes('id="open-workspace-file-paint"'));
  assert.doesNotMatch(js,/desktop\\\/paint\\\/open-latest/);
 });
 test("Agent Collaboration renders real persisted multi-speaker discussion turns",async()=>{
