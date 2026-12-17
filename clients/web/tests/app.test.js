@@ -448,3 +448,12 @@ test("Overview core status is dynamic and does not claim online before connectio
  assert.match(js,/core-status.*OFFLINE/);
  assert.doesNotMatch(html,/hero-proof/);
 });
+
+test("Local tool integration requests use inline forms instead of blocking prompts",async()=>{
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(html,/<details class="local-tool-requests">/);
+ assert.match(js,/className="local-tool-request-form"/);
+ assert.match(js,/What should SovereignOS be able to do with this application/);
+ assert.doesNotMatch(js,/window\.prompt\("Describe what SovereignOS should be able to do/);
+});
