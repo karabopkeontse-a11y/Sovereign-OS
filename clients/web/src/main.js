@@ -1084,6 +1084,7 @@ async function runSpecialistGroup(missionTaskId=null,missionOverride=null){
  if(!mission){notice("The selected mission has no usable brief. Reopen it in Mission Executor.","warning");return;}
  if(el("council-mission-select"))el("council-mission-select").value=taskId;
  output.replaceChildren();
+ const liveDetails=output.closest("details");if(liveDetails)liveDetails.open=true;
  const selectedInputs=[...el("specialist-list").querySelectorAll("input:checked")];
  const cloudInputs=selectedInputs.filter(input=>input.dataset.runtime==="cloud");
  let allowCloudProcessing=false;
