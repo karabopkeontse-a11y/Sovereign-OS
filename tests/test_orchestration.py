@@ -542,3 +542,43 @@ class DurableOrchestrationRecoveryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DurableShortReplyRejectionTests(unittest.TestCase):
+    def test_short_replies_from_every_provider_never_complete_a_checkpoint(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = TaskStore(Path(directory) / "short-replies.sqlite3")
+            workspace = store.create_workspace(
+                "Short Reply Test", "Reject incomplete collaboration output"
+            )
+            leader = store.create_agent_identity(
+                workspace.id, "leader", "Sovereign Lead"
+            )
+            discussion = store.create_agent_discussion(
+                workspace.id, "Reject fragmentary output", leader["id"]
+            )
+            run = store.create_agent_collaboration_run(
+                workspace.id, discussion["id"], "Prepare a safe launch plan",
+                specialist_ids=["specialist-0", "specialist-1"],
+                max_agents=2, request_key="short-reply-rejection-test",
+            )
+            router = FakeRouter()
+            router.short_calls = set(range(1, 20))
+
+            with self.assertRaisesRegex(RuntimeError, "No model returned a usable response"):
+                run_collaboration(
+                    store, router, workspace, run["task"],
+                    specialist_ids=["specialist-0", "specialist-1"],
+                    run_id=run["id"], discussion_id=discussion["id"],
+                )
+
+            checkpoints = store.list_agent_collaboration_checkpoints(
+                workspace.id, run["id"]
+            )
+            self.assertEqual(len(checkpoints), 1)
+            self.assertEqual(checkpoints[0]["status"], "failed")
+            self.assertEqual(checkpoints[0]["result"], "")
+            self.assertEqual(
+                store.get_agent_collaboration_run(workspace.id, run["id"])["status"],
+                "retryable",
+            )
