@@ -138,8 +138,11 @@ def build_workspace_briefing(
             "has_error": bool(_value(mission, "last_error")),
             "failure_category": _failure_category(_value(mission, "last_error")),
             "next_action": (
-                _failure_next_action(_failure_category(_value(mission, "last_error")))
-                if _value(mission, "last_error") else None
+                _recovery_plan(_failure_category(_value(mission, "last_error")), str(_value(mission, "status", "unknown")))
+                if _value(mission, "last_error") else (
+                    _recovery_plan("unclassified", str(_value(mission, "status", "unknown")))
+                    if str(_value(mission, "status", "unknown")) in {"failed", "blocked", "awaiting_approval", "running", "verifying"} else None
+                )
             ),
         })
 
