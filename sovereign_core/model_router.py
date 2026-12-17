@@ -473,9 +473,9 @@ class ModelRouter:
         self._add_compatible(groups, "Z.AI", "ZAI_API_KEY", "ZAI_MODEL",
             "glm-4.7-flash", self.env.get("ZAI_BASE_URL", "https://api.z.ai/api/paas/v4"))
         self._add_compatible(groups, "SambaNova", "SAMBANOVA_API_KEY", "SAMBANOVA_MODEL",
-            "DeepSeek-V3.1", self.env.get("SAMBANOVA_BASE_URL", "https://api.sambanova.ai/v1"))
+            "GLM-5.3", self.env.get("SAMBANOVA_BASE_URL", "https://api.sambanova.ai/v1"))
         self._add_compatible(groups, "NVIDIA NIM", "NVIDIA_API_KEY", "NVIDIA_MODEL",
-            "meta/llama-3.3-70b-instruct", self.env.get("NVIDIA_BASE_URL", "https://integrate.api.nvidia.com/v1"))
+            "nvidia/nemotron-3.5-super-vl-120b-a12b", self.env.get("NVIDIA_BASE_URL", "https://integrate.api.nvidia.com/v1"))
         # Mistral API is not treated as a free tier. It is impossible to activate
         # accidentally: key plus an explicit opt-in are both required.
         self._add_compatible(groups, "Mistral API (paid opt-in)", "MISTRAL_API_KEY",
