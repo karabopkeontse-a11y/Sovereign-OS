@@ -289,6 +289,8 @@ def execute_registered_step(
             if spec["tool_name"] == "mailbox.search_inbox"
             else "Read one selected message from the connected mailbox"
             if spec["tool_name"] == "mailbox.read_message"
+            else f"Read public page {result.get('url')} ({len(result.get('text', ''))} characters)"
+            if spec["tool_name"] == "browser.read_public_page"
             else f"Listed {result.get('count')} workspace files"
             if spec["tool_name"] == "workspace.list_files"
             else (
