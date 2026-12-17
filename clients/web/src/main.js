@@ -813,19 +813,23 @@ async function loadLocalTools(){
     card.append(workflowButton);
    }
    if(item.trust_state==="unknown_unverified"){
-    const requestButton=document.createElement("button");requestButton.type="button";requestButton.className="secondary";requestButton.textContent="Request integration";
+    const requestDetails=document.createElement("details");requestDetails.className="local-tool-request-form";
+    const requestSummary=document.createElement("summary");requestSummary.textContent="Request integration";
+    const workflowInput=document.createElement("textarea");workflowInput.rows=2;workflowInput.maxLength=1000;workflowInput.placeholder="What should SovereignOS be able to do with this application?";
+    const requestButton=document.createElement("button");requestButton.type="button";requestButton.className="secondary";requestButton.textContent="Submit request";
+    const requestFeedback=document.createElement("small");requestFeedback.className="muted";
     requestButton.addEventListener("click",async()=>{
-     const workflow=window.prompt("Describe what SovereignOS should be able to do with "+(item.name||"this application")+". This request grants no access:");
-     if(workflow===null)return;
-     if(workflow.trim().length<10){notice("Please describe the requested workflow in at least 10 characters.","warning");return;}
-     requestButton.disabled=true;
+     const workflow=workflowInput.value.trim();
+     if(workflow.length<10){requestFeedback.textContent="Describe the requested workflow in at least 10 characters.";return;}
+     requestButton.disabled=true;requestButton.textContent="Submitting…";
      try{
-      await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/local-tool-requests",{method:"POST",body:JSON.stringify({candidate_id:item.id,requested_workflow:workflow.trim()})});
-      requestButton.textContent="Request submitted";footer.textContent="Request pending trusted adapter review · no permissions granted";
-      await loadLocalToolRequests();notice("Integration request saved for this workspace. The application remains disabled.");
-     }catch(error){notice("Could not save integration request: "+error.message,"error");requestButton.disabled=false;}
+      await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/local-tool-requests",{method:"POST",body:JSON.stringify({candidate_id:item.id,requested_workflow:workflow})});
+      requestDetails.open=false;workflowInput.value="";requestFeedback.textContent="Request saved · no application access granted.";
+      footer.textContent="Request pending trusted adapter review · no permissions granted";
+      await loadLocalToolRequests();notice("Integration request saved. The application remains disabled.");
+     }catch(error){requestFeedback.textContent="Request failed: "+error.message;requestButton.disabled=false;requestButton.textContent="Submit request";}
     });
-    card.append(requestButton);
+    requestDetails.append(requestSummary,workflowInput,requestButton,requestFeedback);card.append(requestDetails);
    }
    host.append(card);
   });
