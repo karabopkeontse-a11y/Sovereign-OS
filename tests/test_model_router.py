@@ -262,6 +262,29 @@ class ModelRouterTests(unittest.TestCase):
         self.assertEqual(client.bound.calls, 2)
         self.assertEqual(waits, [1.0])
 
+
+    def test_cerebras_requires_explicit_paid_opt_in_and_registers_open_models(self):
+        env = {
+            "CEREBRAS_API_KEY": "test-key",
+            "CEREBRAS_MODEL": "qwen-3.8-27b",
+            "CEREBRAS_FALLBACK_MODEL": "gpt-oss-120b",
+            "CEREBRAS_SECONDARY_MODEL": "inkling-2-small",
+        }
+        with patch.object(ModelRouter, "_openai_compatible", return_value=object()):
+            disabled = ModelRouter(environ=env)
+            self.assertFalse(any(
+                candidate.info.provider == "Cerebras Inference (paid opt-in)"
+                for candidate in disabled.candidates
+            ))
+            self.assertTrue(any("SOVEREIGN_ENABLE_PAID_CEREBRAS" in warning
+                                for warning in disabled.configuration_warnings))
+            enabled = ModelRouter(environ={**env, "SOVEREIGN_ENABLE_PAID_CEREBRAS": "true"})
+            models = [
+                candidate.info.model for candidate in enabled.candidates
+                if candidate.info.provider == "Cerebras Inference (paid opt-in)"
+            ]
+        self.assertEqual(models, ["qwen-3.8-27b", "gpt-oss-120b", "inkling-2-small"])
+
     def test_invoke_skips_provider_with_rejected_credentials_and_fails_over(self):
         class HttpError(Exception):
             status_code = 401
