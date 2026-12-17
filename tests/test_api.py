@@ -750,6 +750,10 @@ class SovereignAPITests(unittest.TestCase):
         )
         self.assertEqual(history.status_code, 200)
         self.assertEqual(history.json()["runs"][0]["id"], run_id)
+        self.assertEqual(
+            history.json()["runs"][0]["deliverable"]["path"],
+            "deliverables/mission-" + run_id + ".md",
+        )
         self.assertNotIn("memory_context", repr(history.json()))
         self.assertNotIn("request_key", repr(history.json()))
         foreign_history = client.get(
