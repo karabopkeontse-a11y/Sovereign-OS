@@ -1823,6 +1823,11 @@ def create_app(
                 key: value for key, value in run.items()
                 if key not in {"memory_context", "last_error"}
             }
+            public_checkpoints = [
+                {key: value for key, value in checkpoint.items()
+                 if key != "last_error"}
+                for checkpoint in checkpoints
+            ]
             deliverable_path = (
                 Path(workspace_root(state.db_path, workspace.id))
                 / "deliverables" / ("mission-" + run_id + ".md")
@@ -1838,7 +1843,7 @@ def create_app(
                     "path": "deliverables/" + deliverable_path.name,
                     "bytes": deliverable_path.stat().st_size,
                 }
-            return {"run": public_run, "checkpoints": checkpoints}
+            return {"run": public_run, "checkpoints": public_checkpoints}
         except HTTPException:
             raise
         except ValueError:
