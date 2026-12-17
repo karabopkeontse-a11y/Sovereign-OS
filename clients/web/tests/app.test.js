@@ -329,8 +329,8 @@ test("saved-plan execution queues the next registered step instead of launching 
  assert.match(js,/offerAgentPlanExecution\(result\.task\.id\)/);
  const execution=js.slice(js.indexOf("function offerAgentPlanExecution"),js.indexOf("async function createAgentPlan"));
  assert.doesNotMatch(execution,/runSpecialistGroup\(\)/);
- assert.match(execution,/durable workspace mission worker/);
- assert.match(execution,/Agent Council discussion is separate/);
+ assert.match(execution,/durable worker executes registered steps/);
+ assert.match(execution,/Council discussion is review/);
  assert.match(js,/function collaborationFailureMessage\(value\)/);
  assert.match(js,/No available model completed this stage/);
  assert.match(html,/id="agent-plan-actions"/);
