@@ -312,7 +312,7 @@ async function loadWorkspaceFiles(focusPath=null,launchNative=false){
   });
   if(focusPath){
    const target=[...host.querySelectorAll(".workspace-file-entry")].find(item=>item.dataset.path===focusPath);
-   if(target){await openWorkspaceFile(focusPath,target);if(launchNative&&/\.(?:odt|docx|xlsx|pptx)$/i.test(focusPath))el("open-workspace-file-libreoffice").click();else if(launchNative&&/\.(?:bmp|png|jpe?g)$/i.test(focusPath))el("open-workspace-file-paint").click();}
+   if(target){await openWorkspaceFile(focusPath,target);if(launchNative&&/\.(?:odt|docx|xlsx|pptx)$/i.test(focusPath))el("open-workspace-file-libreoffice").click();else if(launchNative&&/\.(?:bmp|png|jpe?g)$/i.test(focusPath))el("open-workspace-file-paint").click();}else{const missing=document.createElement("p");missing.className="muted";missing.textContent="The requested mission output was not found in this workspace: "+focusPath+". No other file was opened.";host.prepend(missing);}
   }
  }catch(error){
   const message=document.createElement("p");message.className="muted";message.textContent="Workspace files unavailable: "+error.message;host.append(message);
