@@ -301,23 +301,6 @@ function paintAgentAvatar(avatar,name,role,id,speaker="agent"){
  avatar.style.setProperty("--agent-hue",String(kind==="leader"?38:kind==="user"?190:hash%360));
  avatar.setAttribute("aria-label",label+" · "+(role||kind));
 }
-function setBriefingTab(name){
- const allowed=["overview","attention","approvals","schedule","missions","activity"];
- const selected=allowed.includes(name)?name:"overview";
- document.querySelectorAll("[data-briefing-tab]").forEach(button=>{
-  const activeTab=button.dataset.briefingTab===selected;
-  button.classList.toggle("active",activeTab);button.setAttribute("aria-selected",String(activeTab));button.tabIndex=activeTab?0:-1;
- });
- document.querySelectorAll("[data-briefing-panel]").forEach(panel=>panel.classList.toggle("hidden",panel.dataset.briefingPanel!==selected));
-}
-el("view-briefing")?.addEventListener("click",event=>{
- const button=event.target.closest("[data-briefing-tab]");if(button)setBriefingTab(button.dataset.briefingTab);
-});
-el("view-briefing")?.addEventListener("keydown",event=>{
- if(!event.target.matches("[data-briefing-tab]"))return;
- const tabs=[...document.querySelectorAll("[data-briefing-tab]")],index=tabs.indexOf(event.target);
- if(event.key==="ArrowRight"||event.key==="ArrowLeft"){event.preventDefault();const next=tabs[(index+(event.key==="ArrowRight"?1:-1)+tabs.length)%tabs.length];next.focus();next.click();}
-});
 function renderMorningHero(report){
  const host=el("briefing-hero");if(!host)return;
  const summary=report.summary||{},attention=report.attention||[],approvals=report.pending_approvals||[],missions=report.recent_missions||[];
