@@ -119,11 +119,32 @@ function briefingCard(target,title,body){
  const copy=document.createElement("p");copy.textContent=body;
  card.append(heading,copy);host.append(card);
 }
+function renderRecoveryGuidance(card,recovery){
+ if(!recovery||typeof recovery!=="object")return;
+ const section=document.createElement("div");section.className="briefing-recovery";
+ const title=document.createElement("strong");title.textContent="A practical way forward";
+ const cause=document.createElement("p");cause.textContent=recovery.cause||"Review the saved evidence before taking action.";
+ const list=document.createElement("ol");
+ (Array.isArray(recovery.steps)?recovery.steps:[]).slice(0,5).forEach(step=>{const item=document.createElement("li");item.textContent=step;list.append(item);});
+ section.append(title,cause,list);
+ if(recovery.tip){const tip=document.createElement("p");tip.className="briefing-recovery-tip";tip.textContent="Sovereign tip · "+recovery.tip;section.append(tip);}
+ const destinations={agent:"agent",security:"security",files:"files",approvals:"approvals",models:"settings",settings:"settings"};
+ const destination=destinations[recovery.destination];
+ if(destination){const button=document.createElement("button");button.type="button";button.className="secondary";button.textContent="Open "+(recovery.destination_label||"relevant workspace");button.addEventListener("click",()=>view(destination));section.append(button);}
+ card.append(section);
+}
 function renderBriefingCards(target,items,empty,format){
  const host=el(target);if(!host)return;
  host.replaceChildren();
  if(!items.length){const note=document.createElement("p");note.className="muted";note.textContent=empty;host.append(note);return;}
- items.forEach(item=>{const view= format(item);briefingCard(target,view.title,view.body);});
+ items.forEach(item=>{
+  const data=format(item);
+  const card=document.createElement("details");card.className="briefing-story-card";
+  const heading=document.createElement("summary"),label=document.createElement("strong"),hint=document.createElement("span");
+  label.textContent=data.title||"Workspace item";hint.textContent="OPEN";heading.append(label,hint);
+  const body=document.createElement("p");body.textContent=data.body||"";
+  card.append(heading,body);renderRecoveryGuidance(card,data.recovery);host.append(card);
+ });
 }
 function renderScheduledMissionCards(items){
  const host=el("briefing-schedules");if(!host)return;host.replaceChildren();
@@ -209,11 +230,13 @@ function renderMissionCards(items){
   const card=document.createElement("article");card.className="panel";
   const heading=document.createElement("h3");heading.textContent=item.title||"Untitled mission";
   const copy=document.createElement("p");copy.textContent=(item.status||"unknown").replaceAll("_"," ").toUpperCase()+" · "+(item.has_error?"Failure recorded ("+(item.failure_category||"unclassified")+")":"No saved error")+" · "+(item.updated_at||"time unavailable");
-  if(item.has_error){
-   const next=document.createElement("p");next.className="muted";
-   next.textContent="Next action: "+(item.next_action||"Inspect the saved mission timeline before retrying.");
-   card.append(heading,copy,next);
-  }else{card.append(heading,copy);}
+  card.append(heading,copy);
+  if(item.next_action){
+   const recovery=document.createElement("details");recovery.className="briefing-story-card";
+   const summary=document.createElement("summary"),label=document.createElement("strong"),hint=document.createElement("span");
+   label.textContent="How to recover";hint.textContent="OPEN";summary.append(label,hint);recovery.append(summary);
+   renderRecoveryGuidance(recovery,item.next_action);card.append(recovery);
+  }
 
   const button=document.createElement("button");button.type="button";button.className="secondary";button.textContent="Inspect timeline";
   button.dataset.missionId=String(item.id||"");button.disabled=!item.id;
@@ -341,11 +364,11 @@ async function loadWorkspaceBriefing(){
   if(statusLine)briefingCard("briefing-summary","Mission status",statusLine);
   renderBriefingCards("briefing-attention",report.attention||[],"No blocked, failed or approval-waiting tasks.",item=>({
    title:item.title||"Untitled task",
-   body:(item.status||"unknown").replaceAll("_"," ").toUpperCase()+" · Updated "+(item.updated_at||"time unavailable")
+   body:(item.status||"unknown").replaceAll("_"," ").toUpperCase()+" · Updated "+(item.updated_at||"time unavailable"),\n   recovery:item.recovery
   }));
   renderBriefingCards("briefing-approvals",report.pending_approvals||[],"No pending approvals.",item=>({
    title:item.title||"Approval required",
-   body:(item.type||"approval").replaceAll("_"," ")+" · "+(item.risk_level||"risk unspecified")+" · Expires "+(item.expires_at||"not supplied")
+   body:(item.type||"approval").replaceAll("_"," ")+" · "+(item.risk_level||"risk unspecified")+" · Expires "+(item.expires_at||"not supplied"),\n   recovery:{cause:"This action is paused until you review it.",steps:["Read the exact requested action and its scope.","Check the risk level and workspace permissions.","Approve or reject it in the Approval Centre."],destination:"approvals",destination_label:"Approval Centre",tip:"Approval records your decision; execution still passes through the trusted worker and permission checks."}
   }));
   renderMissionCards(report.recent_missions||[]);
   const timeline=el("briefing-mission-timeline");timeline.classList.add("hidden");timeline.replaceChildren();
