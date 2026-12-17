@@ -272,6 +272,9 @@ class ModelRouter:
         self._candidate_last_success_at: dict[str, float] = {}
         self._provider_offline_until: dict[str, tuple[float, str]] = {}
         self.candidates = self._build_candidates()
+        # Preferred is policy/configuration; active is the last successful responder.
+        # Keeping them separate lets a recovered preferred model re-enter routing.
+        self.preferred_index = 0
         self.active_index = 0
 
     def select_model(self, provider: str, model: str) -> dict:
@@ -282,6 +285,7 @@ class ModelRouter:
                 eligible, reason = self._eligible(candidate)
                 if not eligible:
                     raise ValueError(f"Model is cooling down: {reason}")
+                self.preferred_index = index
                 self.active_index = index
                 return {"provider": candidate.info.provider, "model": candidate.info.model,
                         "runtime": candidate.info.runtime, "active": True}
@@ -633,7 +637,7 @@ class ModelRouter:
         """Return the first eligible, request-compatible candidate after the privacy allowlist."""
         if not self.candidates:
             return None
-        start = self.active_index if start_index is None else int(start_index)
+        start = self.preferred_index if start_index is None else int(start_index)
         start = max(0, min(start, len(self.candidates) - 1))
         order = list(range(start, len(self.candidates))) + list(range(0, start))
         if candidate_indices is not None:
@@ -710,7 +714,7 @@ class ModelRouter:
                candidate_indices: list[int] | None = None):
         """Stream with context-preserving fallback, including after partial output."""
         if start_index is None:
-            start_index = self.active_index
+            start_index = self.preferred_index
         failures: list[str] = []
         if not self.candidates:
             details = " ".join(self.configuration_warnings)
@@ -888,7 +892,7 @@ class ModelRouter:
                candidate_indices: list[int] | None = None):
         """Invoke an eligible model with bounded transient retries and failover."""
         if start_index is None:
-            start_index = self.active_index
+            start_index = self.preferred_index
         failures: list[str] = []
         if not self.candidates:
             details = " ".join(self.configuration_warnings)
