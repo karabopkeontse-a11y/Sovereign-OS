@@ -813,7 +813,7 @@ class ModelRouter:
         if not self.candidates:
             details = " ".join(self.configuration_warnings)
             raise ModelRoutingError(
-                "No model provider is configured. " + details,
+                "No model provider is configured. Check provider billing consent and local model setup. " + details,
                 checkout_url=self.checkout_url,
             )
         start_index = max(0, min(int(start_index), len(self.candidates) - 1))
@@ -998,9 +998,9 @@ class ModelRouter:
         if not self.candidates:
             details = " ".join(self.configuration_warnings)
             raise ModelRoutingError(
-                "No model provider is configured. Configure Groq, OpenRouter Free, "
-                "Cloudflare Workers AI, Z.AI, SambaNova, NVIDIA NIM, or an explicitly "
-                "configured local Ollama model. " + details,
+                "No model provider is configured. Configure Groq, OpenRouter Free, Z.AI, NVIDIA NIM, "
+                "a confirmed Cloudflare plan, or an explicitly configured local model. "
+                "Paid SambaNova, Mistral and Cerebras providers require explicit opt-in. " + details,
                 checkout_url=self.checkout_url,
             )
         start_index = max(0, min(int(start_index), len(self.candidates) - 1))
