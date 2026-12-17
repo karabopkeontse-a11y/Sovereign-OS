@@ -2866,7 +2866,7 @@ def create_app(
                 "capability_id": "browser.open_url",
                 "name": "System default browser",
                 "supported_app_names": set(),
-                "description": "Open one user-approved HTTP or HTTPS URL; page reading and form submission are not supported.",
+                "description": "Open one user-approved HTTP or HTTPS URL, or read sanitized text from one public page without cookies, credentials, scripts or form submission.",
                 "risk_level": "medium",
                 "human_approval_required": True,
                 "workspace_confined": False,
