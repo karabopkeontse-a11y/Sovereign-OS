@@ -364,11 +364,13 @@ async function loadWorkspaceBriefing(){
   if(statusLine)briefingCard("briefing-summary","Mission status",statusLine);
   renderBriefingCards("briefing-attention",report.attention||[],"No blocked, failed or approval-waiting tasks.",item=>({
    title:item.title||"Untitled task",
-   body:(item.status||"unknown").replaceAll("_"," ").toUpperCase()+" · Updated "+(item.updated_at||"time unavailable"),\n   recovery:item.recovery
+   body:(item.status||"unknown").replaceAll("_"," ").toUpperCase()+" · Updated "+(item.updated_at||"time unavailable"),
+   recovery:item.recovery
   }));
   renderBriefingCards("briefing-approvals",report.pending_approvals||[],"No pending approvals.",item=>({
    title:item.title||"Approval required",
-   body:(item.type||"approval").replaceAll("_"," ")+" · "+(item.risk_level||"risk unspecified")+" · Expires "+(item.expires_at||"not supplied"),\n   recovery:{cause:"This action is paused until you review it.",steps:["Read the exact requested action and its scope.","Check the risk level and workspace permissions.","Approve or reject it in the Approval Centre."],destination:"approvals",destination_label:"Approval Centre",tip:"Approval records your decision; execution still passes through the trusted worker and permission checks."}
+   body:(item.type||"approval").replaceAll("_"," ")+" · "+(item.risk_level||"risk unspecified")+" · Expires "+(item.expires_at||"not supplied"),
+   recovery:{cause:"This action is paused until you review it.",steps:["Read the exact requested action and its scope.","Check the risk level and workspace permissions.","Approve or reject it in the Approval Centre."],destination:"approvals",destination_label:"Approval Centre",tip:"Approval records your decision; execution still passes through the trusted worker and permission checks."}
   }));
   renderMissionCards(report.recent_missions||[]);
   const timeline=el("briefing-mission-timeline");timeline.classList.add("hidden");timeline.replaceChildren();
