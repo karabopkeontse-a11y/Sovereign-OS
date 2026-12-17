@@ -1892,7 +1892,7 @@ async function loadCollaborationHistory(){
   const runs=data.runs||[];
   if(!runs.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="No saved collaboration missions in this workspace yet.";host.append(empty);return;}
   runs.forEach(run=>{
-   const card=document.createElement("article");card.className="agent-task-card";
+   const card=document.createElement("article");card.className="agent-task-card";card.dataset.taskId=entry.task.id;
    const heading=document.createElement("h3");heading.textContent=run.task||"Untitled collaboration mission";
    const status=document.createElement("span");status.className="status-tag "+(run.status==="completed"?"status-safe":["failed","retryable"].includes(run.status)?"status-warn":"status-idle");
    status.textContent=String(run.status||"unknown").replaceAll("_"," ").toUpperCase();
@@ -1976,21 +1976,21 @@ async function loadAgentTasks(){
   const activeHost=document.createElement("div");activeHost.className="mission-active-list";
   const closedDetails=document.createElement("details");closedDetails.className="mission-closed-history";closedDetails.open=historyWasOpen;
   const closedSummary=document.createElement("summary");
-  const closedEntries=data.tasks.filter(entry=>["completed","failed","blocked","cancelled"].includes(entry.task.status));
+  const closedEntries=data.tasks.filter(entry=>["completed","failed","cancelled"].includes(entry.task.status));
   closedSummary.textContent="Mission history · "+closedEntries.length;
   const closedHost=document.createElement("div");closedHost.className="mission-closed-list";
   if(!data.tasks.length){
    const empty=document.createElement("p");empty.className="muted";
    empty.textContent="No missions yet. Describe an outcome above to begin.";
    activeHost.append(empty);
-  }else if(data.tasks.every(entry=>["completed","failed","blocked","cancelled"].includes(entry.task.status))){
+  }else if(data.tasks.every(entry=>["completed","failed","cancelled"].includes(entry.task.status))){
    const empty=document.createElement("p");empty.className="muted";
    empty.textContent="Nothing active. Open Mission history to revisit previous work.";
    activeHost.append(empty);
   }
   list.append(activeHost);
   data.tasks.forEach(entry=>{
-   const isClosed=["completed","failed","blocked","cancelled"].includes(entry.task.status);
+   const isClosed=["completed","failed","cancelled"].includes(entry.task.status);
    const target=isClosed?closedHost:activeHost;
    const card=document.createElement("article");card.className="agent-task-card";
    const heading=document.createElement("h3");heading.textContent=entry.task.title;
@@ -2014,7 +2014,13 @@ async function loadAgentTasks(){
     const mission=taskMissions.find(value=>value.payload?.step_id===step.id);
     const meta=document.createElement("small");
     meta.textContent=step.permission_level.replaceAll("_"," ")+" · "+step.status.replaceAll("_"," ")+(spec?" · "+spec.tool_name:"")+(mission?" · mission "+mission.status.replaceAll("_"," "):"");
-    item.append(action,meta);steps.append(item);
+    item.append(action,meta);
+    if(step.recovery_available){
+     const recover=document.createElement("button");recover.type="button";recover.className="secondary agent-step-recover";recover.textContent="Recover interrupted step";
+     recover.addEventListener("click",()=>recoverAgentStep(entry.task.id,step.id,recover));
+     item.append(recover);
+    }
+    steps.append(item);
    });
    card.append(heading,status,progress);
    const meter=document.createElement("div");meter.className="agent-progress-track";meter.setAttribute("role","progressbar");meter.setAttribute("aria-label","Verified mission steps");meter.setAttribute("aria-valuemin","0");meter.setAttribute("aria-valuemax",String(activeSteps.length));meter.setAttribute("aria-valuenow",String(verifiedCount));
@@ -2227,6 +2233,31 @@ async function runAgentStep(taskId,stepId,button){
   notice("Mission enqueue failed: "+error.message,"error");
  }finally{setBusy(button,false);}
 }
+
+async function recoverAgentStep(taskId,stepId,button){
+ const feedback=el("agent-plan-feedback"),output=el("agent-tool-result");
+ setBusy(button,true,"Recovering…");
+ try{
+  const requestKey=window.crypto?.randomUUID?.()||("recovery-"+Date.now()+"-"+Math.random().toString(36).slice(2));
+  const path="/api/v1/workspaces/"+encodeURIComponent(active)+"/agent/tasks/"+encodeURIComponent(taskId)+"/steps/"+encodeURIComponent(stepId)+"/recover";
+  const result=await api(path,{method:"POST",body:JSON.stringify({request_key:requestKey})});
+  const mission=result.mission,workerEnabled=!!result.worker_enabled;
+  feedback.textContent=workerEnabled
+   ?"Recovery queued · worker active. Sovereign will verify the saved effect and continue if safe; the tool will not be run again."
+   :"Recovery saved · worker disabled. It remains queued; no tool action will be repeated.";
+  output.textContent="RECOVERY "+mission.id+"\nStep: "+stepId+"\nWorker: "+(workerEnabled?"enabled":"disabled — waiting in queue")+"\nRecovery: reconcile the existing receipt; do not repeat the external action.";
+  el("agent-execution-receipt").hidden=false;
+  await loadAgentTasks();
+  const savedMissions=el("agent-task-list")?.closest("details");if(savedMissions)savedMissions.open=true;
+  const card=[...document.querySelectorAll(".agent-task-card")].find(item=>item.dataset.taskId===taskId);
+  const detail=card?.querySelector(".agent-task-details");if(detail)detail.open=true;
+  notice(workerEnabled?"Interrupted step recovery queued.":"Recovery saved; waiting for the mission worker.",workerEnabled?"info":"warning");
+ }catch(error){
+  feedback.textContent="Recovery was not queued. The saved receipt and task remain unchanged.";
+  notice("Mission recovery could not be queued. Check worker status and the task's recovery details.","error");
+ }finally{setBusy(button,false);}
+}
+
 async function cancelAgentTask(taskId,button){
  setBusy(button,true,"Cancelling…");
  try{
