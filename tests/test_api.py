@@ -324,8 +324,8 @@ class SovereignAPITests(unittest.TestCase):
         self.client.__exit__(None, None, None)
         self.temp.cleanup()
     def test_workspace_image_upload_is_authenticated_validated_and_workspace_scoped(self):
-        import struct
-        import zlib
+        import io
+        from PIL import Image
         workspaces = self.client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
         workspace_id = workspaces[0]["id"]
         denied = self.client.post(
@@ -334,11 +334,9 @@ class SovereignAPITests(unittest.TestCase):
             content=b"not authenticated",
         )
         self.assertEqual(denied.status_code, 401)
-        header = (
-            b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR"
-            + struct.pack(">II", 2, 3) + bytes([8, 2, 0, 0, 0])
-        )
-        png = header + struct.pack(">I", zlib.crc32(header[12:]) & 0xFFFFFFFF)
+        png_buffer = io.BytesIO()
+        Image.new("RGB", (2, 3), (20, 80, 140)).save(png_buffer, format="PNG")
+        png = png_buffer.getvalue()
         response = self.client.post(
             f"/api/v1/workspaces/{workspace_id}/images",
             headers={**self.headers, "X-File-Name": "upload.png", "Content-Type": "image/png"},
@@ -353,14 +351,57 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(listed_images.status_code, 200, listed_images.text)
         self.assertIn("paint/upload.png", listed_images.json()["files"])
         self.assertEqual(response.json()["dimensions"], {"width": 2, "height": 3})
+        self.assertEqual(response.json()["source_format"], "PNG")
+
+        # Other common image formats are decoded and normalised to PNG.
+        jpeg_buffer = io.BytesIO()
+        Image.new("RGB", (4, 5), (180, 60, 20)).save(jpeg_buffer, format="JPEG")
+        converted = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/images",
+            headers={**self.headers, "X-File-Name": "from-camera.jpeg", "Content-Type": "image/jpeg"},
+            content=jpeg_buffer.getvalue(),
+        )
+        self.assertEqual(converted.status_code, 201, converted.text)
+        self.assertEqual(converted.json()["path"], "paint/from-camera.png")
+        self.assertEqual(converted.json()["source_format"], "JPEG")
+        self.assertEqual(converted.json()["format"], "PNG")
+
         preview = self.client.get(
             f"/api/v1/workspaces/{workspace_id}/images/paint/upload.png",
             headers=self.headers,
         )
         self.assertEqual(preview.status_code, 200, preview.text)
         self.assertEqual(preview.headers["content-type"], "image/png")
-        self.assertEqual(preview.content, png)
+        self.assertTrue(preview.content.startswith(b"\x89PNG\r\n\x1a\n"))
         self.assertEqual(preview.headers["cache-control"], "private, no-store")
+        media_preview = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/media/paint/upload.png",
+            headers=self.headers,
+        )
+        self.assertEqual(media_preview.status_code, 200, media_preview.text)
+        self.assertEqual(media_preview.headers["content-type"], "image/png")
+        self.assertEqual(media_preview.content, preview.content)
+
+        webm = b"\x1aE\xdf\xa3" + b"bounded-test-container"
+        video_upload = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/media",
+            headers={**self.headers, "X-File-Name": "sample.webm", "Content-Type": "video/webm"},
+            content=webm,
+        )
+        self.assertEqual(video_upload.status_code, 201, video_upload.text)
+        self.assertEqual(video_upload.json()["path"], "media/sample.webm")
+        video_preview = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/media/media/sample.webm",
+            headers=self.headers,
+        )
+        self.assertEqual(video_preview.status_code, 200, video_preview.text)
+        self.assertEqual(video_preview.headers["content-type"], "video/webm")
+        self.assertEqual(video_preview.content, webm)
+
+        denied_media_preview = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/media/paint/upload.png",
+        )
+        self.assertEqual(denied_media_preview.status_code, 401)
         cross_workspace_preview = self.client.get(
             f"/api/v1/workspaces/{workspaces[-1]['id']}/images/paint/upload.png",
             headers=self.headers,
@@ -380,7 +421,7 @@ class SovereignAPITests(unittest.TestCase):
             headers={**self.headers, "X-File-Name": "bad.png", "Content-Type": "image/png"},
             content=b"not a png",
         )
-        self.assertEqual(invalid.status_code, 422)
+        self.assertEqual(invalid.status_code, 415)
         self.assertFalse((Path(self.temp.name) / "agent_workspace" / workspace_id / "paint" / "bad.png").exists())
 
     def test_local_tool_inventory_is_authenticated_and_inventory_only(self):
@@ -709,6 +750,10 @@ class SovereignAPITests(unittest.TestCase):
         )
         self.assertEqual(history.status_code, 200)
         self.assertEqual(history.json()["runs"][0]["id"], run_id)
+        self.assertEqual(
+            history.json()["runs"][0]["deliverable"]["path"],
+            "deliverables/mission-" + run_id + ".md",
+        )
         self.assertNotIn("memory_context", repr(history.json()))
         self.assertNotIn("request_key", repr(history.json()))
         foreign_history = client.get(

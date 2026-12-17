@@ -1,4 +1,5 @@
 """Tests for the shipped first-party workspace file plugin."""
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -283,6 +284,42 @@ class BuiltinPaintPluginTests(unittest.TestCase):
 
     def tearDown(self):
         self.temp.cleanup()
+
+    @unittest.skipUnless(os.name == "nt", "Windows Store Paint alias is Windows-only")
+    def test_paint_adapter_resolves_windows_store_execution_alias(self):
+        from unittest.mock import patch
+        from sovereign_core.builtin_plugins import PaintOpenWorkspaceImageAdapter
+        from sovereign_core.plugin_runtime import PluginExecutionContext
+        from sovereign_core.agent_tools import workspace_root
+        import struct
+
+        context = PluginExecutionContext(
+            workspace_id=self.workspace.id, plugin_id=self.plugin_id,
+            capability_id="paint.open_workspace_image", actor="test",
+            request_id="store-alias-test", version="1", execution_target="local",
+            risk_level="medium", contract={},
+        )
+        root = workspace_root(self.db_path, self.workspace.id)
+        folder = root / "paint"
+        folder.mkdir(parents=True, exist_ok=True)
+        original = (
+            struct.pack("<2sIHHI", b"BM", 58, 0, 0, 54)
+            + struct.pack("<IiiHHIIiiII", 40, 1, 1, 1, 24, 0, 4, 2835, 2835, 0, 0)
+            + bytes(4)
+        )
+        (folder / "source.bmp").write_bytes(original)
+        alias = Path(self.temp.name) / "Microsoft" / "WindowsApps" / "mspaint.exe"
+        alias.parent.mkdir(parents=True)
+        alias.write_bytes(b"test alias")
+        with patch("shutil.which", return_value=None), patch.dict(
+            os.environ, {"LOCALAPPDATA": self.temp.name, "WINDIR": self.temp.name}
+        ), patch("subprocess.Popen", return_value=type("Process", (), {"pid": 456})()) as launch:
+            result = PaintOpenWorkspaceImageAdapter(self.db_path).execute(
+                context, {"path": "paint/source.bmp"}
+            )
+        self.assertEqual(result["status"], "opened")
+        self.assertEqual(launch.call_args.args[0][0], str(alias))
+        self.assertFalse(launch.call_args.kwargs["shell"])
 
     def test_paint_plugin_is_first_party_medium_risk_and_not_auto_installed(self):
         metadata = self.lifecycle.get_registry_plugin(self.plugin_id)

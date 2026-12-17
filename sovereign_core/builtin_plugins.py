@@ -402,6 +402,15 @@ class PaintOpenWorkspaceImageAdapter(PluginAdapter):
             output.write(source["data"])
         context.check_cancelled()
         executable = shutil.which("mspaint.exe") or shutil.which("mspaint")
+        if not executable and __import__("os").name == "nt":
+            # Microsoft Store Paint commonly exposes its execution alias here,
+            # even when the directory is absent from the service PATH.
+            local_app_alias = (
+                Path(__import__("os").environ.get("LOCALAPPDATA", ""))
+                / "Microsoft" / "WindowsApps" / "mspaint.exe"
+            )
+            if local_app_alias.is_file():
+                executable = str(local_app_alias)
         if not executable:
             windows_dir = Path(__import__("os").environ.get("WINDIR", r"C:\Windows"))
             candidate = windows_dir / "System32" / "mspaint.exe"

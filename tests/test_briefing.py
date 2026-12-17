@@ -38,6 +38,8 @@ class WorkspaceBriefingTests(unittest.TestCase):
         self.assertEqual(result["summary"]["failed_checks"], 1)
         self.assertEqual([item["id"] for item in result["attention"]], ["p1"])
         self.assertTrue(result["recent_missions"][0]["has_error"])
+        self.assertEqual(result["recent_missions"][0]["failure_category"], "unclassified")
+        self.assertIn("Inspect the saved mission timeline", result["recent_missions"][0]["next_action"])
 
     def test_never_returns_raw_payloads_or_event_details(self):
         workspace = {"id": "w1", "name": "Private"}

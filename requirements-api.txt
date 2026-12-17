@@ -8,3 +8,6 @@ langchain-openai>=0.2,<2
 python-dotenv>=1.0,<2
 tzdata>=2024.1
 keyring>=25,<26
+Pillow>=10,<13
+pillow-heif>=0.18,<1
+pillow-avif-plugin>=1.4,<2
