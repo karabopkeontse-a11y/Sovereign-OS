@@ -2275,31 +2275,48 @@ function collaborationFailureMessage(value){
  }
  return detail.replace(/\s+/g," ").slice(0,420);
 }
-function offerAgentCouncilExecution(goal,steps=[]){
+function offerAgentPlanExecution(taskId){
  const host=el("agent-plan-actions");if(!host)return;
  host.replaceChildren();
  const button=document.createElement("button");button.type="button";button.className="primary";
- button.textContent="Start Agent Council execution ↗";
- button.onclick=()=>{
-  const mission=el("group-mission"),run=el("run-group-chat");
-  if(!mission||!run){notice("Agent Council controls are unavailable. Refresh the workspace and try again.","error");return;}
-  const planSteps=(steps||[]).map((step,index)=>(index+1)+". "+step.action+" [permission: "+step.permission_level+"; verification: "+(step.verification_criterion||"not specified")+"]").join("\n");
-  const plannedMission=goal+(planSteps?"\n\nSaved plan steps to carry into the Agent Council mission:\n"+planSteps:"");
-  const previous=(()=>{try{return JSON.parse(sessionStorage.getItem("so-collab-pending:"+active)||"null");}catch(error){return null;}})();
-  if(previous?.mission!==plannedMission){
-   const list=el("specialist-list");
-   const rank={ready:0,configured:1,stale:2,cooldown:3,offline:4};
-   const inputs=[...(list?.querySelectorAll("input[type=checkbox]")||[])].sort((a,b)=>(rank[a.dataset.status]??5)-(rank[b.dataset.status]??5));
-   inputs.forEach((input,index)=>{input.checked=index<Math.min(2,inputs.length);});
-   run.disabled=inputs.length<2;
+ button.textContent="Execute saved plan ↗";
+ button.onclick=async()=>{
+  setBusy(button,true,"Checking saved plan…");
+  try{
+   const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent/tasks");
+   const entry=(result.tasks||[]).find(item=>item.task?.id===taskId);
+   if(!entry)throw Error("The saved task was not found in this workspace. Refresh Agent Collaboration and try again.");
+   const steps=entry.steps||[];
+   const nextIndex=steps.findIndex(step=>!["verified","cancelled","failed","blocked"].includes(step.status));
+   if(nextIndex<0){
+    notice("Every saved plan step is already verified or closed. No duplicate work was queued.","info");
+    await loadAgentTasks();return;
+   }
+   if(steps.slice(0,nextIndex).some(step=>step.status!=="verified")){
+    throw Error("The previous plan step must be verified before the next step can run.");
+   }
+   const step=steps[nextIndex];
+   if(step.status==="awaiting_approval"){
+    notice("The next plan step is waiting for your approval. Review it in Approvals; execution has not started.","warning");
+    await approvals();return;
+   }
+   if(!((step.status==="planned"&&step.permission_level==="read_only")||step.status==="approved")){
+    throw Error("The next plan step is not ready to execute (current status: "+step.status+").");
+   }
+   const spec=(entry.tool_specs||[]).find(item=>item.step_id===step.id);
+   if(!spec){
+    notice("The next plan step has no registered tool. It cannot be executed automatically; the plan needs a supported tool mapping.","warning");
+    return;
+   }
+   await runAgentStep(taskId,step.id,button);
+  }catch(error){
+   el("agent-plan-feedback").textContent="Saved plan execution did not start: "+error.message;
+   notice("Saved plan execution was not queued: "+error.message,"error");
+   setBusy(button,false);
   }
-  mission.value=plannedMission;
-  document.querySelector(".specialist-panel")?.scrollIntoView({behavior:"smooth",block:"start"});
-  if(run.disabled){notice("At least two configured Specialists are required. Check Model health and refresh the Specialist roster.","warning");return;}
-  runSpecialistGroup();
  };
  const note=document.createElement("small");note.className="muted";
- note.textContent="This starts a separate, durable multi-agent mission. Cloud processing still requires your approval. The Leader report is saved to this workspace when the mission completes.";
+ note.textContent="This dispatches the next eligible registered step from this exact saved task to the durable workspace mission worker. Steps remain in plan order; approval gates are enforced and the worker verifies each result. Agent Council discussion is separate and does not count as execution.";
  host.append(button,note);
 }
 async function createAgentPlan(){
@@ -2332,7 +2349,7 @@ async function createAgentPlan(){
   }
   const safeCount=Number(safeOutcome.executed_count||0);
   feedback.textContent="Plan saved · "+result.steps.length+" ordered steps. "+safeCount+" registered safe step(s) executed. "+String(safeOutcome.stop_reason||"Safe-step batch finished")+" Next: review the saved task card, approve any gated action, or start Agent Council for the requested work product.";
-  offerAgentCouncilExecution(goal,result.steps||[]);
+  offerAgentPlanExecution(result.task.id);
   await loadAgentTasks();await approvals();
   notice("Plan saved. "+safeCount+" safe step(s) executed; next action and any approval boundary are shown on the task card.");
  }catch(error){feedback.textContent="Plan creation failed: "+error.message;notice("Agent planner failed: "+error.message,"error");}
