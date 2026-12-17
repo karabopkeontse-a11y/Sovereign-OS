@@ -97,6 +97,9 @@ function stopVoicePlayback(){
 function notificationSound(){if(!prefs.sound)return;try{const Ctx=window.AudioContext||window.webkitAudioContext;if(!Ctx)return;audioContext=audioContext||new Ctx();if(audioContext.state==="suspended")audioContext.resume();const now=audioContext.currentTime;[660,880].forEach((hz,i)=>{const osc=audioContext.createOscillator(),gain=audioContext.createGain();osc.type="sine";osc.frequency.value=hz;gain.gain.setValueAtTime(0.0001,now+i*.13);gain.gain.exponentialRampToValueAtTime(.075,now+i*.13+.025);gain.gain.exponentialRampToValueAtTime(.0001,now+i*.13+.18);osc.connect(gain);gain.connect(audioContext.destination);osc.start(now+i*.13);osc.stop(now+i*.13+.2);});}catch(e){/* audio is optional */}}
 const providers=["Ollama","llama.cpp","LocalAI","vLLM","Groq","OpenRouter Free","Cloudflare Workers AI","Z.AI","SambaNova","NVIDIA NIM","Mistral API (paid opt-in)"];
 const titles={briefing:["Morning Intelligence","Evidence-backed workspace activity, outcomes and next actions."],plugins:["Plugin ecosystem","Manage trusted capabilities and workspace-local permissions."],security:["Sovereign Security Centre","Identity, privileges, audit and workspace protection."],agent:["Agent Collaboration","Mission Control, Agent Council, durable tasks and verified progress."],files:["Workspace files","Find, preview and save documents created in this workspace."],"image-studio":["Workspace Image Studio","Preview, prepare and edit workspace media."],tools:["Local tools","Discover and connect trusted local capabilities."],overview:["Command centre","Your intelligence. Your devices. Your control."],chat:["Workspace intelligence","A private intelligence workspace."],call:["Call your agent","Talk naturally. Hear Sovereign respond."],models:["Model health","Know which intelligence is ready and why."],iot:["IoT operations","Observe connected systems safely."],approvals:["Approval centre","Your permission is required for consequential actions."],settings:["Settings","Configure your local intelligence connection."]};
+function safeMissionError(value){
+ return String(value||"").replace(/(authorization|bearer|token|api[_ -]?key|password|secret)\s*[:=]\s*[^\s,;]+/gi,"$1=[redacted]").replace(/sk-[A-Za-z0-9_-]{12,}/g,"[redacted]").slice(0,360);
+}
 function notice(msg,kind="info"){const stack=el("notification-stack");if(!stack)return;const card=document.createElement("article");card.className="toast toast-"+(kind==="error"?"error":kind==="warning"?"warning":"info");const icon=document.createElement("span");icon.className="toast-icon";icon.textContent=kind==="error"?"!":kind==="warning"?"△":"✦";const copy=document.createElement("div");copy.className="toast-copy";const title=document.createElement("b");title.textContent=kind==="error"?"Needs attention":kind==="warning"?"System notice":"SovereignOS";const body=document.createElement("p");body.textContent=msg;copy.append(title,body);const close=document.createElement("button");close.className="toast-close";close.type="button";close.setAttribute("aria-label","Dismiss notification");close.textContent="×";close.onclick=()=>card.remove();card.append(icon,copy,close);stack.append(card);notificationSound();const duration=Math.max(6,Number(prefs.noticeSeconds)||10)*1000;if(kind!=="error")window.setTimeout(()=>{card.classList.add("toast-leaving");window.setTimeout(()=>card.remove(),350);},duration);while(stack.children.length>5){const removable=[...stack.children].find(item=>!item.classList.contains("toast-error"));if(!removable)break;removable.remove();}}
 function setBusy(button,busy,label){if(!button)return;button.disabled=busy;if(busy){button.dataset.label=button.textContent;button.textContent=label||"Working…";}else if(button.dataset.label){button.textContent=button.dataset.label;delete button.dataset.label;}}
 async function api(path,options={}){if(!base||!token)throw Error("The local SovereignOS session has not been established. Restart the desktop launcher and reconnect.");const {timeoutMs=45000,...request}=options;const signal=request.signal||AbortSignal.timeout(timeoutMs);const r=await fetch(base.replace(/\/$/,"")+path,{...request,signal,headers:{"Content-Type":"application/json","Authorization":"Bearer "+token,...request.headers}});const d=await r.json().catch(()=>({detail:"Invalid response"}));if(!r.ok)throw Error(d.detail||("HTTP "+r.status));return d;}
@@ -154,6 +157,11 @@ async function inspectScheduledMissionTimeline(scheduleId,button){
    " · Run at: "+String(schedule.run_at_utc||"time unavailable")+
    " · Timezone: "+String(schedule.timezone_name||"timezone unavailable");
   panel.append(title,summary);
+  if(mission.last_error){
+   const failure=document.createElement("p");failure.className="muted";
+   failure.textContent="Saved failure detail: "+safeMissionError(mission.last_error)+" · Next: correct this cause, then retry or resume the saved mission.";
+   panel.append(failure);
+  }
   if(!events.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="No schedule events have been recorded.";panel.append(empty);}
   else{
    const list=document.createElement("ol");list.className="mission-timeline";
@@ -1515,7 +1523,10 @@ async function watchWorkspaceEditorMission(missionId,workspaceId){
     return;
    }
    if(["failed","cancelled","dead_letter"].includes(state)){
-    if(status)status.textContent="Editor mission "+state+". Open Mission Control for the recorded failure details.";
+    const detail=safeMissionError(mission.last_error);
+    const message="Editor mission "+state+". "+(detail?"Failure: "+detail:"Open Mission Control for the recorded failure details.");
+    if(status)status.textContent=message;
+    if(state==="failed")notice(message,"error");
     return;
    }
   }catch(error){if(status)status.textContent="Editor mission status unavailable: "+error.message;return;}
