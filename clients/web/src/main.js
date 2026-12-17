@@ -1100,7 +1100,7 @@ async function decideApproval(item,approved,button){
   setBusy(button,false);
  }
 }
-let agentTasksLoading=false;
+let agentTasksLoading=false;let agentTasksRefreshRequested=false;
 async function refreshMissionWorkerHealth(){
  const indicator=el("mission-worker-health");if(!indicator)return;
  try{
@@ -1196,7 +1196,8 @@ el("agent-run-history")?.addEventListener("click",event=>{
  openSavedLeaderReport(button.dataset.runId,button);
 });
 async function loadAgentTasks(){
- const list=el("agent-task-list");if(!list||!active||agentTasksLoading)return;
+ const list=el("agent-task-list");if(!list||!active)return;
+ if(agentTasksLoading){agentTasksRefreshRequested=true;return;}
  agentTasksLoading=true;
  try{
   refreshMissionWorkerHealth();
@@ -1321,7 +1322,10 @@ async function loadAgentTasks(){
    panel.append(heading,detail,items);list.append(panel);
   }
  }catch(error){list.textContent="Agent task list unavailable: "+error.message;}
- finally{agentTasksLoading=false;}
+ finally{
+  agentTasksLoading=false;
+  if(agentTasksRefreshRequested){agentTasksRefreshRequested=false;Promise.resolve().then(loadAgentTasks);}
+ }
 }
 function localDateTimeToOffsetIso(value){
  const date=new Date(value);
