@@ -1353,7 +1353,7 @@ async function populateWorkspaceImageSelect(select){
  try{
   const data=await api("/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/files");
   if(active!==workspaceAtStart)return;
-  const images=(data.files||[]).filter(path=>/\.(?:bmp|dib|png|jpe?g|jpe|jfif|gif|tif|tiff|ico|webp|heic|heif|hif|avif|jxl|jxr|wdp|wmp|tga|dds|pcx|ppm|pgm|pbm|pnm|qoi|psd|sgi|icns)$/i.test(path));
+  const images=(data.files||[]).filter(path=>/\.(?:bmp|dib|png|apng|jpe?g|jpe|jfif|gif|tif|tiff|ico|cur|webp|heic|heif|hif|avif|avifs|blp|bufr|dcx|dds|fit|fits|flc|fli|ftc|ftu|gbr|grib|h5|hdf|icns|iim|im|j2c|j2k|jp2|jpc|jpf|jpx|msp|pbm|pfm|pgm|pnm|ppm|psd|pxr|qoi|ras|rgb|rgba|sgi|tga|vda|vst|xbm|xpm)$/i.test(path));
   select.replaceChildren();
   const empty=document.createElement("option");empty.value="";empty.textContent=images.length?"Choose an image from this workspace…":"No supported raster images found in this workspace";select.append(empty);
   images.forEach(path=>{const option=document.createElement("option");option.value=path;option.textContent=path;select.append(option);});
