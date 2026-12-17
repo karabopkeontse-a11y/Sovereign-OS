@@ -457,3 +457,15 @@ test("Local tool integration requests use inline forms instead of blocking promp
  assert.match(js,/What should SovereignOS be able to do with this application/);
  assert.doesNotMatch(js,/window\.prompt\("Describe what SovereignOS should be able to do/);
 });
+
+test("Morning Intelligence uses expandable sections instead of six tabs",async()=>{
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.doesNotMatch(html,/data-briefing-tab=/);
+ assert.doesNotMatch(js,/function setBriefingTab/);
+ assert.match(html,/<details class="briefing-section" open>/);
+ assert.match(html,/id="briefing-approvals"/);
+ assert.match(html,/id="briefing-schedules"/);
+ assert.match(html,/id="briefing-missions"/);
+ assert.match(html,/id="briefing-activity"/);
+});
