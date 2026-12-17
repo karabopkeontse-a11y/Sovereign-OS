@@ -371,11 +371,22 @@ class ModelRouter:
             try:
                 from langchain_groq import ChatGroq
                 primary = self.env.get("GROQ_MODEL", "qwen/qwen3.8-27b").strip()
-                models = [primary] + [
+                # Keep Qwen as the configured primary and always add Groq's
+                # currently free-plan eligible open-weight fallbacks. Existing
+                # user-supplied fallbacks are retained after the built-in free set.
+                configured_fallbacks = [
                     value.strip() for value in self.env.get(
-                        "GROQ_FALLBACK_MODELS", "llama-3.3-70b-versatile"
-                    ).split(",") if value.strip() and value.strip() != primary
+                        "GROQ_FALLBACK_MODELS", ""
+                    ).split(",") if value.strip()
                 ]
+                free_fallbacks = [
+                    "openai/gpt-oss-120b",
+                    "openai/gpt-oss-20b",
+                ]
+                models = []
+                for model in [primary, *free_fallbacks, *configured_fallbacks]:
+                    if model and model.casefold() not in {item.casefold() for item in models}:
+                        models.append(model)
                 for model in models:
                     kwargs = dict(api_key=groq_key, model=model,
                                   max_tokens=self.max_tokens, temperature=self.temperature,
@@ -401,11 +412,25 @@ class ModelRouter:
             if not groups["groq"] and not any("Groq client dependency" in w for w in self.configuration_warnings):
                 self.configuration_warnings.append("Groq key found, but no Groq model client initialized. Check model IDs and dependencies.")
 
+        # Keep the dynamic free router first, then pin several currently listed
+        # free/open-weight chat models so fallback does not depend on a single
+        # randomly selected endpoint. These are appended even when an older .env
+        # still contains the previous fallback list.
+        free_openrouter_models = [
+            "nvidia/nemotron-3.5-super-vl:free",
+            "nvidia/nemotron-3-ultra-550b-a55b:free",
+            "nvidia/nemotron-3.5-lightning:free",
+            "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+            "z-ai/glm-5.3:free",
+            "google/gemma-4-26b-a4b-it:free",
+            "google/gemma-4-31b-it:free",
+            "recursive/flint-v1.1:free",
+        ]
         openrouter_models = [
             self.env.get("OPENROUTER_MODEL", "openrouter/free").strip(),
+            *free_openrouter_models,
             *[value.strip() for value in self.env.get(
-                "OPENROUTER_FALLBACK_MODELS",
-                "nvidia/nemotron-3.5-super-vl:free,nvidia/nemotron-3-ultra-550b-a55b:free,cohere/north-mini-code:free"
+                "OPENROUTER_FALLBACK_MODELS", ""
             ).split(",") if value.strip()],
         ]
         seen_openrouter = set()
@@ -528,7 +553,10 @@ class ModelRouter:
                 self._clock() + 60.0, "last connection attempt could not reach the provider"
             )
         candidate_fault = (
-            status == 404 or "model not found" in message
+            # Groq publishes separate free-plan limits per model. A 429 on
+            # Qwen must not disable the GPT-OSS fallbacks on the same account.
+            (status == 429 and provider == "groq")
+            or status == 404 or "model not found" in message
             or "unknown model" in message or "unsupported tool" in message
             or "does not support tool" in message
             or "context_length_exceeded" in message

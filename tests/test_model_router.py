@@ -1,5 +1,6 @@
 """Offline tests for multi-provider routing and circuit-breaker behavior."""
 import unittest
+from types import ModuleType
 from unittest.mock import patch
 
 from sovereign_core.model_router import (
@@ -424,6 +425,67 @@ class ModelRouterTests(unittest.TestCase):
             router.invoke([], tools=[])
         self.assertTrue(caught.exception.premium_required)
         self.assertIn("did not make a paid request", str(caught.exception))
+
+    def test_groq_keeps_qwen_and_adds_free_open_weight_fallbacks(self):
+        module = ModuleType("langchain_groq")
+
+        class StubChatGroq(FakeClient):
+            def __init__(self, **kwargs):
+                super().__init__("stub response")
+                self.kwargs = kwargs
+
+        module.ChatGroq = StubChatGroq
+        with patch.dict("sys.modules", {"langchain_groq": module}):
+            router = ModelRouter(environ={
+                "GROQ_API_KEY": "test-key",
+                "GROQ_MODEL": "qwen/qwen3.8-27b",
+                "GROQ_FALLBACK_MODELS": "llama-3.3-70b-versatile",
+                "SOVEREIGN_MODEL_ORDER": "groq",
+            })
+        models = [item.info.model for item in router.candidates]
+        self.assertEqual(models[:3], [
+            "qwen/qwen3.8-27b",
+            "openai/gpt-oss-120b",
+            "openai/gpt-oss-20b",
+        ])
+        self.assertIn("llama-3.3-70b-versatile", models)
+
+    def test_openrouter_adds_current_free_models_and_preserves_custom_fallbacks(self):
+        router = ModelRouter(environ={})
+        router.env = {
+            "OPENROUTER_API_KEY": "test-key",
+            "OPENROUTER_FALLBACK_MODELS": "custom/model:free",
+            "SOVEREIGN_MODEL_ORDER": "openrouter",
+        }
+        with patch.object(router, "_openai_compatible", return_value=FakeClient("stub")):
+            router.candidates = router._build_candidates()
+        models = [item.info.model for item in router.candidates]
+        for model in (
+            "openrouter/free",
+            "nvidia/nemotron-3.5-super-vl:free",
+            "nvidia/nemotron-3-ultra-550b-a55b:free",
+            "nvidia/nemotron-3.5-lightning:free",
+            "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+            "z-ai/glm-5.3:free",
+            "google/gemma-4-26b-a4b-it:free",
+            "google/gemma-4-31b-it:free",
+            "recursive/flint-v1.1:free",
+            "custom/model:free",
+        ):
+            self.assertIn(model, models)
+
+    def test_groq_model_specific_rate_limit_does_not_disable_same_provider_fallback(self):
+        router = ModelRouter(environ={})
+        router.candidates = [
+            candidate("Groq", "qwen/qwen3.8-27b", FakeError("429 rate limit")),
+            candidate("Groq", "openai/gpt-oss-120b", "Groq fallback response"),
+        ]
+        result, info, index = router.invoke([], tools=[])
+        self.assertEqual(result, "Groq fallback response")
+        self.assertEqual(info.model, "openai/gpt-oss-120b")
+        health = router.health_snapshot()
+        self.assertEqual(health[0]["status"], "cooldown")
+        self.assertNotEqual(health[1]["status"], "cooldown")
 
     def test_compatible_provider_configuration_is_opt_in(self):
         router = ModelRouter(environ={

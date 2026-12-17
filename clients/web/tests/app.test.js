@@ -1,9 +1,11 @@
 import test from "node:test";import assert from "node:assert/strict";import{readFile}from"node:fs/promises";const root=new URL("../",import.meta.url);test("PWA manifest is standalone",async()=>{const m=JSON.parse(await readFile(new URL("public/manifest.webmanifest",root),"utf8"));assert.equal(m.display,"standalone");assert.ok(m.icons.length)});test("frontend does not embed provider secrets",async()=>{const s=await readFile(new URL("src/main.js",root),"utf8");assert.doesNotMatch(s,/GROQ_API_KEY|OPENROUTER_API_KEY|NVIDIA_API_KEY/)});test("physical actuation is disabled in UI",async()=>{const s=await readFile(new URL("index.html",root),"utf8");assert.match(s,/Device actuation disabled/)});test("model health distinguishes verified, untested and stale providers",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
  const css=await readFile(new URL("src/style.css",root),"utf8");
- assert.match(js,/configured:"CONFIGURED · UNTESTED"/);
+ assert.match(js,/configured:"CONFIGURED · NOT YET TESTED"/);
  assert.match(js,/stale:"STALE"/);
- assert.match(js,/CONFIGURED · UNTESTED = credentials and client are loaded/);
+ assert.match(js,/CONFIGURED · NOT YET TESTED = provider credentials and client are loaded/);
+ assert.match(js,/NOT CONFIGURED = the API process has no credentials for that provider/);
+ assert.match(js,/matches\.map\(candidate=>candidate\.model/);
  assert.match(js,/routeStatus=activeModel/);
  assert.doesNotMatch(js,/ROUTING AVAILABLE/);
  assert.match(css,/\.model-unverified/);
