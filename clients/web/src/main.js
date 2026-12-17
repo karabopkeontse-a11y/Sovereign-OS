@@ -438,7 +438,7 @@ el("workspace-media-upload-input")?.addEventListener("change",async event=>{
  const file=event.target.files?.[0];event.target.value="";
  if(!file)return;
  if(!active||!apiConnected){notice("Connect the API and select a workspace first.","warning");return;}
- const isImage=file.type.startsWith("image/"),isVideo=file.type.startsWith("video/");
+ const isImage=file.type.startsWith("image/")||/\.(?:png|jpe?g|bmp|gif|webp|tiff?|avif|heic|heif|ico|ppm|pgm|pbm)$/i.test(file.name),isVideo=file.type.startsWith("video/")||/\.(?:mp4|webm|ogg|ogv|mov|m4v)$/i.test(file.name);
  if(!isImage&&!isVideo){notice("Choose an image or supported video file.","warning");return;}
  const limit=isImage?25:100;
  if(file.size<1||file.size>limit*1024*1024){notice("The selected "+(isImage?"image":"video")+" exceeds the "+limit+" MB limit.","warning");return;}
