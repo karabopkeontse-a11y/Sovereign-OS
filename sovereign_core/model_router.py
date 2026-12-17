@@ -393,7 +393,7 @@ class ModelRouter:
                     "openai/gpt-oss-20b",
                 ]
                 paid_groq_enabled = self.env.get("SOVEREIGN_ENABLE_PAID_GROQ", "").casefold() in {"1", "true", "yes", "on"}
-                free_groq_models = {primary.casefold(), "openai/gpt-oss-120b", "openai/gpt-oss-20b"}
+                free_groq_models = {"qwen/qwen3.8-27b", "openai/gpt-oss-120b", "openai/gpt-oss-20b"}
                 models = []
                 paid_groq_warning = False
                 for model in [primary, *free_fallbacks, *configured_fallbacks]:
