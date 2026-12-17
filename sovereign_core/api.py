@@ -2299,7 +2299,7 @@ def create_app(
             raise HTTPException(404, "Task not found in this workspace")
         tasks = state.workspaces.tasks
         return {"task": problem.__dict__,
-                "steps": _step_payload(problem),
+                "steps": _agent_step_payload(tasks, workspace.id, problem),
                 "tool_specs": tasks.list_step_specs(problem.id),
                 "approval_events": tasks.list_approval_events(workspace.id, problem.id),
                 "activity": tasks.list_task_activity(workspace.id, problem.id)}
