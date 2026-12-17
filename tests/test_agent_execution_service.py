@@ -174,11 +174,12 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
             arguments={"url": "https://example.com/report"},
         )
         with patch("sovereign_core.safe_web_reader.fetch_public_page_text") as reader:
-            with self.assertRaisesRegex(PermissionError, "Public web reader access was denied"):
+            with self.assertRaises(AgentStepExecutionError) as denied:
                 execute_registered_step(
                     self.store, self.db_path, self.workspace.id, problem.id, step.id,
                     plugin_runtime=runtime,
                 )
+        self.assertIn("Public web reader access was denied", denied.exception.detail)
         reader.assert_not_called()
         self.assertIsNone(
             lifecycle.get_workspace_plugin(self.workspace.id, BROWSER_READER_PLUGIN_ID)
