@@ -1339,13 +1339,13 @@ def create_app(
         return {"status": "ok", "service": "SovereignOS API", "version": "1.0.0"}
     @app.post("/api/v1/desktop/libreoffice/test", dependencies=[Depends(authorize)])
     def libreoffice_test():
-        try:
-            result = create_libreoffice_test_document(state.db_path.parent)
-            return {"status": "opened", **result}
-        except FileNotFoundError as exc:
-            raise HTTPException(503, str(exc))
-        except Exception as exc:
-            raise HTTPException(500, "LibreOffice test failed: " + type(exc).__name__ + ": " + str(exc))
+        # Legacy direct-launch test retired: desktop applications must be
+        # invoked through the workspace-scoped, permissioned plugin runtime.
+        raise HTTPException(
+            410,
+            "Direct LibreOffice test launching is disabled. Install Sovereign Documents, "
+            "grant documents.open_workspace_odt, then request approval in the Approval Centre.",
+        )
 
     @app.post("/api/v1/workspaces/{workspace_id}/desktop/libreoffice/open",
               dependencies=[Depends(authorize)])
@@ -1360,20 +1360,13 @@ def create_app(
 
     @app.post("/api/v1/workspaces/{workspace_id}/desktop/paint/test", dependencies=[Depends(authorize)])
     def paint_test(workspace_id: str):
-        try:
-            workspace = state.workspaces.get_workspace(workspace_id)
-        except ValueError:
-            raise HTTPException(404, "Workspace not found")
-        try:
-            root = workspace_root(state.db_path, workspace.id)
-            result = create_paint_test_image(root)
-            return {"status": "opened", **result}
-        except FileNotFoundError as exc:
-            raise HTTPException(503, str(exc))
-        except RuntimeError as exc:
-            raise HTTPException(503, str(exc))
-        except Exception as exc:
-            raise HTTPException(500, "Paint integration test failed: " + type(exc).__name__ + ": " + str(exc))
+        # Legacy direct-launch test retired. Paint handoff must use the
+        # workspace-confined plugin adapter and its durable approval.
+        raise HTTPException(
+            410,
+            "Direct Paint test launching is disabled. Install Sovereign Paint, "
+            "grant paint.open_workspace_image, then request approval in the Approval Centre.",
+        )
 
     @app.post("/api/v1/workspaces/{workspace_id}/desktop/paint/open-latest",
               dependencies=[Depends(authorize)])
