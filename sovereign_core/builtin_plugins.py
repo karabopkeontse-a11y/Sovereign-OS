@@ -5,7 +5,7 @@ Python modules or imports third-party packages.
 """
 from __future__ import annotations
 
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from collections.abc import Mapping
 from uuid import uuid4
 import shutil
@@ -366,7 +366,7 @@ PAINT_CAPABILITIES = [{
     "contract": {
         "input": "object",
         "required": ["path"],
-        "description": "Open one integrity-checked BMP, PNG or JPEG inside the active workspace paint folder in Microsoft Paint using a separate editable copy. The original is preserved.",
+        "description": "Open one integrity-checked BMP, PNG or JPEG selected from anywhere inside the active workspace in Microsoft Paint using a separate editable copy. The original is preserved.",
         "human_approval_required": True,
         "workspace_confined": True,
     },
@@ -393,12 +393,11 @@ class PaintOpenWorkspaceImageAdapter(PluginAdapter):
         )
         root = workspace_root(self.db_path, context.workspace_id)
         source_path = root / source["path"]
-        editable_name = (
-            source_path.stem + "-paint-edit-" + uuid4().hex[:10] + source_path.suffix
-        )
-        editable_path = source_path.with_name(editable_name)
-        # Exclusive creation prevents overwriting an existing file or following
-        # a pre-existing symlink. The validated source is never opened for write.
+        edit_folder = root / "paint-edits"
+        if edit_folder.is_symlink():
+            raise ValueError("The workspace Paint edit folder cannot be a symbolic link.")
+        edit_folder.mkdir(parents=True, exist_ok=True)
+        editable_path = edit_folder / ("so-paint-" + uuid4().hex[:12] + source_path.suffix)
         with editable_path.open("xb") as output:
             output.write(source["data"])
         context.check_cancelled()
@@ -436,7 +435,7 @@ class PaintOpenWorkspaceImageAdapter(PluginAdapter):
             "image_dimensions": {"width": source["width"], "height": source["height"]},
             "process_id": process.pid,
             "original_preserved": True,
-            "scope": "one verified BMP, PNG or JPEG in the active workspace paint folder",
+            "scope": "one verified BMP, PNG or JPEG in the active workspace",
             "workspace_file_access_granted": False,
         }
 
@@ -702,26 +701,26 @@ def _verified_workspace_editor_image(db_path: str | Path, workspace_id: str, rel
         or "\x00" in relative_path or "\\" in relative_path
     ):
         raise ValueError("Choose a valid workspace-relative image path.")
-    relative = Path(relative_path)
+    relative = PurePosixPath(relative_path)
     if (
-        relative.is_absolute() or len(relative.parts) != 2
-        or relative.parts[0] != "paint"
-        or any(part in {"", ".", ".."} for part in relative.parts)
+        relative.is_absolute() or not relative.parts
+        or any(part in {"", ".", ".."} or ":" in part for part in relative.parts)
         or relative.suffix.casefold() not in {".bmp", ".png", ".jpg", ".jpeg"}
     ):
-        raise ValueError("Image editors can open only BMP, PNG or JPEG files in the active workspace paint folder.")
-    root = workspace_root(db_path, workspace_id)
-    folder = root / "paint"
-    if folder.is_symlink() or not folder.is_dir():
-        raise FileNotFoundError("The active workspace paint folder does not exist.")
-    source = root / relative
-    if source.is_symlink() or not source.is_file():
+        raise ValueError("Choose a BMP, PNG or JPEG file from the active workspace.")
+    root = workspace_root(db_path, workspace_id).resolve()
+    source = root.joinpath(*relative.parts)
+    for depth in range(1, len(relative.parts) + 1):
+        component = root.joinpath(*relative.parts[:depth])
+        if component.is_symlink():
+            raise ValueError("Workspace image paths cannot traverse symbolic links.")
+    if not source.is_file():
         raise ValueError("The selected workspace image is not a regular file.")
-    resolved = source.resolve()
+    resolved = source.resolve(strict=True)
     try:
-        resolved.relative_to(folder.resolve())
+        resolved.relative_to(root)
     except ValueError as exc:
-        raise ValueError("The selected image resolves outside the active workspace paint folder.") from exc
+        raise ValueError("The selected image resolves outside the active workspace.") from exc
     data = resolved.read_bytes()
     if not data or len(data) > 25 * 1024 * 1024:
         raise ValueError("Workspace images must be between 1 byte and 25 MB.")
