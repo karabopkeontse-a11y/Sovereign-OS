@@ -1166,7 +1166,15 @@ async function runSpecialistGroup(missionTaskId=null,missionOverride=null,existi
   const completed=items.filter(item=>item.status==="completed").length;
   const activeStage=[...items].reverse().find(item=>["running","pending","retryable"].includes(item.status));
   const failed=items.filter(item=>item.status==="failed").length;
-  liveChatStatus.textContent="GROUP CHAT · "+liveMessageCards.size+" persisted turns · "+completed+"/"+items.length+" internal checkpoints complete"+(activeStage?" · "+String(activeStage.stage||"").replaceAll("_"," "):"")+(failed?" · "+failed+" checkpoint(s) need attention":"");
+  const switched=[...items].reverse().find(item=>{
+   if(item.status!=="completed"||!item.provider||!item.model)return false;
+   const assigned=identities?.[item.agent_id];
+   return assigned&&(assigned.provider!==item.provider||assigned.model!==item.model);
+  });
+  const progress="GROUP CHAT · "+liveMessageCards.size+" persisted turns · "+completed+"/"+items.length+" internal checkpoints complete"+(activeStage?" · "+String(activeStage.stage||"").replaceAll("_"," "):"")+(failed?" · "+failed+" checkpoint(s) need attention":"");
+  liveChatStatus.textContent=switched
+   ?"BRAIN SWITCHED · "+switched.provider+" · "+switched.model+" · continuing with an approved backup"
+   :progress;
  };
  const wait=ms=>new Promise(resolve=>window.setTimeout(resolve,ms));
  const pendingKey="so-collab-pending:"+active;
@@ -1224,7 +1232,7 @@ async function runSpecialistGroup(missionTaskId=null,missionOverride=null,existi
    if(["retryable","failed"].includes(run.status)){
     status.textContent="Mission paused ("+run.status+"). Completed checkpoints are saved. "+collaborationFailureMessage(run.last_error);
     const retry=document.createElement("button");retry.type="button";retry.className="primary";retry.textContent="Resume unfinished stages";
-    retry.onclick=async()=>{retry.disabled=true;try{status.textContent="Resuming from the last completed checkpoint...";await wait(500);await runSpecialistGroup(taskId,mission,runId);}catch(error){status.textContent="Retry could not be queued: "+error.message;retry.disabled=false;}};
+    retry.onclick=async()=>{retry.disabled=true;try{status.textContent="Resuming from the last completed checkpoint...";await wait(500);await runSpecialistGroup(taskId,mission,runId);}catch(error){status.textContent="Council could not resume yet. Check the API connection and try again.";retry.disabled=false;}};
     output.append(retry);return;
    }
    await wait(1500);
@@ -1276,8 +1284,7 @@ async function runSpecialistGroup(missionTaskId=null,missionOverride=null,existi
    :"The Leader completed the mission. Its discussion and checkpoints are persisted in this workspace.");
   loadCollaborationHistory();loadAgentCouncil();
  }catch(error){
-  status.textContent="Mission submission or status check was interrupted: "+error.message+". The same idempotency key is retained so you can safely retry without creating a duplicate mission.";
-  notice(error.message,"error");
+  status.textContent="Council connection interrupted. The same idempotency key is retained, and completed checkpoints remain saved. Reconnect and resume this run; do not submit a duplicate mission.";
  }finally{
   setBusy(button,false);
  }
