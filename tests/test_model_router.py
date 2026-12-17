@@ -403,6 +403,7 @@ class ModelRouterTests(unittest.TestCase):
         self.assertEqual(info.provider, "Provider C")
         self.assertEqual(index, 2)
         self.assertEqual(router.active_index, 2)
+        self.assertEqual(router.preferred_index, 0)
 
     def test_falls_back_after_rate_limit(self):
         router = ModelRouter(environ={})
@@ -438,6 +439,8 @@ class ModelRouterTests(unittest.TestCase):
         self.assertEqual(result, "primary recovered")
         self.assertEqual(info.provider, "Provider A")
         self.assertEqual(index, 0)
+        self.assertEqual(router.active_index, 0)
+        self.assertEqual(router.preferred_index, 0)
 
     def test_start_index_does_not_retry_exhausted_primary(self):
         router = ModelRouter(environ={})
