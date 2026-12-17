@@ -1533,8 +1533,8 @@ def create_app(
             resolved.relative_to(root.resolve())
         except ValueError as exc:
             raise HTTPException(404, "Workspace media resolves outside its workspace.") from exc
-        if resolved.stat().st_size > 500 * 1024 * 1024:
-            raise HTTPException(413, "Media preview is limited to 500 MB.")
+        if resolved.stat().st_size > 100 * 1024 * 1024:
+            raise HTTPException(413, "In-app media preview is limited to 100 MB. Download larger media to view it locally.")
         media_type = mimetypes.guess_type(resolved.name)[0] or "application/octet-stream"
         return FileResponse(
             str(resolved), media_type=media_type,
