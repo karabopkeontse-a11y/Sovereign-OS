@@ -2135,7 +2135,7 @@ def create_app(
                             raise ValueError("The planner returned an invalid tool name.")
                         arguments = validate_tool_input(tool_name, arguments)
                         if not _workspace_agent_tool_granted(state.plugins, workspace.id, tool_name):
-                            raise ValueError("This agent tool is not enabled for the active workspace in Security Centre.")
+                            raise HTTPException(403, "This agent tool is not enabled for the active workspace in Security Centre.")
                         if tool_name in {"workspace.update_note", "workspace.delete_note"}:
                             arguments["expected_sha256"] = capture_file_version(
                                 workspace_root(state.db_path, workspace.id),
@@ -2191,6 +2191,8 @@ def create_app(
                             max_tokens=900,
                             candidate_indices=remaining,
                         )
+                    except HTTPException:
+                        raise
                     except Exception as exc:
                         validation_failures.append(type(exc).__name__)
                         break
