@@ -996,7 +996,7 @@ class SovereignAPITests(unittest.TestCase):
             self.assertEqual(allowed.status_code, 200, allowed.text)
             self.assertIn("browser.read_public_page", router.last_prompt)
             saved = client.get(
-                f"/api/v1/workspaces/{workspace["id"]}/agent/tasks", headers=self.headers
+                f"/api/v1/workspaces/{workspace['id']}/agent/tasks", headers=self.headers
             ).json()["tasks"]
             self.assertEqual(saved[0]["tool_specs"][0]["tool_name"], "browser.read_public_page")
 
