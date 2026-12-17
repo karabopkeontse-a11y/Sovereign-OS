@@ -200,10 +200,15 @@ class RegisteredAgentWorkerTests(unittest.TestCase):
         self.assertEqual(revised_jobs[0]["status"], "completed")
 
         self.assertEqual(self.store.get_step(revised.id).status, "verified")
-        self.assertEqual(self.store.get_problem(problem.id).status, "completed")
+        final_steps = self.store.list_steps(problem.id)
         self.assertEqual(
-            [step.status for step in self.store.list_steps(problem.id)],
+            [step.status for step in final_steps],
             ["verified", "cancelled", "verified"],
+        )
+        self.assertEqual(
+            self.store.get_problem(problem.id).status,
+            "completed",
+            "Verified and cancelled step states should complete the same mission.",
         )
 
     def test_worker_stops_automatic_chain_at_unapproved_step(self):
