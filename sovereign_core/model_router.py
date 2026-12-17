@@ -94,7 +94,11 @@ def is_capacity_error(exc: Exception) -> bool:
         "insufficient_quota", "resource_exhausted", "tokens per minute",
         "requests per minute", "temporarily unavailable",
         "service unavailable", "timed out", "connection refused",
-        "connection reset", "overloaded",
+        "connection reset", "overloaded", "stream ended before completion event",
+        "stream ended before the completion event", "incomplete chunked read",
+        "incomplete read", "response ended prematurely", "remote protocol error",
+        "unexpected eof", "unexpected end of stream", "server disconnected",
+        "peer closed connection",
     )
     if any(marker in message for marker in quota_markers):
         return True
@@ -595,7 +599,11 @@ class ModelRouter:
             "rate limit", "rate_limit", "too many requests",
             "temporarily unavailable", "service unavailable",
             "timed out", "connection refused", "connection reset",
-            "connection aborted", "overloaded",
+            "connection aborted", "overloaded", "stream ended before completion event",
+            "stream ended before the completion event", "incomplete chunked read",
+            "incomplete read", "response ended prematurely", "remote protocol error",
+            "unexpected eof", "unexpected end of stream", "server disconnected",
+            "peer closed connection",
         ))
 
     def _retry_wait(self, exc: Exception, retry_number: int,
