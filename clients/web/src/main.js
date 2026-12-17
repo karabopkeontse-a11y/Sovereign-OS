@@ -2018,14 +2018,14 @@ async function loadAgentTasks(){
    const approvalCount=activeSteps.filter(step=>step.status==="awaiting_approval").length;
    const failedCount=activeSteps.filter(step=>["failed","blocked"].includes(step.status)).length;
    const progress=document.createElement("p");progress.className="muted agent-task-progress";
-   progress.textContent=verifiedCount+" of "+activeSteps.length+" steps verified"+
+   progress.textContent=(activeSteps.length?verifiedCount+" of "+activeSteps.length+" steps verified":"No active execution steps")+
     (approvalCount?" · "+approvalCount+" awaiting your approval":"")+
     (failedCount?" · "+failedCount+" blocked or failed":"");
    const specs=entry.tool_specs||[];
    const taskMissions=missions.filter(job=>job.payload?.problem_id===entry.task.id);
    const steps=document.createElement("ol");steps.className="agent-step-list";
-   activeSteps.forEach(step=>{
-    const item=document.createElement("li");const action=document.createElement("span");action.textContent=step.action;
+   activeSteps.forEach((step,index)=>{
+    const item=document.createElement("li");item.value=index+1;const action=document.createElement("span");action.textContent=step.action;
     const spec=specs.find(value=>value.step_id===step.id);
     const mission=taskMissions.find(value=>value.payload?.step_id===step.id);
     const meta=document.createElement("small");
