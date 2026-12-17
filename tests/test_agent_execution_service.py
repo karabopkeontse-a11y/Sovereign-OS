@@ -125,6 +125,43 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
         events = lifecycle.audit(self.workspace.id, MAILBOX_PLUGIN_ID)
         self.assertTrue(any(event["event_type"] == "execution_completed" for event in events))
 
+    def test_public_web_reader_agent_step_uses_workspace_plugin_grant(self):
+        from sovereign_core.builtin_plugins import (
+            BROWSER_READER_PLUGIN_ID, register_builtin_browser_reader_plugin,
+        )
+        lifecycle = PluginLifecycleStore(self.db_path)
+        runtime = PluginRuntime(lifecycle, approval_store=self.store)
+        self.assertTrue(register_builtin_browser_reader_plugin(lifecycle, runtime))
+        lifecycle.install(self.workspace.id, BROWSER_READER_PLUGIN_ID)
+        lifecycle.set_permission(
+            self.workspace.id, BROWSER_READER_PLUGIN_ID, "browser.read_public_page", True,
+            note="Workspace owner explicitly enabled public web reading",
+        )
+        lifecycle.set_enabled(self.workspace.id, BROWSER_READER_PLUGIN_ID, True)
+        expected = {
+            "url": "https://example.com/report", "title": "Public report",
+            "text": "Report contents", "truncated": False,
+        }
+        problem, step = self.create_task(
+            tool="browser.read_public_page",
+            arguments={"url": "https://example.com/report"},
+        )
+        with patch(
+            "sovereign_core.safe_web_reader.fetch_public_page_text",
+            return_value=expected,
+        ) as reader:
+            result = execute_registered_step(
+                self.store, self.db_path, self.workspace.id, problem.id, step.id,
+                plugin_runtime=runtime,
+            )
+        self.assertTrue(result["verified"])
+        self.assertEqual(result["tool_result"]["content_trust"], "untrusted_external_web_content")
+        reader.assert_called_once_with("https://example.com/report")
+        self.assertTrue(any(
+            event["event_type"] == "execution_completed"
+            for event in lifecycle.audit(self.workspace.id, BROWSER_READER_PLUGIN_ID)
+        ))
+
     def test_cross_workspace_task_reference_is_rejected(self):
         problem, step = self.create_task(self.workspace)
         with self.assertRaises(AgentStepExecutionError) as caught:
