@@ -1977,6 +1977,8 @@ class SovereignAPITests(unittest.TestCase):
             Path(self.temp.name)/"scheduled-agent-step.sqlite3",
             router=FakeToolPlanningRouter(), token="test-secret",
         ))
+        client.__enter__()
+        self._extra_clients.append(client)
         workspaces = client.get(
             "/api/v1/workspaces", headers=self.headers
         ).json()["workspaces"]
@@ -2077,6 +2079,42 @@ class SovereignAPITests(unittest.TestCase):
             headers=self.headers,
         )
         self.assertEqual(repeated_cancel.status_code, 409)
+
+        # A Council-revised plan may retain cancelled superseded steps before
+        # its next executable step. Scheduling must use the same eligibility
+        # rule as the registered-step executor.
+        revised = client.post(
+            f"/api/v1/workspaces/{workspace_id}/agent/plan",
+            headers=self.headers,
+            json={"goal": "Prepare a revised local workspace draft after superseding old steps."},
+        )
+        self.assertEqual(revised.status_code, 200, revised.text)
+        revised_task_id = revised.json()["task"]["id"]
+        revised_steps = revised.json()["steps"]
+        task_store = client.app.state.sovereign.workspaces.tasks
+        task_store.update_step_status(revised_steps[0]["id"], "cancelled")
+        task_store.update_step_status(revised_steps[1]["id"], "cancelled")
+        replacement = task_store.add_plan_step(
+            revised_task_id, 3, "List files after the superseded steps", "read_only"
+        )
+        task_store.add_step_spec(
+            replacement.id, "workspace.list_files", json.dumps({}),
+            "The active workspace file list is returned.",
+        )
+        revised_schedule = dict(payload)
+        revised_schedule["title"] = "Schedule the replacement read-only step"
+        revised_schedule["payload"] = {
+            "kind": "registered_agent_step",
+            "problem_id": revised_task_id,
+            "step_id": replacement.id,
+        }
+        revised_schedule["idempotency_key"] = "registered-step-schedule-after-cancel"
+        accepted = client.post(
+            f"/api/v1/workspaces/{workspace_id}/mission-schedules",
+            headers=self.headers, json=revised_schedule,
+        )
+        self.assertEqual(accepted.status_code, 201, accepted.text)
+        self.assertEqual(accepted.json()["schedule"]["status"], "scheduled")
 
     def test_workspace_mission_schedule_requires_registered_step_and_auth(self):
         workspaces = self.client.get(
