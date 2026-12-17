@@ -1041,9 +1041,9 @@ class SovereignAPITests(unittest.TestCase):
             headers=self.headers, json={"message": "Test interrupted stream"},
         )
         self.assertEqual(result.status_code, 200)
-        self.assertIn("event: error\\n", result.text)
+        self.assertIn("event: error\n", result.text)
         self.assertIn("data: {", result.text)
-        self.assertNotIn("event: error\\\\n", result.text)
+        self.assertNotIn("event: error\\n", result.text)
         events = [line for line in result.text.splitlines() if line.startswith("event: ")]
         self.assertEqual(events[-1], "event: error")
 
