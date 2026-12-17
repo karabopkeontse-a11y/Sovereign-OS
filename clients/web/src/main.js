@@ -1116,7 +1116,7 @@ async function runSpecialistGroup(missionTaskId=null,missionOverride=null){
   leader_synthesis:"Sovereign Lead · Final synthesis"
  };
  const stageSections=new Map(),checkpointCards=new Map();
- const liveSection=section(soloMission?"LIVE SINGLE-AGENT SESSION":"LIVE AI GROUP CHAT");
+ const liveSection=section(soloMission?"SINGLE SPECIALIST REVIEW":"AGENT COUNCIL DISCUSSION");
  const liveChatStatus=document.createElement("small");
  liveChatStatus.className="agent-live-chat-status";
  liveChatStatus.textContent="Live transcript · waiting for the first agent turn";
@@ -1926,7 +1926,7 @@ async function loadCollaborationHistory(){
    const status=document.createElement("span");status.className="status-tag "+(run.status==="completed"?"status-safe":["failed","retryable"].includes(run.status)?"status-warn":"status-idle");
    status.textContent=String(run.status||"unknown").replaceAll("_"," ").toUpperCase();
    const meta=document.createElement("p");meta.className="muted";
-   meta.textContent=String(run.current_stage||"stage unavailable").replaceAll("_"," ")+" · "+String(run.attempts||0)+" attempts · "+String(run.updated_at||"time unavailable");
+   meta.textContent=String(run.current_stage||"stage unavailable").replaceAll("_"," ")+" · "+String(run.attempts||0)+" attempts · "+String(run.updated_at||"time unavailable")+(run.mission_task_id?" · linked mission "+String(run.mission_task_id).slice(0,8):"");
    card.append(heading,status,meta);
    if(run.status==="completed"){
     const button=document.createElement("button");button.type="button";button.className="secondary";button.textContent="Open Leader report";
