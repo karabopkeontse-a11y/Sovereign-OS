@@ -82,7 +82,7 @@
 <textarea id="agent-goal" rows="3" maxlength="4000" placeholder="What needs to be achieved?"></textarea>
 <div class="agent-plan-controls"><button id="agent-plan-button" class="primary" type="button">Create mission ↗</button><small id="agent-plan-feedback" aria-live="polite">Sovereign clarifies the outcome, prepares steps and executes only through approved tools.</small></div>
 <div id="agent-plan-actions" class="agent-plan-actions" aria-live="polite"></div>
-<pre id="agent-tool-result" class="agent-tool-result hidden" aria-live="polite"></pre><div id="agent-intake-questions" class="agent-intake-questions hidden" aria-live="polite"></div>
+<details id="agent-execution-receipt" class="mission-receipt-details" hidden><summary>Execution receipt</summary><pre id="agent-tool-result" class="agent-tool-result" aria-live="polite"></pre></details><div id="agent-intake-questions" class="agent-intake-questions hidden" aria-live="polite"></div>
 </article>
 <details class="mission-queue-disclosure">
 <summary><span>Saved missions</span><span id="mission-worker-health" class="status-tag status-idle" role="status" title="Worker health has not been checked.">WORKER STATUS UNKNOWN</span></summary>
