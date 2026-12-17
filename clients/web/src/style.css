@@ -1415,3 +1415,15 @@ video.workspace-media-full{width:100%;height:100%}
 .agent-progress-fill{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#68a8ff,#5bdcc8);transition:width .25s ease}
 .mission-live-output{border:1px solid #293750;border-radius:12px;padding:10px 12px;margin:12px 0;background:#0e1728}
 .mission-live-output>summary{cursor:pointer;font-weight:700;color:#dce7ff}
+
+/* Navigation hierarchy: core work first, system controls on demand. */
+.sidebar nav{min-height:0;overflow-y:auto;align-content:start;scrollbar-width:thin;scrollbar-color:#344563 transparent}
+.nav-group{margin-top:8px;border-top:1px solid #26334a;padding-top:9px}
+.nav-group>summary{display:flex;align-items:center;justify-content:space-between;gap:8px;list-style:none;cursor:pointer;padding:10px 12px;border-radius:9px;color:#b9c8e2;font-size:12px;font-weight:750;letter-spacing:.08em;text-transform:uppercase}
+.nav-group>summary::-webkit-details-marker{display:none}
+.nav-group>summary:after{content:"＋";font-size:15px;color:#83a9df}
+.nav-group[open]>summary:after{content:"−"}
+.nav-group>summary:hover,.nav-group[open]>summary{background:#151f34;color:#f0f5ff}
+.nav-group-hint{font-size:8px;color:#7485a4;letter-spacing:.12em;font-weight:600}
+.nav-group-items{display:grid;gap:4px;padding:5px 0 2px 8px}
+.nav-group-items .nav{font-size:12px;padding:9px 11px}
