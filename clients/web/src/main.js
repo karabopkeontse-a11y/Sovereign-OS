@@ -1801,6 +1801,12 @@ async function loadCollaborationHistory(){
     const button=document.createElement("button");button.type="button";button.className="secondary";button.textContent="Open Leader report";
     button.dataset.runId=String(run.id||"");button.disabled=!run.id;
     card.append(button);
+    if(run.deliverable?.path){
+     const fileButton=document.createElement("button");fileButton.type="button";fileButton.className="secondary";
+     fileButton.textContent="Open exact saved deliverable ↗";
+     fileButton.onclick=()=>{requestedWorkspaceFile=run.deliverable.path;launchRequestedWorkspaceFile=false;view("files");};
+     card.append(fileButton);
+    }
    }
    host.append(card);
   });
