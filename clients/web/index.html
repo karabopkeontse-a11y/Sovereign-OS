@@ -45,23 +45,30 @@
 <section id="view-briefing" class="view hidden">
 <div id="briefing-hero" class="briefing-hero" aria-live="polite"><div class="briefing-hero-copy"><span class="briefing-kicker">YOUR WORKSPACE · MORNING INTELLIGENCE</span><h2>Good morning.</h2><p>Connect your workspace to see what moved, what matters and what needs you.</p></div><div class="briefing-hero-side"><span class="briefing-date" id="briefing-date">TODAY</span><span class="briefing-hero-mark" aria-hidden="true">✦</span></div></div>
 <div class="briefing-toolbar"><div><span class="eyebrow">THE DAY, IN FOCUS</span><p class="muted">A calm, evidence-backed view of your workspace. Open any section for the detail.</p></div><button id="refresh-briefing" class="primary" type="button">Refresh briefing ↻</button></div>
-<div class="briefing-tabs" role="tablist" aria-label="Morning Intelligence sections">
-<button class="briefing-tab active" type="button" role="tab" id="briefing-tab-overview" aria-selected="true" aria-controls="briefing-panel-overview" data-briefing-tab="overview">At a glance</button>
-<button class="briefing-tab" type="button" role="tab" id="briefing-tab-attention" aria-selected="false" aria-controls="briefing-panel-attention" data-briefing-tab="attention">Needs attention</button>
-<button class="briefing-tab" type="button" role="tab" id="briefing-tab-approvals" aria-selected="false" aria-controls="briefing-panel-approvals" data-briefing-tab="approvals">Approvals</button>
-<button class="briefing-tab" type="button" role="tab" id="briefing-tab-schedule" aria-selected="false" aria-controls="briefing-panel-schedule" data-briefing-tab="schedule">Schedule</button>
-<button class="briefing-tab" type="button" role="tab" id="briefing-tab-missions" aria-selected="false" aria-controls="briefing-panel-missions" data-briefing-tab="missions">Missions</button>
-<button class="briefing-tab" type="button" role="tab" id="briefing-tab-activity" aria-selected="false" aria-controls="briefing-panel-activity" data-briefing-tab="activity">Activity</button>
-</div>
-<div id="briefing-panel-overview" class="briefing-tab-panel" role="tabpanel" aria-labelledby="briefing-tab-overview" data-briefing-panel="overview">
+<details class="briefing-section" open>
+<summary><span>At a glance</span><small>Workspace signals</small></summary>
 <div id="briefing-summary" class="briefing-stat-grid"><p class="muted">Connect the API and select a workspace to build your briefing.</p></div>
-<div class="briefing-note"><span>◈</span><p>This briefing is grounded in saved workspace records. It never invents outcomes or exposes prompts, file contents, credentials or tool payloads.</p></div>
-</div>
-<div id="briefing-panel-attention" class="briefing-tab-panel hidden" role="tabpanel" aria-labelledby="briefing-tab-attention" data-briefing-panel="attention"><div class="briefing-panel-heading"><div><span class="eyebrow">DECISIONS & BLOCKERS</span><h3>What needs your attention</h3><p>Work waiting on you, blocked progress and recorded failures.</p></div></div><div id="briefing-attention" class="briefing-story-grid"></div></div>
-<div id="briefing-panel-approvals" class="briefing-tab-panel hidden" role="tabpanel" aria-labelledby="briefing-tab-approvals" data-briefing-panel="approvals"><div class="briefing-panel-heading"><div><span class="eyebrow">HUMAN CONTROL</span><h3>Decisions awaiting approval</h3><p>Review each request before any consequential action proceeds.</p></div></div><div id="briefing-approvals" class="briefing-story-grid"></div></div>
-<div id="briefing-panel-schedule" class="briefing-tab-panel hidden" role="tabpanel" aria-labelledby="briefing-tab-schedule" data-briefing-panel="schedule"><div class="briefing-panel-heading"><div><span class="eyebrow">WHAT'S COMING UP</span><h3>Your upcoming work</h3><p>Scheduled missions saved in this workspace. Pending schedules can be cancelled before execution.</p></div></div><div id="briefing-schedules" class="briefing-story-grid"></div><div id="briefing-schedule-timeline" class="panel hidden" aria-live="polite"></div></div>
-<div id="briefing-panel-missions" class="briefing-tab-panel hidden" role="tabpanel" aria-labelledby="briefing-tab-missions" data-briefing-panel="missions"><div class="briefing-panel-heading"><div><span class="eyebrow">DELIVERY & PROGRESS</span><h3>Mission outcomes</h3><p>Recent saved missions, their current state and any recorded recovery action.</p></div></div><div id="briefing-missions" class="briefing-story-grid"></div><div id="briefing-mission-timeline" class="panel hidden" aria-live="polite"></div></div>
-<div id="briefing-panel-activity" class="briefing-tab-panel hidden" role="tabpanel" aria-labelledby="briefing-tab-activity" data-briefing-panel="activity"><div class="briefing-panel-heading"><div><span class="eyebrow">THE RECORD</span><h3>Recent workspace activity</h3><p>A concise timeline of persisted task and mission events.</p></div></div><div id="briefing-activity" class="briefing-story-grid"></div></div>
+<div class="briefing-note"><span>◈</span><p>Grounded in saved workspace records. No invented outcomes or private prompts, file contents, credentials or tool payloads.</p></div>
+</details>
+<details class="briefing-section" open>
+<summary><span>Needs attention</span><small>Blockers · approvals</small></summary>
+<div class="briefing-subsection"><h3>Blocked and waiting work</h3><div id="briefing-attention" class="briefing-story-grid"></div></div>
+<div class="briefing-subsection"><h3>Approvals waiting for you</h3><div id="briefing-approvals" class="briefing-story-grid"></div></div>
+</details>
+<details class="briefing-section">
+<summary><span>Upcoming</span><small>Scheduled missions</small></summary>
+<div id="briefing-schedules" class="briefing-story-grid"></div>
+<div id="briefing-schedule-timeline" class="panel hidden" aria-live="polite"></div>
+</details>
+<details class="briefing-section">
+<summary><span>Mission outcomes</span><small>Progress · recovery</small></summary>
+<div id="briefing-missions" class="briefing-story-grid"></div>
+<div id="briefing-mission-timeline" class="panel hidden" aria-live="polite"></div>
+</details>
+<details class="briefing-section">
+<summary><span>Recent activity</span><small>Workspace record</small></summary>
+<div id="briefing-activity" class="briefing-story-grid"></div>
+</details>
 </section>
 <section id="view-agent" class="view hidden">
 <div class="section-intro"><div><h2>Mission Control</h2><p>One mission workspace. Council review and tool execution are distinct stages of the same outcome.</p></div><span class="status-tag status-safe">ONE MISSION · HUMAN CONTROL</span></div>
