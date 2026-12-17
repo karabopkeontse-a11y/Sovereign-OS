@@ -1337,7 +1337,7 @@ async function populateWorkspaceImageSelect(select){
  try{
   const data=await api("/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/files");
   if(active!==workspaceAtStart)return;
-  const images=(data.files||[]).filter(path=>/\\.(?:bmp|png|jpe?g)$/i.test(path));
+  const images=(data.files||[]).filter(path=>/\.(?:bmp|png|jpe?g)$/i.test(path));
   select.replaceChildren();
   const empty=document.createElement("option");empty.value="";empty.textContent=images.length?"Choose an image from this workspace…":"No BMP, PNG or JPEG images found in this workspace";select.append(empty);
   images.forEach(path=>{const option=document.createElement("option");option.value=path;option.textContent=path;select.append(option);});
