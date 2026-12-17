@@ -331,6 +331,8 @@ test("saved-plan execution queues the next registered step instead of launching 
  assert.doesNotMatch(execution,/runSpecialistGroup\(\)/);
  assert.match(execution,/Verified steps advance automatically\. Execution pauses for approval or unsupported tools\./);
  assert.match(html,/Council challenges its approach and sends its synthesis back to the same Executor plan/);
+ assert.match(html,/id="council-mission-select"/);
+ assert.doesNotMatch(html,/id="group-mission"/);
  assert.match(js,/function collaborationFailureMessage\(value\)/);
  assert.match(js,/No available model completed this stage/);
  assert.match(html,/id="agent-plan-actions"/);
