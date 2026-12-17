@@ -1451,3 +1451,14 @@ video.workspace-media-full{width:100%;height:100%}
 .local-tool-requests>summary::-webkit-details-marker,.local-tool-request-form>summary::-webkit-details-marker{display:none}
 .local-tool-request-form textarea{margin:8px 0;min-height:54px}
 .local-tool-request-form small{display:block;margin-top:6px}
+
+.briefing-section{margin:12px 0;border:1px solid #293750;border-radius:14px;padding:12px 14px;background:#10192b}
+.briefing-section>summary{display:flex;align-items:center;justify-content:space-between;gap:14px;cursor:pointer;list-style:none;font-weight:700;color:#dce7ff}
+.briefing-section>summary::-webkit-details-marker{display:none}
+.briefing-section>summary:after{content:"＋";font-size:18px;color:#83b7ff}
+.briefing-section[open]>summary:after{content:"−"}
+.briefing-section>summary small{font-size:11px;font-weight:500;color:#8798b5;margin-left:auto}
+.briefing-section[open]>summary{margin-bottom:12px}
+.briefing-subsection+.briefing-subsection{margin-top:18px;padding-top:14px;border-top:1px solid #27344b}
+.briefing-subsection>h3{font-size:13px;margin:0 0 8px;color:#9fb5d5}
+@media(max-width:650px){.briefing-section>summary{align-items:flex-start}.briefing-section>summary small{max-width:45%;text-align:right}}
