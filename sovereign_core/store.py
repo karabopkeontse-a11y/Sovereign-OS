@@ -2489,6 +2489,21 @@ class TaskStore:
                 raise ValueError("Mission not found in this workspace.")
             if problem["status"] in {"completed", "failed", "blocked", "cancelled"}:
                 raise ValueError("This mission is closed. Create a new mission for follow-up work.")
+            council_run = db.execute(
+                """SELECT mission_task_id, status FROM agent_collaboration_runs
+                   WHERE id=? AND workspace_id=?""",
+                (council_run_id, workspace_id),
+            ).fetchone()
+            if not council_run or council_run["mission_task_id"] != problem_id or council_run["status"] != "completed":
+                raise ValueError("A completed Council review linked to this exact mission is required.")
+            synthesis = db.execute(
+                """SELECT 1 FROM agent_collaboration_checkpoints
+                   WHERE run_id=? AND workspace_id=? AND stage='leader_synthesis'
+                     AND status='completed' AND trim(result)<>'' LIMIT 1""",
+                (council_run_id, workspace_id),
+            ).fetchone()
+            if not synthesis:
+                raise ValueError("The linked Council run has no completed Sovereign Lead synthesis.")
             steps = db.execute(
                 "SELECT * FROM plan_steps WHERE problem_id=? ORDER BY step_number",
                 (problem_id,),
