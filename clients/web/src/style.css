@@ -1490,3 +1490,16 @@ video.workspace-media-full{width:100%;height:100%}
 .mission-receipt-details>summary{cursor:pointer;list-style:none;font-size:12px;font-weight:700;color:#9fb5d5}
 .mission-receipt-details>summary::-webkit-details-marker{display:none}
 .mission-receipt-details[open]>summary{margin-bottom:8px}
+
+
+/* Agent Council: one readable group conversation and one consolidated Leader output. */
+.specialist-report-section{margin:14px 0;padding:clamp(13px,1.5vw,19px);border:1px solid #294966;border-radius:15px;background:linear-gradient(145deg,#0d1d31,#091629)}
+.specialist-report-section>h3{margin:0 0 12px;color:#8edce8;font-size:10px;font-weight:850;letter-spacing:.15em;text-transform:uppercase}
+.agent-joint-output{border-color:#92733f;background:linear-gradient(145deg,#211f1a,#101a29);box-shadow:0 12px 34px #0003}
+.agent-joint-output>h3{color:#f0c77d}
+.agent-joint-output-meta{display:block;margin:0 0 13px;color:#c4a66e;font-size:9px;font-weight:800;letter-spacing:.12em}
+.agent-joint-output-body{max-width:100%;color:#edf3fb}
+.agent-joint-output-body table{display:block;max-width:100%;overflow-x:auto;border-collapse:collapse}
+.agent-joint-output-body th,.agent-joint-output-body td{padding:8px 10px;border:1px solid #3a4d62;text-align:left;vertical-align:top}
+.agent-joint-output-body th{background:#ffffff0b;color:#f2d69e}
+.agent-joint-output-body ul,.agent-joint-output-body ol{padding-left:22px}
