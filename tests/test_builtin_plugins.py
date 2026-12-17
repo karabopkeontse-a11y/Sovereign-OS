@@ -208,6 +208,7 @@ class BuiltinBrowserPluginTests(unittest.TestCase):
         self.assertFalse(result["browser_credentials_accessed"])
         self.assertFalse(result["cookies_sent"])
         self.assertEqual(result["text"], "Read-only page")
+        self.assertEqual(result["content_trust"], "untrusted_external_web_content")
 
 
     def test_browser_invocation_is_blocked_without_workspace_grant(self):
