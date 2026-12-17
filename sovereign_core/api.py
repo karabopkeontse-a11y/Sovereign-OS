@@ -11,7 +11,7 @@ from pathlib import Path
 from uuid import uuid4
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response, StreamingResponse, HTMLResponse, RedirectResponse
+from fastapi.responses import Response, StreamingResponse, HTMLResponse, RedirectResponse, FileResponse
 from pydantic import BaseModel, Field, field_validator
 from dotenv import load_dotenv
 from .workspaces import WorkspaceService
@@ -1419,13 +1419,12 @@ def create_app(
         workspace_id: str, request: Request,
         filename: str = Header(..., alias="X-File-Name"),
     ):
+        """Decode a bounded image and store a normalized PNG in this workspace."""
         import re
-        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.(?:png|jpe?g)", filename, re.IGNORECASE):
-            raise HTTPException(422, "Use a simple PNG or JPEG filename.")
-        content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
-        expected_type = "image/png" if filename.lower().endswith(".png") else "image/jpeg"
-        if content_type != expected_type:
-            raise HTTPException(415, "The image content type must match its PNG or JPEG filename.")
+        from PIL import Image, ImageOps, UnidentifiedImageError
+
+        if not isinstance(filename, str) or not filename.strip() or len(filename) > 240:
+            raise HTTPException(422, "Provide a valid image filename.")
         declared = request.headers.get("content-length")
         if declared:
             try:
@@ -1437,44 +1436,105 @@ def create_app(
             workspace = state.workspaces.get_workspace(workspace_id)
         except ValueError:
             raise HTTPException(404, "Workspace not found")
-        data = bytearray()
+        raw = bytearray()
         async for chunk in request.stream():
-            data.extend(chunk)
-            if len(data) > 25 * 1024 * 1024:
+            raw.extend(chunk)
+            if len(raw) > 25 * 1024 * 1024:
                 raise HTTPException(413, "Workspace images must be no larger than 25 MB.")
-        if not data:
+        if not raw:
             raise HTTPException(422, "No image data was received.")
+        try:
+            # Pillow identifies the actual file format; the filename and MIME
+            # header are never trusted as proof of image content.
+            Image.MAX_IMAGE_PIXELS = 40_000_000
+            with Image.open(io.BytesIO(raw)) as source:
+                source.seek(0)  # Animated formats are safely normalised to their first frame.
+                source.load()
+                normalized = ImageOps.exif_transpose(source)
+                has_alpha = normalized.mode in ("RGBA", "LA") or "transparency" in normalized.info
+                normalized = normalized.convert("RGBA" if has_alpha else "RGB")
+                output = io.BytesIO()
+                normalized.save(output, format="PNG", optimize=True)
+                png_data = output.getvalue()
+                width, height = normalized.size
+        except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError) as exc:
+            raise HTTPException(415, "This image format is not supported or the image is damaged. Choose a decodable image file.") from exc
+        except Image.DecompressionBombWarning as exc:
+            raise HTTPException(413, "The image dimensions are too large to process safely.") from exc
+        if not png_data or len(png_data) > 25 * 1024 * 1024:
+            raise HTTPException(413, "The converted PNG exceeds the 25 MB workspace limit.")
         root = workspace_root(state.db_path, workspace.id)
         folder = root / "paint"
         if folder.is_symlink():
             raise HTTPException(400, "The workspace paint folder cannot be a symbolic link.")
         folder.mkdir(parents=True, exist_ok=True)
-        destination = folder / filename
+        stem = Path(filename.replace("\\", "/")).name.rsplit(".", 1)[0]
+        stem = re.sub(r"[^A-Za-z0-9._-]+", "_", stem).strip("._-")[:70] or "image"
+        destination = folder / (stem + ".png")
         try:
-            with destination.open("xb") as output:
-                output.write(data)
+            with destination.open("xb") as output_file:
+                output_file.write(png_data)
         except FileExistsError as exc:
-            raise HTTPException(409, "A workspace image with that filename already exists.") from exc
+            raise HTTPException(409, "An image with that name already exists in this workspace. Rename it and try again.") from exc
         try:
             verified = _verified_workspace_editor_image(
-                state.db_path, workspace.id, "paint/" + filename
+                state.db_path, workspace.id, "paint/" + destination.name
             )
         except (OSError, ValueError) as exc:
             try:
                 destination.unlink(missing_ok=True)
             except OSError:
                 pass
-            raise HTTPException(422, "The uploaded image failed format or integrity validation: " + str(exc)) from exc
+            raise HTTPException(422, "The converted image failed integrity validation: " + str(exc)) from exc
         return {
             "status": "stored",
             "workspace_id": workspace.id,
             "path": verified["path"],
             "file_name": verified["file_name"],
-            "bytes": len(data),
-            "format": verified["format"],
-            "dimensions": {"width": verified["width"], "height": verified["height"]},
-            "note": "Stored in this workspace only. Opening it in an editor still requires an installed, permitted adapter and individual approval.",
+            "bytes": len(png_data),
+            "original_bytes": len(raw),
+            "format": "PNG",
+            "source_format": getattr(source, "format", None),
+            "dimensions": {"width": width, "height": height},
+            "note": "The uploaded image was normalized to PNG and stored in this workspace only. The original upload was not modified.",
         }
+
+    @app.get(
+        "/api/v1/workspaces/{workspace_id}/media/{relative_path:path}",
+        dependencies=[Depends(authorize)],
+    )
+    def preview_workspace_media(workspace_id: str, relative_path: str):
+        """Serve a bounded, workspace-contained image or browser-playable video."""
+        import mimetypes
+        if not isinstance(relative_path, str) or not relative_path or "\\x00" in relative_path or "\\\\" in relative_path:
+            raise HTTPException(400, "Choose a valid workspace-relative media path.")
+        relative = Path(relative_path)
+        allowed = {
+            ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp", ".tif", ".tiff",
+            ".mp4", ".webm", ".ogg", ".ogv", ".mov", ".m4v",
+        }
+        if relative.is_absolute() or any(part in {"", ".", ".."} for part in relative.parts) or relative.suffix.casefold() not in allowed:
+            raise HTTPException(415, "This workspace file type cannot be previewed in the media viewer.")
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        root = workspace_root(state.db_path, workspace.id)
+        source = root / relative
+        if source.is_symlink() or not source.is_file():
+            raise HTTPException(404, "Workspace media not found.")
+        resolved = source.resolve()
+        try:
+            resolved.relative_to(root.resolve())
+        except ValueError as exc:
+            raise HTTPException(404, "Workspace media resolves outside its workspace.") from exc
+        if resolved.stat().st_size > 500 * 1024 * 1024:
+            raise HTTPException(413, "Media preview is limited to 500 MB.")
+        media_type = mimetypes.guess_type(resolved.name)[0] or "application/octet-stream"
+        return FileResponse(
+            str(resolved), media_type=media_type,
+            headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Content-Disposition": "inline"},
+        )
 
     @app.get("/api/v1/workspaces/{workspace_id}/files",
              dependencies=[Depends(authorize)])
