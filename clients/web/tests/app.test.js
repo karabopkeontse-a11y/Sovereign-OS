@@ -58,7 +58,7 @@ test("Workspace image editing requests require explicit Paint plugin approval",a
 test("Agent Collaboration renders real persisted multi-speaker discussion turns",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
  const css=await readFile(new URL("src/style.css",root),"utf8");
- assert.match(js,/AGENT COUNCIL DISCUSSION/);
+ assert.match(js,/ONE COORDINATED GROUP CONVERSATION/);
  assert.match(js,/renderLiveMessages/);
  assert.match(js,/agent-discussions/);
  assert.match(js,/speaker_type/);
