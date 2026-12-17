@@ -1154,3 +1154,5 @@ main>header{gap:clamp(12px,2vw,24px);margin-bottom:clamp(18px,2.4vw,30px)}
  .section-intro{align-items:flex-start}
  .agent-chat-bubble{max-width:calc(100% - 42px)}
 }
+
+.agent-plan-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:12px}.agent-plan-actions small{flex:1 1 260px;line-height:1.5}

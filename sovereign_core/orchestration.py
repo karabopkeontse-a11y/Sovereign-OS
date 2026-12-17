@@ -247,7 +247,11 @@ def resume_collaboration(
                 # reporting success. Do not let a token-limited reply complete
                 # a mission stage; try the remaining configured candidates.
                 candidates = getattr(router, "candidates", [])
-                fallback_failures = []
+                fallback_failures = [
+                    f"{selected_index}: unusable response ({len(reply)} chars) from "
+                    f"{info.provider}/{info.model}"
+                ]
+                reply = ""
                 if candidates:
                     origin_index = int(selected_index)
                     # Try every remaining configured candidate once, in router

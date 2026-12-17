@@ -50,6 +50,16 @@ class FakeCollaborationRouter(FakeRouter):
         })()})(),
     ]
 
+    def invoke(self, messages, **kwargs):
+        index = kwargs.get("start_index", 0)
+        candidate = self.candidates[index]
+        class Reply:
+            content = (
+                "This specialist reviewed the workspace goal, identified the main constraints, "
+                "and prepared a practical recommendation with evidence, risks and concrete next steps."
+            )
+        return Reply(), candidate.info, index
+
 
 class FakeMixedCollaborationRouter(FakeCollaborationRouter):
     candidates = [
