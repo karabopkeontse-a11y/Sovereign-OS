@@ -429,3 +429,11 @@ test("Council review is tied to the selected saved mission",async()=>{
  assert.match(js,/Send Council recommendation to Executor/);
  assert.match(js,/Council review/);
 });
+
+test("Active missions and closed history are separated",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(js,/mission-active-list/);
+ assert.match(js,/mission-closed-history/);
+ assert.match(js,/closedEntries=data\.tasks\.filter/);
+ assert.match(js,/target=isClosed\?closedHost:activeHost/);
+});
