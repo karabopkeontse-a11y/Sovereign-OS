@@ -364,7 +364,7 @@ test("Agent identities use consistent visual avatars in Intelligence and group d
  assert.match(css,/\.agent-chat-avatar--leader/);
  assert.match(css,/\.agent-chat-avatar--user/);
 });
-test("Agent Collaboration groups planning, queue and council into focused tabs",async()=>{
+test("Mission Executor and Agent Council are distinct stages",async()=>{
  const html=await readFile(new URL("index.html",root),"utf8");
  const js=await readFile(new URL("src/main.js",root),"utf8");
  for(const tab of ["plan","council"]){
