@@ -342,6 +342,7 @@ class ModelRouter:
                 "z.ai": "zai",
                 "nvidia nim": "nvidia",
                 "mistral api (paid opt-in)": "mistral",
+                "cerebras inference (paid opt-in)": "cerebras",
             }.get(provider.casefold(), provider.casefold())
             groups[provider_key].append(
                 ModelCandidate(ModelInfo(provider, model, runtime), client)
@@ -372,7 +373,7 @@ class ModelRouter:
     def _build_candidates(self) -> list[ModelCandidate]:
         groups = {name: [] for name in (
             "groq", "openrouter", "cloudflare", "zai", "sambanova",
-            "nvidia", "ollama", "llamacpp", "localai", "vllm", "mistral"
+            "nvidia", "ollama", "llamacpp", "localai", "vllm", "mistral", "cerebras"
         )}
         groq_key = self.env.get("GROQ_API_KEY", "").strip()
         if groq_key:
@@ -481,6 +482,18 @@ class ModelRouter:
         self._add_compatible(groups, "Mistral API (paid opt-in)", "MISTRAL_API_KEY",
             "MISTRAL_MODEL", "mistral-small-latest",
             "https://api.mistral.ai/v1", require_opt_in="SOVEREIGN_ENABLE_PAID_MISTRAL")
+        # Cerebras hosts open-weight models at very high inference speed. Its
+        # developer offer is a one-time trial credit, not a production free tier;
+        # require a separate explicit opt-in and keep it behind all free providers.
+        self._add_compatible(groups, "Cerebras Inference (paid opt-in)", "CEREBRAS_API_KEY",
+            "CEREBRAS_MODEL", "qwen-3.8-27b",
+            "https://api.cerebras.ai/v1", require_opt_in="SOVEREIGN_ENABLE_PAID_CEREBRAS")
+        self._add_compatible(groups, "Cerebras Inference (paid opt-in)", "CEREBRAS_API_KEY",
+            "CEREBRAS_FALLBACK_MODEL", "gpt-oss-120b",
+            "https://api.cerebras.ai/v1", require_opt_in="SOVEREIGN_ENABLE_PAID_CEREBRAS")
+        self._add_compatible(groups, "Cerebras Inference (paid opt-in)", "CEREBRAS_API_KEY",
+            "CEREBRAS_SECONDARY_MODEL", "inkling-2-small",
+            "https://api.cerebras.ai/v1", require_opt_in="SOVEREIGN_ENABLE_PAID_CEREBRAS")
 
         ollama_model = self.env.get("OLLAMA_MODEL", "").strip()
         if ollama_model:
@@ -507,7 +520,7 @@ class ModelRouter:
 
         order = [part.strip().casefold() for part in self.env.get(
             "SOVEREIGN_MODEL_ORDER",
-            "ollama,llamacpp,localai,vllm,groq,openrouter,cloudflare,zai,sambanova,nvidia"
+            "ollama,llamacpp,localai,vllm,groq,openrouter,cloudflare,zai,sambanova,nvidia,cerebras"
         ).split(",") if part.strip()]
         result = []
         for provider in order:
