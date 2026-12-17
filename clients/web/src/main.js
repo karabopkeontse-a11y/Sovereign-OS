@@ -2713,6 +2713,14 @@ function updateCallSupport(){
  const supported=!!(navigator.mediaDevices?.getUserMedia&&window.MediaRecorder&&(window.AudioContext||window.webkitAudioContext));
  const ready=apiConnected&&!!active;
  const modelReady=!!routerData?.providers?.length;
+ const activeModel=routerData?.providers?.find(provider=>provider.active);
+ const routeBadge=el("call-processing-mode");
+ if(routeBadge){
+  if(!apiConnected)routeBadge.textContent="API OFFLINE";
+  else if(!active)routeBadge.textContent="WORKSPACE REQUIRED";
+  else if(!activeModel)routeBadge.textContent="AUTO ROUTING";
+  else routeBadge.textContent=(activeModel.runtime==="local"?"LOCAL MODEL":"CLOUD MODEL")+(activeModel.status==="ready"?" · VERIFIED":" · NOT TESTED");
+ }
  const voiceReady=!!voiceCapabilities?.available&& (!!window.speechSynthesis||voiceCapabilities?.speech_output_available===true);
  el("call-start").disabled=!supported||!ready||!modelReady||!voiceReady||callActive;
  if(!supported)el("call-description").textContent="Microphone capture is unavailable in this browser. Open SovereignOS in Microsoft Edge and allow microphone access for localhost.";
@@ -2721,7 +2729,7 @@ function updateCallSupport(){
  else if(!modelReady)el("call-description").textContent="No AI model is configured. Check Model health.";
  else if(!voiceCapabilities)el("call-description").textContent="Checking microphone and transcription services…";
  else if(!voiceReady)el("call-description").textContent=(voiceCapabilities.reason||"Voice services are unavailable.")+" You can still message Sovereign using the text box below.";
- else el("call-description").textContent="Voice link ready · "+(workspaces.find(w=>w.id===active)?.name||"your active workspace")+". Speak naturally at normal volume.";
+ else el("call-description").textContent="Voice link ready · "+(workspaces.find(w=>w.id===active)?.name||"your active workspace")+". Sovereign will use the configured route and permitted fallbacks.";
 }function appendTranscript(who,text){const empty=el("call-transcript").querySelector(".transcript-empty");if(empty)empty.remove();const item=document.createElement("div");item.className="transcript-line";const label=document.createElement("b");label.textContent=who;const body=document.createElement("p");body.textContent=text;item.append(label,body);el("call-transcript").append(item);el("call-transcript").scrollTop=el("call-transcript").scrollHeight;return item;}
 function setCallState(state,label,title,description){el("call-shell").dataset.state=state;el("call-status").textContent=label;el("call-status").className="status-tag "+(["listening","thinking","speaking"].includes(state)?"status-live":state==="error"?"status-warn":"status-idle");el("voice-orb").classList.toggle("voice-active",["listening","thinking","speaking"].includes(state));const visual=el("voice-state-indicator");if(visual){visual.dataset.state=state;el("voice-state-label").textContent=label;el("voice-state-detail").textContent=description;}setCoreState(state);el("call-title").textContent=title;el("call-description").textContent=description;}
 function clearListenTimer(){if(listenTimer!==null){window.clearTimeout(listenTimer);listenTimer=null;}}
