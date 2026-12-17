@@ -569,6 +569,44 @@ if __name__ == "__main__":
 
 
 
+class DurableFallbackConsentBoundaryTests(unittest.TestCase):
+    def test_durable_fallback_is_limited_to_user_selected_specialists(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = TaskStore(Path(directory) / "selected-fallback.sqlite3")
+            workspace = store.create_workspace("Council", "Fallback boundary test")
+            leader = store.create_agent_identity(
+                workspace.id, "leader", "Sovereign Lead"
+            )
+            discussion = store.create_agent_discussion(
+                workspace.id, "Test selected model fallback", leader["id"]
+            )
+            task = "Prepare a short read-only reliability assessment."
+            run = store.create_agent_collaboration_run(
+                workspace.id, discussion["id"], task,
+                specialist_ids=["specialist-0", "specialist-1"],
+                max_agents=2, request_key="selected-fallback-boundary",
+            )
+            router = FakeRouter()
+            router.candidates.append(SimpleNamespace(info=SimpleNamespace(
+                provider="unselected-cloud", model="must-not-receive-context",
+                runtime="cloud",
+            )))
+
+            result = run_collaboration(
+                store, router, workspace, task,
+                specialist_ids=["specialist-0", "specialist-1"], max_agents=2,
+                run_id=run["id"], discussion_id=discussion["id"],
+            )
+
+            self.assertEqual(result["status"], "completed")
+            self.assertTrue(router.invocations)
+            self.assertTrue(all(
+                invocation["candidate_indices"] == [0, 1]
+                for invocation in router.invocations
+            ))
+            self.assertNotIn(2, [invocation["index"] for invocation in router.invocations])
+
+
 class DurableShortReplyRejectionTests(unittest.TestCase):
     def test_short_replies_from_every_provider_never_complete_a_checkpoint(self):
         with tempfile.TemporaryDirectory() as directory:
