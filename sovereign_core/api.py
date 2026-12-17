@@ -2959,7 +2959,7 @@ def create_app(
                 "adapter_available": bool(available),
                 "matched_local_apps": matches,
                 "execution_enabled": False,
-                "note": "Adapter availability does not install the plugin, grant workspace permission, or bypass per-action approval.",
+                "note": "Adapter availability does not install the plugin or grant workspace permission; each capability follows its declared risk and approval policy.",
             })
         return {"workspace_id": workspace_id, "adapters": adapters,
                 "policy": {"catalog_is_read_only": True, "unknown_apps_executable": False}}
