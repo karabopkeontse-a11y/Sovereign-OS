@@ -938,6 +938,65 @@ class SovereignAPITests(unittest.TestCase):
         )
         self.assertEqual(tasks.json()["tasks"], [])
 
+    def test_agent_planner_exposes_public_web_reader_only_after_workspace_grant(self):
+        class PublicReaderPlanningRouter(FakeRouter):
+            def __init__(self):
+                self.last_prompt = ""
+            def invoke(self, messages, **kwargs):
+                self.last_prompt = "\\n".join(
+                    str(getattr(message, "content", message)) for message in messages
+                )
+                class Reply:
+                    content = (
+                        '{"title":"Review a public report",'
+                        '"description":"Read and summarize a public report.",'
+                        '"clarifying_questions":[],"steps":['
+                        '{"action":"Read the public report","tool_name":"browser.read_public_page",'
+                        '"arguments":{"url":"https://example.com/report"},'
+                        '"verification_criterion":"A bounded untrusted page result is returned."},'
+                        '{"action":"Summarize the report findings","tool_name":null,"arguments":{},'
+                        '"verification_criterion":"The report findings are summarized."}]}'
+                    )
+                class Info:
+                    provider = "Test"
+                    model = "public-reader-planner"
+                    runtime = "local"
+                return Reply(), Info(), 0
+
+        router = PublicReaderPlanningRouter()
+        app = create_app(
+            Path(self.temp.name) / "public-reader-plan.sqlite3",
+            router=router, token="test-secret",
+        )
+        with TestClient(app) as client:
+            workspace = client.get(
+                "/api/v1/workspaces", headers=self.headers
+            ).json()["workspaces"][0]
+            denied = client.post(
+                f"/api/v1/workspaces/{workspace['id']}/agent/plan",
+                headers=self.headers,
+                json={"goal":"Read and summarize the public report at example.com."},
+            )
+            self.assertEqual(denied.status_code, 422)
+            self.assertIn("No public-web reading tool is available", router.last_prompt)
+
+            state = app.state.sovereign
+            state.plugins.install(workspace["id"], "sovereign.browser.reader")
+            state.plugins.set_permission(
+                workspace["id"], "sovereign.browser.reader",
+                "browser.read_public_page", True,
+                note="Workspace owner explicitly enabled public web reading",
+            )
+            state.plugins.set_enabled(workspace["id"], "sovereign.browser.reader", True)
+            allowed = client.post(
+                f"/api/v1/workspaces/{workspace['id']}/agent/plan",
+                headers=self.headers,
+                json={"goal":"Read and summarize the public report at example.com."},
+            )
+            self.assertEqual(allowed.status_code, 200, allowed.text)
+            self.assertIn("browser.read_public_page", router.last_prompt)
+            self.assertEqual(allowed.json()["steps"][0]["tool_name"], "browser.read_public_page")
+
     def test_agent_planner_interviews_before_saving_an_underspecified_business_mission(self):
         client = TestClient(create_app(
             Path(self.temp.name) / "interview.sqlite3",
