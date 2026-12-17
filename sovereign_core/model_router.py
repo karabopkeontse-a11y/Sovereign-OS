@@ -628,8 +628,9 @@ class ModelRouter:
         return True, ""
 
     def preferred_candidate_index(self, candidate_indices: list[int] | None = None,
-                                  start_index: int | None = None) -> int | None:
-        """Return the first eligible candidate after applying the request privacy allowlist."""
+                                  start_index: int | None = None,
+                                  require_vision: bool = False) -> int | None:
+        """Return the first eligible, request-compatible candidate after the privacy allowlist."""
         if not self.candidates:
             return None
         start = self.active_index if start_index is None else int(start_index)
@@ -639,6 +640,8 @@ class ModelRouter:
             allowed = {int(index) for index in candidate_indices
                        if isinstance(index, int) and 0 <= index < len(self.candidates)}
             order = [index for index in order if index in allowed]
+        if require_vision:
+            order = [index for index in order if _supports_vision(self.candidates[index])]
         return next((index for index in order if self._eligible(self.candidates[index])[0]), None)
 
     def _rank_candidate_order(self, order: list[int]) -> list[int]:
