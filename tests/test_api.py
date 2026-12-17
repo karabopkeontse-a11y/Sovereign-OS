@@ -382,7 +382,7 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(media_preview.headers["content-type"], "image/png")
         self.assertEqual(media_preview.content, preview.content)
 
-        webm = b"\\x1aE\\xdf\\xa3" + b"bounded-test-container"
+        webm = b"\x1aE\xdf\xa3" + b"bounded-test-container"
         video_upload = self.client.post(
             f"/api/v1/workspaces/{workspace_id}/media",
             headers={**self.headers, "X-File-Name": "sample.webm", "Content-Type": "video/webm"},
