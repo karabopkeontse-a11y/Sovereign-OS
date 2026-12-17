@@ -367,3 +367,14 @@ test("Agent Collaboration groups planning, queue and council into focused tabs",
  }
  assert.match(js,/function setAgentTab/);
 });
+
+
+test("Security Centre explains failed Paint actions and offers redacted diagnostics",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(js,/event\.details\?\.user_message/);
+ assert.match(js,/security-event-explanation/);
+ assert.match(js,/Copy diagnostic details/);
+ assert.match(js,/diagnostic_code:event\.details\?\.diagnostic_code/);
+ assert.match(js,/request_id:event\.details\.request_id/);
+ assert.doesNotMatch(js,/JSON\.stringify\(event\.details/);
+});
