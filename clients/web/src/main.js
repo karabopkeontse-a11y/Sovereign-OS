@@ -1562,8 +1562,8 @@ async function refreshWorkspaceImageEditors(){
    const trusted=!!cap?.runtime_available;
    const card=pluginElement("article","panel");
    card.append(pluginElement("h3","",editor.name));
-   card.append(pluginElement("p","muted",!present?"Not detected on this device":!plugin?"Detected · not installed in this workspace":!isEnabled?"Installed but disabled":!trusted?"No trusted adapter available":!granted?"Permission not granted":"Detected · installed · enabled · permission granted"));
-   if(present&&plugin&&isEnabled&&trusted&&granted){
+   card.append(pluginElement("p","muted",!plugin?"Detected · not installed in this workspace":!isEnabled?"Installed but disabled":!trusted?"No trusted adapter available":!granted?"Permission not granted":present?"Detected · installed · enabled · permission granted":"Trusted adapter ready · app discovery did not confirm this installation; the adapter will verify the executable at launch"));
+   if(plugin&&isEnabled&&trusted&&granted){
     readyCount++;
     card.append(pluginAction("Request approval to open editable copy",async button=>{
      if(workspaceImageWorkspace!==active||!workspaceImageMeta)return;
