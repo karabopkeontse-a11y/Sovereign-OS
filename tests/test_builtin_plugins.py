@@ -408,6 +408,80 @@ class BuiltinPaintPluginTests(unittest.TestCase):
                         self.assertEqual(source.read_bytes(), content)
                         self.assertEqual((root / result["editable_copy_path"]).read_bytes(), content)
 
+    def test_paint_approved_mission_executes_and_consumes_approval(self):
+        import json
+        import struct
+        from unittest.mock import patch
+        from sovereign_core.agent_tools import workspace_root
+        from sovereign_core.plugin_runtime import (
+            PluginApprovalRequired, plugin_runtime_invocation_executor,
+        )
+
+        self.lifecycle.install(self.workspace.id, self.plugin_id)
+        self.lifecycle.set_permission(
+            self.workspace.id, self.plugin_id, "paint.open_workspace_image", True,
+            note="Approved Paint execution test",
+        )
+        self.lifecycle.set_enabled(self.workspace.id, self.plugin_id, True)
+
+        root = workspace_root(self.db_path, self.workspace.id)
+        paint_dir = root / "paint"
+        paint_dir.mkdir(parents=True, exist_ok=True)
+        source = paint_dir / "mission-source.bmp"
+        source.write_bytes(
+            struct.pack("<2sIHHI", b"BM", 58, 0, 0, 54)
+            + struct.pack("<IiiHHIIiiII", 40, 1, 1, 1, 24, 0, 4, 2835, 2835, 0, 0)
+            + bytes(4)
+        )
+
+        with self.assertRaises(PluginApprovalRequired) as raised:
+            self.runtime.invoke(
+                self.workspace.id, self.plugin_id, "paint.open_workspace_image",
+                {"path": "paint/mission-source.bmp"},
+            )
+        approval_id = raised.exception.approval_id
+        self.tasks.decide_plugin_approval_request(
+            self.workspace.id, approval_id, "approved",
+            decided_by="test_owner", note="Execute this exact Paint action",
+        )
+        mission = self.tasks.create_mission_job(
+            self.workspace.id,
+            "Paint: open approved workspace image",
+            {
+                "kind": "plugin_runtime_invocation",
+                "plugin_id": self.plugin_id,
+                "capability_id": "paint.open_workspace_image",
+                "approval_id": approval_id,
+                "payload": {"path": "paint/mission-source.bmp"},
+            },
+            idempotency_key="plugin-approval:" + approval_id,
+            max_attempts=1,
+        )
+
+        class MissionContext:
+            workspace_id = self.workspace.id
+            mission_id = mission["id"]
+
+            @staticmethod
+            def check_cancelled():
+                return None
+
+        with patch(
+            "subprocess.Popen",
+            return_value=type("Process", (), {"pid": 987})(),
+        ):
+            result = plugin_runtime_invocation_executor(self.runtime)(
+                mission, MissionContext()
+            )
+
+        self.assertEqual(result["result"]["status"], "opened")
+        self.assertTrue(result["result"]["original_preserved"])
+        self.assertTrue((root / result["result"]["editable_copy_path"]).is_file())
+        completed_approval = self.tasks.get_plugin_approval_request(
+            self.workspace.id, approval_id
+        )
+        self.assertEqual(completed_approval["status"], "consumed")
+
     def test_paint_open_requires_workspace_grant_and_durable_approval(self):
         from sovereign_core.plugin_runtime import PluginApprovalRequired
         with self.assertRaisesRegex(ValueError, "not installed"):
