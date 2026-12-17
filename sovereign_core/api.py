@@ -2336,7 +2336,7 @@ def create_app(
                 "worker_enabled": bool(enable_mission_worker),
                 "note": "Returning the existing idempotent mission; no duplicate was created.",
             }
-        if any(item.status != "verified" for item in ordered_steps[:step_index]):
+        if any(item.status not in {"verified", "cancelled"} for item in ordered_steps[:step_index]):
             raise HTTPException(409, "Earlier plan steps must be verified before this step can be queued.")
         if problem.status in {"blocked", "failed", "completed", "cancelled"}:
             raise HTTPException(409, "This task is closed to further execution.")
