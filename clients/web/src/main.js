@@ -667,8 +667,12 @@ async function loadLocalTools(){
  const host=el("local-tool-list"),summary=el("local-tool-summary");if(!host||!summary)return;
  host.replaceChildren();summary.textContent="Scanning local application inventory…";
  try{
-  const inventory=await api("/api/v1/local-tools/scan",{method:"POST",body:JSON.stringify({})});
-  summary.textContent=(inventory.count||0)+" application candidates detected · "+String(inventory.platform||"platform")+" · inventory only";
+  const [inventory,workspacePlugins]=await Promise.all([
+   api("/api/v1/local-tools/scan",{method:"POST",body:JSON.stringify({})}),
+   api("/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins").catch(()=>({plugins:[]}))
+  ]);
+  const installedPlugins=workspacePlugins.plugins||[];
+  summary.textContent=(inventory.count||0)+" application candidates detected · "+String(inventory.platform||"platform")+" · matched against this workspace's trusted adapters";
   const tools=inventory.tools||[];
   if(!tools.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="No supported local applications were detected. You can still request a trusted integration.";host.append(empty);}
   tools.forEach(item=>{
@@ -678,14 +682,34 @@ async function loadLocalTools(){
    const category=document.createElement("p");category.textContent="Category: "+(item.category||"unclassified")+" · Risk: "+(item.risk_level||"unknown");
    const path=document.createElement("small");path.className="muted";path.textContent=item.path||"Path unavailable";
    const caps=document.createElement("p");caps.textContent=(item.capabilities||[]).length?"Candidate capabilities: "+item.capabilities.join(", "):"No capabilities assigned.";
-   const footer=document.createElement("small");footer.className="muted";footer.textContent="Not connected · Review and trusted adapter required";
+   const identity=(String(item.name||"")+" "+String(item.path||"")).toLowerCase();
+   const integration=identity.includes("paint")||identity.includes("mspaint")?{plugin:"sovereign.paint",cap:"paint.open_workspace_image",view:"image-studio",label:"Use Paint on a workspace image"}:
+    identity.includes("gimp")?{plugin:"sovereign.gimp",cap:"gimp.open_workspace_image",view:"image-studio",label:"Use GIMP on a workspace image"}:
+    identity.includes("krita")?{plugin:"sovereign.krita",cap:"krita.open_workspace_image",view:"image-studio",label:"Use Krita on a workspace image"}:
+    item.category==="productivity"?{plugin:"sovereign.documents",cap:"documents.open_workspace_odt",view:"files",label:"Open a workspace document"}:null;
+   const installed=integration&&installedPlugins.find(value=>value.plugin_id===integration.plugin);
+   const capability=installed?.capabilities?.find(value=>value.capability_id===integration.cap);
+   const ready=!!installed&&installed.status==="enabled"&&capability?.runtime_available===true&&installed.permissions?.[integration.cap]===true;
+   const footer=document.createElement("small");footer.className="muted";
+   footer.textContent=!integration?"Inventory only · no trusted adapter is mapped":!installed?"Detected · install the matching trusted plugin in this workspace":installed.status!=="enabled"?"Plugin installed but disabled":!capability?.runtime_available?"No trusted runtime adapter available":!ready?"Plugin enabled · capability permission not granted":"Connected to trusted workspace adapter · individual approval still applies";
    card.append(heading,status,category,path,caps,footer);
-   if(item.trust_state==="detected_unverified"){
+   if(ready){
     const workflowButton=document.createElement("button");workflowButton.type="button";workflowButton.className="secondary";
-    const workflow=item.category==="creative"?["Open Image Studio","image-studio"]:item.category==="productivity"?["Open Workspace Files","files"]:["Review trusted plugins","plugins"];
-    workflowButton.textContent=workflow[0];
-    workflowButton.addEventListener("click",()=>view(workflow[1]));
+    workflowButton.textContent=integration.label;
+    workflowButton.addEventListener("click",()=>view(integration.view));
     card.append(workflowButton);
+   }else if(item.trust_state==="unknown_unverified"){
+    const requestButton=document.createElement("button");requestButton.type="button";requestButton.className="secondary";requestButton.textContent="Request integration";
+    requestButton.addEventListener("click",async()=>{
+     const workflow=window.prompt("Describe what SovereignOS should be able to do with "+(item.name||"this application")+". This request grants no access:");
+     if(workflow===null)return;
+     if(workflow.trim().length<10){notice("Please describe the requested workflow in at least 10 characters.","warning");return;}
+     try{
+      await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/local-tool-requests",{method:"POST",body:JSON.stringify({candidate_name:item.name,candidate_path:item.path,requested_workflow:workflow.trim()})});
+      await loadLocalToolRequests();notice("Integration request saved. The application remains disabled until a trusted adapter is reviewed.");
+     }catch(error){notice("Could not save integration request: "+error.message,"error");}
+    });
+    card.append(requestButton);
    }
    if(item.trust_state==="unknown_unverified"){
     const requestButton=document.createElement("button");requestButton.type="button";requestButton.className="secondary";requestButton.textContent="Request integration";
