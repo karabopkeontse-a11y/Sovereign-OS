@@ -849,7 +849,7 @@ async function models(){
   const ready=count("ready"),configuredCount=count("configured"),stale=count("stale"),offline=count("offline"),cooldown=count("cooldown");
   const activeModel=configured.find(item=>item.active);
   const statusLabel=status=>({
-   ready:"READY",configured:"CONFIGURED · UNTESTED",stale:"STALE",offline:"OFFLINE",cooldown:"COOLDOWN"
+   ready:"READY",configured:"CONFIGURED · NOT YET TESTED",stale:"STALE",offline:"OFFLINE",cooldown:"COOLDOWN"
   }[status]||"UNAVAILABLE");
   el("models-count").textContent=activeModel?"1 ACTIVE":"0 ACTIVE";
   el("overview-model-detail").textContent=activeModel
@@ -866,7 +866,7 @@ async function models(){
    ?configured.length+" model"+(configured.length===1?"":"s")+" configured"
    :"No model provider configured";
   el("model-ready-detail").textContent=
-   "READY = successful request in the last 5 minutes. CONFIGURED · UNTESTED = credentials and client are loaded, but no successful request has verified this model yet. STALE = its last successful request was more than 5 minutes ago; current connectivity is unknown. OFFLINE = a recent request confirmed a connection failure. COOLDOWN = temporarily unavailable or quota-limited. Startup does not make billable probe requests.";
+   "READY = successful request in the last 5 minutes. CONFIGURED · NOT YET TESTED = provider credentials and client are loaded, so the model is available for routing, but it has not completed a successful request yet. This does not mean the model is missing. NOT CONFIGURED = the API process has no credentials for that provider. STALE = last success was more than 5 minutes ago; current connectivity is unknown. OFFLINE = a recent request confirmed a connection failure. COOLDOWN = temporarily unavailable or quota-limited. Startup does not make billable probe requests.";
   const routeStatus=activeModel?.status==="ready"?"SELECTED MODEL VERIFIED":
    ready>0?"VERIFIED FALLBACK AVAILABLE":
    activeModel?.status==="stale"?"SELECTED MODEL STALE · FALLBACK UNVERIFIED":
@@ -882,9 +882,10 @@ async function models(){
    if(item.active)option.selected=true;select.append(option);
   });
   providers.forEach(name=>{
-   const item=configured.find(candidate=>
+   const matches=configured.filter(candidate=>
     candidate.provider.toLowerCase().includes(name.toLowerCase().split(" ")[0])
    );
+   const item=matches[0];
    const card=document.createElement("article");
    card.className="model-card "+(!item||["offline","cooldown"].includes(item.status)?"model-off":item.status==="ready"?"model-ready":"model-unverified");
    const top=document.createElement("div");top.className="model-card-top";
@@ -895,16 +896,14 @@ async function models(){
    badge.textContent=item?statusLabel(item.status):"NOT CONFIGURED";
    top.append(heading,badge);
    const detail=document.createElement("p");
-   detail.textContent=item
-    ?item.model+" · "+item.runtime+
-     (item.last_success_seconds_ago!==null&&item.last_success_seconds_ago!==undefined
-      ?" · last success "+item.last_success_seconds_ago+"s ago":" · not yet verified")
+   detail.textContent=matches.length
+    ?matches.map(candidate=>candidate.model+" · "+statusLabel(candidate.status)).join("  |  ")
     :"No provider credentials loaded by the API";
    const stats=document.createElement("div");stats.className="model-stats";
-   stats.textContent=item
-    ?item.successes+" successful · "+item.failures+" failed"+
-     (item.offline_seconds_remaining?" · offline check "+item.offline_seconds_remaining+"s remaining":"")+
-     (item.active?" · selected":"")
+   stats.textContent=matches.length
+    ?matches.length+" model candidate(s) · "+matches.reduce((sum,candidate)=>sum+candidate.successes,0)+" successful · "+matches.reduce((sum,candidate)=>sum+candidate.failures,0)+" failed"+
+     (item?.offline_seconds_remaining?" · offline check "+item.offline_seconds_remaining+"s remaining":"")+
+     (matches.some(candidate=>candidate.active)?" · selected":"")
     :"Add provider credentials to the API environment, then restart SovereignOS.";
    card.append(top,detail,stats);list.append(card);
   });
