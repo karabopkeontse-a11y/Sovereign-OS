@@ -1308,6 +1308,38 @@ function renderPluginCapabilities(container,plugin,installed,allowRun=true){
  if(!(plugin.capabilities||[]).length)list.append(pluginElement("p","muted","No capabilities declared."));
  container.append(list);
 }
+const activePluginMissionWatchers=new Set();
+async function watchPluginMission(missionId,workspaceId,statusNode,label="Plugin"){
+ const key=workspaceId+"|"+missionId;
+ if(activePluginMissionWatchers.has(key))return;
+ activePluginMissionWatchers.add(key);
+ let delay=1500;
+ try{
+  while(true){
+   try{
+    const detail=await api("/api/v1/workspaces/"+encodeURIComponent(workspaceId)+"/missions/"+encodeURIComponent(missionId),{timeoutMs:15000});
+    const mission=detail.mission||{},state=String(mission.status||"unknown").toLowerCase();
+    if(statusNode)statusNode.textContent=label+" mission "+state+" · "+missionId.slice(0,8);
+    if(["completed","failed","cancelled","dead_letter"].includes(state)){
+     if(state==="completed"){
+      if(statusNode)statusNode.textContent=label+" mission completed. Its saved result is available in this workspace.";
+      notice(label+" mission "+missionId.slice(0,8)+" completed.");
+     }else{
+      const detailText=safeMissionError(mission.last_error);
+      const message=label+" mission "+state+". "+(detailText?"Failure: "+detailText:"Inspect Mission Control for the saved failure details.");
+      if(statusNode)statusNode.textContent=message;
+      if(state==="failed"||state==="dead_letter")notice(message,"error");
+     }
+     return;
+    }
+   }catch(error){
+    if(statusNode)statusNode.textContent="Mission "+missionId.slice(0,8)+" is still saved. Status connection interrupted; reconnecting automatically ("+error.message+").";
+   }
+   await new Promise(resolve=>window.setTimeout(resolve,delay));
+   delay=Math.min(15000,Math.round(delay*1.5));
+  }
+ }finally{activePluginMissionWatchers.delete(key);}
+}
 async function queuePluginCapability(plugin,cap,pathInput,button){
  const payload={};
  if(cap.capability_id==="email.compose_draft"){
@@ -1345,19 +1377,11 @@ async function queuePluginCapability(plugin,cap,pathInput,button){
    notice("Approval request created. No local application action has run yet; review the details in the Approval Centre.");
    return;
   }
-  let mission=result.mission;
-  if(result.worker_enabled){
-   for(let attempt=0;attempt<15;attempt++){
-    await new Promise(resolve=>window.setTimeout(resolve,800));
-    const detail=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/missions/"+encodeURIComponent(mission.id));
-    mission=detail.mission;
-    if(["completed","failed","cancelled"].includes(mission.status))break;
-   }
-  }
-  await loadPlugins();
-  if(mission.status==="completed")notice("Plugin mission "+mission.id.slice(0,8)+" completed. Its result is available in the workspace plugin history.");
-  else if(mission.status==="failed")notice("Plugin mission "+mission.id.slice(0,8)+" failed safely: "+(mission.last_error||"See mission details."),"error");
-  else notice("Plugin mission "+mission.id.slice(0,8)+" is "+mission.status+". "+(result.worker_enabled?"The worker is still processing it.":"It will wait safely until the desktop mission worker is enabled."),result.worker_enabled?"info":"warning");
+  const mission=result.mission;
+  const progress=document.createElement("p");progress.className="muted plugin-mission-status";progress.setAttribute("aria-live","polite");
+  progress.textContent="Mission "+mission.id.slice(0,8)+" "+mission.status+". "+(result.worker_enabled?"Sovereign is monitoring this saved mission until it reaches a clear outcome.":"Saved and queued; waiting for the local mission worker to become available.");
+  button.parentElement?.append(progress);
+  watchPluginMission(mission.id,active,progress,plugin.name||plugin.plugin_id);
  }catch(error){notice("Plugin action could not be queued: "+error.message,"error");}
  finally{setBusy(button,false);}
 }
