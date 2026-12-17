@@ -199,6 +199,18 @@ class PluginRuntimeTests(unittest.TestCase):
             def execute(self, context, payload):
                 raise ValueError("private-folder/customer-name/secret-image.bmp is malformed")
 
+        self.lifecycle.register(
+            plugin_id="sovereign.paint", name="Sovereign Paint", version="1.0.0",
+            source_type="builtin",
+            capabilities=[{"capability_id": "paint.open_workspace_image",
+                           "execution_target": "local", "risk_level": "low",
+                           "contract": {"input": "object"}}],
+        )
+        self.lifecycle.install(self.workspace_a.id, "sovereign.paint")
+        self.lifecycle.set_permission(
+            self.workspace_a.id, "sovereign.paint", "paint.open_workspace_image", True
+        )
+        self.lifecycle.set_enabled(self.workspace_a.id, "sovereign.paint", True)
         runtime = PluginRuntime(self.lifecycle)
         runtime.register_builtin("sovereign.paint", "paint.open_workspace_image", PaintAdapter())
         with self.assertRaisesRegex(ValueError, "private-folder"):
