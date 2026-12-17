@@ -317,7 +317,8 @@ class BuiltinPaintPluginTests(unittest.TestCase):
             result = PaintOpenWorkspaceImageAdapter(self.db_path).execute(
                 context, {"path": "paint/source.bmp"}
             )
-        self.assertEqual(result["status"], "opened")
+        self.assertEqual(result["status"], "launch_pending")
+        self.assertFalse(result["window_verified"])
         self.assertEqual(launch.call_args.args[0][0], str(alias))
         self.assertFalse(launch.call_args.kwargs["shell"])
 
@@ -356,7 +357,8 @@ class BuiltinPaintPluginTests(unittest.TestCase):
                 # PluginRuntime intentionally supplies an immutable MappingProxyType.
                 result = PaintOpenWorkspaceImageAdapter(self.db_path).execute(
                     context, MappingProxyType({"path": "paint/source.bmp"}))
-        self.assertEqual(result["status"], "opened")
+        self.assertEqual(result["status"], "launch_pending")
+        self.assertFalse(result["window_verified"])
         self.assertEqual(result["application"], "Microsoft Paint")
         self.assertTrue(result["original_preserved"])
         self.assertEqual(source_file.read_bytes(), original)
