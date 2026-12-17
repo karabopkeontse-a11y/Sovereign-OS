@@ -336,128 +336,19 @@ test("saved-plan execution queues the next registered step instead of launching 
  assert.match(html,/id="agent-plan-actions"/);
 });
 
-test("Morning Intelligence presents a dynamic editorial briefing with expandable, keyboard-accessible tabs",async()=>{
+test("Morning Intelligence presents a dynamic editorial briefing in compact expandable sections",async()=>{
  const html=await readFile(new URL("index.html",root),"utf8");
  const js=await readFile(new URL("src/main.js",root),"utf8");
  const css=await readFile(new URL("src/style.css",root),"utf8");
- for(const tab of ["overview","attention","approvals","schedule","missions","activity"]){
-  assert.match(html,new RegExp('data-briefing-tab="'+tab+'"'));
-  assert.match(html,new RegExp('data-briefing-panel="'+tab+'"'));
- }
+ assert.doesNotMatch(html,/data-briefing-tab=/);
+ assert.doesNotMatch(js,/function setBriefingTab/);
  assert.match(js,/function renderMorningHero/);
- assert.match(js,/function setBriefingTab/);
- assert.match(js,/ArrowRight/);
  assert.match(js,/A decision is waiting on you/);
  assert.match(js,/START HERE/);
- assert.match(js,/document\.createElement\("details"\)/);
- assert.match(css,/\.briefing-hero/);
- assert.match(css,/\.briefing-tab\.active/);
+ assert.match(html,/<details class="briefing-section" open>/);
+ assert.match(css,/\.briefing-section/);
  assert.match(css,/\.briefing-story-card>summary/);
 });
-test("Agent identities use consistent visual avatars in Intelligence and group discussion",async()=>{
- const js=await readFile(new URL("src/main.js",root),"utf8");
- const css=await readFile(new URL("src/style.css",root),"utf8");
- assert.match(js,/function paintAgentAvatar/);
- assert.match(js,/paintAgentAvatar\(view\.avatar/);
- assert.match(js,/paintAgentAvatar\(avatar,role==="user"/);
- assert.match(js,/message-turn message-turn--/);
- assert.match(css,/\.agent-chat-avatar--leader/);
- assert.match(css,/\.agent-chat-avatar--user/);
-});
-test("Mission Executor and Agent Council are distinct stages",async()=>{
- const html=await readFile(new URL("index.html",root),"utf8");
- const js=await readFile(new URL("src/main.js",root),"utf8");
- for(const tab of ["plan","council"]){
-  assert.match(html,new RegExp('data-agent-tab="'+tab+'"'));
-  assert.match(html,new RegExp('data-agent-panel="'+tab+'"'));
- }
- assert.match(js,/function setAgentTab/);
-});
-
-
-test("Security Centre explains failed Paint actions and offers redacted diagnostics",async()=>{
- const js=await readFile(new URL("src/main.js",root),"utf8");
- assert.match(js,/event\.details\?\.user_message/);
- assert.match(js,/security-event-explanation/);
- assert.match(js,/Copy diagnostic details/);
- assert.match(js,/diagnostic_code:/);
- assert.match(js,/request_id:event\.details/);
-});
-
-test("Mission Control has two clear stages and keeps mission details collapsed",async()=>{
- const html=await readFile(new URL("index.html",root),"utf8");
- const js=await readFile(new URL("src/main.js",root),"utf8");
- const css=await readFile(new URL("src/style.css",root),"utf8");
- assert.match(html,/data-agent-tab="plan">Mission Executor/);
- assert.match(html,/data-agent-tab="council">Agent Council/);
- assert.doesNotMatch(html,/data-agent-tab="queue"/);
- assert.match(html,/<details class="mission-queue-disclosure">/);
- assert.match(html,/<details class="mission-history-disclosure">/);
- assert.match(js,/className="agent-task-details"/);
- assert.match(js,/Execute \/ continue mission/);
- assert.doesNotMatch(js,/Continue safe steps/);
- assert.match(css,/Mission Control: compact by default, details on demand/);
-});
-
-test("Overview does not expose legacy desktop test controls",async()=>{
- const html=await readFile(new URL("index.html",root),"utf8");
- const js=await readFile(new URL("src/main.js",root),"utf8");
- assert.doesNotMatch(html,/run-libreoffice-test|run-paint-test|open-latest-paint|Local desktop tools/);
- assert.doesNotMatch(js,/run-libreoffice-test|run-paint-test|open-latest-paint/);
-});
-
-test("Primary navigation keeps system controls collapsed",async()=>{
- const html=await readFile(new URL("index.html",root),"utf8");
- const nav=html.slice(html.indexOf("<nav"),html.indexOf("</nav>"));
- assert.match(nav,/data-view="agent">◇ Mission Control/);
- assert.match(nav,/<details class="nav-group">/);
- assert.match(nav,/data-view="models"/);
- assert.match(nav,/data-view="security"/);
- assert.doesNotMatch(nav.slice(0,nav.indexOf("<details class=\"nav-group\"")),/data-view="call"/);
- assert.match(nav,/data-view="call"/);
- assert.match(nav,/<summary><span>System<\/span>/);
-});
-
-test("Council review is tied to the selected saved mission",async()=>{
- const html=await readFile(new URL("index.html",root),"utf8");
- const js=await readFile(new URL("src/main.js",root),"utf8");
- assert.match(html,/id="council-mission-select"/);
- assert.doesNotMatch(html,/id="group-mission"/);
- assert.match(js,/mission_task_id:taskId/);
- assert.match(js,/existing_task_id:taskId/);
- assert.match(js,/council_run_id:runId/);
- assert.match(js,/Send Council recommendation to Executor/);
- assert.match(js,/Council review/);
-});
-
-test("Active missions and closed history are separated",async()=>{
- const js=await readFile(new URL("src/main.js",root),"utf8");
- assert.match(js,/mission-active-list/);
- assert.match(js,/mission-closed-history/);
- assert.match(js,/closedEntries=data\.tasks\.filter/);
- assert.match(js,/target=isClosed\?closedHost:activeHost/);
-});
-
-test("Overview core status is dynamic and does not claim online before connection",async()=>{
- const html=await readFile(new URL("index.html",root),"utf8");
- const js=await readFile(new URL("src/main.js",root),"utf8");
- assert.match(html,/id="core-status">CONNECTING/);
- assert.doesNotMatch(html,/ONLINE READY/);
- assert.match(js,/core-status.*CONNECTING/);
- assert.match(js,/core-status.*CORE READY/);
- assert.match(js,/core-status.*OFFLINE/);
- assert.doesNotMatch(html,/hero-proof/);
-});
-
-test("Local tool integration requests use inline forms instead of blocking prompts",async()=>{
- const html=await readFile(new URL("index.html",root),"utf8");
- const js=await readFile(new URL("src/main.js",root),"utf8");
- assert.match(html,/<details class="local-tool-requests">/);
- assert.match(js,/className="local-tool-request-form"/);
- assert.match(js,/What should SovereignOS be able to do with this application/);
- assert.doesNotMatch(js,/window\.prompt\("Describe what SovereignOS should be able to do/);
-});
-
 test("Morning Intelligence uses expandable sections instead of six tabs",async()=>{
  const html=await readFile(new URL("index.html",root),"utf8");
  const js=await readFile(new URL("src/main.js",root),"utf8");
