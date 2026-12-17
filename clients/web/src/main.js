@@ -2315,7 +2315,7 @@ function offerAgentPlanExecution(taskId){
   }finally{setBusy(button,false);}
  };
  const note=document.createElement("small");note.className="muted";
- note.textContent="This dispatches the next eligible registered step from this exact saved task to the durable workspace mission worker. Steps remain in plan order; approval gates are enforced and the worker verifies each result. Agent Council discussion is separate and does not count as execution.";
+ note.textContent="This dispatches the next eligible registered step from this exact saved task to the durable workspace mission worker. After each verified result, the worker automatically advances to the next eligible step in plan order and pauses at approval or unsupported-tool boundaries. Agent Council discussion is separate and does not count as execution.";
  host.append(button,note);
 }
 async function createAgentPlan(){
