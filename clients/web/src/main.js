@@ -810,13 +810,13 @@ async function loadLocalTools(){
       requestDetails.open=false;workflowInput.value="";requestFeedback.textContent="Request saved · no application access granted.";
       footer.textContent="Request pending trusted adapter review · no permissions granted";
       await loadLocalToolRequests();notice("Integration request saved. The application remains disabled.");
-     }catch(error){requestFeedback.textContent="Request failed: "+error.message;requestButton.disabled=false;requestButton.textContent="Submit request";}
+     }catch(error){requestFeedback.textContent="Request could not be saved. Reconnect the local engine and try again.";requestButton.disabled=false;requestButton.textContent="Submit request";}
     });
     requestDetails.append(requestSummary,workflowInput,requestButton,requestFeedback);card.append(requestDetails);
    }
    host.append(card);
   });
- }catch(error){summary.textContent="Local tool inventory unavailable: "+error.message;const note=document.createElement("p");note.className="muted";note.textContent="Reconnect the local engine and try again.";host.append(note);}
+ }catch(error){summary.textContent="Local tool inventory unavailable.";const note=document.createElement("p");note.className="muted";note.textContent="Reconnect the local engine and refresh. No tool was launched or permission changed.";host.append(note);}
  await loadLocalToolRequests();
  await loadTrustedLocalAdapters();
 }
@@ -1643,7 +1643,7 @@ async function watchWorkspaceEditorMission(missionId,workspaceId){
     return;
    }
   }catch(error){
-   if(status)status.textContent="Paint mission "+missionId.slice(0,8)+" remains saved. Status connection interrupted; retrying automatically: "+error.message;
+   if(status)status.textContent="Paint mission "+missionId.slice(0,8)+" remains saved. Status connection interrupted; retrying automatically.";
   }
   delay=Math.min(15000,Math.round(delay*1.5));
  }
@@ -1710,7 +1710,7 @@ async function refreshWorkspaceImageEditors(){
    host.append(card);
   }
   if(!readyCount)host.prepend(pluginElement("p","muted","No editor is ready yet. Install and enable a trusted adapter. Detected applications alone are not executable."));
- }catch(error){host.textContent="Could not load workspace editor permissions: "+error.message;}
+ }catch(error){host.textContent="Could not load editor permissions. Reconnect the local engine and refresh."; }
 }
 async function loadPlugins(){
  const registryList=el("plugin-registry-list"),installedList=el("plugin-installed-list");
