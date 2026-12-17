@@ -373,6 +373,37 @@ class ModelRouterTests(unittest.TestCase):
         self.assertEqual(router.health_snapshot()[0]["status"], "cooldown")
         self.assertNotEqual(router.health_snapshot()[1]["status"], "cooldown")
 
+    def test_active_model_tracks_successful_candidate(self):
+        router = ModelRouter(environ={})
+        router.candidates = [
+            candidate("Provider A", "model-a", FakeError("429 rate limit")),
+            candidate("Provider B", "model-b", "fallback reply"),
+        ]
+        self.assertEqual(router.active_index, 0)
+        result, info, index = router.invoke([], tools=[])
+        self.assertEqual(info.provider, "Provider B")
+        self.assertEqual(index, 1)
+        self.assertEqual(router.active_index, 1)
+        self.assertTrue(router.health_snapshot()[1]["active"])
+
+    def test_fallback_ranking_learns_from_observed_candidate_reliability(self):
+        router = ModelRouter(environ={})
+        router.candidates = [
+            candidate("Primary", "primary", FakeError("429 rate limit")),
+            candidate("Provider B", "less-reliable", "wrong fallback"),
+            candidate("Provider C", "reliable", "best fallback"),
+        ]
+        key_b = router._cooldown_key(router.candidates[1])
+        key_c = router._cooldown_key(router.candidates[2])
+        router._candidate_successes[key_b] = 1
+        router._candidate_failures[key_b] = 4
+        router._candidate_successes[key_c] = 5
+        result, info, index = router.invoke([], tools=[])
+        self.assertEqual(result, "best fallback")
+        self.assertEqual(info.provider, "Provider C")
+        self.assertEqual(index, 2)
+        self.assertEqual(router.active_index, 2)
+
     def test_falls_back_after_rate_limit(self):
         router = ModelRouter(environ={})
         router.candidates = [candidate("Provider A", "model-a", FakeError("rate limit")),
