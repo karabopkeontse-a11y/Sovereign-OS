@@ -490,8 +490,7 @@ class BrowserReadPublicPageAdapter(PluginAdapter):
     execution_targets = frozenset({"local"})
 
     def execute(self, context: PluginExecutionContext, payload) -> dict:
-        if not isinstance(payload, dict) or set(payload) != {"url"}:
-            raise ValueError("browser.read_public_page accepts a url only.")
+        payload = validate_tool_input("browser.read_public_page", payload)
         context.check_cancelled()
         from .safe_web_reader import fetch_public_page_text
         result = fetch_public_page_text(payload["url"])
