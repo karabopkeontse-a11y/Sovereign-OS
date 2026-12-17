@@ -82,10 +82,11 @@
 <div class="section-intro"><div><h3>Agent Council</h3><p>Specialists discuss a mission, challenge the approach and give Sovereign Lead a consolidated recommendation. Discussion is not tool execution; the Executor owns approvals and verified deliverables.</p></div><span class="status-tag status-safe">REVIEW · SYNTHESIS</span></div>
 <details class="mission-council-roster"><summary>Workspace Council identities</summary><div class="agent-council-roster" id="agent-council-roster"><small class="muted">Loading saved Agent Council identities…</small></div></details>
 <div id="specialist-list" class="specialist-list"><small>Loading configured Specialists…</small></div>
-<label class="specialist-mission-label" for="group-mission">MISSION FOR COUNCIL REVIEW</label>
-<textarea id="group-mission" rows="3" maxlength="12000" placeholder="Enter the mission to discuss with the Council…"></textarea>
-<div id="collaboration-intake-questions" class="agent-intake-questions hidden" aria-live="polite"></div>
-<button id="run-group-chat" class="primary" disabled>Discuss with Council ↗</button>
+<label class="specialist-mission-label" for="council-mission-select">REVIEW A SAVED MISSION</label>
+<select id="council-mission-select" class="council-mission-select" aria-label="Choose a saved mission for Council review">
+<option value="">Create a mission in Mission Executor first…</option>
+</select>
+<button id="run-group-chat" class="primary" disabled>Review selected mission ↗</button>
 <details class="mission-live-output"><summary>Live Council discussion</summary><div id="group-chat-output" class="group-chat-output" aria-live="polite"></div></details>
 <details class="mission-history-disclosure"><summary>Saved Council discussions</summary>
 <div class="section-intro"><div><p>Reopen a saved Sovereign Lead report from this workspace.</p></div><button id="refresh-agent-history" type="button">Refresh</button></div>
