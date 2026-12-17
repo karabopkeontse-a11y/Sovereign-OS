@@ -698,18 +698,6 @@ async function loadLocalTools(){
     workflowButton.textContent=integration.label;
     workflowButton.addEventListener("click",()=>view(integration.view));
     card.append(workflowButton);
-   }else if(item.trust_state==="unknown_unverified"){
-    const requestButton=document.createElement("button");requestButton.type="button";requestButton.className="secondary";requestButton.textContent="Request integration";
-    requestButton.addEventListener("click",async()=>{
-     const workflow=window.prompt("Describe what SovereignOS should be able to do with "+(item.name||"this application")+". This request grants no access:");
-     if(workflow===null)return;
-     if(workflow.trim().length<10){notice("Please describe the requested workflow in at least 10 characters.","warning");return;}
-     try{
-      await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/local-tool-requests",{method:"POST",body:JSON.stringify({candidate_name:item.name,candidate_path:item.path,requested_workflow:workflow.trim()})});
-      await loadLocalToolRequests();notice("Integration request saved. The application remains disabled until a trusted adapter is reviewed.");
-     }catch(error){notice("Could not save integration request: "+error.message,"error");}
-    });
-    card.append(requestButton);
    }
    if(item.trust_state==="unknown_unverified"){
     const requestButton=document.createElement("button");requestButton.type="button";requestButton.className="secondary";requestButton.textContent="Request integration";
