@@ -1538,7 +1538,7 @@ def create_app(
                 raise HTTPException(413, "Workspace videos must be no larger than 100 MB.")
         valid_signature = (
             (suffix in {".mp4", ".mov", ".m4v"} and len(data) >= 12 and data[4:8] == b"ftyp")
-            or (suffix == ".webm" and data.startswith(b"\\x1aE\\xdf\\xa3"))
+            or (suffix == ".webm" and data.startswith(b"\x1aE\xdf\xa3"))
             or (suffix in {".ogg", ".ogv"} and data.startswith(b"OggS"))
         )
         if not valid_signature:
