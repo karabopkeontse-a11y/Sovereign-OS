@@ -916,7 +916,7 @@ async function connect(){
   setConnectionBadge("API ONLINE");
   el("settings-feedback").textContent="API authenticated successfully. Loading workspace services…";
   notice("SovereignOS API authenticated. Loading workspace services…");
-  const results=await Promise.allSettled([models(),devices(),approvals(),conversations(),voiceStatus()]);
+  const results=await Promise.allSettled([models(),approvals(),conversations(),voiceStatus()]);
   const failed=results.filter(x=>x.status==="rejected");
   el("connection").textContent=routerData?.providers?.length?"API connected · models configured":"API connected · no model configured";
   const healthyProvider=routerData?.providers?.some(provider=>provider.status==="ready");
