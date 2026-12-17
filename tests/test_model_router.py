@@ -647,7 +647,9 @@ class ModelRouterTests(unittest.TestCase):
             "openai/gpt-oss-120b",
             "openai/gpt-oss-20b",
         ])
-        self.assertIn("llama-3.3-70b-versatile", models)
+        self.assertIn("openai/gpt-oss-120b", models)
+        self.assertIn("openai/gpt-oss-20b", models)
+        self.assertNotIn("llama-3.3-70b-versatile", models)
 
     def test_openrouter_adds_current_free_models_and_preserves_custom_fallbacks(self):
         router = ModelRouter(environ={})
