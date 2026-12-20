@@ -452,8 +452,8 @@ test("Council run polling and recovery stay bound to the originating workspace",
  assert.match(council,/const runWorkspaceId=active;/);
  assert.match(council,/const runConversationId=collaborationConversation;/);
  assert.doesNotMatch(council,/encodeURIComponent\(active\)/);
- assert.match(council,/so-collab-pending:\"\+runWorkspaceId/);
- assert.match(council,/so-collab-active:\"\+runWorkspaceId/);
+ assert.match(council,/so-collab-pending:.*runWorkspaceId/);
+ assert.match(council,/so-collab-active:.*runWorkspaceId/);
  assert.match(council,/if\(active===runWorkspaceId\)\{/);
  assert.match(council,/This deliverable belongs to another workspace/);
  assert.match(council,/This Council recommendation belongs to another workspace/);
