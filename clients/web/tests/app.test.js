@@ -457,6 +457,8 @@ test("Council run polling and recovery stay bound to the originating workspace",
  assert.match(history,/if\(active!==workspaceAtStart\)return;/);
  assert.match(history,/Workspace changed while loading the saved mission/);
  assert.match(council,/const runWorkspaceId=active;/);
+ assert.match(council,/const runWorkspaceName=workspaces\.find/);
+ assert.match(council,/Switch back to that workspace to open its deliverable and discussion/);
  assert.match(council,/const runConversationId=collaborationConversation;/);
  assert.doesNotMatch(council,/encodeURIComponent\(active\)/);
  assert.match(council,/so-collab-pending:.*runWorkspaceId/);
