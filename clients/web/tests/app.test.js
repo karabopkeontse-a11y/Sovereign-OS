@@ -511,7 +511,7 @@ test("Council resolves its selected mission through the workspace-scoped task en
 });
 
  test("mission worker health displays both worker pools and avoids exposing raw worker exceptions",async()=>{
-  const js=await read("src/main.js");
+  const js=await readFile(new URL("src/main.js",root),"utf8");
   const health=js.slice(js.indexOf("async function refreshMissionWorkerHealth"),js.indexOf("\nasync function openSavedLeaderReport"));
   assert.match(health,/health\.agent_worker\|\|health/);
   assert.match(health,/health\.plugin_worker/);
