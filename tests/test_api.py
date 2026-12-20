@@ -11,10 +11,16 @@ from pathlib import Path
 try:
     import httpx  # noqa: F401
     from fastapi.testclient import TestClient
-    from sovereign_core.api import SovereignAPI, create_app, open_workspace_document, open_latest_paint_image
 except ImportError:
     TestClient = None
     create_app = None
+else:
+    # Only the optional test-client dependencies may trigger a skip. A broken
+    # Sovereign API import must fail the suite instead of silently skipping
+    # every API regression test.
+    from sovereign_core.api import (
+        SovereignAPI, create_app, open_workspace_document, open_latest_paint_image
+    )
 
 class FakeRouter:
     configuration_warnings = []
