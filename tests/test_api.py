@@ -950,18 +950,16 @@ class SovereignAPITests(unittest.TestCase):
             item["id"] for item in workspaces
             if item["name"] == "Nikolai Creative Studio"
         )
-        created = client.post(
-            f"/api/v1/workspaces/{workspace_id}/orchestrate",
-            headers={**self.headers, "Idempotency-Key": "retry-run-test"},
-            json={
-                "message": "Prepare a practical launch plan",
-                "specialist_ids": ["specialist-0", "specialist-1"],
-                "max_agents": 2,
-            },
-        )
-        self.assertEqual(created.status_code, 202, created.text)
-        run_id = created.json()["run_id"]
         tasks = app.state.sovereign.workspaces.tasks
+        leader = tasks.create_agent_identity(
+            workspace_id, "leader", "Sovereign Lead"
+        )
+        created = tasks.create_agent_collaboration_run_with_discussion(
+            workspace_id, leader["id"], "Prepare a practical launch plan",
+            specialist_ids=["specialist-0", "specialist-1"],
+            max_agents=2, request_key="retry-run-test",
+        )
+        run_id = created["id"]
         tasks.update_agent_collaboration_run(
             workspace_id, run_id, status="retryable",
             last_error="Simulated interrupted worker",
