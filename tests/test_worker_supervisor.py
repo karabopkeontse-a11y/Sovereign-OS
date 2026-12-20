@@ -342,6 +342,13 @@ class MissionWorkerSupervisorTests(unittest.TestCase):
         self.assertEqual(saved["result"], {})
         self.assertEqual(worker.health()["heartbeat_failures"], 1)
         self.assertEqual(worker.health()["lease_losses"], 1)
+        # Lease loss is a safety event: the worker refused stale completion,
+        # and its health must not misleadingly report a clean cycle.
+        self.assertEqual(worker.health()["state"], "degraded")
+        self.assertEqual(
+            worker.health()["last_error"],
+            "Mission lease was lost during execution",
+        )
 
     def test_new_worker_reclaims_expired_lease_after_process_restart(self):
         job = self.store.create_mission_job(
