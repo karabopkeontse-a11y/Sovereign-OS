@@ -1921,8 +1921,10 @@ async function openSavedLeaderReport(runId,button){
 }
 async function loadCollaborationHistory(){
  const host=el("agent-run-history");if(!host||!active)return;
+ const workspaceAtStart=active;
  try{
-  const data=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent-collaboration-runs?limit=20");
+  const data=await api("/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/agent-collaboration-runs?limit=20");
+  if(active!==workspaceAtStart)return;
   host.replaceChildren();
   const runs=data.runs||[];
   if(!runs.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="No saved collaboration missions in this workspace yet.";host.append(empty);return;}
@@ -1952,7 +1954,8 @@ async function loadCollaborationHistory(){
      try{
       let mission=String(run.task||"").trim();
       if(run.mission_task_id){
-       const detail=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent/tasks/"+encodeURIComponent(run.mission_task_id));
+       const detail=await api("/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/agent/tasks/"+encodeURIComponent(run.mission_task_id));
+       if(active!==workspaceAtStart)throw Error("Workspace changed while loading the saved mission. Reopen history in the active workspace.");
        if(!detail.task||detail.task.id!==run.mission_task_id)throw Error("The linked mission is no longer available in this workspace.");
        mission=String(detail.task.description||detail.task.title||mission).trim();
        if(el("council-mission-select"))el("council-mission-select").value=run.mission_task_id;
