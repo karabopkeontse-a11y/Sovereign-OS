@@ -1690,7 +1690,9 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(data["steps"][0]["permission_level"], "read_only")
         self.assertEqual(data["steps"][1]["status"], "awaiting_approval")
         self.assertEqual(data["steps"][2]["permission_level"], "high_impact")
-        self.assertEqual(data["task"]["status"], "awaiting_approval")
+        # The task remains new while its first read-only step is still pending;
+        # approval is tracked on the later sensitive step until execution reaches it.
+        self.assertEqual(data["task"]["status"], "new")
 
     def test_approval_queue_is_workspace_scoped_and_audited(self):
         client = TestClient(create_app(Path(self.temp.name)/"approval.sqlite3",
@@ -1744,7 +1746,7 @@ class SovereignAPITests(unittest.TestCase):
                              headers=self.headers,
                              json={"goal":"Prepare a safe plan for a project milestone."})
         self.assertEqual(result.status_code, 200, result.text)
-        self.assertEqual(result.json()["task"]["status"], "awaiting_approval")
+        self.assertEqual(result.json()["task"]["status"], "new")
 
     def test_voice_status_is_authenticated_and_reports_dependencies(self):
         denied = self.client.get("/api/v1/voice/status")
