@@ -1254,6 +1254,7 @@ async function runSpecialistGroup(missionTaskId=null,missionOverride=null,existi
   if(snapshot.run.discussion_id){
    try{
     const discussion=await api("/api/v1/workspaces/"+encodeURIComponent(runWorkspaceId)+"/agent-discussions/"+encodeURIComponent(snapshot.run.discussion_id)+"/messages",{timeoutMs:8000});
+    if(active!==runWorkspaceId)return;
     renderLiveMessages(discussion.messages||[],identities);
     liveChatStatus.textContent="COMPLETED · "+(discussion.messages||[]).length+" persisted speaker turns";
    }catch(error){liveChatStatus.textContent="Mission completed · transcript can be reopened from discussion history";}
