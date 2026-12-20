@@ -510,6 +510,18 @@ test("Council resolves its selected mission through the workspace-scoped task en
  assert.doesNotMatch(council,/\(tasks\.tasks\|\|\[\]\)\.find\(item=>item\.task\?\.id===taskId\)/);
 });
 
+ test("mission worker health displays both worker pools and avoids exposing raw worker exceptions",async()=>{
+  const js=await read("src/main.js");
+  const health=js.slice(js.indexOf("async function refreshMissionWorkerHealth"),js.indexOf("\nasync function openSavedLeaderReport"));
+  assert.match(health,/health\.agent_worker\|\|health/);
+  assert.match(health,/health\.plugin_worker/);
+  assert.match(health,/WORKERS HEALTHY/);
+  assert.match(health,/WORKERS NEED ATTENTION/);
+  assert.match(health,/pool\[key\]!==undefined&&pool\[key\]!==null/);
+  assert.match(health,/a worker error is recorded; inspect the affected mission timeline/);
+  assert.doesNotMatch(health,/pool\.last_error\+"|health\.last_error/);
+ });
+
 test("Agent Council presents one continuous group chat and one Sovereign Lead joint output",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
  const start=js.indexOf("async function runSpecialistGroup");
