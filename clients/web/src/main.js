@@ -1968,7 +1968,7 @@ async function loadCollaborationHistory(){
    }
    host.append(card);
   });
- }catch(error){host.textContent="Saved collaboration history unavailable: "+error.message;}
+ }catch(error){if(active!==workspaceAtStart)return;host.textContent="Saved collaboration history unavailable: "+error.message;}
 }
 el("refresh-agent-history")?.addEventListener("click",loadCollaborationHistory);
 el("agent-run-history")?.addEventListener("click",event=>{
