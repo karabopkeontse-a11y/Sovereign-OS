@@ -934,6 +934,75 @@ class SovereignAPITests(unittest.TestCase):
         ).json()["discussions"]
         self.assertEqual(len(discussions), 1)
 
+    def test_collaboration_retry_endpoint_requeues_only_workspace_owned_nonterminal_runs(self):
+        app = create_app(
+            Path(self.temp.name) / "retry-collaboration.sqlite3",
+            router=FakeCollaborationRouter(),
+            token="test-secret",
+        )
+        client = TestClient(app)
+        client.__enter__()
+        self._extra_clients.append(client)
+        workspaces = client.get(
+            "/api/v1/workspaces", headers=self.headers
+        ).json()["workspaces"]
+        workspace_id = next(
+            item["id"] for item in workspaces
+            if item["name"] == "Nikolai Creative Studio"
+        )
+        created = client.post(
+            f"/api/v1/workspaces/{workspace_id}/orchestrate",
+            headers={**self.headers, "Idempotency-Key": "retry-run-test"},
+            json={
+                "message": "Prepare a practical launch plan",
+                "specialist_ids": ["specialist-0", "specialist-1"],
+                "max_agents": 2,
+            },
+        )
+        self.assertEqual(created.status_code, 202, created.text)
+        run_id = created.json()["run_id"]
+        tasks = app.state.sovereign.workspaces.tasks
+        tasks.update_agent_collaboration_run(
+            workspace_id, run_id, status="retryable",
+            last_error="Simulated interrupted worker",
+        )
+
+        with patch("sovereign_core.api._schedule_collaboration_run", return_value=True) as schedule:
+            resumed = client.post(
+                f"/api/v1/workspaces/{workspace_id}/agent-collaboration-runs/{run_id}/retry",
+                headers=self.headers,
+                json={},
+            )
+        self.assertEqual(resumed.status_code, 202, resumed.text)
+        self.assertEqual(resumed.json(), {
+            "run_id": run_id, "status": "queued", "resumed": True,
+        })
+        schedule.assert_called_once()
+        self.assertEqual(
+            tasks.get_agent_collaboration_run(workspace_id, run_id)["status"],
+            "queued",
+        )
+
+        other_workspace_id = next(
+            item["id"] for item in workspaces if item["id"] != workspace_id
+        )
+        foreign = client.post(
+            f"/api/v1/workspaces/{other_workspace_id}/agent-collaboration-runs/{run_id}/retry",
+            headers=self.headers,
+            json={},
+        )
+        self.assertEqual(foreign.status_code, 404)
+
+        tasks.update_agent_collaboration_run(
+            workspace_id, run_id, status="completed"
+        )
+        terminal = client.post(
+            f"/api/v1/workspaces/{workspace_id}/agent-collaboration-runs/{run_id}/retry",
+            headers=self.headers,
+            json={},
+        )
+        self.assertEqual(terminal.status_code, 409)
+
     def test_orchestration_accepts_one_selected_agent(self):
         client = TestClient(create_app(
             Path(self.temp.name) / "single-agent.sqlite3",
