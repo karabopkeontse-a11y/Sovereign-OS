@@ -1190,9 +1190,9 @@ async function runSpecialistGroup(missionTaskId=null,missionOverride=null,existi
  try{
   let queued;
   if(existingRunId){
-   queued=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent-collaboration-runs/"+encodeURIComponent(existingRunId)+"/retry",{method:"POST",body:"{}"});
+   queued=await api("/api/v1/workspaces/"+encodeURIComponent(runWorkspaceId)+"/agent-collaboration-runs/"+encodeURIComponent(existingRunId)+"/retry",{method:"POST",body:"{}"});
   }else{
-   queued=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/orchestrate",{
+   queued=await api("/api/v1/workspaces/"+encodeURIComponent(runWorkspaceId)+"/orchestrate",{
     method:"POST",
     headers:{"Idempotency-Key":pending.key},
     body:JSON.stringify({message:mission,mission_task_id:taskId,conversation_id:runConversationId,specialist_ids:selected,max_agents:selected.length,allow_cloud_processing:allowCloudProcessing}),
@@ -1203,26 +1203,26 @@ async function runSpecialistGroup(missionTaskId=null,missionOverride=null,existi
   if(!runId)throw Error("The API did not return a durable run ID.");
   sessionStorage.setItem("so-collab-active:"+runWorkspaceId,JSON.stringify({runId,mission,missionTaskId:taskId,key:pending.key}));
   status.textContent="Mission "+runId.slice(0,8)+" queued. Sovereign is saving each completed stage as it works...";
-  const roster=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agents");
+  const roster=await api("/api/v1/workspaces/"+encodeURIComponent(runWorkspaceId)+"/agents");
   let identities=Object.fromEntries((roster.agents||[]).map(agent=>[agent.id,agent]));
   let identitiesRefreshed=false;
   let snapshot=null;
   for(let attempt=0;attempt<900;attempt++){
-   snapshot=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent-collaboration-runs/"+encodeURIComponent(runId),{timeoutMs:15000});
+   snapshot=await api("/api/v1/workspaces/"+encodeURIComponent(runWorkspaceId)+"/agent-collaboration-runs/"+encodeURIComponent(runId),{timeoutMs:15000});
    const run=snapshot.run;
    status.textContent="Mission "+runId.slice(0,8)+" · "+(run.current_stage||run.status).replaceAll("_"," ")+" · attempt "+(run.attempts||0);
    updateCheckpointStatus(snapshot.checkpoints||[]);
    // The API queues the worker before specialist identities are created. Refresh
    // once checkpoints appear so the persisted agent IDs resolve to real names/roles.
    if(!identitiesRefreshed&&(snapshot.checkpoints||[]).length){
-    const updatedRoster=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agents");
+    const updatedRoster=await api("/api/v1/workspaces/"+encodeURIComponent(runWorkspaceId)+"/agents");
     identities=Object.fromEntries((updatedRoster.agents||[]).map(agent=>[agent.id,agent]));
     identitiesRefreshed=true;
     updateCheckpointStatus(snapshot.checkpoints||[]);
    }
    if(run.discussion_id){
     try{
-     const discussion=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent-discussions/"+encodeURIComponent(run.discussion_id)+"/messages",{timeoutMs:8000});
+     const discussion=await api("/api/v1/workspaces/"+encodeURIComponent(runWorkspaceId)+"/agent-discussions/"+encodeURIComponent(run.discussion_id)+"/messages",{timeoutMs:8000});
      renderLiveMessages(discussion.messages||[],identities);
     }catch(error){liveChatStatus.textContent="Live transcript reconnecting · saved mission checkpoints remain available";}
    }
@@ -1246,7 +1246,7 @@ async function runSpecialistGroup(missionTaskId=null,missionOverride=null,existi
   updateCheckpointStatus(snapshot.checkpoints||[]);
   if(snapshot.run.discussion_id){
    try{
-    const discussion=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent-discussions/"+encodeURIComponent(snapshot.run.discussion_id)+"/messages",{timeoutMs:8000});
+    const discussion=await api("/api/v1/workspaces/"+encodeURIComponent(runWorkspaceId)+"/agent-discussions/"+encodeURIComponent(snapshot.run.discussion_id)+"/messages",{timeoutMs:8000});
     renderLiveMessages(discussion.messages||[],identities);
     liveChatStatus.textContent="COMPLETED · "+(discussion.messages||[]).length+" persisted speaker turns";
    }catch(error){liveChatStatus.textContent="Mission completed · transcript can be reopened from discussion history";}
