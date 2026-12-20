@@ -71,6 +71,33 @@ class MissionWorkerSupervisorTests(unittest.TestCase):
         self.assertEqual(recovered["health"]["state"], "healthy")
         self.assertIsNone(recovered["health"]["last_error"])
 
+    def test_worker_health_reports_workspace_scan_and_claim_failures(self):
+        job = self.store.create_mission_job(
+            self.workspace.id, "Claim after recovery", {}
+        )
+        worker = MissionWorkerSupervisor(
+            self.store, lambda _job, _context: {"recovered": True},
+            worker_id="worker-claim-health",
+        )
+        with patch.object(
+            self.store, "claim_mission_job",
+            side_effect=RuntimeError("temporary database claim failure"),
+        ):
+            failed_cycle = worker.run_once()
+
+        self.assertEqual(failed_cycle["claimed"], 0)
+        self.assertEqual(failed_cycle["health"]["state"], "degraded")
+        self.assertIn(
+            "temporary database claim failure",
+            failed_cycle["health"]["last_error"],
+        )
+
+        recovered_cycle = worker.run_once()
+        saved = self.store.get_mission_job(self.workspace.id, job["id"])
+        self.assertEqual(recovered_cycle["health"]["state"], "healthy")
+        self.assertIsNone(recovered_cycle["health"]["last_error"])
+        self.assertEqual(saved["status"], "completed")
+
     def test_retryable_failure_is_durably_delayed_and_bounded(self):
         job = self.store.create_mission_job(
             self.workspace.id, "Retry me", {}, max_attempts=3
