@@ -101,6 +101,51 @@ class MissionWorkerSupervisorTests(unittest.TestCase):
         self.assertIsNone(recovered_cycle["health"]["last_error"])
         self.assertEqual(saved["status"], "completed")
 
+    def test_claim_failure_after_partial_cycle_preserves_completed_and_queued_work(self):
+        first_job = self.store.create_mission_job(
+            self.workspace.id, "Complete before later workspace failure", {}
+        )
+        second_job = self.store.create_mission_job(
+            self.other_workspace.id, "Remain queued after claim failure", {}
+        )
+        original_claim = self.store.claim_mission_job
+        calls = {"count": 0}
+
+        def fail_on_second_workspace(*args, **kwargs):
+            calls["count"] += 1
+            if calls["count"] == 2:
+                raise RuntimeError("second workspace claim unavailable")
+            return original_claim(*args, **kwargs)
+
+        worker = MissionWorkerSupervisor(
+            self.store, lambda job, _context: {"completed": job["id"]},
+            worker_id="worker-partial-cycle", batch_limit=1,
+        )
+        with patch.object(
+            self.store, "claim_mission_job",
+            side_effect=fail_on_second_workspace,
+        ):
+            failed_cycle = worker.run_once()
+
+        first_saved = self.store.get_mission_job(self.workspace.id, first_job["id"])
+        second_saved = self.store.get_mission_job(
+            self.other_workspace.id, second_job["id"]
+        )
+        self.assertEqual(failed_cycle["claimed"], 1)
+        self.assertEqual(failed_cycle["health"]["state"], "degraded")
+        self.assertIn("second workspace claim unavailable",
+                      failed_cycle["health"]["last_error"])
+        self.assertEqual(first_saved["status"], "completed")
+        self.assertEqual(second_saved["status"], "queued")
+
+        recovered_cycle = worker.run_once()
+        second_saved = self.store.get_mission_job(
+            self.other_workspace.id, second_job["id"]
+        )
+        self.assertEqual(recovered_cycle["health"]["state"], "healthy")
+        self.assertIsNone(recovered_cycle["health"]["last_error"])
+        self.assertEqual(second_saved["status"], "completed")
+
     def test_worker_health_reports_workspace_enumeration_failure(self):
         worker = MissionWorkerSupervisor(
             self.store, lambda _job, _context: {},
