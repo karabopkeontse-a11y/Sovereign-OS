@@ -853,6 +853,14 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(run["status"], "completed")
         self.assertEqual(run["mission_task_id"], mission_id)
 
+        history = client.get(
+            f"/api/v1/workspaces/{workspace_id}/agent-collaboration-runs",
+            headers=self.headers,
+        )
+        self.assertEqual(history.status_code, 200, history.text)
+        saved = next(item for item in history.json()["runs"] if item["id"] == run_id)
+        self.assertEqual(saved["mission_task_id"], mission_id)
+
         revised = client.post(
             f"/api/v1/workspaces/{workspace_id}/agent/plan",
             headers=self.headers,
