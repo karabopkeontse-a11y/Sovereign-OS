@@ -1771,7 +1771,7 @@ def create_app(
             workspace.id, limit=limit
         )
         public_fields = {
-            "id", "discussion_id", "task", "specialist_ids", "max_agents",
+            "id", "discussion_id", "mission_task_id", "task", "specialist_ids", "max_agents",
             "status", "current_stage", "attempts", "created_at", "updated_at",
         }
         root = workspace_root(state.db_path, workspace.id)
