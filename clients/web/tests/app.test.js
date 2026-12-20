@@ -444,6 +444,21 @@ test("saved Council history can resume interrupted and standalone runs",async()=
  assert.match(council,/if\(!existingRunId&&cloudInputs\.length\)/);
 });
 
+test("Council run polling and recovery stay bound to the originating workspace",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ const start=js.indexOf("async function runSpecialistGroup");
+ const end=js.indexOf("\nasync function ",start+1);
+ const council=js.slice(start,end<0?undefined:end);
+ assert.match(council,/const runWorkspaceId=active;/);
+ assert.match(council,/const runConversationId=collaborationConversation;/);
+ assert.doesNotMatch(council,/encodeURIComponent\(active\)/);
+ assert.match(council,/so-collab-pending:\"\+runWorkspaceId/);
+ assert.match(council,/so-collab-active:\"\+runWorkspaceId/);
+ assert.match(council,/if\(active===runWorkspaceId\)\{/);
+ assert.match(council,/This deliverable belongs to another workspace/);
+ assert.match(council,/This Council recommendation belongs to another workspace/);
+});
+ 
 test("Council resolves its selected mission through the workspace-scoped task endpoint",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
  const start=js.indexOf("async function runSpecialistGroup");
