@@ -360,6 +360,62 @@ class SovereignAPITests(unittest.TestCase):
             client.close()
         self.client.__exit__(None, None, None)
         self.temp.cleanup()
+    def test_mission_worker_health_reports_disabled_state_and_requires_auth(self):
+        unauthorized = self.client.get("/api/v1/mission-worker/health")
+        self.assertEqual(unauthorized.status_code, 401)
+
+        response = self.client.get(
+            "/api/v1/mission-worker/health", headers=self.headers
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(
+            response.json(), {"enabled": False, "state": "disabled"}
+        )
+
+    def test_mission_worker_health_keeps_agent_and_plugin_pools_separate(self):
+        class FakeSupervisor:
+            def __init__(self, _store, _executor, **kwargs):
+                self.payload_kind = kwargs.get("payload_kind")
+
+            def health(self):
+                return {
+                    "state": "healthy",
+                    "cycles": 3,
+                    "claimed": 2,
+                    "pool": self.payload_kind,
+                }
+
+            def run_forever(self):
+                return None
+
+        client = TestClient(create_app(
+            Path(self.temp.name) / "worker-health.sqlite3",
+            router=FakeRouter(),
+            token="test-secret",
+            enable_mission_worker=True,
+            mission_worker_poll_seconds=0.01,
+        ))
+        with patch(
+            "sovereign_core.worker.MissionWorkerSupervisor", FakeSupervisor
+        ):
+            with client:
+                response = client.get(
+                    "/api/v1/mission-worker/health", headers=self.headers
+                )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        payload = response.json()
+        self.assertTrue(payload["enabled"])
+        self.assertEqual(payload["state"], "healthy")
+        self.assertEqual(
+            payload["agent_worker"]["pool"], "registered_agent_step"
+        )
+        self.assertEqual(
+            payload["plugin_worker"]["pool"], "plugin_runtime_invocation"
+        )
+        self.assertEqual(payload["agent_worker"]["claimed"], 2)
+        self.assertEqual(payload["plugin_worker"]["claimed"], 2)
+
     def test_local_acceptance_preview_origin_can_bootstrap_and_pass_cors(self):
         origin = "http://127.0.0.1:4174"
         client = TestClient(
