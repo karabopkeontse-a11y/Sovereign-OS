@@ -164,6 +164,10 @@ def resume_collaboration(
     roster = roster[:max(1, min(int(max_agents), 4))]
     if not roster:
         raise RuntimeError("No worker agents could be assigned.")
+    # A Council run may fail over only among the Specialists the user selected.
+    # This is also the cloud-consent boundary: unselected cloud candidates must
+    # never receive workspace context as an implicit fallback.
+    selected_candidate_indices = [item[0]["index"] for item in roster]
 
     leader = identity_for(
         "leader", "Sovereign Lead",
@@ -236,6 +240,7 @@ def resume_collaboration(
             response, info, selected_index = router.invoke(
                 [SystemMessage(content=system), HumanMessage(content=prompt)],
                 start_index=start_index,
+                candidate_indices=selected_candidate_indices,
             )
             reply = _content(response).strip()
             if len(reply) < MIN_COLLABORATION_REPLY_CHARS:
@@ -250,10 +255,11 @@ def resume_collaboration(
                 reply = ""
                 if candidates:
                     origin_index = int(selected_index)
-                    # Try every remaining configured candidate once, in router
-                    # order, while preserving this exact stage prompt and context.
-                    for offset in range(1, len(candidates)):
-                        fallback_index = (origin_index + offset) % len(candidates)
+                    # Try only the other user-selected candidates once, preserving
+                    # this exact stage prompt and the mission's cloud-consent boundary.
+                    for fallback_index in selected_candidate_indices:
+                        if fallback_index == origin_index:
+                            continue
                         try:
                             fallback_response, fallback_info, _ = router.invoke(
                                 [SystemMessage(content=system), HumanMessage(content=prompt)],
@@ -282,7 +288,7 @@ def resume_collaboration(
                         f"No model returned a usable response for collaboration stage "
                         f"'{stage}' (minimum {MIN_COLLABORATION_REPLY_CHARS} characters)."
                         + attempted
-                        + " No checkpoint was completed. All configured candidates "
+                        + " No checkpoint was completed. All selected candidates "
                         "were tried for this stage; check provider health or resume "
                         "after changing the available model set."
                     )

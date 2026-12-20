@@ -345,8 +345,8 @@ test("saved-plan execution queues the next registered step instead of launching 
  assert.match(html,/Council challenges its approach and sends its synthesis back to the same Executor plan/);
  assert.match(html,/id="council-mission-select"/);
  assert.doesNotMatch(html,/id="group-mission"/);
- assert.match(js,/function collaborationFailureMessage\(value\)/);
- assert.match(js,/No available model completed this stage/);
+ assert.match(js,/function collaborationFailureMessage\(_diagnostic\)/);
+ assert.match(js,/Sovereign could not complete this stage with the selected models/);
  assert.match(html,/id="agent-plan-actions"/);
  assert.match(html,/<details id="agent-execution-receipt"/);
  assert.match(js,/Mission queued · worker active/);
