@@ -1068,6 +1068,8 @@ async function loadSpecialists(){
  }catch(error){list.textContent="Specialist roster unavailable: "+error.message;run.disabled=true;}
 }
 async function runSpecialistGroup(missionTaskId=null,missionOverride=null,existingRunId=null){
+ const runWorkspaceId=active;
+ const runConversationId=collaborationConversation;
  const selected=[...el("specialist-list").querySelectorAll("input:checked")].map(x=>x.value);
  const button=el("run-group-chat"),output=el("group-chat-output");
  const taskId=existingRunId?(missionTaskId||null):(missionTaskId||el("council-mission-select")?.value);
@@ -1080,7 +1082,7 @@ async function runSpecialistGroup(missionTaskId=null,missionOverride=null,existi
    // Resolve the selected mission by its workspace-scoped resource URL.
    // A list refresh can be stale or incomplete; it must not decide whether
    // an already-selected mission exists.
-   const detail=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent/tasks/"+encodeURIComponent(taskId));
+   const detail=await api("/api/v1/workspaces/"+encodeURIComponent(runWorkspaceId)+"/agent/tasks/"+encodeURIComponent(taskId));
    const task=detail.task;
    if(!task||task.id!==taskId)throw Error("The selected mission is no longer available in this workspace.");
    mission=String(task.description||task.title||"").trim();
@@ -1095,7 +1097,7 @@ async function runSpecialistGroup(missionTaskId=null,missionOverride=null,existi
  const cloudInputs=selectedInputs.filter(input=>input.dataset.runtime==="cloud");
  let allowCloudProcessing=false;
  if(!existingRunId&&cloudInputs.length){
-  const approvalKey=active+"|collaboration|"+cloudInputs.map(input=>input.dataset.provider+"|"+input.dataset.model).sort().join(";");
+  const approvalKey=runWorkspaceId+"|collaboration|"+cloudInputs.map(input=>input.dataset.provider+"|"+input.dataset.model).sort().join(";");
   if(cloudSessionApproval!==approvalKey){
    if(!await inAppConfirm({
     title:"Cloud model collaboration",
@@ -1177,7 +1179,7 @@ async function runSpecialistGroup(missionTaskId=null,missionOverride=null,existi
    :progress;
  };
  const wait=ms=>new Promise(resolve=>window.setTimeout(resolve,ms));
- const pendingKey="so-collab-pending:"+active;
+ const pendingKey="so-collab-pending:"+runWorkspaceId;
  let pending=null;
  try{pending=JSON.parse(sessionStorage.getItem(pendingKey)||"null");}catch(error){}
  if(!pending||pending.missionTaskId!==taskId||pending.mission!==mission||JSON.stringify(pending.selected)!==JSON.stringify(selected)){
@@ -1193,13 +1195,13 @@ async function runSpecialistGroup(missionTaskId=null,missionOverride=null,existi
    queued=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/orchestrate",{
     method:"POST",
     headers:{"Idempotency-Key":pending.key},
-    body:JSON.stringify({message:mission,mission_task_id:taskId,conversation_id:collaborationConversation,specialist_ids:selected,max_agents:selected.length,allow_cloud_processing:allowCloudProcessing}),
+    body:JSON.stringify({message:mission,mission_task_id:taskId,conversation_id:runConversationId,specialist_ids:selected,max_agents:selected.length,allow_cloud_processing:allowCloudProcessing}),
     timeoutMs:20000
    });
   }
   runId=queued.run_id||existingRunId;
   if(!runId)throw Error("The API did not return a durable run ID.");
-  sessionStorage.setItem("so-collab-active:"+active,JSON.stringify({runId,mission,missionTaskId:taskId,key:pending.key}));
+  sessionStorage.setItem("so-collab-active:"+runWorkspaceId,JSON.stringify({runId,mission,missionTaskId:taskId,key:pending.key}));
   status.textContent="Mission "+runId.slice(0,8)+" queued. Sovereign is saving each completed stage as it works...";
   const roster=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agents");
   let identities=Object.fromEntries((roster.agents||[]).map(agent=>[agent.id,agent]));
@@ -1249,13 +1251,17 @@ async function runSpecialistGroup(missionTaskId=null,missionOverride=null,existi
     liveChatStatus.textContent="COMPLETED · "+(discussion.messages||[]).length+" persisted speaker turns";
    }catch(error){liveChatStatus.textContent="Mission completed · transcript can be reopened from discussion history";}
   }
-  collaborationConversation=snapshot.run.conversation_id||collaborationConversation;persistConversationContext("collaboration",collaborationConversation);
+  if(active===runWorkspaceId){
+   collaborationConversation=snapshot.run.conversation_id||collaborationConversation;
+   persistConversationContext("collaboration",collaborationConversation);
+  }
   if(snapshot.run.deliverable?.path){
    const deliverablePath=snapshot.run.deliverable.path;
    status.textContent="Mission completed. Saved deliverable: "+deliverablePath+" · "+snapshot.run.deliverable.bytes+" bytes.";
    const openFiles=document.createElement("button");openFiles.type="button";openFiles.className="secondary";
    openFiles.textContent="Open saved deliverable ↗";
    openFiles.onclick=async()=>{
+    if(active!==runWorkspaceId){notice("This deliverable belongs to another workspace. Switch back to that workspace before opening it.","warning");return;}
     view("files");await loadWorkspaceFiles();
     const entry=[...document.querySelectorAll(".workspace-file-entry")].find(item=>item.textContent===deliverablePath);
     await openWorkspaceFile(deliverablePath,entry||null);
@@ -1275,14 +1281,17 @@ async function runSpecialistGroup(missionTaskId=null,missionOverride=null,existi
   if(synthesis&&taskId){
    const handoff=document.createElement("button");handoff.type="button";handoff.className="primary";
    handoff.textContent="Send Council recommendation to Executor ↗";
-   handoff.onclick=()=>applyCouncilReviewToExecutor(taskId,mission,runId,handoff);
+   handoff.onclick=()=>{
+    if(active!==runWorkspaceId){notice("This Council recommendation belongs to another workspace. Switch back before sending it to Executor.","warning");return;}
+    applyCouncilReviewToExecutor(taskId,mission,runId,handoff);
+   };
    output.append(handoff);
   }
   sessionStorage.removeItem(pendingKey);
   notice(snapshot.run.deliverable
    ?"The Leader completed the mission and saved a deliverable inside this workspace."
    :"The Leader completed the mission. Its discussion and checkpoints are persisted in this workspace.");
-  loadCollaborationHistory();loadAgentCouncil();
+  if(active===runWorkspaceId){loadCollaborationHistory();loadAgentCouncil();}
  }catch(error){
   status.textContent="Council connection interrupted. The same idempotency key is retained, and completed checkpoints remain saved. Reconnect and resume this run; do not submit a duplicate mission.";
  }finally{
