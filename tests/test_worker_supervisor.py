@@ -2,6 +2,7 @@
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from threading import Event
@@ -51,6 +52,24 @@ class MissionWorkerSupervisorTests(unittest.TestCase):
             ["created", "claimed", "completed"],
         )
         self.assertEqual(worker.health()["completed"], 1)
+
+    def test_worker_health_recovers_after_a_transient_cycle_error(self):
+        self.store.create_mission_job(
+            self.workspace.id, "Transient supervisor failure", {}
+        )
+        worker = MissionWorkerSupervisor(
+            self.store, lambda _job, _context: {},
+            worker_id="worker-health-recovery",
+        )
+        with patch.object(worker, "_execute", side_effect=RuntimeError("temporary supervisor fault")):
+            first = worker.run_once()
+
+        self.assertEqual(first["health"]["state"], "degraded")
+        self.assertIn("temporary supervisor fault", first["health"]["last_error"])
+
+        recovered = worker.run_once()
+        self.assertEqual(recovered["health"]["state"], "healthy")
+        self.assertIsNone(recovered["health"]["last_error"])
 
     def test_retryable_failure_is_durably_delayed_and_bounded(self):
         job = self.store.create_mission_job(
