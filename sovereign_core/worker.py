@@ -214,25 +214,30 @@ class MissionWorkerSupervisor:
     def run_once(self) -> dict:
         claimed = 0
         cycle_error = None
-        for workspace in self.store.list_workspaces():
-            for _ in range(self.batch_limit):
-                if self.stop_event.is_set():
-                    break
-                job = self.store.claim_mission_job(
-                    workspace.id, self.worker_id,
-                    lease_seconds=self.lease_seconds,
-                    payload_kind=self.payload_kind,
-                )
-                if not job:
-                    break
-                claimed += 1
-                self._increment("claimed")
-                try:
-                    self._execute(job)
-                except Exception as exc:
-                    cycle_error = f"{type(exc).__name__}: {exc}"[:500]
-                if self.stop_event.is_set():
-                    break
+        try:
+            for workspace in self.store.list_workspaces():
+                for _ in range(self.batch_limit):
+                    if self.stop_event.is_set():
+                        break
+                    job = self.store.claim_mission_job(
+                        workspace.id, self.worker_id,
+                        lease_seconds=self.lease_seconds,
+                        payload_kind=self.payload_kind,
+                    )
+                    if not job:
+                        break
+                    claimed += 1
+                    self._increment("claimed")
+                    try:
+                        self._execute(job)
+                    except Exception as exc:
+                        cycle_error = f"{type(exc).__name__}: {exc}"[:500]
+                    if self.stop_event.is_set():
+                        break
+        except Exception as exc:
+            # Store/list/claim failures are supervisor failures too. Do not
+            # report a healthy cycle when the worker could not inspect or claim work.
+            cycle_error = f"{type(exc).__name__}: {exc}"[:500]
         with self._lock:
             self._health["cycles"] += 1
             self._health["last_cycle_at"] = self.clock().astimezone(timezone.utc).isoformat()
