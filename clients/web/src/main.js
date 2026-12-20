@@ -931,7 +931,9 @@ async function connect(){
 async function voiceStatus(){try{voiceCapabilities=await api("/api/v1/voice/status");}catch(error){voiceCapabilities={available:false,reason:error.message||"Voice readiness could not be checked."};}updateCallSupport();return voiceCapabilities;}
 async function conversations(){
   const workspaceAtStart=active;
-  const data=await api("/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/conversations");
+  let data;
+  try{data=await api("/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/conversations");}
+  catch(error){if(active!==workspaceAtStart)return;throw error;}
   if(active!==workspaceAtStart)return;
   const box=el("messages");box.replaceChildren();
   if(!data.conversations.length){intelligenceConversation=null;persistConversationContext("intelligence",null);box.textContent="No conversations in this workspace yet. Start a new conversation below.";return;}
@@ -948,7 +950,7 @@ async function conversations(){
   data.conversations.forEach(item=>{
     const button=document.createElement("button");button.className="history-item";
     button.textContent=item.title;button.classList.toggle("history-active",item.id===chosen.id);
-    button.onclick=()=>showHistory(item).catch(error=>notice(error.message,"error"));rail.append(button);
+    button.onclick=()=>showHistory(item).catch(error=>{if(active===workspaceAtStart)notice(error.message,"error");});rail.append(button);
   });
   box.append(rail);await showHistory(chosen);
 }
@@ -1824,7 +1826,9 @@ el("plugin-register-form")?.addEventListener("submit",registerPluginMetadata);
 
 async function approvals(){
  const workspaceAtStart=active;
- const d=await api("/api/v1/approvals"+(workspaceAtStart?"?workspace_id="+encodeURIComponent(workspaceAtStart):""));
+ let d;
+ try{d=await api("/api/v1/approvals"+(workspaceAtStart?"?workspace_id="+encodeURIComponent(workspaceAtStart):""));}
+ catch(error){if(active!==workspaceAtStart)return;throw error;}
  if(active!==workspaceAtStart)return;
  const count=d.approvals.length;el("approval-count").textContent=count;
  el("approval-heading").textContent=count?count+" action"+(count===1?"":"s")+" need your review":"Your approval centre is clear.";
