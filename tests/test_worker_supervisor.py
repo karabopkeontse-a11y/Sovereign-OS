@@ -340,8 +340,14 @@ class MissionWorkerSupervisorTests(unittest.TestCase):
         self.assertEqual(saved["status"], "running")
         # Claim initializes an empty result; the stale executor result must not replace it.
         self.assertEqual(saved["result"], {})
-        self.assertEqual(worker.health()["heartbeat_failures"], 1)
-        self.assertEqual(worker.health()["lease_losses"], 1)
+        health = worker.health()
+        self.assertEqual(health["heartbeat_failures"], 1)
+        self.assertEqual(health["lease_losses"], 1)
+        self.assertEqual(health["state"], "degraded")
+        self.assertEqual(
+            health["last_error"],
+            "Mission lease was lost during execution",
+        )
 
     def test_new_worker_reclaims_expired_lease_after_process_restart(self):
         job = self.store.create_mission_job(
