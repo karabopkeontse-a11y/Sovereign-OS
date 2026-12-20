@@ -280,6 +280,42 @@ class RegisteredAgentWorkerTests(unittest.TestCase):
         self.assertEqual(self.store.get_step(second.id).status, "awaiting_approval")
         self.assertEqual(len(self.store.list_mission_jobs(self.workspace.id)), 1)
 
+    def test_verified_receipt_recovers_after_task_finalization_interruption(self):
+        problem, step = self.create_step(
+            tool="workspace.create_note",
+            arguments={"filename": "finalize-after-crash.md", "content": "Effect verified once"},
+            permission="external_effect",
+            approved=True,
+        )
+        job = self.create_job(problem, step)
+        target = Path(self.temp.name) / "agent_workspace" / self.workspace.id / "finalize-after-crash.md"
+
+        with patch.object(
+            self.store, "complete_problem",
+            side_effect=RuntimeError("simulated interruption during task finalization"),
+        ):
+            # One claim per cycle keeps the retryable state observable; a
+            # zero-delay retry may otherwise be reclaimed again in this same batch.
+            self.worker(batch_limit=1).run_once()
+
+        interrupted = self.store.get_mission_job(self.workspace.id, job["id"])
+        receipt = self.store.get_step_execution_receipt(self.workspace.id, step.id)
+        self.assertEqual(interrupted["status"], "retryable")
+        self.assertEqual(receipt["status"], "verified")
+        self.assertEqual(self.store.get_step(step.id).status, "verified")
+        self.assertEqual(self.store.get_problem(problem.id).status, "running")
+        self.assertTrue(target.is_file())
+        self.assertEqual(target.read_text(encoding="utf-8"), "Effect verified once")
+
+        self.worker().run_once()
+
+        recovered = self.store.get_mission_job(self.workspace.id, job["id"])
+        self.assertEqual(recovered["status"], "completed")
+        self.assertTrue(recovered["result"]["replayed"])
+        self.assertEqual(self.store.get_problem(problem.id).status, "completed")
+        self.assertEqual(self.store.get_step_execution_receipt(self.workspace.id, step.id)["status"], "verified")
+        self.assertEqual(target.read_text(encoding="utf-8"), "Effect verified once")
+
     def test_unknown_payload_kind_is_terminal_and_never_executes_a_tool(self):
         job = self.store.create_mission_job(
             self.workspace.id, "Unsupported job", {"kind": "shell.execute"}

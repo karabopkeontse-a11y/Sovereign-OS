@@ -444,6 +444,17 @@ def registered_agent_step_executor(store, db_path, plugin_runtime=None):
                 plugin_runtime=plugin_runtime,
             )
         except AgentStepExecutionError as exc:
+            # Once the receipt is verified, retrying is safe: execute_registered_step
+            # will replay the persisted result rather than repeating the tool effect.
+            # This covers interruption while finalizing the parent task.
+            receipt = store.get_step_execution_receipt(
+                context.workspace_id, step_id.strip()
+            )
+            if receipt and receipt.get("status") == "verified":
+                raise MissionExecutionError(
+                    "Verified agent step is awaiting safe task-finalization recovery.",
+                    retryable=True,
+                ) from exc
             # Permission failures, invalid task references, and uncertain external
             # effects need human correction, not blind queue retries.
             raise MissionExecutionError(
