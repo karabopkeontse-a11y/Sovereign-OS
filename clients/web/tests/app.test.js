@@ -480,8 +480,9 @@ test("workspace-private panels discard responses from a previous workspace",asyn
  const council=slice("async function loadAgentCouncil","async function loadSpecialists");
  const tasks=slice("async function loadAgentTasks","function localDateTimeToOffsetIso");
  const approvals=slice("async function approvals","async function decideApproval");
+ const plugins=slice("async function loadPlugins",'el("refresh-plugins")?.addEventListener');
  const fileOpen=slice("async function openWorkspaceFile","el(\"workspace-media-close\")");
- for(const panel of [briefing,files,conversations,council,tasks,approvals,fileOpen]){
+ for(const panel of [briefing,files,conversations,council,tasks,approvals,plugins,fileOpen]){
   assert.match(panel,/const workspaceAtStart=active;/);
   assert.match(panel,/if\(active!==workspaceAtStart\)return;/);
  }
@@ -489,6 +490,7 @@ test("workspace-private panels discard responses from a previous workspace",asyn
  assert.match(tasks,/encodeURIComponent\(workspaceAtStart\)/);
  assert.match(fileOpen,/encodeURIComponent\(workspaceAtStart\)/);
  assert.match(js,/\["messages","agent-task-list","agent-run-history","agent-council-roster","approval-list","group-chat-output"/);
+ assert.match(js,/plugin-registry-list","plugin-installed-list","plugin-audit-list"/);
  assert.match(js,/delete taskList\.dataset\.renderSignature/);
 });
  
