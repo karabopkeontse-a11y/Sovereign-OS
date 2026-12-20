@@ -492,6 +492,7 @@ test("workspace-private panels discard responses from a previous workspace",asyn
  assert.match(js,/\["messages","agent-task-list","agent-run-history","agent-council-roster","approval-list","group-chat-output"/);
  assert.match(js,/plugin-registry-list","plugin-installed-list","plugin-audit-list"/);
  assert.match(js,/delete taskList\.dataset\.renderSignature/);
+ assert.match(js,/active=e\.target\.value;selectedWorkspaceFile=null;requestedWorkspaceFile=null;launchRequestedWorkspaceFile=false/);
 });
  
 test("Council resolves its selected mission through the workspace-scoped task endpoint",async()=>{
