@@ -333,6 +333,35 @@ class MissionWorkerSupervisorTests(unittest.TestCase):
         )
         self.assertEqual(len(remaining), 1)
 
+    def test_cooperative_shutdown_preserves_unfinished_work_for_retry(self):
+        job = self.store.create_mission_job(
+            self.workspace.id, "Interruptible work", {}, max_attempts=3
+        )
+        stop = Event()
+        calls = []
+
+        def executor(_job, context):
+            calls.append("started")
+            stop.set()
+            context.check_cancelled()
+            return {"must_not_complete": True}
+
+        worker = MissionWorkerSupervisor(
+            self.store, executor, worker_id="worker-cooperative-shutdown",
+            stop_event=stop, retry_base_seconds=0, retry_max_seconds=0,
+        )
+        worker.run_forever(max_cycles=3)
+
+        saved = self.store.get_mission_job(self.workspace.id, job["id"])
+        self.assertEqual(calls, ["started"])
+        self.assertEqual(saved["status"], "retryable")
+        self.assertEqual(saved["attempts"], 1)
+        self.assertEqual(saved["result"], {})
+        self.assertIn("Worker shutdown requested", saved["last_error"])
+        self.assertEqual(worker.health()["retryable"], 1)
+        self.assertEqual(worker.health()["completed"], 0)
+        self.assertEqual(worker.health()["state"], "stopped")
+
     def test_worker_only_claims_jobs_in_each_workspace_scope(self):
         first = self.store.create_mission_job(self.workspace.id, "Workspace A", {})
         second = self.store.create_mission_job(self.other_workspace.id, "Workspace B", {})
