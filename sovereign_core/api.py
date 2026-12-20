@@ -1098,8 +1098,21 @@ def create_app(
     app = FastAPI(title="SovereignOS API", version="1.0.0", lifespan=lifespan)
     origins = [x.strip() for x in os.getenv("SOVEREIGN_API_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080,http://127.0.0.1:8080").split(",") if x.strip()]
     if origins:
-        app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=False,
-                           allow_methods=["GET", "POST"], allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Sovereign-Language", "X-Sovereign-Cloud-Consent"])
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=origins,
+            allow_credentials=False,
+            # The local web client uses PUT for permission/config changes,
+            # DELETE for credential revocation, and POST for image uploads.
+            allow_methods=["GET", "POST", "PUT", "DELETE"],
+            # X-File-Name identifies the bounded workspace image upload.
+            # Keep the allow-list explicit; never use wildcard origins/headers.
+            allow_headers=[
+                "Authorization", "Content-Type", "Idempotency-Key",
+                "X-File-Name", "X-Sovereign-Language",
+                "X-Sovereign-Cloud-Consent",
+            ],
+        )
     def authorize(authorization: str | None = Header(default=None)):
         if not expected_token:
             raise HTTPException(503, "API locked: configure SOVEREIGN_API_TOKEN")
