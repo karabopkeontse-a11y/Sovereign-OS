@@ -1073,17 +1073,20 @@ async function loadAgentCouncil(){
 }
 async function loadSpecialists(){
  const list=el("specialist-list"),run=el("run-group-chat");if(!list||!run)return;
+ const workspaceAtStart=active;
  try{
-  const data=await api("/api/v1/models/specialists");list.replaceChildren();
+  const data=await api("/api/v1/models/specialists");
+  if(active!==workspaceAtStart)return;
+  list.replaceChildren();
   if(!data.specialists.length){const empty=document.createElement("p");empty.textContent="No configured model candidates yet. Add provider credentials in the local API environment and restart SovereignOS.";list.append(empty);run.disabled=true;return;}
   let saved=null;
-  try{saved=JSON.parse(sessionStorage.getItem("so-collab-pending:"+active)||"null");}catch(error){}
+  try{saved=JSON.parse(sessionStorage.getItem("so-collab-pending:"+workspaceAtStart)||"null");}catch(error){}
   const healthRank={ready:0,configured:1,stale:2,cooldown:3,offline:4};
   const preferredSpecialists=[...data.specialists].sort((a,b)=>(healthRank[a.status]??5)-(healthRank[b.status]??5));
   const defaultSpecialistIds=preferredSpecialists.slice(0,Math.min(3,data.specialists.length)).map(item=>item.id);
   data.specialists.forEach((sp,index)=>{const label=document.createElement("label");label.className="specialist-option";const input=document.createElement("input");input.type="checkbox";input.value=sp.id;input.dataset.runtime=sp.runtime||"unknown";input.dataset.provider=sp.provider||"";input.dataset.model=sp.model||"";input.dataset.status=sp.status||"unknown";input.checked=saved?.selected?.length?saved.selected.includes(sp.id):defaultSpecialistIds.includes(sp.id);const copy=document.createElement("span");const name=document.createElement("b");name.textContent=sp.title;const detail=document.createElement("small");detail.textContent=sp.provider+" · "+sp.model+" · "+String(sp.runtime||"unknown").toUpperCase()+" · "+sp.status;copy.append(name,detail);label.append(input,copy);list.append(label);input.onchange=()=>{const checked=list.querySelectorAll("input:checked");if(checked.length>4){input.checked=false;notice("A group can include up to four Specialists.","warning");}run.disabled=list.querySelectorAll("input:checked").length<2||!el("council-mission-select")?.value;};});
   run.disabled=list.querySelectorAll("input:checked").length<2||!el("council-mission-select")?.value;
- }catch(error){list.textContent="Specialist roster unavailable: "+error.message;run.disabled=true;}
+ }catch(error){if(active!==workspaceAtStart)return;list.textContent="Specialist roster unavailable: "+error.message;run.disabled=true;}
 }
 async function runSpecialistGroup(missionTaskId=null,missionOverride=null,existingRunId=null){
  const runWorkspaceId=active;
@@ -1924,11 +1927,13 @@ async function refreshMissionWorkerHealth(){
 }
 async function openSavedLeaderReport(runId,button){
  const panel=el("agent-run-report");if(!panel||!active||!runId)return;
+ const workspaceAtStart=active;
  panel.classList.remove("hidden");panel.replaceChildren();
  const loading=document.createElement("p");loading.className="muted";loading.textContent="Loading saved collaboration checkpoints…";panel.append(loading);
  setBusy(button,true,"Opening…");
  try{
-  const data=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent-collaboration-runs/"+encodeURIComponent(runId));
+  const data=await api("/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/agent-collaboration-runs/"+encodeURIComponent(runId));
+  if(active!==workspaceAtStart)return;
   const run=data.run||{},checkpoints=data.checkpoints||[];
   panel.replaceChildren();
   const heading=document.createElement("h3");heading.textContent="Sovereign Lead · Saved mission report";
@@ -1953,6 +1958,7 @@ async function openSavedLeaderReport(runId,button){
    checkpoints.filter(item=>item.stage==="responses"&&item.status==="completed").length+" direct responses.";
   panel.append(evidence);
  }catch(error){
+  if(active!==workspaceAtStart)return;
   panel.replaceChildren();const note=document.createElement("p");note.textContent="Saved report could not be opened: "+error.message;panel.append(note);
  }finally{setBusy(button,false);}
 }
