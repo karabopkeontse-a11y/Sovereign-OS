@@ -165,7 +165,7 @@ test("workspace plugins queue low-risk actions and expose mission results",async
  const js=await readFile(new URL("src/main.js",root),"utf8");
  assert.match(js,/async function queuePluginCapability/);
  assert.match(js,/const endpoint=elevated\?"request-approval":"invoke"/);
- assert.match(js,/const \[catalog,workspace,missionData\]/);
+ assert.match(js,/let catalog,workspace,missionData;[\s\S]*?Promise\.all\(\[/);
  assert.match(js,/missions=missionData\.missions\|\|\[\]/);
  assert.match(js,/function renderInstalledPlugins\(installed,missions=\[\]\)/);
  assert.match(js,/Recent plugin missions/);
@@ -457,7 +457,7 @@ test("Council run polling and recovery stay bound to the originating workspace",
  assert.match(history,/if\(active!==workspaceAtStart\)return;/);
  assert.match(history,/host\.replaceChildren\(\);\s*try\{/);
  assert.match(history,/Workspace changed while loading the saved mission/);
- assert.match(js,/el\("workspace"\)\.onchange=async e=>\{active=e\.target\.value;el\("group-chat-output"\)\?\.replaceChildren\(\)/);
+ assert.match(js,/el\("workspace"\)\.onchange=async e=>\{active=e\.target\.value;selectedWorkspaceFile=null;requestedWorkspaceFile=null;launchRequestedWorkspaceFile=false;\[/);
  assert.match(council,/const runWorkspaceId=active;/);
  assert.match(council,/const runWorkspaceName=workspaces\.find/);
  assert.match(council,/Switch back to that workspace to open its deliverable and discussion/);
