@@ -1109,6 +1109,7 @@ async function runSpecialistGroup(missionTaskId=null,missionOverride=null,existi
   }
   allowCloudProcessing=cloudSessionApproval===approvalKey;
  }
+ if(active!==runWorkspaceId){notice("Workspace changed before the Council run was queued. No new mission was submitted.","warning");return;}
  setBusy(button,true,"Queueing mission...");
  output.replaceChildren();
  const status=document.createElement("p");
@@ -1203,13 +1204,16 @@ async function runSpecialistGroup(missionTaskId=null,missionOverride=null,existi
   runId=queued.run_id||existingRunId;
   if(!runId)throw Error("The API did not return a durable run ID.");
   sessionStorage.setItem("so-collab-active:"+runWorkspaceId,JSON.stringify({runId,mission,missionTaskId:taskId,key:pending.key}));
+  if(active!==runWorkspaceId){return;}
   status.textContent="Mission "+runId.slice(0,8)+" queued. Sovereign is saving each completed stage as it works...";
   const roster=await api("/api/v1/workspaces/"+encodeURIComponent(runWorkspaceId)+"/agents");
+  if(active!==runWorkspaceId)return;
   let identities=Object.fromEntries((roster.agents||[]).map(agent=>[agent.id,agent]));
   let identitiesRefreshed=false;
   let snapshot=null;
   for(let attempt=0;attempt<900;attempt++){
    snapshot=await api("/api/v1/workspaces/"+encodeURIComponent(runWorkspaceId)+"/agent-collaboration-runs/"+encodeURIComponent(runId),{timeoutMs:15000});
+   if(active!==runWorkspaceId)return;
    const run=snapshot.run;
    status.textContent="Mission "+runId.slice(0,8)+" · "+(run.current_stage||run.status).replaceAll("_"," ")+" · attempt "+(run.attempts||0);
    updateCheckpointStatus(snapshot.checkpoints||[]);
@@ -1217,6 +1221,7 @@ async function runSpecialistGroup(missionTaskId=null,missionOverride=null,existi
    // once checkpoints appear so the persisted agent IDs resolve to real names/roles.
    if(!identitiesRefreshed&&(snapshot.checkpoints||[]).length){
     const updatedRoster=await api("/api/v1/workspaces/"+encodeURIComponent(runWorkspaceId)+"/agents");
+    if(active!==runWorkspaceId)return;
     identities=Object.fromEntries((updatedRoster.agents||[]).map(agent=>[agent.id,agent]));
     identitiesRefreshed=true;
     updateCheckpointStatus(snapshot.checkpoints||[]);
@@ -1224,6 +1229,7 @@ async function runSpecialistGroup(missionTaskId=null,missionOverride=null,existi
    if(run.discussion_id){
     try{
      const discussion=await api("/api/v1/workspaces/"+encodeURIComponent(runWorkspaceId)+"/agent-discussions/"+encodeURIComponent(run.discussion_id)+"/messages",{timeoutMs:8000});
+     if(active!==runWorkspaceId)return;
      renderLiveMessages(discussion.messages||[],identities);
     }catch(error){liveChatStatus.textContent="Live transcript reconnecting · saved mission checkpoints remain available";}
    }
@@ -1927,6 +1933,7 @@ async function openSavedLeaderReport(runId,button){
 async function loadCollaborationHistory(){
  const host=el("agent-run-history");if(!host||!active)return;
  const workspaceAtStart=active;
+ host.replaceChildren();
  try{
   const data=await api("/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/agent-collaboration-runs?limit=20");
   if(active!==workspaceAtStart)return;
@@ -2751,7 +2758,7 @@ async function sendMessage(msg,{voice=false,voiceSession=callSession,images=[],o
   setCoreState("error");throw error;
  }finally{if(voice&&voiceStreamController===streamController)voiceStreamController=null;}
 }
-el("workspace").onchange=async e=>{active=e.target.value;clearWorkspaceImagePreview();clearWorkspaceImageEditor();restoreConversationContexts();renderWorkspaces();updateCallSupport();try{await Promise.all([conversations(),approvals(),loadAgentTasks(),loadCollaborationHistory(),loadAgentCouncil(),loadSpecialists(),el("view-plugins").classList.contains("hidden")?Promise.resolve():loadPlugins(),el("view-briefing").classList.contains("hidden")?Promise.resolve():loadWorkspaceBriefing(),el("view-files").classList.contains("hidden")?Promise.resolve():loadWorkspaceFiles()]);}catch(err){notice(err.message,"error");}};
+el("workspace").onchange=async e=>{active=e.target.value;el("group-chat-output")?.replaceChildren();clearWorkspaceImagePreview();clearWorkspaceImageEditor();restoreConversationContexts();renderWorkspaces();updateCallSupport();try{await Promise.all([conversations(),approvals(),loadAgentTasks(),loadCollaborationHistory(),loadAgentCouncil(),loadSpecialists(),el("view-plugins").classList.contains("hidden")?Promise.resolve():loadPlugins(),el("view-briefing").classList.contains("hidden")?Promise.resolve():loadWorkspaceBriefing(),el("view-files").classList.contains("hidden")?Promise.resolve():loadWorkspaceFiles()]);}catch(err){notice(err.message,"error");}};
 el("connect").onclick=()=>{if(base&&token)connect();else view("settings");};
 el("save").onclick=autoConnectLocal;
 function populateVoiceOptions(){const select=el("voice-choice");if(!select||!window.speechSynthesis)return;const current=prefs.voiceName;select.replaceChildren();const automatic=document.createElement("option");automatic.value="";automatic.textContent="Automatic · recommended";select.append(automatic);window.speechSynthesis.getVoices().forEach(v=>{const o=document.createElement("option");o.value=v.name;o.textContent=v.name+" · "+v.lang;select.append(o);});select.value=current;}
