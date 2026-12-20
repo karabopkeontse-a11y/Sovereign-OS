@@ -425,6 +425,7 @@ function openWorkspaceMediaDialog(path,kind,sourceUrl){
  dialog.showModal();
 }
 async function openWorkspaceFile(path,button){
+ const workspaceAtStart=active;
  const preview=el("workspace-file-preview"),title=el("workspace-file-title"),meta=el("workspace-file-meta"),imagePreview=el("workspace-image-file-preview"),videoPreview=el("workspace-video-file-preview");
  clearWorkspaceImagePreview();preview.hidden=false;
  document.querySelectorAll(".workspace-file-entry").forEach(item=>item.classList.toggle("active",item===button));
@@ -439,11 +440,12 @@ async function openWorkspaceFile(path,button){
   el("open-workspace-file-paint").disabled=!isImage;
   try{
    const encoded=path.split("/").map(encodeURIComponent).join("/");
-   const response=await fetch(base.replace(/\/$/,"")+"/api/v1/workspaces/"+encodeURIComponent(active)+"/media/"+encoded,{
+   const response=await fetch(base.replace(/\/$/,"")+"/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/media/"+encoded,{
     headers:{"Authorization":"Bearer "+token},signal:AbortSignal.timeout(60000)
    });
    if(!response.ok)throw Error("Media preview unavailable (HTTP "+response.status+").");
    const blob=await response.blob();
+   if(active!==workspaceAtStart)return;
    if(isImage&&!blob.type.startsWith("image/"))throw Error("The server did not return an image.");
    if(isVideo&&!blob.type.startsWith("video/")&&!["application/ogg"].includes(blob.type))throw Error("The server did not return a supported video.");
    const url=URL.createObjectURL(blob);
@@ -457,7 +459,7 @@ async function openWorkspaceFile(path,button){
     meta.textContent=blob.size+" bytes · double-click for full-screen playback";
    }
    button.ondblclick=()=>openWorkspaceMediaDialog(path,isVideo?"video":"image",isVideo?workspaceVideoPreviewUrl:workspaceImagePreviewUrl);
-  }catch(error){preview.hidden=false;preview.textContent=error.message;meta.textContent="Media preview unavailable";}
+  }catch(error){if(active!==workspaceAtStart)return;preview.hidden=false;preview.textContent=error.message;meta.textContent="Media preview unavailable";}
   return;
  }
  el("workspace-video-file-preview").hidden=true;
@@ -470,13 +472,15 @@ async function openWorkspaceFile(path,button){
  el("open-workspace-file-libreoffice").disabled=true;el("open-workspace-file-paint").disabled=true;
  try{
   const encoded=path.split("/").map(encodeURIComponent).join("/");
-  const data=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/files/"+encoded);
+  const data=await api("/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/files/"+encoded);
+  if(active!==workspaceAtStart)return;
   const file=data.file;
   selectedWorkspaceFile={path,content:file.content};
   title.textContent=path;meta.textContent=file.bytes+" bytes · SHA-256 "+file.sha256;
   preview.textContent=file.content;
   el("download-workspace-file").disabled=false;
  }catch(error){
+  if(active!==workspaceAtStart)return;
   selectedWorkspaceFile=null;el("download-workspace-file").disabled=true;
   title.textContent=path;meta.textContent="Preview unavailable";preview.textContent=error.message;
  }
