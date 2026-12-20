@@ -455,12 +455,15 @@ test("Council run polling and recovery stay bound to the originating workspace",
  assert.match(history,/const workspaceAtStart=active;/);
  assert.match(history,/encodeURIComponent\(workspaceAtStart\)/);
  assert.match(history,/if\(active!==workspaceAtStart\)return;/);
+ assert.match(history,/host\.replaceChildren\(\);\s*try\{/);
  assert.match(history,/Workspace changed while loading the saved mission/);
+ assert.match(js,/el\("workspace"\)\.onchange=async e=>\{active=e\.target\.value;el\("group-chat-output"\)\?\.replaceChildren\(\)/);
  assert.match(council,/const runWorkspaceId=active;/);
  assert.match(council,/const runWorkspaceName=workspaces\.find/);
  assert.match(council,/Switch back to that workspace to open its deliverable and discussion/);
  assert.match(council,/const runConversationId=collaborationConversation;/);
  assert.doesNotMatch(council,/encodeURIComponent\(active\)/);
+ assert.match(council,/if\(active!==runWorkspaceId\)return;/);
  assert.match(council,/so-collab-pending:.*runWorkspaceId/);
  assert.match(council,/so-collab-active:.*runWorkspaceId/);
  assert.match(council,/if\(active===runWorkspaceId\)\{/);
