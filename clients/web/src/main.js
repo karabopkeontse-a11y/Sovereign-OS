@@ -324,9 +324,11 @@ function renderMorningHero(report){
 async function loadWorkspaceBriefing(){
  const targets=["briefing-hero","briefing-summary","briefing-attention","briefing-approvals","briefing-missions","briefing-activity","briefing-schedules","briefing-schedule-timeline"];
  if(!active){targets.forEach(id=>{const host=el(id);if(host)host.textContent="Select a workspace to load its briefing.";});return;}
+ const workspaceAtStart=active;
  const button=el("refresh-briefing");setBusy(button,true,"Refreshing…");
  try{
-  const [report,scheduleReport]=await Promise.all([api("/api/v1/workspaces/"+encodeURIComponent(active)+"/briefing?limit=8"),api("/api/v1/workspaces/"+encodeURIComponent(active)+"/mission-schedules?limit=20")]);
+  const [report,scheduleReport]=await Promise.all([api("/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/briefing?limit=8"),api("/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/mission-schedules?limit=20")]);
+  if(active!==workspaceAtStart)return;
   renderScheduledMissionCards(scheduleReport.schedules||[]);
   renderMorningHero(report);
   const summary=report.summary||{},summaryHost=el("briefing-summary");
@@ -357,7 +359,7 @@ async function loadWorkspaceBriefing(){
    title:(item.event_type||"activity").replaceAll("_"," "),
    body:(item.source||"record")+" · "+(item.status||"status not applicable")+" · "+(item.created_at||"time unavailable")
   }));
- }catch(error){notice("Morning Intelligence could not be refreshed: "+error.message,"error");}
+ }catch(error){if(active!==workspaceAtStart)return;notice("Morning Intelligence could not be refreshed: "+error.message,"error");}
  finally{setBusy(button,false);}
 }
 el("refresh-briefing")?.addEventListener("click",loadWorkspaceBriefing);
@@ -382,8 +384,10 @@ async function loadWorkspaceFiles(focusPath=null,launchNative=false){
  el("workspace-file-meta").textContent="Choose a text document to preview it here.";
  el("workspace-file-preview").textContent="Workspace files are private to the selected workspace.";
  if(!active){host.textContent="Select a workspace to browse its files.";return;}
+ const workspaceAtStart=active;
  try{
-  const data=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/files");
+  const data=await api("/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/files");
+  if(active!==workspaceAtStart)return;
   const files=Array.isArray(data.files)?data.files:[];
   count.textContent=files.length+" FILE"+(files.length===1?"":"S");
   if(!files.length){host.innerHTML="";const empty=document.createElement("p");empty.className="muted";empty.textContent="No saved workspace files yet. Completed missions can place their deliverables here.";host.append(empty);return;}
@@ -398,6 +402,7 @@ async function loadWorkspaceFiles(focusPath=null,launchNative=false){
    if(target){await openWorkspaceFile(focusPath,target);if(launchNative&&/\.(?:odt|docx|xlsx|pptx)$/i.test(focusPath))el("open-workspace-file-libreoffice").click();else if(launchNative&&/\.(?:bmp|png|jpe?g)$/i.test(focusPath))el("open-workspace-file-paint").click();}else{const missing=document.createElement("p");missing.className="muted";missing.textContent="The requested mission output was not found in this workspace: "+focusPath+". No other file was opened.";host.prepend(missing);}
   }
  }catch(error){
+  if(active!==workspaceAtStart)return;
   const message=document.createElement("p");message.className="muted";message.textContent="Workspace files unavailable: "+error.message;host.append(message);
  }
 }
@@ -921,14 +926,18 @@ async function connect(){
 }
 async function voiceStatus(){try{voiceCapabilities=await api("/api/v1/voice/status");}catch(error){voiceCapabilities={available:false,reason:error.message||"Voice readiness could not be checked."};}updateCallSupport();return voiceCapabilities;}
 async function conversations(){
-  const data=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/conversations");
+  const workspaceAtStart=active;
+  const data=await api("/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/conversations");
+  if(active!==workspaceAtStart)return;
   const box=el("messages");box.replaceChildren();
   if(!data.conversations.length){intelligenceConversation=null;persistConversationContext("intelligence",null);box.textContent="No conversations in this workspace yet. Start a new conversation below.";return;}
   const current=data.conversations.find(item=>item.id===intelligenceConversation);
   const chosen=current||data.conversations[0];
   const showHistory=async item=>{
+    if(active!==workspaceAtStart)return;
     intelligenceConversation=item.id;persistConversationContext("intelligence",item.id);box.replaceChildren();
-    const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/conversations/"+encodeURIComponent(item.id)+"/messages");
+    const result=await api("/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/conversations/"+encodeURIComponent(item.id)+"/messages");
+    if(active!==workspaceAtStart)return;
     result.messages.forEach(message=>addBubble(message.role,message.content));
   };
   const rail=document.createElement("div");rail.className="conversation-history-rail";
@@ -1033,8 +1042,10 @@ async function models(){
 }
 async function loadAgentCouncil(){
  const list=el("agent-council-roster");if(!list||!active)return;
+ const workspaceAtStart=active;
  try{
-  const data=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agents");
+  const data=await api("/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/agents");
+  if(active!==workspaceAtStart)return;
   list.replaceChildren();
   if(!data.agents?.length){
    const empty=document.createElement("small");empty.className="muted";
@@ -1050,6 +1061,7 @@ async function loadAgentCouncil(){
    copy.append(name,detail);item.append(copy);list.append(item);
   });
  }catch(error){
+  if(active!==workspaceAtStart)return;
   list.textContent="Saved Agent Council unavailable: "+error.message;
  }
 }
@@ -1807,7 +1819,9 @@ async function registerPluginMetadata(event){
 el("plugin-register-form")?.addEventListener("submit",registerPluginMetadata);
 
 async function approvals(){
- const d=await api("/api/v1/approvals"+(active?"?workspace_id="+encodeURIComponent(active):""));
+ const workspaceAtStart=active;
+ const d=await api("/api/v1/approvals"+(workspaceAtStart?"?workspace_id="+encodeURIComponent(workspaceAtStart):""));
+ if(active!==workspaceAtStart)return;
  const count=d.approvals.length;el("approval-count").textContent=count;
  el("approval-heading").textContent=count?count+" action"+(count===1?"":"s")+" need your review":"Your approval centre is clear.";
  el("approval-subtitle").textContent=count?"Review each proposed step or plugin capability. Approval records the decision but does not execute the action.":"No pending actions in this workspace.";
@@ -1990,19 +2004,21 @@ el("agent-run-history")?.addEventListener("click",event=>{
 });
 async function loadAgentTasks(){
  const list=el("agent-task-list");if(!list||!active)return;
+ const workspaceAtStart=active;
  if(agentTasksLoading){agentTasksRefreshRequested=true;return;}
  agentTasksLoading=true;
  try{
   refreshMissionWorkerHealth();
-  const workspacePath="/api/v1/workspaces/"+encodeURIComponent(active);
+  const workspacePath="/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart);
   const [data,missionData]=await Promise.all([
    api(workspacePath+"/agent/tasks"),
    api(workspacePath+"/missions")
   ]);
+  if(active!==workspaceAtStart)return;
   const missions=missionData.missions||[];
   const councilSelect=el("council-mission-select");
   if(councilSelect){
-   const pendingCouncil=(()=>{try{return JSON.parse(sessionStorage.getItem("so-collab-pending:"+active)||"null");}catch(error){return null;}})();
+   const pendingCouncil=(()=>{try{return JSON.parse(sessionStorage.getItem("so-collab-pending:"+workspaceAtStart)||"null");}catch(error){return null;}})();
    const previousSelection=councilSelect.value||pendingCouncil?.missionTaskId||"";
    councilSelect.replaceChildren();
    const placeholder=document.createElement("option");placeholder.value="";
@@ -2238,7 +2254,7 @@ async function loadAgentTasks(){
    });
    disclosure.append(summary,items);list.append(disclosure);
   }
- }catch(error){list.textContent="Agent task list unavailable: "+error.message;}
+ }catch(error){if(active!==workspaceAtStart)return;list.textContent="Agent task list unavailable: "+error.message;}
  finally{
   agentTasksLoading=false;
   if(agentTasksRefreshRequested){agentTasksRefreshRequested=false;Promise.resolve().then(loadAgentTasks);}
