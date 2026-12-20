@@ -474,7 +474,7 @@ test("Council run polling and recovery stay bound to the originating workspace",
 test("workspace-private panels discard responses from a previous workspace",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
  const slice=(start,end)=>js.slice(js.indexOf(start),js.indexOf(end,js.indexOf(start)));
- const briefing=slice("async function loadWorkspaceBriefing","el(\"refresh-briefing\")");
+ const briefing=slice("async function loadWorkspaceBriefing",'el("refresh-briefing")?.addEventListener');
  const files=slice("async function loadWorkspaceFiles","function openWorkspaceMediaDialog");
  const conversations=slice("async function conversations","async function models");
  const council=slice("async function loadAgentCouncil","async function loadSpecialists");
