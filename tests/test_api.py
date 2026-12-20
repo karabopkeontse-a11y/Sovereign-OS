@@ -19,7 +19,7 @@ else:
     # Sovereign API import must fail the suite instead of silently skipping
     # every API regression test.
     from sovereign_core.api import (
-        SovereignAPI, create_app, open_workspace_document, open_latest_paint_image
+        SovereignAPI, create_app, open_workspace_document
     )
 
 class FakeRouter:
@@ -759,14 +759,16 @@ class SovereignAPITests(unittest.TestCase):
             "shapes": [{"type": "circle", "cx": 80, "cy": 60, "radius": 25, "fill": "#F2C078"}],
         }
         image_result = execute_workspace_tool("workspace.draw_illustration", drawing, root)
-        opened_image = open_latest_paint_image(
-            root, launch=False, relative_path=image_result["path"]
+        from sovereign_core.builtin_plugins import _verified_workspace_editor_image
+
+        verified_image = _verified_workspace_editor_image(
+            database, "workspace-desktop", image_result["path"]
         )
-        self.assertFalse(opened_image["opened"])
-        self.assertEqual(opened_image["path"], image_result["path"])
+        self.assertEqual(verified_image["path"], image_result["path"])
+        self.assertEqual(verified_image["file_name"], "selected-canvas.bmp")
         with self.assertRaises(ValueError):
-            open_latest_paint_image(
-                root, launch=False, relative_path="../outside.bmp"
+            _verified_workspace_editor_image(
+                database, "workspace-desktop", "../outside.bmp"
             )
 
     def test_workspace_files_api_lists_reads_and_scopes_workspace_documents(self):
@@ -1583,7 +1585,7 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(backup.read_text(encoding="utf-8"), "Original approved source.")
 
     def test_agent_planner_creates_approved_paint_illustration_in_workspace(self):
-        from sovereign_core.api import open_latest_paint_image
+        from sovereign_core.builtin_plugins import _verified_workspace_editor_image
 
         db_path = Path(self.temp.name)/"paint-plan.sqlite3"
         app = create_app(db_path, router=FakePaintPlanningRouter(), token="test-secret")
@@ -1617,7 +1619,9 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(executed.status_code, 200, executed.text)
         self.assertTrue(executed.json()["verified"])
         root = Path(db_path).parent / "agent_workspace" / workspace["id"]
-        opened = open_latest_paint_image(root, launch=False)
+        opened = _verified_workspace_editor_image(
+            db_path, workspace["id"], "paint/mountain-sunrise.bmp"
+        )
         self.assertEqual(opened["file_name"], "mountain-sunrise.bmp")
         self.assertTrue((root / opened["path"]).is_file())
 
