@@ -214,6 +214,7 @@ class MissionWorkerSupervisor:
     def run_once(self) -> dict:
         claimed = 0
         cycle_error = None
+        lease_losses_before = self.health()["lease_losses"]
         try:
             for workspace in self.store.list_workspaces():
                 for _ in range(self.batch_limit):
@@ -238,6 +239,11 @@ class MissionWorkerSupervisor:
             # Store/list/claim failures are supervisor failures too. Do not
             # report a healthy cycle when the worker could not inspect or claim work.
             cycle_error = f"{type(exc).__name__}: {exc}"[:500]
+        # A lost lease means this worker could not safely finish its claimed
+        # work. Surface that outcome as a degraded cycle even though the
+        # heartbeat thread intentionally prevents a stale completion write.
+        if self.health()["lease_losses"] > lease_losses_before and cycle_error is None:
+            cycle_error = "Mission lease was lost during execution"
         with self._lock:
             self._health["cycles"] += 1
             self._health["last_cycle_at"] = self.clock().astimezone(timezone.utc).isoformat()
