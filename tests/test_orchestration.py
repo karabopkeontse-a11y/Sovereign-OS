@@ -413,10 +413,12 @@ class DurableOrchestrationRecoveryTests(unittest.TestCase):
                 max_agents=2, request_key="multi-empty-fallback-test",
             )
             router = FakeRouter()
-            router.candidates.append(SimpleNamespace(info=SimpleNamespace(
+            # The fallback must stay inside the two candidates selected for
+            # this Council run; make the second selected candidate the fallback.
+            router.candidates[1] = SimpleNamespace(info=SimpleNamespace(
                 provider="cloudflare", model="llama-3.1", runtime="cloud"
-            )))
-            router.empty_calls = {1, 2}
+            ))
+            router.empty_calls = {1}
 
             result = run_collaboration(
                 store, router, workspace, run["task"],
@@ -429,7 +431,7 @@ class DurableOrchestrationRecoveryTests(unittest.TestCase):
             )
             self.assertEqual(result["status"], "completed")
             self.assertEqual(checkpoints[0]["provider"], "cloudflare")
-            self.assertEqual(router.calls, 9)
+            self.assertEqual(router.calls, 8)
             self.assertTrue(all(item["status"] == "completed" for item in checkpoints))
 
     def test_empty_responses_fail_checkpoint_with_actionable_error(self):
