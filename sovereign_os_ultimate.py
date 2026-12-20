@@ -1968,10 +1968,12 @@ def start_web_client():
                     'id="view-overview"',
                     'id="view-chat"',
                     'id="view-call"',
-                    'id="run-libreoffice-test"',
-                    "SovereignOS · 2030 Intelligence",
                 )
-                production_bundle = "/@vite/client" not in page and "/src/main.js" not in page
+                production_bundle = (
+                    "/@vite/client" not in page
+                    and "/src/main.js" not in page
+                    and "assets/" in page
+                )
                 return response.status == 200 and production_bundle and all(marker in page for marker in required_markers)
         except Exception:
             return False
@@ -2119,34 +2121,43 @@ if __name__ == "__main__":
         native_mode = False
 
     if native_mode:
-        # The NiceGUI page is only a redirect to the real Vite client. Starting
-        # NiceGUI inside PyWebView needlessly loads NiceGUI's Vue/import-map
-        # runtime before that redirect, which can fail independently of the
-        # actual SovereignOS client. Open the Vite client directly instead.
-        import webview
-        print("Launching SovereignOS native desktop shell directly on the Vite client.")
-        webview.create_window(
-            "SovereignOS",
-            "http://127.0.0.1:5173/",
-            width=1440,
-            height=900,
-            min_size=(1024, 700),
-        )
-        # Use a stable, app-specific WebView2 profile instead of pywebview's
-        # disposable temporary profile. Windows can keep WebView2 child-process
-        # files locked briefly during shutdown; a persistent UDF avoids deleting
-        # a live profile and preserves harmless UI preferences between runs.
-        local_app_data = Path(
-            os.getenv("LOCALAPPDATA") or (Path.home() / "AppData" / "Local")
-        )
-        webview_data = local_app_data / "SovereignOS" / "WebView2"
-        webview_data.mkdir(parents=True, exist_ok=True)
-        webview.start(
-            gui="edgechromium",
-            debug=False,
-            private_mode=False,
-            storage_path=str(webview_data),
-        )
+        try:
+            # Open the production client directly; avoid loading a second UI runtime.
+            import webview
+            print("Launching SovereignOS native desktop shell directly on the Vite client.")
+            webview.create_window(
+                "SovereignOS",
+                "http://127.0.0.1:5173/",
+                width=1440,
+                height=900,
+                min_size=(1024, 700),
+            )
+            # Keep a stable WebView2 profile so harmless UI preferences persist.
+            local_app_data = Path(
+                os.getenv("LOCALAPPDATA") or (Path.home() / "AppData" / "Local")
+            )
+            webview_data = local_app_data / "SovereignOS" / "WebView2"
+            webview_data.mkdir(parents=True, exist_ok=True)
+            webview.start(
+                gui="edgechromium",
+                debug=False,
+                private_mode=False,
+                storage_path=str(webview_data),
+            )
+        except Exception as exc:  # noqa: BLE001
+            print(
+                "The native desktop window could not start "
+                f"({type(exc).__name__}: {exc}). Opening the local browser instead."
+            )
+            ui.run(
+                title="SovereignOS",
+                native=False,
+                host="127.0.0.1",
+                reload=False,
+                port=8080,
+                dark=True,
+                show=True,
+            )
     else:
         print("Launching SovereignOS in local browser mode.")
         ui.run(
