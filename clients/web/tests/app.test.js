@@ -449,6 +449,13 @@ test("Council run polling and recovery stay bound to the originating workspace",
  const start=js.indexOf("async function runSpecialistGroup");
  const end=js.indexOf("\nasync function ",start+1);
  const council=js.slice(start,end<0?undefined:end);
+ const historyStart=js.indexOf("async function loadCollaborationHistory");
+ const historyEnd=js.indexOf('el("refresh-agent-history")',historyStart);
+ const history=js.slice(historyStart,historyEnd);
+ assert.match(history,/const workspaceAtStart=active;/);
+ assert.match(history,/encodeURIComponent\(workspaceAtStart\)/);
+ assert.match(history,/if\(active!==workspaceAtStart\)return;/);
+ assert.match(history,/Workspace changed while loading the saved mission/);
  assert.match(council,/const runWorkspaceId=active;/);
  assert.match(council,/const runConversationId=collaborationConversation;/);
  assert.doesNotMatch(council,/encodeURIComponent\(active\)/);
