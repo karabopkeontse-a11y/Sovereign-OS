@@ -471,6 +471,27 @@ test("Council run polling and recovery stay bound to the originating workspace",
  assert.match(council,/This Council recommendation belongs to another workspace/);
 });
  
+test("workspace-private panels discard responses from a previous workspace",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ const slice=(start,end)=>js.slice(js.indexOf(start),js.indexOf(end,js.indexOf(start)));
+ const briefing=slice("async function loadWorkspaceBriefing","el(\"refresh-briefing\")");
+ const files=slice("async function loadWorkspaceFiles","function openWorkspaceMediaDialog");
+ const conversations=slice("async function conversations","async function models");
+ const council=slice("async function loadAgentCouncil","async function loadSpecialists");
+ const tasks=slice("async function loadAgentTasks","function localDateTimeToOffsetIso");
+ const approvals=slice("async function approvals","async function decideApproval");
+ const fileOpen=slice("async function openWorkspaceFile","el(\"workspace-media-close\")");
+ for(const panel of [briefing,files,conversations,council,tasks,approvals,fileOpen]){
+  assert.match(panel,/const workspaceAtStart=active;/);
+  assert.match(panel,/if\(active!==workspaceAtStart\)return;/);
+ }
+ assert.match(conversations,/encodeURIComponent\(workspaceAtStart\)/);
+ assert.match(tasks,/encodeURIComponent\(workspaceAtStart\)/);
+ assert.match(fileOpen,/encodeURIComponent\(workspaceAtStart\)/);
+ assert.match(js,/\["messages","agent-task-list","agent-run-history","agent-council-roster","approval-list","group-chat-output"/);
+ assert.match(js,/delete taskList\.dataset\.renderSignature/);
+});
+ 
 test("Council resolves its selected mission through the workspace-scoped task endpoint",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
  const start=js.indexOf("async function runSpecialistGroup");
