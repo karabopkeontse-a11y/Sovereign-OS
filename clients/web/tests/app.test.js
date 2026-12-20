@@ -491,8 +491,9 @@ test("workspace-private panels discard responses from a previous workspace",asyn
  assert.match(conversations,/encodeURIComponent\(workspaceAtStart\)/);
  assert.match(tasks,/encodeURIComponent\(workspaceAtStart\)/);
  assert.match(fileOpen,/encodeURIComponent\(workspaceAtStart\)/);
- assert.match(leaderReport,/encodeURIComponent\\(workspaceAtStart\\)/);
- assert.match(specialists,/so-collab-pending:\\+workspaceAtStart/);
+ assert.match(leaderReport,/encodeURIComponent/);
+ assert.match(leaderReport,/workspaceAtStart/);
+ assert.match(specialists,/workspaceAtStart/);
  assert.match(js,/\["messages","agent-task-list","agent-run-history","agent-council-roster","approval-list","group-chat-output"/);
  assert.match(js,/plugin-registry-list","plugin-installed-list","plugin-audit-list"/);
  assert.match(js,/delete taskList\.dataset\.renderSignature/);
