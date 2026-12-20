@@ -91,12 +91,37 @@ class MissionWorkerSupervisorTests(unittest.TestCase):
             "temporary database claim failure",
             failed_cycle["health"]["last_error"],
         )
+        # A failed claim must not consume or mutate the queued job.
+        queued = self.store.get_mission_job(self.workspace.id, job["id"])
+        self.assertEqual(queued["status"], "queued")
 
         recovered_cycle = worker.run_once()
         saved = self.store.get_mission_job(self.workspace.id, job["id"])
         self.assertEqual(recovered_cycle["health"]["state"], "healthy")
         self.assertIsNone(recovered_cycle["health"]["last_error"])
         self.assertEqual(saved["status"], "completed")
+
+    def test_worker_health_reports_workspace_enumeration_failure(self):
+        worker = MissionWorkerSupervisor(
+            self.store, lambda _job, _context: {},
+            worker_id="worker-workspace-scan-health",
+        )
+        with patch.object(
+            self.store, "list_workspaces",
+            side_effect=RuntimeError("temporary workspace scan failure"),
+        ):
+            failed_cycle = worker.run_once()
+
+        self.assertEqual(failed_cycle["claimed"], 0)
+        self.assertEqual(failed_cycle["health"]["state"], "degraded")
+        self.assertIn(
+            "temporary workspace scan failure",
+            failed_cycle["health"]["last_error"],
+        )
+
+        recovered_cycle = worker.run_once()
+        self.assertEqual(recovered_cycle["health"]["state"], "healthy")
+        self.assertIsNone(recovered_cycle["health"]["last_error"])
 
     def test_retryable_failure_is_durably_delayed_and_bounded(self):
         job = self.store.create_mission_job(
