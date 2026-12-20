@@ -269,6 +269,46 @@ class MissionRuntimeStoreTests(unittest.TestCase):
         ]
         self.assertIn("lease_reclaimed", event_types)
 
+    def test_expired_and_reclaimed_lease_rejects_stale_worker_completion(self):
+        job = self.store.create_mission_job(
+            self.workspace.id, "Fence stale worker", {}, max_attempts=3
+        )
+        first = self.store.claim_mission_job(
+            self.workspace.id, "worker-old"
+        )
+        self.assertEqual(first["id"], job["id"])
+        with closing(sqlite3.connect(self.db_path)) as db:
+            db.execute(
+                "UPDATE mission_jobs SET lease_expires_at=? WHERE id=?",
+                ("2000-01-01T00:00:00+00:00", job["id"]),
+            )
+            db.commit()
+
+        with self.assertRaisesRegex(ValueError, "lease has expired"):
+            self.store.set_mission_job_status(
+                self.workspace.id, job["id"], "completed",
+                worker_id="worker-old", result={"stale": True},
+            )
+
+        recovered = self.store.claim_mission_job(
+            self.workspace.id, "worker-new"
+        )
+        self.assertEqual(recovered["worker_id"], "worker-new")
+        with self.assertRaisesRegex(ValueError, "lease owner"):
+            self.store.set_mission_job_status(
+                self.workspace.id, job["id"], "completed",
+                worker_id="worker-old", result={"stale": True},
+            )
+
+        current = self.store.get_mission_job(self.workspace.id, job["id"])
+        self.assertEqual(current["status"], "running")
+        self.assertEqual(current["worker_id"], "worker-new")
+        completed = self.store.set_mission_job_status(
+            self.workspace.id, job["id"], "completed",
+            worker_id="worker-new", result={"verified": True},
+        )
+        self.assertEqual(completed["result"], {"verified": True})
+
     def test_expired_lease_at_attempt_limit_becomes_failed(self):
         job = self.store.create_mission_job(
             self.workspace.id, "Exhausted", {}, max_attempts=1
