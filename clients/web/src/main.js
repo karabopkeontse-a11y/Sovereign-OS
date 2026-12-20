@@ -1901,24 +1901,31 @@ async function refreshMissionWorkerHealth(){
   if(!health.enabled){
    indicator.className="status-tag status-idle";
    indicator.textContent="WORKER DISABLED";
-   indicator.title="The local API is available, but its durable mission worker is not enabled in this runtime.";
+   indicator.title="The local API is available, but no durable mission worker is enabled in this runtime.";
    return;
   }
-  const state=String(health.state||"unknown").toLowerCase();
-  const healthy=["running","healthy"].includes(state);
-  indicator.className="status-tag "+(healthy?"status-safe":"status-warn");
-  indicator.textContent="WORKER "+state.replaceAll("_"," ").toUpperCase();
-  indicator.title=[
-   "Cycles: "+(health.cycles??0),
-   "Claimed: "+(health.claimed??0),
-   "Completed: "+(health.completed??0),
-   "Retryable: "+(health.retryable??0),
-   "Failed: "+(health.failed??0),
-   "Lease losses: "+(health.lease_losses??0),
-   "Heartbeat failures: "+(health.heartbeat_failures??0),
-   health.last_cycle_at?"Last cycle: "+health.last_cycle_at:"",
-   health.last_error?"Last error: "+health.last_error:""
-  ].filter(Boolean).join("\n");
+  // The API reports separate agent and plugin worker pools. Keep compatibility
+  // with older single-worker responses while never presenting absent counters as zero.
+  const pools=[
+   ["Mission worker",health.agent_worker||health],
+   ["Plugin worker",health.plugin_worker]
+  ].filter(([,pool])=>pool&&pool.state&&pool.state!=="disabled");
+  const states=pools.map(([,pool])=>String(pool.state||"unknown").toLowerCase());
+  const healthy=pools.length>0&&states.every(state=>["running","healthy"].includes(state));
+  const degraded=states.some(state=>["degraded","stopped","error","failed"].includes(state));
+  const label=healthy?"WORKERS HEALTHY":degraded?"WORKERS NEED ATTENTION":"WORKER STATUS";
+  indicator.className="status-tag "+(healthy?"status-safe":degraded?"status-warn":"status-idle");
+  indicator.textContent=label;
+  const lines=[];
+  pools.forEach(([name,pool])=>{
+   lines.push(name+": "+String(pool.state||"unknown").replaceAll("_"," "));
+   for(const key of ["cycles","claimed","completed","retryable","failed","lease_losses","heartbeat_failures"]){
+    if(pool[key]!==undefined&&pool[key]!==null)lines.push("  "+key.replaceAll("_"," ")+": "+pool[key]);
+   }
+   if(pool.last_cycle_at)lines.push("  last cycle: "+pool.last_cycle_at);
+   if(pool.last_error)lines.push("  a worker error is recorded; inspect the affected mission timeline for recovery details.");
+  });
+  indicator.title=lines.join("\n")||"Worker health is available; no active worker pool was reported.";
  }catch(error){
   indicator.className="status-tag status-warn";
   indicator.textContent="WORKER STATUS UNAVAILABLE";
