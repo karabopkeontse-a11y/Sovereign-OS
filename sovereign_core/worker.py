@@ -214,6 +214,8 @@ class MissionWorkerSupervisor:
     def run_once(self) -> dict:
         claimed = 0
         cycle_error = None
+        with self._lock:
+            lease_losses_before_cycle = self._health["lease_losses"]
         try:
             for workspace in self.store.list_workspaces():
                 for _ in range(self.batch_limit):
@@ -239,6 +241,11 @@ class MissionWorkerSupervisor:
             # report a healthy cycle when the worker could not inspect or claim work.
             cycle_error = f"{type(exc).__name__}: {exc}"[:500]
         with self._lock:
+            # A heartbeat failure fences this worker from writing the job result.
+            # Treat that as degraded health even though _execute safely returns
+            # without raising or overwriting work owned by another worker.
+            if cycle_error is None and self._health["lease_losses"] > lease_losses_before_cycle:
+                cycle_error = "Mission lease was lost during execution"
             self._health["cycles"] += 1
             self._health["last_cycle_at"] = self.clock().astimezone(timezone.utc).isoformat()
             self._health["last_error"] = cycle_error
