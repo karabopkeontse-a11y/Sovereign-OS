@@ -1070,9 +1070,9 @@ async function loadSpecialists(){
 async function runSpecialistGroup(missionTaskId=null,missionOverride=null,existingRunId=null){
  const selected=[...el("specialist-list").querySelectorAll("input:checked")].map(x=>x.value);
  const button=el("run-group-chat"),output=el("group-chat-output");
- const taskId=missionTaskId||el("council-mission-select")?.value;
- if(!taskId){notice("Create or select a saved mission in Mission Executor before requesting Council review.","warning");return;}
- if(selected.length<2){notice("Select at least two Specialists for an Agent Council review.","warning");return;}
+ const taskId=existingRunId?(missionTaskId||null):(missionTaskId||el("council-mission-select")?.value);
+ if(!taskId&&!existingRunId){notice("Create or select a saved mission in Mission Executor before requesting Council review.","warning");return;}
+ if(!existingRunId&&selected.length<2){notice("Select at least two Specialists for an Agent Council review.","warning");return;}
  let mission=String(missionOverride||"").trim();
  if(!mission){
   setBusy(button,true,"Loading saved mission…");
@@ -1088,13 +1088,13 @@ async function runSpecialistGroup(missionTaskId=null,missionOverride=null,existi
   finally{setBusy(button,false);}
  }
  if(!mission){notice("The selected mission has no usable brief. Reopen it in Mission Executor.","warning");return;}
- if(el("council-mission-select"))el("council-mission-select").value=taskId;
+ if(taskId&&el("council-mission-select"))el("council-mission-select").value=taskId;
  output.replaceChildren();
  const liveDetails=output.closest("details");if(liveDetails)liveDetails.open=true;
  const selectedInputs=[...el("specialist-list").querySelectorAll("input:checked")];
  const cloudInputs=selectedInputs.filter(input=>input.dataset.runtime==="cloud");
  let allowCloudProcessing=false;
- if(cloudInputs.length){
+ if(!existingRunId&&cloudInputs.length){
   const approvalKey=active+"|collaboration|"+cloudInputs.map(input=>input.dataset.provider+"|"+input.dataset.model).sort().join(";");
   if(cloudSessionApproval!==approvalKey){
    if(!await inAppConfirm({
@@ -1935,18 +1935,21 @@ async function loadCollaborationHistory(){
      fileButton.onclick=()=>{requestedWorkspaceFile=run.deliverable.path;launchRequestedWorkspaceFile=false;view("files");};
      card.append(fileButton);
     }
-   }else if(["failed","retryable"].includes(run.status)&&run.mission_task_id){
+   }else if(!["completed","cancelled"].includes(run.status)){
     const resume=document.createElement("button");resume.type="button";resume.className="primary";
-    resume.textContent="Resume Council review";
+    resume.textContent=["running","queued"].includes(run.status)?"Reconnect to mission":"Resume Council review";
     resume.onclick=async()=>{
      resume.disabled=true;
      try{
-      const taskData=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent/tasks");
-      const linked=(taskData.tasks||[]).find(item=>item.task?.id===run.mission_task_id);
-      if(!linked)throw Error("The linked mission is no longer available in this workspace.");
-      el("council-mission-select").value=run.mission_task_id;
-      document.querySelector('[data-agent-tab="council"]')?.click();
-      await runSpecialistGroup(run.mission_task_id,linked.task.description,run.id);
+      let mission=String(run.task||"").trim();
+      if(run.mission_task_id){
+       const detail=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent/tasks/"+encodeURIComponent(run.mission_task_id));
+       if(!detail.task||detail.task.id!==run.mission_task_id)throw Error("The linked mission is no longer available in this workspace.");
+       mission=String(detail.task.description||detail.task.title||mission).trim();
+       if(el("council-mission-select"))el("council-mission-select").value=run.mission_task_id;
+       document.querySelector('[data-agent-tab="council"]')?.click();
+      }
+      await runSpecialistGroup(run.mission_task_id||null,mission,run.id);
      }catch(error){notice("Council review could not resume: "+error.message,"error");resume.disabled=false;}
     };
     card.append(resume);
