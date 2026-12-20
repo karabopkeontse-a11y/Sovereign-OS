@@ -294,7 +294,9 @@ class RegisteredAgentWorkerTests(unittest.TestCase):
             self.store, "complete_problem",
             side_effect=RuntimeError("simulated interruption during task finalization"),
         ):
-            self.worker().run_once()
+            # One claim per cycle keeps the retryable state observable; a
+            # zero-delay retry may otherwise be reclaimed again in this same batch.
+            self.worker(batch_limit=1).run_once()
 
         interrupted = self.store.get_mission_job(self.workspace.id, job["id"])
         receipt = self.store.get_step_execution_receipt(self.workspace.id, step.id)
