@@ -1780,15 +1780,18 @@ async function refreshWorkspaceImageEditors(){
 async function loadPlugins(){
  const registryList=el("plugin-registry-list"),installedList=el("plugin-installed-list");
  if(!registryList||!installedList)return;
+ const workspaceAtStart=active;
  const label=el("plugin-workspace-label");
- if(!active){label.textContent="Select an active workspace before installing or changing plugins.";registryList.textContent="Connect the API to load the registry.";installedList.textContent="No active workspace selected.";return;}
- label.textContent="Managing plugins in "+(workspaces.find(item=>item.id===active)?.name||"the active workspace")+".";
+ if(!workspaceAtStart){label.textContent="Select an active workspace before installing or changing plugins.";registryList.textContent="Connect the API to load the registry.";installedList.textContent="No active workspace selected.";return;}
+ label.textContent="Managing plugins in "+(workspaces.find(item=>item.id===workspaceAtStart)?.name||"the active workspace")+".";
  registryList.textContent="Loading registered plugins…";installedList.textContent="Loading workspace installations…";
- const path="/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins";
- const [catalog,workspace,missionData]=await Promise.all([
+ const path="/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/plugins";
+ let catalog,workspace,missionData;
+ try{[catalog,workspace,missionData]=await Promise.all([
   api("/api/v1/plugins"),api(path),
-  api("/api/v1/workspaces/"+encodeURIComponent(active)+"/missions")
- ]);
+  api("/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/missions")
+ ]);}catch(error){if(active!==workspaceAtStart)return;throw error;}
+ if(active!==workspaceAtStart)return;
  const registry=catalog.plugins||[],installed=workspace.plugins||[],missions=missionData.missions||[];
  const enriched=installed.map(item=>({...item,capabilities:(item.capabilities||[]).map(cap=>{
   const registered=registry.find(plugin=>plugin.plugin_id===item.plugin_id)?.capabilities?.find(value=>value.capability_id===cap.capability_id);
@@ -2783,7 +2786,7 @@ async function sendMessage(msg,{voice=false,voiceSession=callSession,images=[],o
   setCoreState("error");throw error;
  }finally{if(voice&&voiceStreamController===streamController)voiceStreamController=null;}
 }
-el("workspace").onchange=async e=>{active=e.target.value;["messages","agent-task-list","agent-run-history","agent-council-roster","approval-list","group-chat-output","workspace-files-list","briefing-summary","briefing-attention","briefing-approvals","briefing-missions","briefing-activity","briefing-schedule-timeline"].forEach(id=>el(id)?.replaceChildren());const taskList=el("agent-task-list");if(taskList)delete taskList.dataset.renderSignature;el("approval-count").textContent="0";clearWorkspaceImagePreview();clearWorkspaceImageEditor();restoreConversationContexts();renderWorkspaces();updateCallSupport();try{await Promise.all([conversations(),approvals(),loadAgentTasks(),loadCollaborationHistory(),loadAgentCouncil(),loadSpecialists(),el("view-plugins").classList.contains("hidden")?Promise.resolve():loadPlugins(),el("view-briefing").classList.contains("hidden")?Promise.resolve():loadWorkspaceBriefing(),el("view-files").classList.contains("hidden")?Promise.resolve():loadWorkspaceFiles()]);}catch(err){notice(err.message,"error");}};
+el("workspace").onchange=async e=>{active=e.target.value;["messages","agent-task-list","agent-run-history","agent-council-roster","approval-list","group-chat-output","workspace-files-list","briefing-hero","briefing-summary","briefing-attention","briefing-approvals","briefing-missions","briefing-activity","briefing-mission-timeline","briefing-schedule-timeline","plugin-registry-list","plugin-installed-list","plugin-audit-list"].forEach(id=>el(id)?.replaceChildren());const taskList=el("agent-task-list");if(taskList)delete taskList.dataset.renderSignature;el("approval-count").textContent="0";clearWorkspaceImagePreview();clearWorkspaceImageEditor();restoreConversationContexts();renderWorkspaces();updateCallSupport();try{await Promise.all([conversations(),approvals(),loadAgentTasks(),loadCollaborationHistory(),loadAgentCouncil(),loadSpecialists(),el("view-plugins").classList.contains("hidden")?Promise.resolve():loadPlugins(),el("view-briefing").classList.contains("hidden")?Promise.resolve():loadWorkspaceBriefing(),el("view-files").classList.contains("hidden")?Promise.resolve():loadWorkspaceFiles()]);}catch(err){notice(err.message,"error");}};
 el("connect").onclick=()=>{if(base&&token)connect();else view("settings");};
 el("save").onclick=autoConnectLocal;
 function populateVoiceOptions(){const select=el("voice-choice");if(!select||!window.speechSynthesis)return;const current=prefs.voiceName;select.replaceChildren();const automatic=document.createElement("option");automatic.value="";automatic.textContent="Automatic · recommended";select.append(automatic);window.speechSynthesis.getVoices().forEach(v=>{const o=document.createElement("option");o.value=v.name;o.textContent=v.name+" · "+v.lang;select.append(o);});select.value=current;}
