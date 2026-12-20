@@ -192,6 +192,53 @@ class RegisteredAgentWorkerTests(unittest.TestCase):
         self.assertEqual(calls, ["workspace.create_note"])
         self.assertEqual(target.read_text(encoding="utf-8"), "Write once")
 
+    def test_conflicting_file_during_recovery_is_never_overwritten(self):
+        from sovereign_core.agent_execution import (
+            AgentStepExecutionError, execute_registered_step,
+        )
+
+        problem, step = self.create_step(
+            tool="workspace.create_note",
+            arguments={"filename": "conflict.md", "content": "Approved content"},
+            permission="external_effect",
+            approved=True,
+        )
+        root = Path(self.temp.name) / "agent_workspace" / self.workspace.id
+        root.mkdir(parents=True, exist_ok=True)
+        target = root / "conflict.md"
+        target.write_text("Different pre-existing content", encoding="utf-8")
+
+        receipt = self.store.claim_step_execution(
+            self.workspace.id, problem.id, step.id, "workspace.create_note",
+            json.dumps({"filename": "conflict.md", "content": "Approved content"}),
+            "approved",
+        )
+        self.assertIsNotNone(receipt)
+        self.store.update_step_execution_receipt(
+            self.workspace.id, step.id, "executing",
+        )
+        self.store.update_step_execution_receipt(
+            self.workspace.id, step.id, "unknown",
+            error="Simulated interruption with uncertain effect.",
+        )
+
+        with patch("sovereign_core.agent_execution.execute_workspace_tool") as execute:
+            with self.assertRaises(AgentStepExecutionError) as raised:
+                execute_registered_step(
+                    self.store, self.db_path, self.workspace.id, problem.id,
+                    step_id=step.id, recover_interrupted=True,
+                )
+
+        self.assertEqual(raised.exception.status_code, 409)
+        self.assertIn("was not overwritten", raised.exception.detail)
+        self.assertEqual(target.read_text(encoding="utf-8"), "Different pre-existing content")
+        self.assertEqual(self.store.get_step(step.id).status, "blocked")
+        self.assertEqual(
+            self.store.get_step_execution_receipt(self.workspace.id, step.id)["status"],
+            "unknown",
+        )
+        execute.assert_not_called()
+
     def test_worker_chains_next_safe_registered_step_in_plan_order(self):
         problem, first = self.create_step()
         second = self.store.add_plan_step(
