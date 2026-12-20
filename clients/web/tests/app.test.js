@@ -431,6 +431,19 @@ test("saved Council history cards use the saved run ID without referencing an un
  assert.doesNotMatch(history,/entry\.task\.id/);
 });
 
+test("saved Council history can resume interrupted and standalone runs",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ const history=js.slice(js.indexOf("async function loadCollaborationHistory()"),js.indexOf('el("refresh-agent-history")'));
+ const start=js.indexOf("async function runSpecialistGroup");
+ const end=js.indexOf("\nasync function ",start+1);
+ const council=js.slice(start,end<0?undefined:end);
+ assert.match(history,/else if\(!\["completed","cancelled"\]\.includes\(run\.status\)\)/);
+ assert.match(history,/runSpecialistGroup\(run\.mission_task_id\|\|null,mission,run\.id\)/);
+ assert.match(council,/const taskId=existingRunId\?\(missionTaskId\|\|null\):/);
+ assert.match(council,/if\(!existingRunId&&selected\.length<2\)/);
+ assert.match(council,/if\(!existingRunId&&cloudInputs\.length\)/);
+});
+
 test("Council resolves its selected mission through the workspace-scoped task endpoint",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
  const start=js.indexOf("async function runSpecialistGroup");
