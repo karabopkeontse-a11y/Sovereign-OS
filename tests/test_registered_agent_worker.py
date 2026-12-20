@@ -143,6 +143,55 @@ class RegisteredAgentWorkerTests(unittest.TestCase):
         self.assertTrue(completed["result"]["replayed"])
         self.assertEqual(calls, ["workspace.create_note"])
 
+    def test_crash_after_external_effect_reconciles_receipt_without_repeating_tool(self):
+        problem, step = self.create_step(
+            tool="workspace.create_note",
+            arguments={"filename": "reconcile-after-crash.md", "content": "Write once"},
+            permission="external_effect",
+            approved=True,
+        )
+        target = Path(self.temp.name) / "agent_workspace" / self.workspace.id / "reconcile-after-crash.md"
+        calls = []
+        original = __import__(
+            "sovereign_core.agent_execution", fromlist=["execute_workspace_tool"]
+        ).execute_workspace_tool
+
+        def create_then_crash(tool_name, arguments, root):
+            calls.append(tool_name)
+            return original(tool_name, arguments, root)
+
+        with patch(
+            "sovereign_core.agent_execution.execute_workspace_tool",
+            side_effect=create_then_crash,
+        ), patch(
+            "sovereign_core.agent_execution.verify_workspace_tool",
+            side_effect=RuntimeError("simulated process interruption before verification"),
+        ):
+            with self.assertRaisesRegex(Exception, "Agent tool failed safely"):
+                from sovereign_core.agent_execution import execute_registered_step
+                execute_registered_step(
+                    self.store, self.db_path, self.workspace.id, problem.id,
+                    step_id=step.id,
+                )
+
+        interrupted = self.store.get_step_execution_receipt(self.workspace.id, step.id)
+        self.assertEqual(interrupted["status"], "unknown")
+        self.assertTrue(target.exists())
+        self.assertEqual(target.read_text(encoding="utf-8"), "Write once")
+
+        from sovereign_core.agent_execution import execute_registered_step
+        recovered = execute_registered_step(
+            self.store, self.db_path, self.workspace.id, problem.id,
+            step_id=step.id, recover_interrupted=True,
+        )
+        saved = self.store.get_step_execution_receipt(self.workspace.id, step.id)
+        self.assertTrue(recovered["verified"])
+        self.assertTrue(recovered["reconciled"])
+        self.assertEqual(saved["status"], "verified")
+        self.assertEqual(self.store.get_step(step.id).status, "verified")
+        self.assertEqual(calls, ["workspace.create_note"])
+        self.assertEqual(target.read_text(encoding="utf-8"), "Write once")
+
     def test_worker_chains_next_safe_registered_step_in_plan_order(self):
         problem, first = self.create_step()
         second = self.store.add_plan_step(
