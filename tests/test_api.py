@@ -11,10 +11,16 @@ from pathlib import Path
 try:
     import httpx  # noqa: F401
     from fastapi.testclient import TestClient
-    from sovereign_core.api import SovereignAPI, create_app, open_workspace_document, open_latest_paint_image
 except ImportError:
     TestClient = None
     create_app = None
+else:
+    # Only the optional test-client dependencies may trigger a skip. A broken
+    # Sovereign API import must fail the suite instead of silently skipping
+    # every API regression test.
+    from sovereign_core.api import (
+        SovereignAPI, create_app, open_workspace_document
+    )
 
 class FakeRouter:
     configuration_warnings = []
@@ -753,14 +759,16 @@ class SovereignAPITests(unittest.TestCase):
             "shapes": [{"type": "circle", "cx": 80, "cy": 60, "radius": 25, "fill": "#F2C078"}],
         }
         image_result = execute_workspace_tool("workspace.draw_illustration", drawing, root)
-        opened_image = open_latest_paint_image(
-            root, launch=False, relative_path=image_result["path"]
+        from sovereign_core.builtin_plugins import _verified_workspace_editor_image
+
+        verified_image = _verified_workspace_editor_image(
+            database, "workspace-desktop", image_result["path"]
         )
-        self.assertFalse(opened_image["opened"])
-        self.assertEqual(opened_image["path"], image_result["path"])
+        self.assertEqual(verified_image["path"], image_result["path"])
+        self.assertEqual(verified_image["file_name"], "selected-canvas.bmp")
         with self.assertRaises(ValueError):
-            open_latest_paint_image(
-                root, launch=False, relative_path="../outside.bmp"
+            _verified_workspace_editor_image(
+                database, "workspace-desktop", "../outside.bmp"
             )
 
     def test_workspace_files_api_lists_reads_and_scopes_workspace_documents(self):
@@ -933,6 +941,73 @@ class SovereignAPITests(unittest.TestCase):
             headers=self.headers,
         ).json()["discussions"]
         self.assertEqual(len(discussions), 1)
+
+    def test_collaboration_retry_endpoint_requeues_only_workspace_owned_nonterminal_runs(self):
+        app = create_app(
+            Path(self.temp.name) / "retry-collaboration.sqlite3",
+            router=FakeCollaborationRouter(),
+            token="test-secret",
+        )
+        client = TestClient(app)
+        client.__enter__()
+        self._extra_clients.append(client)
+        workspaces = client.get(
+            "/api/v1/workspaces", headers=self.headers
+        ).json()["workspaces"]
+        workspace_id = next(
+            item["id"] for item in workspaces
+            if item["name"] == "Nikolai Creative Studio"
+        )
+        tasks = app.state.sovereign.workspaces.tasks
+        leader = tasks.create_agent_identity(
+            workspace_id, "leader", "Sovereign Lead"
+        )
+        created = tasks.create_agent_collaboration_run_with_discussion(
+            workspace_id, leader["id"], "Prepare a practical launch plan",
+            specialist_ids=["specialist-0", "specialist-1"],
+            max_agents=2, request_key="retry-run-test",
+        )
+        run_id = created["id"]
+        tasks.update_agent_collaboration_run(
+            workspace_id, run_id, status="retryable",
+            last_error="Simulated interrupted worker",
+        )
+
+        with patch("sovereign_core.api._schedule_collaboration_run", return_value=True) as schedule:
+            resumed = client.post(
+                f"/api/v1/workspaces/{workspace_id}/agent-collaboration-runs/{run_id}/retry",
+                headers=self.headers,
+                json={},
+            )
+        self.assertEqual(resumed.status_code, 202, resumed.text)
+        self.assertEqual(resumed.json(), {
+            "run_id": run_id, "status": "queued", "resumed": True,
+        })
+        schedule.assert_called_once()
+        self.assertEqual(
+            tasks.get_agent_collaboration_run(workspace_id, run_id)["status"],
+            "queued",
+        )
+
+        other_workspace_id = next(
+            item["id"] for item in workspaces if item["id"] != workspace_id
+        )
+        foreign = client.post(
+            f"/api/v1/workspaces/{other_workspace_id}/agent-collaboration-runs/{run_id}/retry",
+            headers=self.headers,
+            json={},
+        )
+        self.assertEqual(foreign.status_code, 404)
+
+        tasks.update_agent_collaboration_run(
+            workspace_id, run_id, status="completed"
+        )
+        terminal = client.post(
+            f"/api/v1/workspaces/{workspace_id}/agent-collaboration-runs/{run_id}/retry",
+            headers=self.headers,
+            json={},
+        )
+        self.assertEqual(terminal.status_code, 409)
 
     def test_orchestration_accepts_one_selected_agent(self):
         client = TestClient(create_app(
@@ -1510,7 +1585,7 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(backup.read_text(encoding="utf-8"), "Original approved source.")
 
     def test_agent_planner_creates_approved_paint_illustration_in_workspace(self):
-        from sovereign_core.api import open_latest_paint_image
+        from sovereign_core.builtin_plugins import _verified_workspace_editor_image
 
         db_path = Path(self.temp.name)/"paint-plan.sqlite3"
         app = create_app(db_path, router=FakePaintPlanningRouter(), token="test-secret")
@@ -1544,7 +1619,9 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(executed.status_code, 200, executed.text)
         self.assertTrue(executed.json()["verified"])
         root = Path(db_path).parent / "agent_workspace" / workspace["id"]
-        opened = open_latest_paint_image(root, launch=False)
+        opened = _verified_workspace_editor_image(
+            db_path, workspace["id"], "paint/mountain-sunrise.bmp"
+        )
         self.assertEqual(opened["file_name"], "mountain-sunrise.bmp")
         self.assertTrue((root / opened["path"]).is_file())
 
@@ -1613,7 +1690,9 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(data["steps"][0]["permission_level"], "read_only")
         self.assertEqual(data["steps"][1]["status"], "awaiting_approval")
         self.assertEqual(data["steps"][2]["permission_level"], "high_impact")
-        self.assertEqual(data["task"]["status"], "awaiting_approval")
+        # The task remains new while its first read-only step is still pending;
+        # approval is tracked on the later sensitive step until execution reaches it.
+        self.assertEqual(data["task"]["status"], "new")
 
     def test_approval_queue_is_workspace_scoped_and_audited(self):
         client = TestClient(create_app(Path(self.temp.name)/"approval.sqlite3",
@@ -1667,7 +1746,7 @@ class SovereignAPITests(unittest.TestCase):
                              headers=self.headers,
                              json={"goal":"Prepare a safe plan for a project milestone."})
         self.assertEqual(result.status_code, 200, result.text)
-        self.assertEqual(result.json()["task"]["status"], "awaiting_approval")
+        self.assertEqual(result.json()["task"]["status"], "new")
 
     def test_voice_status_is_authenticated_and_reports_dependencies(self):
         denied = self.client.get("/api/v1/voice/status")
