@@ -1771,7 +1771,7 @@ def create_app(
             workspace.id, limit=limit
         )
         public_fields = {
-            "id", "discussion_id", "task", "specialist_ids", "max_agents",
+            "id", "discussion_id", "mission_task_id", "task", "specialist_ids", "max_agents",
             "status", "current_stage", "attempts", "created_at", "updated_at",
         }
         root = workspace_root(state.db_path, workspace.id)
@@ -2561,7 +2561,7 @@ def create_app(
         if step_index is None:
             raise HTTPException(404, "Plan step not found in this task")
         step = ordered_steps[step_index]
-        if any(item.status != "verified" for item in ordered_steps[:step_index]):
+        if any(item.status not in {"verified", "cancelled"} for item in ordered_steps[:step_index]):
             raise HTTPException(409, "Earlier plan steps must be verified before this step can be scheduled.")
         if problem.status in {"blocked", "failed", "completed", "cancelled"}:
             raise HTTPException(409, "This task is closed to further execution.")
