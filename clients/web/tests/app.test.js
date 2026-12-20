@@ -482,13 +482,17 @@ test("workspace-private panels discard responses from a previous workspace",asyn
  const approvals=slice("async function approvals","async function decideApproval");
  const plugins=slice("async function loadPlugins",'el("refresh-plugins")?.addEventListener');
  const fileOpen=slice("async function openWorkspaceFile","el(\"workspace-media-close\")");
- for(const panel of [briefing,files,conversations,council,tasks,approvals,plugins,fileOpen]){
+ const leaderReport=slice("async function openSavedLeaderReport","async function loadCollaborationHistory");
+ const specialists=slice("async function loadSpecialists","async function runSpecialistGroup");
+ for(const panel of [briefing,files,conversations,council,tasks,approvals,plugins,fileOpen,leaderReport,specialists]){
   assert.match(panel,/const workspaceAtStart=active;/);
   assert.match(panel,/if\(active!==workspaceAtStart\)return;/);
  }
  assert.match(conversations,/encodeURIComponent\(workspaceAtStart\)/);
  assert.match(tasks,/encodeURIComponent\(workspaceAtStart\)/);
  assert.match(fileOpen,/encodeURIComponent\(workspaceAtStart\)/);
+ assert.match(leaderReport,/encodeURIComponent\\(workspaceAtStart\\)/);
+ assert.match(specialists,/so-collab-pending:\\+workspaceAtStart/);
  assert.match(js,/\["messages","agent-task-list","agent-run-history","agent-council-roster","approval-list","group-chat-output"/);
  assert.match(js,/plugin-registry-list","plugin-installed-list","plugin-audit-list"/);
  assert.match(js,/delete taskList\.dataset\.renderSignature/);
