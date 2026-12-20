@@ -853,6 +853,14 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(run["status"], "completed")
         self.assertEqual(run["mission_task_id"], mission_id)
 
+        history = client.get(
+            f"/api/v1/workspaces/{workspace_id}/agent-collaboration-runs",
+            headers=self.headers,
+        )
+        self.assertEqual(history.status_code, 200, history.text)
+        saved = next(item for item in history.json()["runs"] if item["id"] == run_id)
+        self.assertEqual(saved["mission_task_id"], mission_id)
+
         revised = client.post(
             f"/api/v1/workspaces/{workspace_id}/agent/plan",
             headers=self.headers,
@@ -1008,6 +1016,64 @@ class SovereignAPITests(unittest.TestCase):
             json={},
         )
         self.assertEqual(terminal.status_code, 409)
+
+    def test_interrupted_running_council_run_is_requeued_from_saved_history(self):
+        app = create_app(
+            Path(self.temp.name) / "recover-running-collaboration.sqlite3",
+            router=FakeCollaborationRouter(),
+            token="test-secret",
+        )
+        client = TestClient(app)
+        client.__enter__()
+        self._extra_clients.append(client)
+        workspaces = client.get(
+            "/api/v1/workspaces", headers=self.headers
+        ).json()["workspaces"]
+        workspace_id = next(
+            item["id"] for item in workspaces
+            if item["name"] == "Nikolai Creative Studio"
+        )
+        other_workspace_id = next(
+            item["id"] for item in workspaces if item["id"] != workspace_id
+        )
+        tasks = app.state.sovereign.workspaces.tasks
+        leader = tasks.create_agent_identity(
+            workspace_id, "leader", "Sovereign Lead"
+        )
+        created = tasks.create_agent_collaboration_run_with_discussion(
+            workspace_id, leader["id"], "Recover the saved workspace mission",
+            specialist_ids=["specialist-0", "specialist-1"],
+            max_agents=2, request_key="recover-running-run",
+        )
+        run_id = created["id"]
+        tasks.update_agent_collaboration_run(
+            workspace_id, run_id, status="running",
+        )
+
+        with patch(
+            "sovereign_core.api._schedule_collaboration_run",
+            return_value=True,
+        ) as schedule:
+            recovered = client.get(
+                f"/api/v1/workspaces/{workspace_id}/agent-collaboration-runs/{run_id}",
+                headers=self.headers,
+            )
+            self.assertEqual(recovered.status_code, 200, recovered.text)
+            self.assertEqual(recovered.json()["run"]["status"], "queued")
+            self.assertNotIn("last_error", recovered.json()["run"])
+            schedule.assert_called_once()
+
+            foreign = client.get(
+                f"/api/v1/workspaces/{other_workspace_id}/agent-collaboration-runs/{run_id}",
+                headers=self.headers,
+            )
+            self.assertEqual(foreign.status_code, 404)
+            schedule.assert_called_once()
+
+        self.assertEqual(
+            tasks.get_agent_collaboration_run(workspace_id, run_id)["status"],
+            "queued",
+        )
 
     def test_orchestration_accepts_one_selected_agent(self):
         client = TestClient(create_app(
