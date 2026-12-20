@@ -1069,6 +1069,7 @@ async function loadSpecialists(){
 }
 async function runSpecialistGroup(missionTaskId=null,missionOverride=null,existingRunId=null){
  const runWorkspaceId=active;
+ const runWorkspaceName=workspaces.find(item=>item.id===runWorkspaceId)?.name||"original workspace";
  const runConversationId=collaborationConversation;
  const selected=[...el("specialist-list").querySelectorAll("input:checked")].map(x=>x.value);
  const button=el("run-group-chat"),output=el("group-chat-output");
@@ -1288,12 +1289,16 @@ async function runSpecialistGroup(missionTaskId=null,missionOverride=null,existi
    output.append(handoff);
   }
   sessionStorage.removeItem(pendingKey);
-  notice(snapshot.run.deliverable
-   ?"The Leader completed the mission and saved a deliverable inside this workspace."
-   :"The Leader completed the mission. Its discussion and checkpoints are persisted in this workspace.");
+  notice(active!==runWorkspaceId
+   ?"The Leader completed the mission in "+runWorkspaceName+". Switch back to that workspace to open its deliverable and discussion."
+   :(snapshot.run.deliverable
+    ?"The Leader completed the mission and saved a deliverable inside this workspace."
+    :"The Leader completed the mission. Its discussion and checkpoints are persisted in this workspace."));
   if(active===runWorkspaceId){loadCollaborationHistory();loadAgentCouncil();}
  }catch(error){
-  status.textContent="Council connection interrupted. The same idempotency key is retained, and completed checkpoints remain saved. Reconnect and resume this run; do not submit a duplicate mission.";
+  status.textContent=active!==runWorkspaceId
+   ?"Council connection interrupted in "+runWorkspaceName+". Switch back to that workspace to check the saved run; do not submit a duplicate mission."
+   :"Council connection interrupted. The same idempotency key is retained, and completed checkpoints remain saved. Reconnect and resume this run; do not submit a duplicate mission.";
  }finally{
   setBusy(button,false);
  }
