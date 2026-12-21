@@ -672,9 +672,15 @@ async function loadWorkspaceManagement(){
  const [activeResult,archivedResult]=await Promise.all([
   api("/api/v1/workspaces"),api("/api/v1/workspaces/archived")
  ]);
+ const previous=active;
  workspaces=activeResult.workspaces||[];
  if(!workspaces.some(item=>item.id===active))active=workspaces[0]?.id||"";
  renderWorkspaces();
+ if(active!==previous){
+  restoreConversationContexts();
+  updateCallSupport();
+  el("workspace").dispatchEvent(new Event("change"));
+ }
  const archived=archivedResult.workspaces||[];
  el("workspace-active-count").textContent=workspaces.length+" ACTIVE";
  el("workspace-archived-count").textContent=archived.length+" ARCHIVED";
