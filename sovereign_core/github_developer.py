@@ -192,7 +192,12 @@ class GitHubDeveloperService:
             if not isinstance(value, str):
                 raise ValueError("Each repository must use owner/repository form.")
             value = value.strip()
-            if not _REPO.fullmatch(value) or value in result:
+            owner, name = value.split("/", 1) if value.count("/") == 1 else ("", "")
+            if (
+                not _REPO.fullmatch(value)
+                or owner in {"", ".", ".."} or name in {"", ".", ".."}
+                or value in result
+            ):
                 raise ValueError("Repository names must be unique owner/repository identifiers.")
             result.append(value)
         return result
