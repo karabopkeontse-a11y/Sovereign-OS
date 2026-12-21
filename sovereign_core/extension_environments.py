@@ -73,6 +73,188 @@ def validate_requirements_lock(lock_text: str) -> list[str]:
     return normalized
 
 
+class WorkspaceNodeExtensionManager:
+    """Install lockfile-verified npm dependencies without lifecycle scripts."""
+
+    def __init__(self, db_path: str | Path, *, npm_executable: str | None = None,
+                 runner=None, disk_usage=None):
+        self.db_path = Path(db_path)
+        self.npm_executable = npm_executable or shutil.which("npm")
+        self.runner = runner or subprocess.run
+        self.disk_usage = disk_usage or shutil.disk_usage
+
+    def _root(self, workspace_id: str, plugin_id: str, version: str):
+        if not isinstance(version, str) or not _VERSION.fullmatch(version) or version in {".", ".."}:
+            raise ValueError("Provide a valid extension version.")
+        workspace = workspace_root(self.db_path, workspace_id)
+        root = workspace / ".sovereign" / "node-extensions"
+        current = workspace
+        for part in (".sovereign", "node-extensions", plugin_id):
+            if not isinstance(plugin_id, str) or not _PLUGIN.fullmatch(plugin_id):
+                raise ValueError("Extension ID must be a stable lowercase plugin identifier.")
+            current = current / part
+            if current.is_symlink():
+                raise ValueError("Node extension environments cannot cross symbolic links.")
+        root.mkdir(parents=True, exist_ok=True)
+        if root.resolve() != (workspace / ".sovereign" / "node-extensions").resolve():
+            raise ValueError("Node extension root is not a trusted workspace folder.")
+        return workspace, root / plugin_id / version
+
+    @staticmethod
+    def validate_package_lock(package_json_text: str, package_lock_text: str) -> tuple[dict, dict]:
+        if not isinstance(package_json_text, str) or len(package_json_text.encode("utf-8")) > 24_000:
+            raise ValueError("Node package.json must be no larger than 24 KB.")
+        if not isinstance(package_lock_text, str) or len(package_lock_text.encode("utf-8")) > 2_000_000:
+            raise ValueError("Node package-lock.json must be no larger than 2 MB.")
+        try:
+            manifest = json.loads(package_json_text)
+            lock = json.loads(package_lock_text)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Node package manifest or lock file is invalid JSON.") from exc
+        if not isinstance(manifest, dict) or not isinstance(lock, dict):
+            raise ValueError("Node package manifest and lock file must be JSON objects.")
+        if set(manifest) - {"name", "version", "description", "dependencies"}:
+            raise ValueError("Node package manifest contains scripts or unsupported fields.")
+        if not isinstance(manifest.get("name"), str) or not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,80}", manifest["name"]):
+            raise ValueError("Node extension package name is invalid.")
+        if not isinstance(manifest.get("version"), str) or not _VERSION.fullmatch(manifest["version"]):
+            raise ValueError("Node extension package version is invalid.")
+        dependencies = manifest.get("dependencies", {})
+        if not isinstance(dependencies, dict) or len(dependencies) > 30:
+            raise ValueError("Node extensions may declare at most 30 direct dependencies.")
+        if any(not isinstance(name, str) or not re.fullmatch(r"(@[a-z0-9_.-]+/)?[a-z0-9_.-]+", name)
+               or not isinstance(version, str) or not re.fullmatch(r"(?:\\^|~|>=|<=)?[0-9][A-Za-z0-9.*+_-]*", version)
+               for name, version in dependencies.items()):
+            raise ValueError("Node dependencies must use registry package names and explicit semver versions.")
+        if lock.get("lockfileVersion") not in {2, 3} or not isinstance(lock.get("packages"), dict):
+            raise ValueError("Node extensions require npm lockfile version 2 or 3.")
+        locked_root = lock["packages"].get("")
+        if not isinstance(locked_root, dict) or locked_root.get("dependencies", {}) != dependencies:
+            raise ValueError("package.json dependencies do not match the root package-lock entry.")
+        packages = lock["packages"]
+        if len(packages) > 151:
+            raise ValueError("Node extension lock file exceeds 150 resolved packages.")
+        for package_path, item in packages.items():
+            if package_path == "":
+                continue
+            if not isinstance(package_path, str) or not package_path.startswith("node_modules/") or not isinstance(item, dict):
+                raise ValueError("Node lock file contains an unsupported package location.")
+            if item.get("link") is True or item.get("hasInstallScript") is True:
+                raise ValueError("Node extension lock file contains a link or package install script.")
+            resolved = item.get("resolved")
+            integrity = item.get("integrity")
+            if (not isinstance(resolved, str) or not resolved.startswith("https://registry.npmjs.org/")
+                    or not isinstance(integrity, str) or not re.fullmatch(r"sha(?:512|1)-[A-Za-z0-9+/=]+", integrity)):
+                raise ValueError("Every Node dependency must use the official npm registry and an integrity hash.")
+        return manifest, lock
+
+    def install(self, workspace_id: str, plugin_id: str, version: str,
+                package_json_text: str, package_lock_text: str, *,
+                approved: bool = False, check_cancelled=None) -> dict:
+        if approved is not True:
+            raise PermissionError("A persisted human approval is required before installing Node extension dependencies.")
+        if not self.npm_executable:
+            raise FileNotFoundError("Node.js npm is not installed or is not available on PATH.")
+        manifest, lock = self.validate_package_lock(package_json_text, package_lock_text)
+        check_cancelled = check_cancelled or (lambda: None)
+        workspace, target = self._root(workspace_id, plugin_id, version)
+        if target.exists() or target.is_symlink():
+            raise ValueError("This Node extension environment already exists; remove it before replacing it.")
+        if self.disk_usage(workspace).free < 512 * 1024 * 1024:
+            raise ExtensionEnvironmentError("At least 512 MB of free disk space is required for a safe Node extension install.")
+        target.mkdir(parents=True, exist_ok=False)
+        ready_marker = target / "sovereign-node-extension.json"
+        try:
+            (target / "package.json").write_text(
+                json.dumps(manifest, sort_keys=True, indent=2), encoding="utf-8"
+            )
+            (target / "package-lock.json").write_text(
+                json.dumps(lock, sort_keys=True), encoding="utf-8"
+            )
+            check_cancelled()
+            env = {
+                key: value for key, value in os.environ.items()
+                if key.upper() in {"PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP",
+                                    "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA"}
+            }
+            env.update({
+                "npm_config_ignore_scripts": "true",
+                "npm_config_audit": "false",
+                "npm_config_fund": "false",
+                "npm_config_update_notifier": "false",
+                "npm_config_cache": str(target / ".npm-cache"),
+            })
+            result = self.runner(
+                [self.npm_executable, "ci", "--ignore-scripts", "--no-audit",
+                 "--no-fund", "--no-progress", "--no-update-notifier"],
+                cwd=str(target), stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                timeout=_MAX_INSTALL_SECONDS, check=False, shell=False, env=env,
+            )
+            check_cancelled()
+            output = (result.stdout or b"").decode("utf-8", errors="replace")[-12_000:]
+            if result.returncode != 0:
+                raise ExtensionEnvironmentError(
+                    "npm ci failed; the staging environment was discarded. " + output[-1200:]
+                )
+            verify = self.runner(
+                [self.npm_executable, "ls", "--depth=0", "--json"],
+                cwd=str(target), stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                timeout=30, check=False, shell=False, env=env,
+            )
+            if verify.returncode != 0:
+                raise ExtensionEnvironmentError("Installed Node dependencies failed npm ls verification.")
+            from datetime import datetime, timezone
+            ready_marker.write_text(json.dumps({
+                "schema_version": 1, "plugin_id": plugin_id, "version": version,
+                "package_count": len(lock["packages"]) - 1,
+                "installed_at": datetime.now(timezone.utc).isoformat(),
+                "activation": "not_loaded", "lifecycle_scripts": "disabled",
+            }, sort_keys=True, indent=2), encoding="utf-8")
+            return {
+                "ready": True, "installed": True, "activated": False,
+                "package_count": len(lock["packages"]) - 1,
+                "workspace_relative_path": target.relative_to(workspace).as_posix(),
+                "note": "npm ci and npm ls passed; lifecycle scripts were disabled and extension code was not loaded.",
+            }
+        except subprocess.TimeoutExpired as exc:
+            raise ExtensionEnvironmentError("Node dependency installation exceeded its 6-minute time limit.") from exc
+        finally:
+            if target.exists() and not ready_marker.is_file():
+                shutil.rmtree(target, ignore_errors=True)
+
+    def inspect(self, workspace_id: str, plugin_id: str, version: str) -> dict:
+        workspace, target = self._root(workspace_id, plugin_id, version)
+        marker = target / "sovereign-node-extension.json"
+        if target.is_symlink():
+            raise ValueError("Node extension environment cannot be a symbolic link.")
+        if not marker.is_file():
+            return {"ready": False, "installed": False, "activated": False}
+        data = json.loads(marker.read_text(encoding="utf-8"))
+        if data.get("plugin_id") != plugin_id or data.get("version") != version:
+            raise ExtensionEnvironmentError("Node extension environment identity does not match its folder.")
+        return {"ready": True, "installed": True, "activated": False,
+                "package_count": data.get("package_count", 0),
+                "workspace_relative_path": target.relative_to(workspace).as_posix()}
+
+    def remove(self, workspace_id: str, plugin_id: str, version: str,
+               *, approved: bool = False) -> dict:
+        if approved is not True:
+            raise PermissionError("A persisted human approval is required before removing Node dependencies.")
+        workspace, target = self._root(workspace_id, plugin_id, version)
+        if target.is_symlink():
+            raise ValueError("Node extension environment cannot be a symbolic link.")
+        marker = target / "sovereign-node-extension.json"
+        if not marker.is_file():
+            return {"removed": False}
+        data = json.loads(marker.read_text(encoding="utf-8"))
+        if data.get("plugin_id") != plugin_id or data.get("version") != version:
+            raise ExtensionEnvironmentError("Refusing to remove a Node environment with a mismatched identity.")
+        shutil.rmtree(target)
+        return {"removed": True, "workspace_relative_path": target.relative_to(workspace).as_posix()}
+
+
 class WorkspaceExtensionEnvironmentManager:
     def __init__(self, db_path: str | Path, *, python_executable: str | None = None,
                  runner=None, disk_usage=None):
