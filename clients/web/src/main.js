@@ -853,7 +853,7 @@ function renderWorkspaceProfile(workspace,remoteProfile=null){
  const status=document.createElement("small");status.className="muted";status.textContent=remoteProfile?"Specialist action centre · workspace isolated":"Loading this workspace's specialist action centre…";
  intro.append(status);host.append(intro);
  const outputs=document.createElement("article");outputs.className="panel";
- const title=document.createElement("h3");title.textContent="What this workspace can do";
+ const title=document.createElement("h3");title.textContent="Specialist capabilities & deliverables";
  const list=document.createElement("ul");list.className="settings-list";
  (profile.capabilities||profile.items||fallback.items).forEach(item=>{const li=document.createElement("li");li.textContent=item;list.append(li);});
  outputs.append(title,list);
