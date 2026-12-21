@@ -35,6 +35,17 @@
 <section id="view-overview" class="view">
 <div class="hero"><div class="hero-copy"><small class="eyebrow">ONE CORE · MULTIPLE WORKSPACES</small><h2>Your world.<br><em>Amplified.</em></h2><p>One adaptive core. Separate workspaces. Your data and decisions stay under your control.</p><div class="hero-actions"><button class="primary" data-go="chat">Open intelligence ↗</button><button data-go="call">Talk to Sovereign ◉</button></div></div><div class="orb-wrap"><div class="orb-grid"></div><div class="orb-orbit orb-orbit-back" aria-hidden="true"></div><div class="orb-halo"></div><div class="orb"><img src="./sovereign-os-mark.svg" alt="SovereignOS SO orbital emblem"></div><div class="orb-orbit orb-orbit-front" aria-hidden="true"></div><span> SOVEREIGN CORE <b id="core-status">CONNECTING</b></span></div></div>
 <div id="workspace-focus" class="columns" aria-live="polite"><article class="panel"><h3>Select a workspace</h3><p class="muted">Its specialist tools and deliverables will appear here.</p></article></div>
+<article class="panel workspace-create-panel">
+ <div><span class="eyebrow">YOUR WORKSPACE SYSTEM</span><h3>Create a workspace</h3><p class="muted">Start a separate space for a project, client or personal goal. Its conversations, files, memory and permissions stay separate.</p></div>
+ <form id="workspace-create-form" class="workspace-create-form">
+  <label class="sr-only" for="workspace-create-name">Workspace name</label>
+  <input id="workspace-create-name" name="name" maxlength="100" placeholder="Workspace name" required>
+  <label class="sr-only" for="workspace-create-purpose">Workspace purpose</label>
+  <input id="workspace-create-purpose" name="purpose" maxlength="500" placeholder="What will this workspace do? (optional)">
+  <button class="primary" type="submit">＋ Create workspace</button>
+ </form>
+ <small id="workspace-create-feedback" class="muted" aria-live="polite">New workspaces begin with project-neutral General capabilities. You can tailor their purpose as you work.</small>
+</article>
 <div class="metrics"><article class="panel metric"><small>Active workspace</small><strong id="active">Not connected</strong><span>Isolated context and memory</span></article><article class="panel metric"><small>Available models</small><strong id="models-count">—</strong><span id="overview-model-detail">Waiting for API</span></article></div>
 <div class="columns"><article class="panel"><div class="panelhead"><h3>Platform workspaces</h3><span class="pill">ISOLATED</span></div><div id="workspace-list">Connect API to load workspace records.</div></article><article class="panel"><div class="panelhead"><h3>System integrity</h3><span class="status-tag status-safe">GUARDED</span></div><ul class="integrity"><li>Workspace-scoped conversations and memory</li><li>Provider credentials stay on the backend</li><li>Paid model routing is never silently enabled</li><li>Physical device commands remain blocked</li></ul></article></div></section>
 <section id="view-chat" class="view hidden"><div class="intelligence-workspace">
