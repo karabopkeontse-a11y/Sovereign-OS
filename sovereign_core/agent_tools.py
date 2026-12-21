@@ -356,6 +356,37 @@ def _inside_root(root: Path, relative_path: str) -> Path:
         raise ValueError("Requested file resolves outside this workspace.") from exc
     return target
 
+def _inside_workspace_document(root: Path, relative_path: str) -> Path:
+    """Resolve one supported office document directly inside the workspace documents folder."""
+    if (
+        not isinstance(relative_path, str) or not relative_path
+        or len(relative_path) > 240 or "\x00" in relative_path
+        or "\\" in relative_path
+    ):
+        raise ValueError("Choose a valid workspace-relative office document path.")
+    relative = PurePosixPath(relative_path)
+    if (
+        relative.is_absolute() or len(relative.parts) != 2
+        or relative.parts[0] != "documents"
+        or any(part in {"", ".", ".."} for part in relative.parts)
+        or Path(relative_path).suffix.casefold() not in {".odt", ".docx", ".xlsx", ".pptx"}
+    ):
+        raise ValueError("Office documents must be supported files directly inside the workspace documents folder.")
+    current = root
+    for part in relative.parts:
+        current = current / part
+        if current.is_symlink():
+            raise ValueError("Symbolic links are not accepted for workspace office documents.")
+    target = current.resolve()
+    try:
+        target.relative_to(root)
+    except ValueError as exc:
+        raise ValueError("Office document resolves outside the active workspace.") from exc
+    if not target.is_file():
+        raise FileNotFoundError("The selected workspace office document does not exist.")
+    return target
+
+
 def _inside_paint_asset(root: Path, relative_path: str) -> Path:
     """Resolve one regular BMP/PNG/JPEG asset confined to the workspace Paint folders."""
     if (
@@ -716,7 +747,7 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
     if tool_name == "documents.open_workspace_odt":
         try:
             relative = arguments.get("path")
-            target = _inside_root(root, relative)
+            target = _inside_workspace_document(root, relative)
             documents_root = root / "documents"
             target.resolve().relative_to(documents_root.resolve())
             digest = hashlib.sha256(target.read_bytes()).hexdigest()
