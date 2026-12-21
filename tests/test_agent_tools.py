@@ -102,6 +102,97 @@ class AgentWorkspaceToolTests(unittest.TestCase):
             verify_workspace_tool("image.generate_cloud", arguments, result, self.root)[0]
         )
 
+    def test_desktop_handoff_paths_and_verified_launch_results_are_workspace_confined(self):
+        from sovereign_core.agent_tools import (
+            validate_tool_input, verify_workspace_tool, execute_workspace_tool,
+        )
+        doc_args = {"path": "documents/brief.odt"}
+        self.assertEqual(
+            validate_tool_input("documents.open_workspace_odt", doc_args), doc_args
+        )
+        with self.assertRaises(ValueError):
+            validate_tool_input(
+                "documents.open_workspace_odt", {"path": "documents/../outside.odt"}
+            )
+        with self.assertRaises(ValueError):
+            validate_tool_input(
+                "paint.open_workspace_image", {"path": "paint/../../outside.png"}
+            )
+        with self.assertRaises(ValueError):
+            validate_tool_input(
+                "gimp.open_workspace_image", {"path": "paint/unsafe.exe"}
+            )
+
+        document = execute_workspace_tool(
+            "workspace.create_document",
+            {"filename": "brief.odt", "content": "Approved desktop handoff test"},
+            self.root,
+        )
+        document_path = document["path"]
+        document_file = self.root / document_path
+        document_result = {
+            "status": "opened", "opened": True, "path": document_path,
+            "source_sha256": hashlib.sha256(document_file.read_bytes()).hexdigest(),
+            "process_id": 321, "workspace_scoped": True,
+            "workspace_file_access_granted": False,
+            "application": "LibreOffice Writer",
+        }
+        passed, _criterion, evidence = verify_workspace_tool(
+            "documents.open_workspace_odt", {"path": document_path},
+            document_result, self.root,
+        )
+        self.assertTrue(passed)
+        self.assertEqual(evidence, document_path)
+        document_file.write_bytes(b"tampered")
+        self.assertFalse(verify_workspace_tool(
+            "documents.open_workspace_odt", {"path": document_path},
+            document_result, self.root,
+        )[0])
+
+        folder = self.root / "paint" / "ai-generated"
+        folder.mkdir(parents=True, exist_ok=True)
+        source = folder / "desktop-source.png"
+        editable = folder / "desktop-source-paint-edit-1234567890.png"
+        image_bytes = b"\\x89PNG\\r\\n\\x1a\\n" + bytes(32)
+        source.write_bytes(image_bytes)
+        editable.write_bytes(image_bytes)
+        source_path = source.relative_to(self.root).as_posix()
+        editable_path = editable.relative_to(self.root).as_posix()
+        for tool_name, application in (
+            ("paint.open_workspace_image", "Microsoft Paint"),
+            ("gimp.open_workspace_image", "GIMP"),
+            ("krita.open_workspace_image", "Krita"),
+        ):
+            result = {
+                "status": "opened", "application": application,
+                "source_path": source_path,
+                "source_sha256": hashlib.sha256(image_bytes).hexdigest(),
+                "editable_copy_path": editable_path,
+                "editable_copy_sha256": hashlib.sha256(image_bytes).hexdigest(),
+                "process_id": 456, "original_preserved": True,
+                "workspace_file_access_granted": False,
+            }
+            passed, _criterion, evidence = verify_workspace_tool(
+                tool_name, {"path": source_path}, result, self.root
+            )
+            self.assertTrue(passed, tool_name)
+            self.assertEqual(evidence, editable_path)
+        editable.write_bytes(b"changed copy")
+        self.assertFalse(verify_workspace_tool(
+            "paint.open_workspace_image",
+            {"path": source_path},
+            {
+                "status": "opened", "application": "Microsoft Paint",
+                "source_path": source_path,
+                "source_sha256": hashlib.sha256(image_bytes).hexdigest(),
+                "editable_copy_path": editable_path,
+                "editable_copy_sha256": hashlib.sha256(image_bytes).hexdigest(),
+                "process_id": 456, "original_preserved": True,
+                "workspace_file_access_granted": False,
+            },
+            self.root,
+        )[0])
+
     def test_workspace_roots_are_isolated(self):
         other = workspace_root(self.database, "workspace-b")
         self.assertNotEqual(self.root, other)
