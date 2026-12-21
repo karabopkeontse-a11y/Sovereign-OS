@@ -931,6 +931,8 @@ async function connect(){
   active=workspaces.some(w=>w.id===active)?active:(workspaces[0]?.id||"");
   renderWorkspaces();
   apiConnected=true;
+  const selectedWorkspace=workspaces.find(item=>item.id===active);
+  if(selectedWorkspace)loadWorkspaceCapabilities(selectedWorkspace);
   updateCallSupport();
   el("dot").classList.add("online");
   el("connection").textContent="API connected · loading services";
