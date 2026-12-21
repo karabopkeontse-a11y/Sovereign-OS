@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import tempfile
 import time
+import uuid
 from pathlib import Path, PurePosixPath
 
 MAX_INPUT_BYTES = 100 * 1024 * 1024
@@ -122,6 +123,7 @@ def execute_workspace_media_tool(tool_name: str, arguments: dict, root: Path, ch
         output = source.with_name(source.stem + "-720p.mp4")
         if output.exists() or output.is_symlink():
             raise FileExistsError("The 720p output already exists; the original and existing output were left untouched.")
+        temporary_output = source.with_name("." + source.stem + "-720p-" + uuid.uuid4().hex[:10] + ".tmp.mp4")
         argv = [
             executable, "-nostdin", "-hide_banner", "-loglevel", "error",
             "-protocol_whitelist", "file", "-i", str(source),
@@ -129,32 +131,33 @@ def execute_workspace_media_tool(tool_name: str, arguments: dict, root: Path, ch
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
             "-vf", "scale=-2:720", "-c:a", "aac", "-b:a", "128k",
             "-movflags", "+faststart", "-t", str(MAX_TRANSCODE_SECONDS),
-            "-fs", str(MAX_OUTPUT_BYTES), "-threads", "1", "-n", str(output),
+            "-fs", str(MAX_OUTPUT_BYTES), "-threads", "1", "-n", str(temporary_output),
         ]
         try:
             result = _run_bounded(argv, source.parent, check_cancelled, timeout=180)
             if result["exit_code"] != 0:
-                output.unlink(missing_ok=True)
+                temporary_output.unlink(missing_ok=True)
                 return {
                     "tool": tool_name, "status": "failed", "path": arguments["path"],
                     "output_path": "", "output_verified": False, "network_access": False,
                     **result,
                 }
-            if not output.is_file() or output.is_symlink():
-                raise RuntimeError("FFmpeg exited successfully but did not create the expected workspace output.")
-            size = output.stat().st_size
+            if not temporary_output.is_file() or temporary_output.is_symlink():
+                raise RuntimeError("FFmpeg exited successfully but did not create the expected temporary workspace output.")
+            size = temporary_output.stat().st_size
             if size < 16 or size > MAX_OUTPUT_BYTES:
-                output.unlink(missing_ok=True)
                 raise RuntimeError("The FFmpeg output did not meet the bounded MP4 size contract.")
-            with output.open("rb") as stream:
+            with temporary_output.open("rb") as stream:
                 header = stream.read(32)
             if b"ftyp" not in header:
-                output.unlink(missing_ok=True)
                 raise RuntimeError("The FFmpeg output did not contain a valid MP4 file signature.")
             digest = hashlib.sha256()
-            with output.open("rb") as stream:
+            with temporary_output.open("rb") as stream:
                 for chunk in iter(lambda: stream.read(1024 * 1024), b""):
                     digest.update(chunk)
+            # Atomic, no-overwrite publication; the final name cannot replace another file.
+            os.link(temporary_output, output)
+            temporary_output.unlink(missing_ok=True)
             return {
                 "tool": tool_name, "status": "converted",
                 "path": arguments["path"],
@@ -166,7 +169,7 @@ def execute_workspace_media_tool(tool_name: str, arguments: dict, root: Path, ch
                 **result,
             }
         except Exception:
-            output.unlink(missing_ok=True)
+            temporary_output.unlink(missing_ok=True)
             raise
 
     raise ValueError("Unsupported workspace media operation.")
