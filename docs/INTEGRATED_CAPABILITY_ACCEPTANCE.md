@@ -174,6 +174,39 @@ See `docs/WORKSPACE_ACTION_CENTRES.md` for the full capability and acceptance co
 - [ ] Import a bounded project ZIP from Workspace Files; verify files land under the active workspace's `projects/<name>` folder and no code/dependencies are executed or installed.
 - [ ] Confirm project import rejects traversal, symlinks, credentials/secrets, unsupported binaries, duplicate paths and oversized archives; skips .git, virtual environments, node_modules and build caches.
 - [ ] Confirm Git status is only available for a normal in-workspace Git repository; ZIP import intentionally does not import .git metadata. A separate approved Git initialization/clone path remains required.
-- [ ] Confirm package installation, Node build/test scripts, Docker, OBS, FFmpeg and VLC remain future adapters.
+- [ ] Confirm Python and Node dependency installs use separate workspace extension environments, persisted approval, pinned SHA-256/integrity locks and dependency verification.
+- [ ] Confirm Python installs accept binary wheels only with --require-hashes; Node installs use npm ci --ignore-scripts and npm ls.
+- [ ] Confirm dependency installation never imports extension code, executes npm lifecycle scripts or activates a third-party adapter.
+- [ ] Confirm a reviewed trusted adapter and per-capability workspace grant are still required before any extension can execute.
+- [ ] Confirm Node build/test scripts, Docker, OBS, FFmpeg and VLC remain separate adapters with their own risk and verification contracts.
 
-See `docs/LOCAL_DEVELOPER_TOOLCHAIN.md` for exact operation schemas and acceptance steps.
+See docs/LOCAL_DEVELOPER_TOOLCHAIN.md and docs/EXTENSION_SDK_AND_TOOLCHAIN.md for exact operation schemas and acceptance steps.
+
+## 11. Workspace publishing integrations
+
+- [ ] Confirm WordPress, Blogger and Facebook Page connections are stored independently per workspace.
+- [ ] Confirm WordPress uses a public HTTPS site and verified Application Password, Blogger uses an OAuth refresh token and verified blog ID, and Facebook requires a Page ID and Page access token.
+- [ ] Confirm credentials are stored only in an approved native OS credential vault and never in plugin configuration, browser storage, logs or agent prompts.
+- [ ] Confirm a new publishing connection installs Sovereign Publishing Studio disabled; the user must separately enable it and grant exact capabilities.
+- [ ] Confirm WordPress draft, publish and scheduled operations return a verified post ID, URL and state; featured images must be workspace-relative JPG, PNG or WebP files with matching file signatures.
+- [ ] Confirm Blogger draft, publish and scheduled operations return a verified post ID and URL; scheduled posts must return a future publication timestamp.
+- [ ] Confirm Facebook draft creation stores a local workspace draft and never claims it is a remote Facebook draft.
+- [ ] Confirm Facebook Page publishing and scheduling require persisted approval, enforce the supported scheduling window and verify the returned post ID.
+- [ ] Confirm provider timeouts and ambiguous responses are not reported as successful publication.
+- [ ] Confirm disconnect removes the local credential, revokes publishing grants and disables the plugin without deleting remote content.
+- [ ] Confirm Yard Truths publishes within the Nikolai Creative Studio Blogger setup and uses the Nikolai Creative Studio Facebook Page; no separate Yard Truths Facebook Page is created. Keep its editorial identity and logo distinct.
+- [ ] Confirm the other known Facebook Page identity, Sephiri sa Masa, remains a separate destination and is connected only to an explicitly authorized workspace.
+- [ ] Connect actual production websites and Pages only after the operator confirms CMS URLs, permissions and credentials.
+
+See docs/PUBLISHING_AUTOMATION.md for provider and permission details.
+
+## 12. Morning Intelligence background execution
+
+- [ ] Confirm the desktop API lifespan starts the durable mission scheduler, mission worker and plugin worker together when background execution is enabled.
+- [ ] Confirm all three services stop cleanly on API shutdown and durable leases/schedules recover after restart.
+- [ ] Confirm /api/v1/runtime/workers is authenticated and reports scheduler, mission worker and plugin worker health without exposing payloads or credentials.
+- [ ] Confirm Morning Intelligence shows the real worker health and warns when background execution is not running.
+- [ ] Confirm recurring missions are promoted by the scheduler and actually executed by the mission/plugin workers.
+- [ ] Confirm background work runs only while the computer is powered on and the SovereignOS runtime is active; do not promise execution while the machine is shut down or asleep.
+
+See docs/MORNING_INTELLIGENCE_AUTOMATION.md for runtime behavior and recovery rules.
