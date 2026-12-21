@@ -1,7 +1,8 @@
 """Least-privilege local tools for the SovereignOS agent runtime.
 
-All filesystem access is confined to one workspace's dedicated agent_workspace folder.
-No shell, process, network, or arbitrary host-filesystem tools are registered here.
+Workspace file operations are confined to one workspace's dedicated agent_workspace folder.
+No arbitrary shell, process, network, or host-filesystem tool is registered here; fixed local developer
+operations are dispatched through separately permissioned first-party plugin adapters.
 """
 from __future__ import annotations
 
