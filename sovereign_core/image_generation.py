@@ -148,9 +148,140 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
         return None
 
 
-class OpenAIImageGenerationAdapter(PluginAdapter):
-    """One-image OpenAI Images API adapter; cloud-only and fail-closed."""
+class QwenImageGenerationAdapter(PluginAdapter):
+    """No-key Qwen-Image-2512 public Gradio Space adapter.
 
+    The Space is a shared community/demo service: queueing and availability are
+    best-effort. Prompt enhancement is deliberately disabled because that
+    optional feature calls a separate paid DashScope API.
+    """
+    execution_targets = frozenset({"cloud"})
+    provider_name = "Qwen"
+    SPACE_ORIGIN = "https://qwen-qwen-image-2512.hf.space"
+    MAX_EVENT_BYTES = 2 * 1024 * 1024
+
+    def __init__(self, db_path, opener=None, environ=None):
+        self.db_path = Path(db_path)
+        self.environ = os.environ if environ is None else environ
+        self.opener = opener or urllib.request.build_opener(_NoRedirectHandler()).open
+
+    def _request_json(self, url, payload=None, timeout=30):
+        if not (url == self.SPACE_ORIGIN + "/gradio_api/call/infer"
+                or url.startswith(self.SPACE_ORIGIN + "/gradio_api/call/infer/")):
+            raise ValueError("Qwen image request URL is not an approved endpoint.")
+        body = None if payload is None else json.dumps(
+            payload, separators=(",", ":"), ensure_ascii=False
+        ).encode("utf-8")
+        request = urllib.request.Request(
+            url, data=body,
+            headers={"Content-Type": "application/json", "Accept": "application/json"},
+            method="GET" if body is None else "POST",
+        )
+        try:
+            with self.opener(request, timeout=timeout) as response:
+                raw = response.read(self.MAX_EVENT_BYTES + 1)
+        except urllib.error.HTTPError as exc:
+            status = int(getattr(exc, "code", 0) or 0)
+            raise RuntimeError(
+                "Free Qwen image service is busy or unavailable "
+                f"(HTTP {status or 'unknown'}); no paid provider was contacted."
+            ) from None
+        except (TimeoutError, OSError):
+            raise RuntimeError(
+                "Free Qwen image service could not be reached; no paid provider was contacted."
+            ) from None
+        if len(raw) > self.MAX_EVENT_BYTES:
+            raise ValueError("Qwen image service response exceeded the safe response limit.")
+        return raw
+
+    def _generate(self, prompt: str) -> tuple[bytes, str]:
+        # Public Space endpoint is fixed in code; no user-controlled URL or token.
+        submitted = self._request_json(
+            self.SPACE_ORIGIN + "/gradio_api/call/infer",
+            {"data": [prompt, 0, True, "16:9", 4.0, 20, False]},
+            timeout=30,
+        )
+        try:
+            event_id = json.loads(submitted.decode("utf-8"))["event_id"]
+            if not isinstance(event_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{8,128}", event_id):
+                raise ValueError
+        except (UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError, ValueError):
+            raise RuntimeError(
+                "Qwen did not accept the image request; no paid provider was contacted."
+            ) from None
+
+        # Gradio streams progress and a final JSON data event using SSE.
+        request = urllib.request.Request(
+            self.SPACE_ORIGIN + "/gradio_api/call/infer/" + event_id,
+            headers={"Accept": "text/event-stream"}, method="GET",
+        )
+        try:
+            with self.opener(request, timeout=150) as response:
+                stream = response.read(self.MAX_EVENT_BYTES + 1)
+        except urllib.error.HTTPError as exc:
+            status = int(getattr(exc, "code", 0) or 0)
+            raise RuntimeError(
+                "Qwen generation queue failed "
+                f"(HTTP {status or 'unknown'}); no paid provider was contacted."
+            ) from None
+        except (TimeoutError, OSError):
+            raise RuntimeError(
+                "Qwen generation timed out or the queue disconnected; no paid provider was contacted."
+            ) from None
+        if len(stream) > self.MAX_EVENT_BYTES:
+            raise ValueError("Qwen generation event stream exceeded the safe response limit.")
+        final_data = None
+        for block in re.split(rb"\r?\n\r?\n", stream):
+            event = None
+            data_lines = []
+            for line in block.splitlines():
+                if line.startswith(b"event:"):
+                    event = line[6:].strip()
+                elif line.startswith(b"data:"):
+                    data_lines.append(line[5:].strip())
+            if event in {b"complete", b"generating"} and data_lines:
+                final_data = b"\n".join(data_lines)
+            if event == b"error":
+                raise RuntimeError(
+                    "Qwen could not complete this free image request; no paid provider was contacted."
+                )
+        if not final_data:
+            raise RuntimeError(
+                "Qwen queue ended without an image result; no paid provider was contacted."
+            )
+        try:
+            result = json.loads(final_data.decode("utf-8"))
+            file_info = result[0]
+            image_url = file_info.get("url") if isinstance(file_info, dict) else None
+            image_path = file_info.get("path") if isinstance(file_info, dict) else None
+            if not image_url and isinstance(image_path, str) and image_path.startswith("/"):
+                image_url = self.SPACE_ORIGIN + "/gradio_api/file=" + image_path
+            parsed = urllib.parse.urlparse(image_url or "")
+            if parsed.scheme != "https" or parsed.netloc != "qwen-qwen-image-2512.hf.space":
+                raise ValueError
+            if not (parsed.path.startswith("/gradio_api/file=") or parsed.path.startswith("/file=")):
+                raise ValueError
+        except (UnicodeDecodeError, json.JSONDecodeError, KeyError, IndexError,
+                AttributeError, TypeError, ValueError):
+            raise RuntimeError(
+                "Qwen returned an unsupported image result; no file was written."
+            ) from None
+        request = urllib.request.Request(image_url, headers={"Accept": "image/png"})
+        try:
+            with self.opener(request, timeout=45) as response:
+                image = response.read(MAX_IMAGE_BYTES + 1)
+        except (urllib.error.HTTPError, TimeoutError, OSError):
+            raise RuntimeError("Qwen generated an image but it could not be retrieved safely.") from None
+        if len(image) > MAX_IMAGE_BYTES:
+            raise ValueError("Qwen image exceeded the 25 MB image limit.")
+        _validated_png(image)
+        return image, "Qwen-Image-2512"
+
+
+class OpenAIImageGenerationAdapter(PluginAdapter):
+    """Optional paid OpenAI Images API adapter; cloud-only and fail-closed."""
+
+    provider_name = "OpenAI"
     execution_targets = frozenset({"cloud"})
 
     def __init__(self, db_path, environ=None, opener=None):
@@ -291,7 +422,7 @@ class OpenAIImageGenerationAdapter(PluginAdapter):
             raise RuntimeError("Generated image failed workspace read-back verification.")
         return {
             "status": "created",
-            "provider": "OpenAI",
+            "provider": self.provider_name,
             "model": model,
             "runtime": "cloud",
             "path": target.relative_to(root).as_posix(),
