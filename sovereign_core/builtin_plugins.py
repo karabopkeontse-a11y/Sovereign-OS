@@ -1425,9 +1425,8 @@ def register_builtin_workspace_media_plugins(
                 or registered.get("risk_level") != definition["risk_level"]
             ):
                 return False
-        runtime.register_builtin(
-            plugin_id, "1.0.0",
-            {capability_id: WorkspaceMediaAdapter(db_path, capability_id)
-             for capability_id in expected},
-        )
+        for capability_id in expected:
+            runtime.register_builtin(
+                plugin_id, capability_id, WorkspaceMediaAdapter(db_path, capability_id)
+            )
     return True

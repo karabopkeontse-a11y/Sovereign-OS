@@ -25,6 +25,8 @@ from .local_tool_discovery import discover_local_tools
 from .local_tool_requests import LocalToolIntegrationRequests
 from .mailbox_security import MailboxConnectionManager, MailboxSecurityError, register_builtin_mailbox_plugin
 from .github_developer import GitHubDeveloperService, GitHubSecurityError, register_builtin_github_developer_plugin
+from .publishing_integrations import PublishingSecurityError, register_builtin_publishing_plugin
+from .extension_environments import register_builtin_extension_manager_plugin
 from .workspace_projects import import_workspace_project
 
 # Load local provider credentials from the project root without overriding
@@ -184,6 +186,25 @@ class GitHubConnectInput(BaseModel):
     repositories: list[str] = Field(min_length=1, max_length=20)
 
 
+class WordPressConnectInput(BaseModel):
+    site_url: str = Field(min_length=10, max_length=500)
+    username: str = Field(min_length=1, max_length=160)
+    app_password: str = Field(min_length=12, max_length=256)
+
+
+class BloggerConnectInput(BaseModel):
+    blog_id: str = Field(min_length=1, max_length=32)
+    client_id: str = Field(min_length=1, max_length=4096)
+    client_secret: str = Field(min_length=1, max_length=4096)
+    refresh_token: str = Field(min_length=1, max_length=4096)
+
+
+class FacebookPageConnectInput(BaseModel):
+    page_id: str = Field(min_length=5, max_length=30)
+    page_access_token: str = Field(min_length=30, max_length=4096)
+    graph_version: str = Field(default="v24.0", min_length=4, max_length=8)
+
+
 class MailboxEnableInput(BaseModel):
     confirmed: bool = False
 
@@ -286,6 +307,12 @@ class SovereignAPI:
         register_builtin_mailbox_plugin(self.plugins, self.plugin_runtime, self.mailbox_manager)
         self.github_manager = register_builtin_github_developer_plugin(
             self.plugins, self.plugin_runtime
+        )
+        self.publishing_manager = register_builtin_publishing_plugin(
+            self.plugins, self.plugin_runtime
+        )
+        register_builtin_extension_manager_plugin(
+            self.plugins, self.plugin_runtime, self.db_path
         )
         self.router = router
         # Model clients are comparatively expensive to construct. Multiple
@@ -788,6 +815,15 @@ _AGENT_PLUGIN_TOOL_GRANTS = {
     "github.branch.create": ("sovereign.github.developer", "github.branch.create"),
     "github.commit.create": ("sovereign.github.developer", "github.commit.create"),
     "github.pull_request.create": ("sovereign.github.developer", "github.pull_request.create"),
+    "publishing.post.create_draft": ("sovereign.publishing", "publishing.post.create_draft"),
+    "publishing.post.publish": ("sovereign.publishing", "publishing.post.publish"),
+    "publishing.post.schedule": ("sovereign.publishing", "publishing.post.schedule"),
+    "extensions.environment.inspect": ("sovereign.extensions.manager", "extensions.environment.inspect"),
+    "extensions.dependencies.install": ("sovereign.extensions.manager", "extensions.dependencies.install"),
+    "extensions.environment.remove": ("sovereign.extensions.manager", "extensions.environment.remove"),
+    "extensions.node.environment.inspect": ("sovereign.extensions.manager", "extensions.node.environment.inspect"),
+    "extensions.node.dependencies.install": ("sovereign.extensions.manager", "extensions.node.dependencies.install"),
+    "extensions.node.environment.remove": ("sovereign.extensions.manager", "extensions.node.environment.remove"),
     "developer.git.status": ("sovereign.local.developer", "developer.git.status"),
     "developer.git.init": ("sovereign.local.developer", "developer.git.init"),
     "developer.python.syntax_check": ("sovereign.local.developer", "developer.python.syntax_check"),
@@ -837,6 +873,7 @@ def create_app(
     mission_runtime = {
         "worker": None, "thread": None, "stop_event": None,
         "plugin_worker": None, "plugin_thread": None,
+        "scheduler": None, "scheduler_thread": None,
     }
 
     @asynccontextmanager
@@ -847,6 +884,7 @@ def create_app(
             from .agent_execution import registered_agent_step_executor
             from .plugin_runtime import plugin_runtime_invocation_executor
             from .worker import MissionWorkerSupervisor
+            from .scheduler import MissionSchedulerSupervisor
 
             stop_event = threading.Event()
             executor = registered_agent_step_executor(
@@ -881,14 +919,27 @@ def create_app(
                 name="SovereignOS-Plugin-Worker",
                 daemon=True,
             )
+            scheduler_supervisor = MissionSchedulerSupervisor(
+                state.workspaces.tasks,
+                poll_interval_seconds=max(2.0, mission_worker_poll_seconds * 5),
+                stop_event=stop_event,
+            )
+            scheduler_thread = threading.Thread(
+                target=scheduler_supervisor.run_forever,
+                name="SovereignOS-Mission-Scheduler",
+                daemon=True,
+            )
             mission_runtime.update(
                 worker=supervisor, thread=thread, stop_event=stop_event,
                 plugin_worker=plugin_supervisor, plugin_thread=plugin_thread,
+                scheduler=scheduler_supervisor, scheduler_thread=scheduler_thread,
             )
             app.state.mission_worker = supervisor
             app.state.plugin_mission_worker = plugin_supervisor
+            app.state.mission_scheduler = scheduler_supervisor
             thread.start()
             plugin_thread.start()
+            scheduler_thread.start()
         try:
             yield
         finally:
@@ -901,12 +952,17 @@ def create_app(
             plugin_thread = mission_runtime.get("plugin_thread")
             if plugin_thread is not None:
                 plugin_thread.join(timeout=15)
+            scheduler_thread = mission_runtime.get("scheduler_thread")
+            if scheduler_thread is not None:
+                scheduler_thread.join(timeout=15)
             mission_runtime.update(
                 worker=None, thread=None, stop_event=None,
                 plugin_worker=None, plugin_thread=None,
+                scheduler=None, scheduler_thread=None,
             )
             app.state.mission_worker = None
             app.state.plugin_mission_worker = None
+            app.state.mission_scheduler = None
 
     app = FastAPI(title="SovereignOS API", version="1.0.0", lifespan=lifespan)
     origins = [x.strip() for x in os.getenv("SOVEREIGN_API_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173,http://localhost:4174,http://127.0.0.1:4174,http://localhost:8080,http://127.0.0.1:8080").split(",") if x.strip()]
@@ -1135,6 +1191,19 @@ def create_app(
     @app.get("/api/v1/health")
     def health():
         return {"status": "ok", "service": "SovereignOS API", "version": "1.0.0"}
+
+    @app.get("/api/v1/runtime/workers", dependencies=[Depends(authorize)])
+    def runtime_worker_health():
+        scheduler = getattr(app.state, "mission_scheduler", None)
+        mission_worker = getattr(app.state, "mission_worker", None)
+        plugin_worker = getattr(app.state, "plugin_mission_worker", None)
+        return {
+            "background_execution_enabled": bool(scheduler and mission_worker and plugin_worker),
+            "scheduler": scheduler.health() if scheduler else {"state": "not_started"},
+            "mission_worker": mission_worker.health() if mission_worker else {"state": "not_started"},
+            "plugin_worker": plugin_worker.health() if plugin_worker else {"state": "not_started"},
+            "note": "Schedules are promoted by the scheduler; mission and plugin workers execute durable queue jobs. Background execution is opt-in at startup.",
+        }
     @app.post("/api/v1/desktop/libreoffice/test", dependencies=[Depends(authorize)])
     def libreoffice_test():
         # Legacy direct-launch test retired: desktop applications must be
@@ -1327,6 +1396,87 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(404, "Workspace not found") from exc
         except GitHubSecurityError as exc:
+            raise HTTPException(503, str(exc)) from exc
+
+    @app.get(
+        "/api/v1/workspaces/{workspace_id}/publishing/status",
+        dependencies=[Depends(authorize)],
+    )
+    def publishing_connection_status(workspace_id: str):
+        try:
+            state.workspaces.get_workspace(workspace_id)
+            return state.publishing_manager.status(workspace_id)
+        except ValueError as exc:
+            raise HTTPException(404, "Workspace not found") from exc
+        except PublishingSecurityError as exc:
+            raise HTTPException(503, str(exc)) from exc
+
+    @app.post(
+        "/api/v1/workspaces/{workspace_id}/publishing/wordpress/connect",
+        dependencies=[Depends(authorize)],
+    )
+    def publishing_connect_wordpress(workspace_id: str, payload: WordPressConnectInput):
+        try:
+            state.workspaces.get_workspace(workspace_id)
+            return state.publishing_manager.connect_wordpress(
+                workspace_id, payload.site_url, payload.username, payload.app_password
+            )
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from exc
+        except PublishingSecurityError as exc:
+            raise HTTPException(503, str(exc)) from exc
+
+    @app.post(
+        "/api/v1/workspaces/{workspace_id}/publishing/blogger/connect",
+        dependencies=[Depends(authorize)],
+    )
+    def publishing_connect_blogger(workspace_id: str, payload: BloggerConnectInput):
+        try:
+            state.workspaces.get_workspace(workspace_id)
+            return state.publishing_manager.connect_blogger(
+                workspace_id, payload.blog_id, payload.client_id,
+                payload.client_secret, payload.refresh_token
+            )
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from exc
+        except PublishingSecurityError as exc:
+            raise HTTPException(503, str(exc)) from exc
+
+    @app.post(
+        "/api/v1/workspaces/{workspace_id}/publishing/facebook/connect",
+        dependencies=[Depends(authorize)],
+    )
+    def publishing_connect_facebook(workspace_id: str, payload: FacebookPageConnectInput):
+        try:
+            state.workspaces.get_workspace(workspace_id)
+            return state.publishing_manager.connect_facebook(
+                workspace_id, payload.page_id, payload.page_access_token,
+                payload.graph_version
+            )
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from exc
+        except PublishingSecurityError as exc:
+            raise HTTPException(503, str(exc)) from exc
+
+    @app.delete(
+        "/api/v1/workspaces/{workspace_id}/publishing/{provider}/disconnect",
+        dependencies=[Depends(authorize)],
+    )
+    def publishing_disconnect(workspace_id: str, provider: str):
+        try:
+            state.workspaces.get_workspace(workspace_id)
+            return state.publishing_manager.disconnect(workspace_id, provider)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from exc
+        except PublishingSecurityError as exc:
             raise HTTPException(503, str(exc)) from exc
 
     @app.get(
@@ -2345,6 +2495,92 @@ def create_app(
                 planning_prompt += (
                     " No GitHub development tools are available in this workspace until the user connects a fine-grained GitHub token, "
                     "allowlists repositories in Security Centre, enables the plugin and grants the specific capabilities in Plugins."
+                )
+            extension_plugin = state.plugins.get_workspace_plugin(
+                workspace.id, "sovereign.extensions.manager"
+            )
+            extension_grants = []
+            if extension_plugin and extension_plugin.get("status") == "enabled":
+                granted = extension_plugin.get("permissions", {})
+                extension_grants = [
+                    name for name in (
+                        "extensions.environment.inspect",
+                        "extensions.dependencies.install",
+                        "extensions.environment.remove",
+                        "extensions.node.environment.inspect",
+                        "extensions.node.dependencies.install",
+                        "extensions.node.environment.remove",
+                    ) if granted.get(name) is True
+                ]
+            if extension_grants:
+                planning_prompt += (
+                    " Workspace extension environment tools are available with these exact grants: "
+                    + ", ".join(extension_grants) + ". Schemas: "
+                    "extensions.environment.inspect {plugin_id,version}; "
+                    "extensions.dependencies.install {plugin_id,version,requirements_lock}; "
+                    "extensions.environment.remove {plugin_id,version}; "
+                    "extensions.node.environment.inspect {plugin_id,version}; "
+                    "extensions.node.dependencies.install {plugin_id,version,package_json,package_lock}; "
+                    "extensions.node.environment.remove {plugin_id,version}. "
+                    "Python dependency installation requires a pinned SHA-256 wheel lock and binary wheels only. "
+                    "Node dependency installation requires an integrity-verified package-lock file and disables lifecycle scripts. "
+                    "Both require persisted human approval, workspace-isolated environments and dependency verification. "
+                    "Never install unpinned packages, source distributions, arbitrary URLs, shell commands or run extension code. "
+                    "Installing dependencies does not activate or trust an extension; a separate reviewed adapter is required."
+                )
+            else:
+                planning_prompt += (
+                    " No Python/npm extension dependency installation is available until Sovereign Extension Manager "
+                    "is installed and the exact capability is granted in this workspace."
+                )
+            publishing_status = state.publishing_manager.status(workspace.id)
+            publishing_plugin = state.plugins.get_workspace_plugin(
+                workspace.id, "sovereign.publishing"
+            )
+            publishing_grants = []
+            if publishing_plugin and publishing_plugin.get("status") == "enabled":
+                granted = publishing_plugin.get("permissions", {})
+                publishing_grants = [
+                    name for name in (
+                        "publishing.post.create_draft",
+                        "publishing.post.publish",
+                        "publishing.post.schedule",
+                    ) if granted.get(name) is True
+                ]
+            connected_destinations = [
+                name for name, details in publishing_status.get("providers", {}).items()
+                if details.get("connected")
+            ]
+            if publishing_grants and connected_destinations:
+                planning_prompt += (
+                    " Workspace publishing tools are available only for these connected destinations: "
+                    + ", ".join(connected_destinations) + ". Granted capabilities: "
+                    + ", ".join(publishing_grants) + ". "
+                    "Tool schemas: publishing.post.create_draft {provider,title,content,excerpt?,link?,labels?,featured_image_path?}; "
+                    "publishing.post.publish {provider,title,content,excerpt?,link?,labels?,featured_image_path?}; "
+                    "publishing.post.schedule {provider,title,content,excerpt?,link?,labels?,featured_image_path?,scheduled_at}. "
+                    "featured_image_path is an existing workspace-relative JPG, PNG or WebP file and is currently WordPress-only. "
+                    "Prepare drafts first. External publishing and scheduling require persisted human approval of the exact step. "
+                    "Never claim publication without a provider-confirmed post ID and state."
+                )
+            else:
+                planning_prompt += (
+                    " No external publishing action is available until this workspace connects a WordPress, Blogger or "
+                    "Facebook Page destination, installs Sovereign Publishing Studio and grants the exact capability. "
+                    "Prepare local drafts only; never claim external publication."
+                )
+            if workspace.name == "Yard Truths":
+                planning_prompt += (
+                    " Publishing identity constraint: Yard Truths is published within the Nikolai Creative Studio Blogger setup "
+                    "and uses the Nikolai Creative Studio Facebook Page. There is no separate Yard Truths Facebook Page. "
+                    "Do not create, assume or request a separate Yard Truths Page. Keep Yard Truths editorial identity, byline, "
+                    "official Yard Truths logo and visual treatment distinct from Nikolai Creative Studio; the shared Page is "
+                    "only the publishing destination, not permission to merge workspace content or memory. Use the Blogger label Yard Truths."
+                )
+            if workspace.name == "Nikolai Creative Studio":
+                planning_prompt += (
+                    " Use the Nikolai Creative Studio Blogger and Facebook identities for NCS work. Do not substitute the "
+                    "Sephiri sa Masa Page unless the user explicitly selects that destination."
                 )
             if council_context:
                 planning_prompt += (

@@ -290,13 +290,15 @@ def execute_registered_step(
         started_at = _timestamp()
         started_clock = time.perf_counter()
 
-        if spec["tool_name"].startswith(("mailbox.", "browser.", "github.", "developer.", "media.")):
+        if spec["tool_name"].startswith(("mailbox.", "browser.", "github.", "developer.", "media.", "publishing.", "extensions.")):
             if plugin_runtime is None:
                 raise RuntimeError("The authenticated workspace plugin runtime is unavailable.")
             plugin_id = (
                 "sovereign.mailbox" if spec["tool_name"].startswith("mailbox.")
                 else "sovereign.browser.reader" if spec["tool_name"].startswith("browser.")
                 else "sovereign.github.developer" if spec["tool_name"].startswith("github.")
+                else "sovereign.publishing" if spec["tool_name"].startswith("publishing.")
+                else "sovereign.extensions.manager" if spec["tool_name"].startswith("extensions.")
                 else "sovereign.local.developer" if spec["tool_name"].startswith("developer.")
                 else "sovereign.vlc" if spec["tool_name"] == "media.vlc.open_workspace_video"
                 else "sovereign.ffmpeg"
@@ -331,6 +333,8 @@ def execute_registered_step(
                     "Mailbox" if plugin_id == "sovereign.mailbox"
                     else "Public web reader" if plugin_id == "sovereign.browser.reader"
                     else "GitHub development" if plugin_id == "sovereign.github.developer"
+                    else "Publishing" if plugin_id == "sovereign.publishing"
+                    else "Extension manager" if plugin_id == "sovereign.extensions.manager"
                     else "Local developer" if plugin_id == "sovereign.local.developer"
                     else "VLC media" if plugin_id == "sovereign.vlc"
                     else "FFmpeg media"
