@@ -533,6 +533,28 @@ el("workspace-media-upload-input")?.addEventListener("change",async event=>{
  }catch(error){notice("Workspace media upload failed: "+error.message,"error");}
  finally{setBusy(button,false);}
 });
+el("upload-workspace-project")?.addEventListener("click",()=>el("workspace-project-upload-input")?.click());
+el("workspace-project-upload-input")?.addEventListener("change",async event=>{
+ const file=event.target.files?.[0];event.target.value="";
+ if(!file)return;
+ if(!active||!apiConnected){notice("Connect the API and select a workspace first.","warning");return;}
+ if(!/\.zip$/i.test(file.name)||file.size<1||file.size>12*1024*1024){notice("Choose a valid project ZIP no larger than 12 MB.","warning");return;}
+ const projectName=file.name.replace(/\.zip$/i,"").replace(/[^A-Za-z0-9._-]+/g,"-").replace(/^[._-]+/,"").slice(0,80)||"project";
+ const workspaceAtStart=active,button=el("upload-workspace-project");
+ setBusy(button,true,"Importing…");
+ try{
+  const response=await fetch(base.replace(/\/$/,"")+"/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/projects/import",{
+   method:"POST",headers:{"Authorization":"Bearer "+token,"Content-Type":"application/zip","X-Project-Name":projectName},
+   body:file,signal:AbortSignal.timeout(90000)
+  });
+  const result=await response.json().catch(()=>({detail:"Invalid project import response"}));
+  if(!response.ok)throw Error(result.detail||("HTTP "+response.status));
+  if(active!==workspaceAtStart)throw Error("Workspace changed during import. The project was saved only to its original workspace.");
+  notice("Imported "+result.file_count+" project files to "+result.project_path+". No code was executed. Enable Sovereign Local Developer Tools in this workspace before running checks.");
+  await loadWorkspaceFiles();
+ }catch(error){notice("Project import failed: "+error.message,"error");}
+ finally{setBusy(button,false);}
+});
 el("download-workspace-file")?.addEventListener("click",()=>{
  if(!selectedWorkspaceFile)return;
  const blob=new Blob([selectedWorkspaceFile.content],{type:"text/plain;charset=utf-8"});
