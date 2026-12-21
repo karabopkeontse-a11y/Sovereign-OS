@@ -7,6 +7,7 @@ No operation merges pull requests or deploys software.
 """
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
@@ -89,7 +90,7 @@ def _validate_repository_file_path(path: str) -> list[str]:
 
 def validate_github_tool_input(capability_id: str, arguments) -> dict:
     """Validate every agent/plugin GitHub payload before it reaches the network adapter."""
-    if not isinstance(arguments, dict):
+    if not isinstance(arguments, Mapping):
         raise ValueError("GitHub tool arguments must be an object.")
     payload = dict(arguments)
     schemas = {
@@ -564,10 +565,10 @@ class GitHubDeveloperAdapter(PluginAdapter):
         self.service = service
 
     def execute(self, context: PluginExecutionContext, payload) -> dict:
-        if not isinstance(payload, dict):
+        if not isinstance(payload, Mapping):
             raise ValueError("GitHub action payload must be an object.")
         context.check_cancelled()
-        return self.service.execute(context, payload)
+        return self.service.execute(context, dict(payload))
 
 
 def register_builtin_github_developer_plugin(
