@@ -140,9 +140,13 @@ _TOOL_FAMILIES = {
 def get_workspace_capabilities(name: str, purpose: str = "") -> dict:
     """Return an isolated, JSON-safe action centre for one workspace."""
     key = (name or "").strip()
+    is_specialist_workspace = key in _PROFILES
     profile = deepcopy(_PROFILES.get(key, _PROFILES["General"]))
     profile["workspace_name"] = key or "General"
-    profile["summary"] = profile["summary"] or (purpose or "A private workspace.")
+    if not is_specialist_workspace:
+        profile["summary"] = (purpose or "").strip() or (
+            "A private, project-neutral workspace for your own work."
+        )
     profile["assistant_directive"] = _ASSISTANT_DIRECTIVES.get(key, _ASSISTANT_DIRECTIVES["General"])
     profile["tool_families"] = list(_TOOL_FAMILIES.get(key, _TOOL_FAMILIES["General"]))
     profile["tool_availability_note"] = (
