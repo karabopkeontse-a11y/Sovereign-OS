@@ -1058,6 +1058,30 @@ class SovereignAPITests(unittest.TestCase):
                 root, launch=False, relative_path="../outside.bmp"
             )
 
+    def test_validated_docx_launches_in_matching_microsoft_word_adapter(self):
+        import zipfile
+        from unittest.mock import patch
+
+        root = Path(self.temp.name) / "office-workspace"
+        documents = root / "documents"
+        documents.mkdir(parents=True)
+        document = documents / "brief.docx"
+        with zipfile.ZipFile(document, "w") as archive:
+            archive.writestr("[Content_Types].xml", "<Types/>")
+            archive.writestr("word/document.xml", "<document/>")
+        process = type("FakeProcess", (), {"pid": 4321})()
+        executable = r"C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE"
+        with patch("sovereign_core.api.resolve_office_application", return_value=("Microsoft Word", executable)), patch(
+            "sovereign_core.api.subprocess.Popen", return_value=process
+        ) as launch:
+            result = open_workspace_document(root, "documents/brief.docx", launch=True)
+        self.assertTrue(result["opened"])
+        self.assertEqual(result["application"], "Microsoft Word")
+        self.assertEqual(result["process_id"], 4321)
+        args, kwargs = launch.call_args
+        self.assertEqual(args[0], [executable, str(document)])
+        self.assertFalse(kwargs["shell"])
+
     def test_workspace_files_api_lists_reads_and_scopes_workspace_documents(self):
         workspaces = self.client.get(
             "/api/v1/workspaces", headers=self.headers
