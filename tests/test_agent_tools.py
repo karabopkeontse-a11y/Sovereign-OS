@@ -434,6 +434,24 @@ class AgentWorkspaceToolTests(unittest.TestCase):
             )
         self.assertEqual(outside.read_text(encoding="utf-8"), "outside")
 
+    def test_document_editor_handoff_accepts_only_workspace_office_documents(self):
+        self.assertEqual(
+            validate_tool_input("documents.open_workspace_odt", {
+                "path": "documents/annual-report.odt",
+            }),
+            {"path": "documents/annual-report.odt"},
+        )
+        for path in (
+            "../outside.odt", "media/brief.odt", "documents/subfolder/brief.odt",
+            "documents/macro.docm", "documents/secret.odt",
+        ):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                validate_tool_input("documents.open_workspace_odt", {"path": path})
+        with self.assertRaises(ValueError):
+            validate_tool_input("documents.open_workspace_odt", {
+                "path": "documents/brief.odt", "launch_anything": True,
+            })
+
     def test_update_document_is_version_checked_and_preserves_a_recovery_copy(self):
         created = execute_workspace_tool("workspace.create_document", {
             "filename": "editable.odt", "content": "# Original\\nOriginal document text",
