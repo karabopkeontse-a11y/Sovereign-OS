@@ -1366,6 +1366,87 @@ def create_app(
             raise HTTPException(503, str(exc)) from exc
 
     @app.get(
+        "/api/v1/workspaces/{workspace_id}/publishing/status",
+        dependencies=[Depends(authorize)],
+    )
+    def publishing_connection_status(workspace_id: str):
+        try:
+            state.workspaces.get_workspace(workspace_id)
+            return state.publishing_manager.status(workspace_id)
+        except ValueError as exc:
+            raise HTTPException(404, "Workspace not found") from exc
+        except PublishingSecurityError as exc:
+            raise HTTPException(503, str(exc)) from exc
+
+    @app.post(
+        "/api/v1/workspaces/{workspace_id}/publishing/wordpress/connect",
+        dependencies=[Depends(authorize)],
+    )
+    def publishing_connect_wordpress(workspace_id: str, payload: WordPressConnectInput):
+        try:
+            state.workspaces.get_workspace(workspace_id)
+            return state.publishing_manager.connect_wordpress(
+                workspace_id, payload.site_url, payload.username, payload.app_password
+            )
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from exc
+        except PublishingSecurityError as exc:
+            raise HTTPException(503, str(exc)) from exc
+
+    @app.post(
+        "/api/v1/workspaces/{workspace_id}/publishing/blogger/connect",
+        dependencies=[Depends(authorize)],
+    )
+    def publishing_connect_blogger(workspace_id: str, payload: BloggerConnectInput):
+        try:
+            state.workspaces.get_workspace(workspace_id)
+            return state.publishing_manager.connect_blogger(
+                workspace_id, payload.blog_id, payload.client_id,
+                payload.client_secret, payload.refresh_token
+            )
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from exc
+        except PublishingSecurityError as exc:
+            raise HTTPException(503, str(exc)) from exc
+
+    @app.post(
+        "/api/v1/workspaces/{workspace_id}/publishing/facebook/connect",
+        dependencies=[Depends(authorize)],
+    )
+    def publishing_connect_facebook(workspace_id: str, payload: FacebookPageConnectInput):
+        try:
+            state.workspaces.get_workspace(workspace_id)
+            return state.publishing_manager.connect_facebook(
+                workspace_id, payload.page_id, payload.page_access_token,
+                payload.graph_version
+            )
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from exc
+        except PublishingSecurityError as exc:
+            raise HTTPException(503, str(exc)) from exc
+
+    @app.delete(
+        "/api/v1/workspaces/{workspace_id}/publishing/{provider}/disconnect",
+        dependencies=[Depends(authorize)],
+    )
+    def publishing_disconnect(workspace_id: str, provider: str):
+        try:
+            state.workspaces.get_workspace(workspace_id)
+            return state.publishing_manager.disconnect(workspace_id, provider)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from exc
+        except PublishingSecurityError as exc:
+            raise HTTPException(503, str(exc)) from exc
+
+    @app.get(
         "/api/v1/workspaces/{workspace_id}/capabilities",
         dependencies=[Depends(authorize)],
     )
