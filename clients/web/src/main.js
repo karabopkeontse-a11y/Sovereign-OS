@@ -867,7 +867,10 @@ async function loadLocalTools(){
     item.category==="productivity"&&/libreoffice|soffice/.test(identity)?{plugin:"sovereign.documents",cap:"documents.open_workspace_odt",view:"files",label:"Open a workspace document in LibreOffice"}:
     item.category==="productivity"&&/winword|microsoft word|\bword\b/.test(identity)?{plugin:"sovereign.documents",cap:"documents.open_workspace_odt",view:"files",label:"Open a workspace document in Microsoft Word",format:"DOCX",application:"Microsoft Word"}:
     item.category==="productivity"&&/microsoft excel|\bexcel\b/.test(identity)?{plugin:"sovereign.documents",cap:"documents.open_workspace_odt",view:"files",label:"Open a workspace spreadsheet in Microsoft Excel",format:"XLSX",application:"Microsoft Excel"}:
-    item.category==="productivity"&&/powerpnt|powerpoint/.test(identity)?{plugin:"sovereign.documents",cap:"documents.open_workspace_odt",view:"files",label:"Open a workspace presentation in Microsoft PowerPoint",format:"PPTX",application:"Microsoft PowerPoint"}:null;
+    item.category==="productivity"&&/powerpnt|powerpoint/.test(identity)?{plugin:"sovereign.documents",cap:"documents.open_workspace_odt",view:"files",label:"Open a workspace presentation in Microsoft PowerPoint",format:"PPTX",application:"Microsoft PowerPoint"}:
+    item.category==="development"&&/\\bgit\\b/.test(identity)?{plugin:"sovereign.local.developer",cap:"developer.git.status",view:"agent",label:"Inspect Git status in a workspace project",prompt:"Inspect the Git status of the imported project in this workspace. Use developer.git.status with its exact projects/<name> path. If it is not yet a Git repository, explain that local Git initialization requires a separately approved mission step; do not add a remote or commit."}:
+    item.category==="development"&&/\\bpython(?:3)?\\b/.test(identity)?{plugin:"sovereign.local.developer",cap:"developer.python.syntax_check",view:"agent",label:"Check Python source in a workspace project",prompt:"Run developer.python.syntax_check against the imported Python project in this workspace. Use its exact projects/<name> path. Do not run tests unless I separately approve the test mission."}:
+    item.category==="development"&&/\\bnode(?:js)?\\b/.test(identity)?{plugin:"sovereign.local.developer",cap:"developer.node.syntax_check",view:"agent",label:"Check JavaScript source in a workspace project",prompt:"Check JavaScript syntax in the imported project in this workspace using developer.node.syntax_check. Use the exact projects/<name> path and one identified .js, .mjs or .cjs file; ask me for the file path if it cannot be determined."}:null;
    const installed=integration&&installedPlugins.find(value=>value.plugin_id===integration.plugin);
    const capability=installed?.capabilities?.find(value=>value.capability_id===integration.cap);
    const availableFormats=capability?.adapter_health?.available_formats;
@@ -882,7 +885,10 @@ async function loadLocalTools(){
    if(ready){
     const workflowButton=document.createElement("button");workflowButton.type="button";workflowButton.className="secondary";
     workflowButton.textContent=integration.label;
-    workflowButton.addEventListener("click",()=>view(integration.view));
+    workflowButton.addEventListener("click",()=>{
+     view(integration.view);
+     if(integration.prompt){const goal=el("agent-goal");if(goal)goal.value=integration.prompt;}
+    });
     card.append(workflowButton);
    }
    if(!integration){
