@@ -228,6 +228,48 @@ class GitHubDeveloperTests(unittest.TestCase):
         self.assertEqual(installation["status"], "disabled")
         self.assertFalse(installation["permissions"].get("github.repository.inspect", False))
 
+    def test_archived_workspace_cannot_claim_an_approved_github_action_until_restored(self):
+        other = self.tasks.create_workspace("Other Workspace", "Keep one active")
+        token = "github_pat_" + "f" * 40
+        self.service.connect(self.workspace.id, token, ["example/project"])
+        self.lifecycle.set_permission(
+            self.workspace.id, "sovereign.github.developer",
+            "github.branch.create", True,
+        )
+        self.lifecycle.set_enabled(self.workspace.id, "sovereign.github.developer", True)
+        policy = self.lifecycle.authorize_capability(
+            self.workspace.id, "sovereign.github.developer", "github.branch.create"
+        )
+        request = self.tasks.create_plugin_approval_request(
+            self.workspace.id, "sovereign.github.developer", "github.branch.create",
+            policy["plugin_version"], policy["execution_target"], policy["risk_level"],
+            {"repository": "example/project", "branch": "sovereignos/test", "base_ref": "main"},
+            policy["contract"], "Approved branch creation test",
+        )
+        approved = self.tasks.decide_plugin_approval_request(
+            self.workspace.id, request["id"], "approved", "test_owner",
+            "Human-approved before archive",
+        )
+        self.tasks.archive_workspace(self.workspace.id)
+        with self.assertRaisesRegex(PermissionError, "archived"):
+            self.tasks.claim_plugin_approval_request(
+                self.workspace.id, request["id"], "sovereign.github.developer",
+                "github.branch.create", policy["plugin_version"],
+                policy["execution_target"], policy["risk_level"],
+                approved["payload_sha256"], approved["contract_sha256"],
+            )
+        self.tasks.restore_workspace(self.workspace.id)
+        claimed = self.tasks.claim_plugin_approval_request(
+            self.workspace.id, request["id"], "sovereign.github.developer",
+            "github.branch.create", policy["plugin_version"],
+            policy["execution_target"], policy["risk_level"],
+            approved["payload_sha256"], approved["contract_sha256"],
+        )
+        self.assertEqual(claimed["status"], "executing")
+        self.tasks.finish_plugin_approval_request(
+            self.workspace.id, request["id"], "failed", error_type="test_cleanup",
+        )
+
     def test_reconnecting_revokes_previous_grants_and_disables_plugin(self):
         self.service.connect(self.workspace.id, "github_pat_" + "c" * 40, ["example/project"])
         self.lifecycle.set_permission(
