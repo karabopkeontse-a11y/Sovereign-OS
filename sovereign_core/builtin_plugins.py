@@ -1063,7 +1063,7 @@ def register_builtin_ai_image_generation_plugin(lifecycle, runtime, db_path):
     """Register the explicit, cloud-only AI image generation capability."""
     from .image_generation import (
         CAPABILITY_ID, PLUGIN_ID, PLUGIN_NAME, PLUGIN_VERSION,
-        OpenAIImageGenerationAdapter,
+        QwenImageGenerationAdapter,
     )
 
     capability = [{
@@ -1075,12 +1075,14 @@ def register_builtin_ai_image_generation_plugin(lifecycle, runtime, db_path):
             "input": "object",
             "required": ["filename", "prompt", "confirm_cloud_processing"],
             "description": (
-                "Generate one PNG using the separately billed OpenAI cloud image API. "
-                "The prompt is sent to OpenAI. Requires explicit cloud confirmation, "
+                "Generate one PNG using the public, no-key Qwen-Image-2512 hosted demo. "
+                "The prompt is sent to the hosted Qwen service; this shared free service may queue or be unavailable. "
+                "No paid fallback is automatic. Requires explicit remote-processing confirmation, "
                 "workspace installation and permission, and human approval. "
                 "The image is saved only inside this workspace's Paint/AI Generated folder."
             ),
-            "provider": "OpenAI",
+            "provider": "Qwen",
+                "paid_fallback": "disabled",
             "runtime": "cloud",
             "approval_required": True,
             "explicit_cloud_confirmation_required": True,
@@ -1099,7 +1101,7 @@ def register_builtin_ai_image_generation_plugin(lifecycle, runtime, db_path):
             manifest={
                 "publisher": "SovereignOS",
                 "trust": "first_party",
-                "execution": "approved_workspace_scoped_cloud_image_generation",
+                "execution": "approved_workspace_scoped_free_qwen_image_generation",
                 "provider": "OpenAI",
             },
         )
@@ -1115,6 +1117,6 @@ def register_builtin_ai_image_generation_plugin(lifecycle, runtime, db_path):
     ):
         return False
     runtime.register_builtin(
-        PLUGIN_ID, CAPABILITY_ID, OpenAIImageGenerationAdapter(db_path)
+        PLUGIN_ID, CAPABILITY_ID, QwenImageGenerationAdapter(db_path)
     )
     return True
