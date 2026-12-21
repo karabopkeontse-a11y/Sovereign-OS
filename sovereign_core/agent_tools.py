@@ -23,6 +23,7 @@ ALLOWED_LIST_EXTENSIONS = ALLOWED_READ_EXTENSIONS | {".bmp", ".png", ".jpg", ".j
 TOOLS = {
     "workspace.list_files": "read_only",
     "workspace.search_files": "read_only",
+    "workspace.list_recovery_items": "read_only",
     "workspace.read_file": "read_only",
     "workspace.create_note": "external_effect",
     "workspace.create_document": "external_effect",
@@ -325,6 +326,27 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
             if resolved.suffix.casefold() in ALLOWED_LIST_EXTENSIONS:
                 files.append(relative)
         return {"tool": tool_name, "files": sorted(files), "count": len(files)}
+    if tool_name == "workspace.list_recovery_items":
+        trash = _managed_folder(root, ".trash")
+        items = []
+        for item in sorted(trash.iterdir(), key=lambda entry: entry.name):
+            if len(items) >= 100:
+                break
+            if item.is_symlink() or not item.is_file():
+                continue
+            match = re.fullmatch(
+                r"([0-9]{1,30})-([a-f0-9]{8})-(.+\\.md)", item.name
+            )
+            if not match:
+                continue
+            stat = item.stat()
+            items.append({
+                "trash_path": ".trash/" + item.name,
+                "original_filename": match.group(3),
+                "bytes": stat.st_size,
+                "deleted_at": stat.st_mtime,
+            })
+        return {"tool": tool_name, "items": items, "count": len(items)}
     if tool_name == "workspace.search_files":
         query = args["query"].casefold()
         matches = []
@@ -536,6 +558,23 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
     if tool_name == "workspace.list_files":
         passed = isinstance(result.get("files"), list) and result.get("count") == len(result["files"])
         return passed, "A scoped file listing was returned.", "file-count:" + str(result.get("count", 0))
+    if tool_name == "workspace.list_recovery_items":
+        items = result.get("items")
+        passed = (
+            isinstance(items, list) and len(items) <= 100
+            and result.get("count") == len(items)
+            and all(
+                isinstance(item, dict)
+                and isinstance(item.get("trash_path"), str)
+                and item["trash_path"].startswith(".trash/")
+                and isinstance(item.get("original_filename"), str)
+                and item["original_filename"].endswith(".md")
+                and isinstance(item.get("bytes"), int)
+                and isinstance(item.get("deleted_at"), (int, float))
+                for item in items
+            )
+        )
+        return passed, "Listed recoverable Markdown notes in the active workspace without reading their contents.", "recovery-count:" + str(result.get("count", 0))
     if tool_name == "workspace.search_files":
         matches = result.get("matches")
         passed = (
