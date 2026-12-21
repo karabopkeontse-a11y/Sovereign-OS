@@ -337,7 +337,7 @@ class PublishingService:
     @staticmethod
     def _validate_post(capability_id: str, payload: dict) -> dict:
         required = {"provider", "title", "content"}
-        allowed = required | {"excerpt", "link", "labels", "scheduled_at"}
+        allowed = required | {"excerpt", "link", "labels", "scheduled_at", "featured_image_path"}
         if not required.issubset(payload) or set(payload) - allowed:
             raise ValueError("Publishing requires provider, title and content, with only supported optional fields.")
         provider = payload["provider"]
@@ -361,6 +361,16 @@ class PublishingService:
         labels = payload.get("labels", [])
         if not isinstance(labels, list) or len(labels) > 20 or any(not isinstance(x, str) or len(x) > 80 for x in labels):
             raise ValueError("Post labels must be a list of at most 20 short strings.")
+        image_path = payload.get("featured_image_path")
+        if image_path is not None:
+            if (not isinstance(image_path, str) or not image_path or len(image_path) > 240
+                    or image_path.startswith("/") or "\\\\" in image_path or "\\x00" in image_path
+                    or any(part in {"", ".", ".."} for part in image_path.split("/"))
+                    or image_path.rsplit(".", 1)[-1].casefold() not in {"jpg", "jpeg", "png", "webp"}):
+                raise ValueError("Featured image must be a workspace-relative JPG, PNG or WebP file path.")
+            if provider != "wordpress":
+                raise ValueError("Local featured-image upload is currently supported only for WordPress.");
+
         if capability_id == "publishing.post.schedule":
             stamp = payload.get("scheduled_at")
             if not isinstance(stamp, str) or not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:Z|[+-]\d\d:\d\d)", stamp):
@@ -383,7 +393,7 @@ class PublishingService:
         if provider == "facebook" and capability == "publishing.post.create_draft":
             return self._save_local_facebook_draft(context.workspace_id, data)
         if provider == "wordpress":
-            return self._wordpress(secret, destination, capability, data)
+            return self._wordpress(context.workspace_id, secret, destination, capability, data)
         if provider == "blogger":
             return self._blogger(secret, destination, capability, data)
         return self._facebook(secret, destination, capability, data)
@@ -417,7 +427,47 @@ class PublishingService:
                 "status": "draft", "local_only": True,
                 "path": target.relative_to(root).as_posix()}
 
-    def _wordpress(self, secret, destination, capability, data):
+    def _upload_wordpress_media(self, workspace_id, site, auth, relative_path):
+        import mimetypes
+        from pathlib import PurePosixPath
+        from .agent_tools import workspace_root
+        root = workspace_root(self.lifecycle.db_path, workspace_id)
+        relative = PurePosixPath(relative_path)
+        target = root
+        for part in relative.parts:
+            target = target / part
+            if target.is_symlink():
+                raise ValueError("Featured image cannot cross a symbolic link.")
+        resolved = target.resolve()
+        try:
+            resolved.relative_to(root)
+        except ValueError as exc:
+            raise ValueError("Featured image escaped the active workspace.") from exc
+        if not resolved.is_file():
+            raise FileNotFoundError("Featured image does not exist in this workspace.")
+        size = resolved.stat().st_size
+        if size < 1 or size > 10 * 1024 * 1024:
+            raise ValueError("WordPress featured images must be between 1 byte and 10 MB.")
+        content_type = mimetypes.guess_type(resolved.name)[0]
+        if content_type not in {"image/jpeg", "image/png", "image/webp"}:
+            raise ValueError("WordPress featured image format is unsupported.")
+        data = resolved.read_bytes()
+        request = Request(site + "/wp-json/wp/v2/media", data=data, headers={
+            "Authorization": "Basic " + auth,
+            "Content-Type": content_type,
+            "Content-Disposition": 'attachment; filename="' + resolved.name.replace('"', "") + '"',
+            "Accept": "application/json",
+        }, method="POST")
+        try:
+            with build_opener(_NoRedirect()).open(request, timeout=30) as response:
+                result = json.loads(response.read(128_001).decode("utf-8"))
+        except Exception as exc:
+            raise PublishingSecurityError("WordPress featured image upload failed or could not be verified.") from exc
+        if not isinstance(result, dict) or not isinstance(result.get("id"), int):
+            raise PublishingSecurityError("WordPress did not confirm the featured image upload.")
+        return {"id": result["id"], "url": result.get("source_url")}
+
+    def _wordpress(self, workspace_id, secret, destination, capability, data):
         site = destination.get("site_url")
         if not site:
             raise PublishingSecurityError("WordPress destination configuration is missing.")
@@ -426,6 +476,12 @@ class PublishingService:
             "future" if capability == "publishing.post.schedule" else "publish")
         post = {"title": data["title"], "content": data["content"],
                 "excerpt": data.get("excerpt", ""), "status": status}
+        media = None
+        if data.get("featured_image_path"):
+            media = self._upload_wordpress_media(
+                workspace_id, site, auth, data["featured_image_path"]
+            )
+            post["featured_media"] = media["id"]
         if data.get("link"):
             post["meta"] = {"_sovereign_source_link": data["link"]}
         if capability == "publishing.post.schedule":
@@ -436,7 +492,8 @@ class PublishingService:
             raise PublishingSecurityError("WordPress did not confirm the created post.")
         return {"verified": True, "provider": "wordpress", "post_id": result["id"],
                 "status": result.get("status"), "url": result.get("link"),
-                "operation": "draft" if status == "draft" else status}
+                "operation": "draft" if status == "draft" else status,
+                **({"featured_media_id": media["id"]} if media else {})}
 
     def _blogger(self, secret, destination, capability, data):
         blog_id = destination.get("blog_id")
