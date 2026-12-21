@@ -118,7 +118,7 @@ def register_builtin_workspace_plugin(
 
 
 WORKSPACE_OPERATIONS_PLUGIN_ID = "sovereign.workspace-operations"
-WORKSPACE_OPERATIONS_PLUGIN_VERSION = "1.0.0"
+WORKSPACE_OPERATIONS_PLUGIN_VERSION = "1.1.0"
 WORKSPACE_OPERATIONS_CAPABILITIES = [
     {
         "capability_id": "workspace.search_files", "version": "1",
@@ -226,6 +226,22 @@ def register_builtin_workspace_operations_plugin(
                 "publisher": "SovereignOS", "trust": "first_party",
                 "execution": "workspace_scoped_approval_gated_operations",
             },
+        )
+    legacy_capability_ids = {
+        "workspace.search_files", "workspace.create_note", "workspace.create_document",
+        "workspace.update_note", "workspace.delete_note", "workspace.draw_illustration",
+        "workspace.pencil_sketch",
+    }
+    actual_ids = {
+        item["capability_id"] for item in existing.get("capabilities", [])
+    }
+    if existing.get("version") == "1.0.0" and actual_ids == legacy_capability_ids:
+        existing = lifecycle.upgrade_builtin_additive(
+            plugin_id=WORKSPACE_OPERATIONS_PLUGIN_ID,
+            expected_version="1.0.0",
+            version=WORKSPACE_OPERATIONS_PLUGIN_VERSION,
+            capabilities=WORKSPACE_OPERATIONS_CAPABILITIES,
+            expected_capability_ids=legacy_capability_ids,
         )
     expected = {item["capability_id"]: item for item in WORKSPACE_OPERATIONS_CAPABILITIES}
     actual = {item["capability_id"]: item for item in existing.get("capabilities", [])}
