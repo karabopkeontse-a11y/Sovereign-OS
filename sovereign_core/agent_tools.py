@@ -682,10 +682,12 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
         try:
             relative = arguments.get("path")
             target = _inside_root(root, relative)
-            target.resolve().relative_to((root / "documents").resolve())
+            documents_root = root / "documents"
+            target.resolve().relative_to(documents_root.resolve())
             digest = hashlib.sha256(target.read_bytes()).hexdigest()
             passed = (
-                target.is_file() and not target.is_symlink()
+                not documents_root.is_symlink()
+                and target.is_file() and not target.is_symlink()
                 and result.get("status") == "opened"
                 and result.get("opened") is True
                 and result.get("path") == relative
@@ -718,6 +720,8 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
                 not paint_root.is_symlink()
                 and not source.is_symlink() and not editable.is_symlink()
                 and source.is_file() and editable.is_file()
+                and source != editable and source.parent == editable.parent
+                and source.suffix.casefold() == editable.suffix.casefold()
                 and result.get("status") == "opened"
                 and result.get("source_path") == source_relative
                 and result.get("source_sha256") == source_digest
