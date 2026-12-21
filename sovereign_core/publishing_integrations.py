@@ -453,8 +453,8 @@ class PublishingService:
             raise ValueError("WordPress featured image format is unsupported.")
         data = resolved.read_bytes()
         valid_signature = (
-            (content_type == "image/png" and data.startswith(b"\\x89PNG\\r\\n\\x1a\\n"))
-            or (content_type == "image/jpeg" and data.startswith(b"\\xff\\xd8\\xff"))
+            (content_type == "image/png" and data.startswith(b"\x89PNG\r\n\x1a\n"))
+            or (content_type == "image/jpeg" and data.startswith(b"\xff\xd8\xff"))
             or (content_type == "image/webp" and len(data) >= 12
                 and data.startswith(b"RIFF") and data[8:12] == b"WEBP")
         )
