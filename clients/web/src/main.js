@@ -868,7 +868,7 @@ function renderWorkspaceProfile(workspace,remoteProfile=null){
  installedPanel.append(installedHeading);
  const installedPlugins=remoteProfile?.installed_plugins||[];
  if(!installedPlugins.length){
-  const empty=document.createElement("p");empty.className="muted";empty.textContent="No optional plugins are installed in this workspace yet. Install trusted plugins and grant only the capabilities this workspace needs.";
+  const empty=document.createElement("p");empty.className="muted";empty.textContent=remoteProfile?"No optional plugins are installed in this workspace yet. Install trusted plugins and grant only the capabilities this workspace needs.":"Loading installed tool state for this workspace…";
   installedPanel.append(empty);
  }else{
   installedPlugins.forEach(plugin=>{
