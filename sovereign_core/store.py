@@ -2768,6 +2768,110 @@ class TaskStore:
             ).fetchone()
             return dict(updated)
 
+    def reconcile_execution_receipt(
+        self, workspace_id: str, problem_id: str, step_id: str,
+        outcome: str, criterion: str, method: str, evidence_reference: str,
+        note: str = "",
+    ) -> dict:
+        """Atomically record a human-confirmed outcome for an interrupted execution.
+
+        This method never invokes a tool. The operator must inspect the external
+        system and provide a durable evidence reference before reconciliation.
+        """
+        outcome = (outcome or "").strip().lower()
+        criterion = (criterion or "").strip()[:500]
+        method = (method or "").strip()[:500]
+        evidence_reference = (evidence_reference or "").strip()[:2000]
+        note = (note or "").strip()[:1000]
+        if outcome not in {"verified", "failed"}:
+            raise ValueError("Outcome must be verified or failed")
+        if not criterion or not method or not evidence_reference:
+            raise ValueError("Criterion, inspection method and evidence reference are required")
+
+        now = _now()
+        with self._connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                """SELECT r.*, p.status AS problem_status, s.status AS step_status
+                   FROM agent_execution_receipts r
+                   JOIN problems p ON p.id=r.problem_id AND p.workspace_id=r.workspace_id
+                   JOIN plan_steps s ON s.id=r.step_id AND s.problem_id=p.id
+                   WHERE r.workspace_id=? AND r.problem_id=? AND r.step_id=?""",
+                (workspace_id, problem_id, step_id),
+            ).fetchone()
+            if not row:
+                raise ValueError("Execution receipt not found in this workspace task")
+            if row["status"] not in {"prepared", "executing", "effect_applied", "unknown"}:
+                raise ValueError("Execution receipt is no longer unresolved")
+            if row["step_status"] not in {"running", "verifying"}:
+                raise ValueError("Only an interrupted running step can be reconciled")
+            if row["problem_status"] in {"completed", "cancelled"}:
+                raise ValueError("A completed or cancelled task cannot be reconciled")
+
+            passed = outcome == "verified"
+            if row["step_status"] == "running":
+                changed = db.execute(
+                    "UPDATE plan_steps SET status='verifying' WHERE id=? AND status='running'",
+                    (step_id,),
+                )
+                if changed.rowcount != 1:
+                    raise ValueError("Step state changed before reconciliation")
+            db.execute(
+                """INSERT INTO verifications
+                   (id, step_id, criterion, method, passed, evidence_reference, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (str(uuid4()), step_id, criterion, method, int(passed),
+                 evidence_reference, now),
+            )
+            next_step_status = "verified" if passed else "failed"
+            changed = db.execute(
+                "UPDATE plan_steps SET status=? WHERE id=? AND status='verifying'",
+                (next_step_status, step_id),
+            )
+            if changed.rowcount != 1:
+                raise ValueError("Step state changed during reconciliation")
+            changed = db.execute(
+                """UPDATE agent_execution_receipts
+                   SET status=?, evidence_reference=?, error=?, updated_at=?
+                   WHERE id=? AND workspace_id=?
+                     AND status IN ('prepared','executing','effect_applied','unknown')""",
+                ("verified" if passed else "failed", evidence_reference,
+                 "" if passed else (note or "Human inspection confirmed the action failed."),
+                 now, row["id"], workspace_id),
+            )
+            if changed.rowcount != 1:
+                raise ValueError("Execution receipt was already reconciled")
+            detail = json.dumps({
+                "receipt_id": row["id"], "step_id": step_id,
+                "outcome": outcome, "evidence_reference": evidence_reference,
+                "criterion": criterion, "method": method, "note": note,
+            }, ensure_ascii=False, sort_keys=True)
+            db.execute(
+                """INSERT INTO task_events
+                   (id, workspace_id, problem_id, event_type, from_status,
+                    to_status, detail, created_at)
+                   VALUES (?, ?, ?, 'execution_reconciled', ?, ?, ?, ?)""",
+                (str(uuid4()), workspace_id, problem_id, row["status"],
+                 next_step_status, detail, now),
+            )
+            updated = db.execute(
+                """SELECT id, workspace_id, problem_id, step_id, tool_name,
+                          input_sha256, status, evidence_reference, error,
+                          created_at, updated_at
+                   FROM agent_execution_receipts WHERE id=? AND workspace_id=?""",
+                (row["id"], workspace_id),
+            ).fetchone()
+            return {
+                "receipt": dict(updated),
+                "step_status": next_step_status,
+                "verification": {
+                    "criterion": criterion, "method": method,
+                    "passed": passed, "evidence_reference": evidence_reference,
+                    "created_at": now,
+                },
+                "tool_invoked": False,
+            }
+
     def claim_plan_step(self, step_id: str,
                         expected_statuses: tuple[str, ...] = ("planned", "approved")) -> bool:
         """Atomically claim a ready step for one executor.
