@@ -3258,10 +3258,8 @@ class TaskStore:
             "completed_at": None,
         }
         with self._connection() as db:
-            if not db.execute(
-                "SELECT 1 FROM workspaces WHERE id=?", (workspace_id,)
-            ).fetchone():
-                raise ValueError("Workspace does not exist.")
+            db.execute("BEGIN IMMEDIATE")
+            self._assert_workspace_active(db, workspace_id)
             if not db.execute(
                 "SELECT 1 FROM plugins WHERE plugin_id=?", (plugin_id,)
             ).fetchone():
