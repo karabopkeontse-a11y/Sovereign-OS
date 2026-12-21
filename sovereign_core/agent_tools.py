@@ -648,27 +648,38 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
         return passed, "The new note was read back and matched the approved content.", arguments["filename"]
     if tool_name == "workspace.create_document":
         import zipfile
+        from .document_generation import _document_xml, _manifest_xml
         relative = result.get("path", "")
-        target = (root / relative).resolve()
+        if not isinstance(relative, str) or not re.fullmatch(
+            r"documents/[A-Za-z0-9][A-Za-z0-9._-]{0,79}\\.odt", relative
+        ):
+            return False, "The document receipt contains an invalid workspace-relative path.", ""
+        candidate = root / relative
+        if candidate.is_symlink() or candidate.parent.is_symlink():
+            return False, "The document path contains a symbolic link.", relative
+        target = candidate.resolve()
         try:
-            target.relative_to(root)
+            target.relative_to(root.resolve())
         except ValueError:
             return False, "The document escaped the workspace.", ""
         try:
             with zipfile.ZipFile(target, "r") as archive:
+                content_xml = archive.read("content.xml")
                 valid = (
                     archive.read("mimetype") == b"application/vnd.oasis.opendocument.text"
-                    and b"<office:document-content" in archive.read("content.xml")
+                    and content_xml == _document_xml(arguments["content"])
+                    and archive.read("META-INF/manifest.xml") == _manifest_xml()
                     and archive.testzip() is None
                 )
-        except (OSError, KeyError, zipfile.BadZipFile):
+        except (OSError, KeyError, zipfile.BadZipFile, ValueError):
             valid = False
         passed = (
             valid and target.is_file()
             and hashlib.sha256(target.read_bytes()).hexdigest() == result.get("sha256")
             and result.get("created") is True
+            and result.get("format") == "ODT"
         )
-        return passed, "The ODT document package was read back and verified inside the active workspace.", relative
+        return passed, "The ODT document content, package and workspace location were read back and verified.", relative
     if tool_name == "workspace.update_note":
         target = _existing_note(root, arguments["path"])
         backup = (root / result.get("backup_path", "")).resolve()
