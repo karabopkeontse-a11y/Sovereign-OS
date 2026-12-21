@@ -184,6 +184,107 @@ class PluginLifecycleStore:
                 )
         return self.get_registry_plugin(plugin_id)
 
+    def upgrade_builtin_additive(
+        self, plugin_id: str, expected_version: str, new_version: str,
+        capabilities: list[dict], *, actor: str = "system",
+    ) -> bool:
+        """Apply a compare-and-swap, additive-only first-party capability upgrade.
+
+        Existing capability contracts, registry enablement, workspace grants,
+        plugin configuration and workspace enabled/disabled state are preserved.
+        New capabilities receive no workspace permission by default.
+        """
+        old_match = re.fullmatch(r"(\\d+)\\.(\\d+)\\.(\\d+)", expected_version or "")
+        new_match = re.fullmatch(r"(\\d+)\\.(\\d+)\\.(\\d+)", new_version or "")
+        if not old_match or not new_match or tuple(map(int, new_match.groups())) <= tuple(map(int, old_match.groups())):
+            raise ValueError("Built-in plugin upgrades require a higher semantic version.")
+        if not _PLUGIN_ID.fullmatch(plugin_id or "") or not isinstance(capabilities, list) or len(capabilities) > 32:
+            raise ValueError("Invalid built-in plugin upgrade contract.")
+        normalized = {}
+        for item in capabilities:
+            if not isinstance(item, dict):
+                raise ValueError("Each upgraded capability must be an object.")
+            capability_id = str(item.get("capability_id", "")).strip()
+            target, risk, contract = item.get("execution_target", "either"), item.get("risk_level", "low"), item.get("contract", {})
+            if not _CAPABILITY_ID.fullmatch(capability_id) or capability_id in normalized:
+                raise ValueError("Upgraded capability identifiers must be unique and stable.")
+            if target not in _TARGETS or risk not in _RISKS or not isinstance(contract, dict):
+                raise ValueError("Upgraded capability target, risk or contract is invalid.")
+            _reject_secret_fields(contract, f"capabilities.{capability_id}.contract")
+            normalized[capability_id] = {
+                "version": str(item.get("version", "1"))[:32],
+                "execution_target": target, "risk_level": risk, "contract": contract,
+            }
+
+        stamp = _now()
+        with self._db() as db:
+            plugin = db.execute(
+                "SELECT version,source_type,status,manifest_json FROM plugins WHERE plugin_id=?",
+                (plugin_id,),
+            ).fetchone()
+            if not plugin or plugin["source_type"] != "builtin" or plugin["status"] == "uninstalled" or plugin["version"] != expected_version:
+                return False
+            existing_rows = db.execute(
+                """SELECT capability_id,version,execution_target,risk_level,contract_json
+                   FROM plugin_capabilities WHERE plugin_id=?""",
+                (plugin_id,),
+            ).fetchall()
+            existing = {row["capability_id"]: row for row in existing_rows}
+            if not set(existing).issubset(normalized):
+                return False
+            for capability_id, row in existing.items():
+                try:
+                    old_contract = json.loads(row["contract_json"] or "{}")
+                except (TypeError, ValueError):
+                    return False
+                target = normalized[capability_id]
+                if (
+                    row["version"] != target["version"]
+                    or row["execution_target"] != target["execution_target"]
+                    or row["risk_level"] != target["risk_level"]
+                    or old_contract != target["contract"]
+                ):
+                    return False
+            added = sorted(set(normalized) - set(existing))
+            try:
+                manifest = json.loads(plugin["manifest_json"] or "{}")
+            except (TypeError, ValueError):
+                return False
+            if not isinstance(manifest, dict):
+                return False
+            manifest["version"] = new_version
+            for capability_id in added:
+                item = normalized[capability_id]
+                db.execute(
+                    """INSERT INTO plugin_capabilities
+                       (plugin_id,capability_id,version,contract_json,execution_target,
+                        risk_level,enabled,created_at,updated_at)
+                       VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)""",
+                    (plugin_id, capability_id, item["version"],
+                     json.dumps(item["contract"], sort_keys=True), item["execution_target"],
+                     item["risk_level"], stamp, stamp),
+                )
+            db.execute(
+                "UPDATE plugins SET version=?,manifest_json=?,updated_at=? WHERE plugin_id=? AND version=?",
+                (new_version, json.dumps(manifest, sort_keys=True), stamp, plugin_id, expected_version),
+            )
+            installations = db.execute(
+                "SELECT workspace_id FROM workspace_plugins WHERE plugin_id=?",
+                (plugin_id,),
+            ).fetchall()
+            for installation in installations:
+                workspace_id = installation["workspace_id"]
+                db.execute(
+                    "UPDATE workspace_plugins SET installed_version=?,updated_at=? WHERE workspace_id=? AND plugin_id=?",
+                    (new_version, stamp, workspace_id, plugin_id),
+                )
+                self._audit(
+                    db, workspace_id, plugin_id, "builtin_upgraded", actor,
+                    {"from_version": expected_version, "to_version": new_version,
+                     "added_capabilities": added, "workspace_permissions_preserved": True},
+                )
+        return True
+
     def get_registry_plugin(self, plugin_id: str) -> dict | None:
         with self._db() as db:
             row = db.execute(
