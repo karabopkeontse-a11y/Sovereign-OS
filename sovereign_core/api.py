@@ -873,6 +873,7 @@ def create_app(
     mission_runtime = {
         "worker": None, "thread": None, "stop_event": None,
         "plugin_worker": None, "plugin_thread": None,
+        "scheduler": None, "scheduler_thread": None,
     }
 
     @asynccontextmanager
@@ -883,6 +884,7 @@ def create_app(
             from .agent_execution import registered_agent_step_executor
             from .plugin_runtime import plugin_runtime_invocation_executor
             from .worker import MissionWorkerSupervisor
+            from .scheduler import MissionSchedulerSupervisor
 
             stop_event = threading.Event()
             executor = registered_agent_step_executor(
@@ -917,14 +919,27 @@ def create_app(
                 name="SovereignOS-Plugin-Worker",
                 daemon=True,
             )
+            scheduler_supervisor = MissionSchedulerSupervisor(
+                state.workspaces.tasks,
+                poll_interval_seconds=max(2.0, mission_worker_poll_seconds * 5),
+                stop_event=stop_event,
+            )
+            scheduler_thread = threading.Thread(
+                target=scheduler_supervisor.run_forever,
+                name="SovereignOS-Mission-Scheduler",
+                daemon=True,
+            )
             mission_runtime.update(
                 worker=supervisor, thread=thread, stop_event=stop_event,
                 plugin_worker=plugin_supervisor, plugin_thread=plugin_thread,
+                scheduler=scheduler_supervisor, scheduler_thread=scheduler_thread,
             )
             app.state.mission_worker = supervisor
             app.state.plugin_mission_worker = plugin_supervisor
+            app.state.mission_scheduler = scheduler_supervisor
             thread.start()
             plugin_thread.start()
+            scheduler_thread.start()
         try:
             yield
         finally:
@@ -937,12 +952,17 @@ def create_app(
             plugin_thread = mission_runtime.get("plugin_thread")
             if plugin_thread is not None:
                 plugin_thread.join(timeout=15)
+            scheduler_thread = mission_runtime.get("scheduler_thread")
+            if scheduler_thread is not None:
+                scheduler_thread.join(timeout=15)
             mission_runtime.update(
                 worker=None, thread=None, stop_event=None,
                 plugin_worker=None, plugin_thread=None,
+                scheduler=None, scheduler_thread=None,
             )
             app.state.mission_worker = None
             app.state.plugin_mission_worker = None
+            app.state.mission_scheduler = None
 
     app = FastAPI(title="SovereignOS API", version="1.0.0", lifespan=lifespan)
     origins = [x.strip() for x in os.getenv("SOVEREIGN_API_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173,http://localhost:4174,http://127.0.0.1:4174,http://localhost:8080,http://127.0.0.1:8080").split(",") if x.strip()]
@@ -1171,6 +1191,19 @@ def create_app(
     @app.get("/api/v1/health")
     def health():
         return {"status": "ok", "service": "SovereignOS API", "version": "1.0.0"}
+
+    @app.get("/api/v1/runtime/workers", dependencies=[Depends(authorize)])
+    def runtime_worker_health():
+        scheduler = getattr(app.state, "mission_scheduler", None)
+        mission_worker = getattr(app.state, "mission_worker", None)
+        plugin_worker = getattr(app.state, "plugin_mission_worker", None)
+        return {
+            "background_execution_enabled": bool(scheduler and mission_worker and plugin_worker),
+            "scheduler": scheduler.health() if scheduler else {"state": "not_started"},
+            "mission_worker": mission_worker.health() if mission_worker else {"state": "not_started"},
+            "plugin_worker": plugin_worker.health() if plugin_worker else {"state": "not_started"},
+            "note": "Schedules are promoted by the scheduler; mission and plugin workers execute durable queue jobs. Background execution is opt-in at startup.",
+        }
     @app.post("/api/v1/desktop/libreoffice/test", dependencies=[Depends(authorize)])
     def libreoffice_test():
         # Legacy direct-launch test retired: desktop applications must be
