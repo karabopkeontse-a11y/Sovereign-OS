@@ -50,6 +50,10 @@ class WorkspaceServiceTests(unittest.TestCase):
         self.assertIn(workspace.id, {item.id for item in self.service.list_archived_workspaces()})
         with self.assertRaisesRegex(ValueError, "restore it"):
             self.service.get_workspace(workspace.id)
+        with self.assertRaisesRegex(ValueError, "archived or disabled"):
+            self.service.tasks.create_problem(
+                workspace.id, "Must not start", "Archived workspaces reject new tasks"
+            )
 
         restored = self.service.restore_workspace(workspace.id)
         self.assertEqual(restored.id, workspace.id)
