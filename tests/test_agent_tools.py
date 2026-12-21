@@ -443,7 +443,7 @@ class AgentWorkspaceToolTests(unittest.TestCase):
         )
         for path in (
             "../outside.odt", "media/brief.odt", "documents/subfolder/brief.odt",
-            "documents/macro.docm", "documents/secret.odt",
+            "documents/macro.docm", "documents/.hidden.odt",
         ):
             with self.subTest(path=path), self.assertRaises(ValueError):
                 validate_tool_input("documents.open_workspace_odt", {"path": path})
