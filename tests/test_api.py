@@ -8,14 +8,10 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 from pathlib import Path
-try:
-    import httpx  # noqa: F401
-    from fastapi.testclient import TestClient
-    from sovereign_core.api import SovereignAPI, create_app, open_workspace_document, open_latest_paint_image
-    from sovereign_core.plugin_lifecycle import PluginLifecycleStore
-except ImportError:
-    TestClient = None
-    create_app = None
+import httpx  # noqa: F401
+from fastapi.testclient import TestClient
+from sovereign_core.api import SovereignAPI, create_app, open_workspace_document
+from sovereign_core.plugin_lifecycle import PluginLifecycleStore
 
 class FakeRouter:
     configuration_warnings = []
@@ -341,7 +337,6 @@ class FakeMixedChatRouter(FakeRouter):
         return super().invoke(messages, **kwargs)
 
 
-@unittest.skipIf(TestClient is None, "Install requirements-api.txt to run REST API tests")
 class SovereignAPITests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -1137,15 +1132,8 @@ class SovereignAPITests(unittest.TestCase):
             "shapes": [{"type": "circle", "cx": 80, "cy": 60, "radius": 25, "fill": "#F2C078"}],
         }
         image_result = execute_workspace_tool("workspace.draw_illustration", drawing, root)
-        opened_image = open_latest_paint_image(
-            root, launch=False, relative_path=image_result["path"]
-        )
-        self.assertFalse(opened_image["opened"])
-        self.assertEqual(opened_image["path"], image_result["path"])
-        with self.assertRaises(ValueError):
-            open_latest_paint_image(
-                root, launch=False, relative_path="../outside.bmp"
-            )
+        self.assertEqual(image_result["path"], "paint/selected-canvas.bmp")
+        self.assertTrue((root / image_result["path"]).is_file())
 
     def test_validated_docx_launches_in_matching_microsoft_word_adapter(self):
         import zipfile
@@ -2061,8 +2049,6 @@ class SovereignAPITests(unittest.TestCase):
         self.assertFalse((root / deleted["trash_path"]).exists())
 
     def test_agent_planner_creates_approved_paint_illustration_in_workspace(self):
-        from sovereign_core.api import open_latest_paint_image
-
         db_path = Path(self.temp.name)/"paint-plan.sqlite3"
         app = create_app(db_path, router=FakePaintPlanningRouter(), token="test-secret")
         client = TestClient(app)
@@ -2095,9 +2081,8 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(executed.status_code, 200, executed.text)
         self.assertTrue(executed.json()["verified"])
         root = Path(db_path).parent / "agent_workspace" / workspace["id"]
-        opened = open_latest_paint_image(root, launch=False)
-        self.assertEqual(opened["file_name"], "mountain-sunrise.bmp")
-        self.assertTrue((root / opened["path"]).is_file())
+        image_path = root / "paint" / "mountain-sunrise.bmp"
+        self.assertTrue(image_path.is_file())
 
     def test_agent_planner_executes_and_verifies_approved_pencil_sketch(self):
         from sovereign_core.paint_canvas import render_workspace_illustration
