@@ -101,7 +101,7 @@ def execute_workspace_media_tool(tool_name: str, arguments: dict, root: Path, ch
         if not executable:
             raise FileNotFoundError("VLC is not installed or is not available on PATH.")
         process = subprocess.Popen(
-            [executable, "--no-one-instance", str(source)],
+            [executable, "--no-one-instance", "--no-metadata-network-access", str(source)],
             cwd=str(source.parent), stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             shell=False, close_fds=os.name != "nt",
