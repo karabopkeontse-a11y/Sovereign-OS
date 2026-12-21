@@ -1616,7 +1616,7 @@ def create_app(
         "/api/v1/workspaces/{workspace_id}/documents/history",
         dependencies=[Depends(authorize)],
     )
-    def list_workspace_document_history(workspace_id: str, relative_path: str):
+    def list_workspace_document_history(workspace_id: str, relative_path: str, response: Response):
         try:
             workspace = state.workspaces.get_workspace(workspace_id)
             policy = state.plugins.authorize_capability(
@@ -1630,6 +1630,8 @@ def create_app(
                 "workspace.list_document_versions", {"path": relative_path},
                 actor="authenticated_api_client",
             )
+            response.headers["Cache-Control"] = "private, no-store"
+            response.headers["X-Content-Type-Options"] = "nosniff"
             return {
                 "workspace_id": workspace.id,
                 "path": result["path"],
@@ -1656,7 +1658,10 @@ def create_app(
     )
     def request_workspace_document_history_restore(
         workspace_id: str, payload: WorkspaceDocumentHistoryRestoreInput,
+        response: Response,
     ):
+        response.headers["Cache-Control"] = "private, no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
         try:
             workspace = state.workspaces.get_workspace(workspace_id)
             policy = state.plugins.authorize_capability(
