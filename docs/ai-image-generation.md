@@ -27,7 +27,7 @@ For offline-only work, install and enable the workspace's **Sovereign Workspace 
 
 ## Agent execution evidence in Mission Control
 
-Workspace task APIs expose a per-step execution history for the owning workspace: receipt state, the SHA-256 fingerprint of the approved tool input, bounded tool-run summaries, and every recorded verification criterion, method, result and evidence reference. The history deliberately excludes raw tool arguments and result payloads. Mission Control renders this audit trail beside task progress and verified file outputs. Cross-workspace task lookups remain not-found.
+Workspace task APIs expose a per-step execution history for the owning workspace: receipt state, the SHA-256 fingerprint of the exact tool input used for execution, bounded tool-run summaries, and every recorded verification criterion, method, result and evidence reference. The history deliberately excludes raw tool arguments and result payloads. Mission Control renders this audit trail beside task progress and verified file outputs. Cross-workspace task lookups remain not-found.
 
 ## Agent Council to approved creative plans
 
