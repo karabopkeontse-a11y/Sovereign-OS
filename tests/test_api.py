@@ -389,6 +389,9 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(profile["workspace_name"], "Opportunity Finder")
         self.assertIn("evidence", profile["summary"].lower())
         self.assertGreaterEqual(len(profile["actions"]), 4)
+        self.assertGreaterEqual(len(profile["tool_families"]), 3)
+        self.assertIn("assistant_directive", profile)
+        self.assertIn("workspace grant", profile["tool_availability_note"])
         self.assertEqual(
             {action["mode"] for action in profile["actions"]},
             {"chat", "mission"},
