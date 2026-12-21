@@ -138,6 +138,7 @@ class AgentWorkspaceToolTests(unittest.TestCase):
 
     def test_source_files_are_readable_but_credentials_and_generated_paths_are_hidden(self):
         (self.root / "module.py").write_text("answer = 42\\n", encoding="utf-8")
+        (self.root / ".gitignore").write_text("node_modules/\\n", encoding="utf-8")
         (self.root / "credentials.json").write_text('{"token":"never-read"}', encoding="utf-8")
         (self.root / ".env").write_text("API_KEY=never-read", encoding="utf-8")
         generated = self.root / "node_modules"
@@ -145,11 +146,13 @@ class AgentWorkspaceToolTests(unittest.TestCase):
         (generated / "package.json").write_text("{}", encoding="utf-8")
         result = execute_workspace_tool("workspace.read_file", {"path": "module.py"}, self.root)
         self.assertEqual(result["content"], "answer = 42\\n")
+        metadata = execute_workspace_tool("workspace.read_file", {"path": ".gitignore"}, self.root)
+        self.assertEqual(metadata["content"], "node_modules/\\n")
         for path in ("credentials.json", ".env", "node_modules/package.json"):
             with self.assertRaises(ValueError):
                 validate_tool_input("workspace.read_file", {"path": path})
         listing = execute_workspace_tool("workspace.list_files", {}, self.root)
-        self.assertEqual(listing["files"], ["module.py"])
+        self.assertEqual(listing["files"], [".gitignore", "module.py"])
 
     def test_create_note_is_new_only_and_readback_verified(self):
         args = {"filename": "approved-draft.md", "content": "# Approved draft\nLocal only."}
