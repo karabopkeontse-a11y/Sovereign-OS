@@ -47,7 +47,9 @@ class WorkspaceMediaToolTests(unittest.TestCase):
         self.assertEqual(result["status"], "opened")
         self.assertTrue(result["window_verified"])
         self.assertIn("--no-metadata-network-access", launch.call_args.args[0])
-        self.assertEqual(launch.call_args.args[0][-1], str(self.root / "media" / "clip.mp4"))
+        self.assertTrue(
+            Path(launch.call_args.args[0][-1]).samefile(self.root / "media" / "clip.mp4")
+        )
         passed, _criterion, _evidence = verify_workspace_tool(
             "media.vlc.open_workspace_video", {"path": "media/clip.mp4"}, result, self.root,
         )
