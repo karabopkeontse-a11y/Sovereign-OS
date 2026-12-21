@@ -10,6 +10,7 @@ from pathlib import Path
 
 from sovereign_core.image_generation import (
     OpenAIImageGenerationAdapter,
+    QwenImageGenerationAdapter,
     _validated_png,
     validate_image_request,
 )
@@ -89,6 +90,46 @@ class ImageGenerationTests(unittest.TestCase):
 
     def tearDown(self):
         self.temp.cleanup()
+
+    def test_qwen_default_uses_public_space_without_token_or_paid_provider(self):
+        responses = [
+            _Response(json.dumps({"event_id": "event_12345678"}).encode()),
+            _Response(
+                b'event: complete\\ndata: [{"url":"https://qwen-qwen-image-2512.hf.space/gradio_api/file=tmp/result.png","path":"/tmp/result.png"},42]\\n\\n'
+            ),
+            _Response(self.image),
+        ]
+        calls = []
+
+        def opener(request, timeout):
+            calls.append(request)
+            return responses.pop(0)
+
+        adapter = QwenImageGenerationAdapter(self.db_path, opener=opener, environ={})
+        image, model = adapter._generate("A bright blue glass greenhouse")
+        self.assertEqual(image, self.image)
+        self.assertEqual(model, "Qwen-Image-2512")
+        self.assertEqual(len(calls), 3)
+        submitted = json.loads(calls[0].data.decode())
+        self.assertEqual(submitted["data"][0], "A bright blue glass greenhouse")
+        self.assertFalse(submitted["data"][6])  # Disable DashScope prompt enhancement.
+        self.assertEqual(calls[0].full_url, adapter.SPACE_ORIGIN + "/gradio_api/call/infer")
+        self.assertIn("/gradio_api/call/infer/event_12345678", calls[1].full_url)
+        self.assertTrue(calls[2].full_url.startswith(adapter.SPACE_ORIGIN + "/gradio_api/file="))
+        self.assertNotIn("Authorization", calls[0].headers)
+
+    def test_qwen_rejects_untrusted_result_host(self):
+        responses = [
+            _Response(json.dumps({"event_id": "event_12345678"}).encode()),
+            _Response(
+                b'event: complete\\ndata: [{"url":"https://attacker.invalid/gradio_api/file=x","path":"/tmp/x"},42]\\n\\n'
+            ),
+        ]
+        def opener(request, timeout):
+            return responses.pop(0)
+        adapter = QwenImageGenerationAdapter(self.db_path, opener=opener, environ={})
+        with self.assertRaisesRegex(RuntimeError, "unsupported image result"):
+            adapter._generate("A safe test prompt")
 
     def test_generation_saves_verified_png_only_inside_active_workspace(self):
         result = self.adapter.execute(_Context(), self.payload)
@@ -242,6 +283,6 @@ class ImageGenerationPluginRegistrationTests(unittest.TestCase):
             self.assertEqual(approval["risk_level"], "high")
             self.assertEqual(approval["status"], "pending")
             self.assertIn(
-                "separately billed OpenAI cloud image API",
+                "public, no-key Qwen-Image-2512 hosted demo",
                 json.loads(approval["contract_json"])["description"],
             )
