@@ -1507,9 +1507,19 @@ class SovereignAPITests(unittest.TestCase):
             state.plugins.set_enabled(
                 workspace["id"], "sovereign.ai-image-generation-free", True
             )
-            allowed = client.post(
+            unconsented = client.post(
                 f"/api/v1/workspaces/{workspace['id']}/agent/plan",
                 headers=self.headers, json={"goal": goal},
+            )
+            self.assertEqual(unconsented.status_code, 403)
+            self.assertIn("cloud planning consent does not grant", unconsented.json()["detail"])
+            allowed = client.post(
+                f"/api/v1/workspaces/{workspace['id']}/agent/plan",
+                headers=self.headers,
+                json={
+                    "goal": goal,
+                    "allow_image_prompt_cloud_processing": True,
+                },
             )
             self.assertEqual(allowed.status_code, 200, allowed.text)
             self.assertIn("only select this high-risk capability", router.last_prompt)
