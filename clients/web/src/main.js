@@ -965,7 +965,7 @@ function renderWorkspaceProfile(workspace,remoteProfile=null){
     const health=capability.adapter_health||{};
     const ready=plugin.status==="enabled"&&capability.permission_granted&&capability.adapter_registered&&capability.ready_for_execution!==false;
     const reason=!capability.adapter_registered?"Trusted adapter unavailable":health.available===false?(health.reason||"Required local application unavailable"):!capability.permission_granted?"Workspace permission not granted":plugin.status!=="enabled"?"Plugin disabled":"Adapter registered; runtime availability is checked when invoked";
-    const readyLabel=health.available===true?"READY · APPLICATION AVAILABLE":health.checked===false?"READY FOR POLICY CHECKS":"READY";
+    const readyLabel=health.available_formats?"READY · "+Object.keys(health.available_formats).join(" / "):health.available===true?"READY · APPLICATION AVAILABLE":health.checked===false?"READY FOR POLICY CHECKS":"READY";
     line.textContent=capability.capability_id+" · "+(ready?readyLabel:reason);
     item.append(line);
    });
