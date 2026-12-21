@@ -109,6 +109,12 @@ def _validated_png(data: bytes) -> tuple[int, int]:
     return width, height
 
 
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, request, fp, code, message, headers, new_url):
+        # Never forward a bearer credential to a redirect destination.
+        return None
+
+
 class OpenAIImageGenerationAdapter(PluginAdapter):
     """One-image OpenAI Images API adapter; cloud-only and fail-closed."""
 
@@ -117,7 +123,7 @@ class OpenAIImageGenerationAdapter(PluginAdapter):
     def __init__(self, db_path, environ=None, opener=None):
         self.db_path = Path(db_path)
         self.environ = os.environ if environ is None else environ
-        self.opener = opener or urllib.request.urlopen
+        self.opener = opener or urllib.request.build_opener(_NoRedirectHandler()).open
 
     def _generate(self, prompt: str) -> tuple[bytes, str]:
         if self.environ.get(
@@ -225,11 +231,10 @@ class OpenAIImageGenerationAdapter(PluginAdapter):
         width, height = _validated_png(image)
         digest = hashlib.sha256(image).hexdigest()
         try:
-            with target.open("xb") as handle:
-                try:
-                    os.chmod(target, 0o600)
-                except OSError:
-                    pass
+            descriptor = os.open(
+                target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600
+            )
+            with os.fdopen(descriptor, "wb") as handle:
                 handle.write(image)
                 handle.flush()
                 os.fsync(handle.fileno())
@@ -240,7 +245,11 @@ class OpenAIImageGenerationAdapter(PluginAdapter):
         except OSError:
             target.unlink(missing_ok=True)
             raise
-        read_back = target.read_bytes()
+        try:
+            read_back = target.read_bytes()
+        except OSError:
+            target.unlink(missing_ok=True)
+            raise RuntimeError("Generated image could not be read back for verification.") from None
         if (
             hashlib.sha256(read_back).hexdigest() != digest
             or read_back != image
