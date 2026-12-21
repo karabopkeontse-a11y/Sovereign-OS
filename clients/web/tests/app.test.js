@@ -317,9 +317,9 @@ test("workspace lifecycle UI exposes create, archive and recovery controls",asyn
 test("free Qwen image generation UI requires remote-processing consent and durable high-risk approval",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
  assert.match(js,/capability_id==="image\.generate_cloud"/);
- assert.match(js,/Generate with free Qwen & local Paint fallback/);
+ assert.match(js,/Generate with free providers & local Paint fallback/);
  assert.match(js,/confirm_cloud_processing=true/);
- assert.match(js,/Send this prompt to the free hosted Qwen image service/);
+ assert.match(js,/Use free hosted image services for this prompt/);
  assert.match(js,/Pollinations' free Sana service as a second option/);
  assert.match(js,/that shared service is rate-limited/);
  assert.match(js,/will never switch to paid generation automatically/);
