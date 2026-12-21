@@ -105,6 +105,7 @@ This checklist groups the mission scheduler, authenticated inbox, Security Centr
 - [ ] Confirm Hustle Pack BW supports business planning, offer creation, launch kits and low-cost validation.
 - [ ] Confirm SovereignOS exposes engineering diagnosis, capability planning, integration review and release readiness.
 - [ ] Confirm each workspace has distinct assistant operating rules, tool-family guidance and at least four quick actions.
+- [ ] Create a user workspace from the command centre; confirm trimmed/case-insensitive duplicate handling, active user metadata and separate workspace context.
 - [ ] Test a chat action end-to-end and a mission action through plan-first Agent Collaboration.
 - [ ] Confirm document-oriented missions save artifacts only through approved workspace tools and verify the saved file.
 - [ ] Confirm optional tool families are not presented as connected unless their trusted adapter and workspace grant are active.
