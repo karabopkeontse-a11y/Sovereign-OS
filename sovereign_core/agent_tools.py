@@ -250,8 +250,8 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
             result["expected_sha256"] = expected
         return result
     if tool_name == "workspace.restore_document":
-        if set(arguments) - {"trash_path", "expected_sha256"} or "trash_path" not in arguments:
-            raise ValueError("workspace.restore_document requires trash_path; expected_sha256 is supplied by the server.")
+        if set(arguments) - {"trash_path", "expected_sha256", "original_path"} or "trash_path" not in arguments:
+            raise ValueError("workspace.restore_document requires trash_path; version and destination are supplied by the server.")
         trash_path = arguments["trash_path"]
         if not isinstance(trash_path, str) or not re.fullmatch(
             r"\.trash/[0-9]{1,30}-[a-f0-9]{8}-[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.(?:odt|docx|xlsx|pptx)",
@@ -266,6 +266,18 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
         result = {"trash_path": trash_path}
         if expected is not None:
             result["expected_sha256"] = expected
+        original_path = arguments.get("original_path")
+        if original_path is not None:
+            relative = PurePosixPath(original_path) if isinstance(original_path, str) else PurePosixPath("")
+            if (
+                relative.is_absolute() or len(relative.parts) != 2
+                or relative.parts[0] != "documents"
+                or any(part in {"", ".", ".."} for part in relative.parts)
+                or relative.suffix.casefold() not in DOCUMENT_EXTENSIONS
+                or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\\.(?:odt|docx|xlsx|pptx)", relative.name, re.IGNORECASE)
+            ):
+                raise ValueError("The captured restore destination must be a safe office document path.")
+            result["original_path"] = relative.as_posix()
         return result
     if tool_name == "workspace.update_note":
         if set(arguments) - {"path", "content", "expected_sha256"} or not {"path", "content"}.issubset(arguments):
