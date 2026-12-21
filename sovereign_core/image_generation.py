@@ -20,6 +20,7 @@ import zlib
 from pathlib import Path
 
 from .agent_tools import workspace_root
+from .paint_canvas import render_workspace_illustration, validate_drawing_spec
 from .plugin_runtime import PluginAdapter, PluginExecutionContext
 
 
@@ -39,11 +40,14 @@ _ALLOWED_MODELS = frozenset({
 
 
 def validate_image_request(payload):
-    if not isinstance(payload, dict) or set(payload) != {
-        "filename", "prompt", "confirm_cloud_processing"
-    }:
+    if (
+        not isinstance(payload, dict)
+        or set(payload) - {"filename", "prompt", "confirm_cloud_processing", "local_fallback"}
+        or not {"filename", "prompt", "confirm_cloud_processing"}.issubset(payload)
+    ):
         raise ValueError(
-            "Image generation requires filename, prompt and confirm_cloud_processing."
+            "Image generation requires filename, prompt and confirm_cloud_processing; "
+            "local_fallback is optional."
         )
     filename = payload["filename"]
     prompt = payload["prompt"]
@@ -61,11 +65,17 @@ def validate_image_request(payload):
         raise PermissionError(
             "Remote Qwen image generation requires explicit prompt-transmission confirmation."
         )
-    return {
+    result = {
         "filename": filename,
         "prompt": prompt.strip(),
         "confirm_cloud_processing": True,
     }
+    if "local_fallback" in payload:
+        fallback = validate_drawing_spec(payload["local_fallback"])
+        if not fallback["filename"].lower().endswith(".bmp"):
+            raise ValueError("The local Paint fallback must use a .bmp filename.")
+        result["local_fallback"] = fallback
+    return result
 
 
 def _validated_png(data: bytes) -> tuple[int, int]:
@@ -280,6 +290,98 @@ class QwenImageGenerationAdapter(PluginAdapter):
             raise ValueError("Qwen image exceeded the 25 MB image limit.")
         _validated_png(image)
         return image, "Qwen-Image-2512"
+
+    def execute(self, context: PluginExecutionContext, payload) -> dict:
+        """Generate with Qwen first; use the approved local Paint renderer only if Qwen fails."""
+        args = validate_image_request(dict(payload))
+        context.check_cancelled()
+        root = workspace_root(self.db_path, context.workspace_id)
+        paint_root = root / "paint"
+        if paint_root.is_symlink():
+            raise ValueError("Workspace Paint folder cannot be a symbolic link.")
+        paint_root.mkdir(parents=True, exist_ok=True)
+        output_folder = paint_root / "ai-generated"
+        if output_folder.is_symlink():
+            raise ValueError("AI image output folder cannot be a symbolic link.")
+        output_folder.mkdir(parents=True, exist_ok=True)
+        resolved_folder = output_folder.resolve()
+        try:
+            resolved_folder.relative_to(paint_root.resolve())
+        except ValueError as exc:
+            raise ValueError("AI image output folder escaped the active workspace.") from exc
+        target = resolved_folder / args["filename"]
+        if target.exists() or target.is_symlink():
+            raise FileExistsError("An image with that filename already exists in this workspace.")
+
+        try:
+            image, model = self._generate(args["prompt"])
+        except RuntimeError:
+            context.check_cancelled()
+            fallback = args.get("local_fallback")
+            if fallback is None:
+                raise
+            # This is a deterministic local renderer, not another hosted provider.
+            # Its exact drawing specification is part of the approval-bound payload.
+            local = render_workspace_illustration(root, fallback)
+            context.check_cancelled()
+            return {
+                "status": "created",
+                "provider": "SovereignOS Paint Renderer",
+                "model": "deterministic-vector-bmp",
+                "runtime": "local",
+                "path": local["path"],
+                "format": "BMP",
+                "width": local["width"],
+                "height": local["height"],
+                "bytes": local["bytes"],
+                "sha256": local["sha256"],
+                "created": True,
+                "read_back_verified": True,
+                "workspace_scoped": True,
+                "cloud_processing_confirmed": True,
+                "fallback_reason": "free_qwen_unavailable",
+                "paid_provider_contacted": False,
+                "next_manual_editors": ["Microsoft Paint", "GIMP", "Krita"],
+            }
+
+        context.check_cancelled()
+        width, height = _validated_png(image)
+        digest = hashlib.sha256(image).hexdigest()
+        try:
+            descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(descriptor, "wb") as handle:
+                handle.write(image)
+                handle.flush()
+                os.fsync(handle.fileno())
+        except FileExistsError:
+            raise FileExistsError(
+                "An image with that filename already exists in this workspace."
+            ) from None
+        except OSError:
+            target.unlink(missing_ok=True)
+            raise
+        read_back = target.read_bytes()
+        if hashlib.sha256(read_back).hexdigest() != digest or read_back != image:
+            target.unlink(missing_ok=True)
+            raise RuntimeError("Generated image failed workspace read-back verification.")
+        return {
+            "status": "created",
+            "provider": self.provider_name,
+            "model": model,
+            "runtime": "cloud",
+            "path": target.relative_to(root).as_posix(),
+            "format": "PNG",
+            "width": width,
+            "height": height,
+            "bytes": len(read_back),
+            "sha256": digest,
+            "created": True,
+            "read_back_verified": True,
+            "workspace_scoped": True,
+            "cloud_processing_confirmed": True,
+            "automatic_retry": False,
+            "paid_provider_contacted": False,
+        }
 
 
 class OpenAIImageGenerationAdapter(PluginAdapter):
