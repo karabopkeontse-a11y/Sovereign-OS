@@ -9,8 +9,8 @@ from __future__ import annotations
 
 import base64
 import json
-import os
 import re
+from collections.abc import Mapping
 import urllib.parse
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
