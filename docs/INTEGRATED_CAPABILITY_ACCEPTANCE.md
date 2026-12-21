@@ -159,13 +159,13 @@ See `docs/WORKSPACE_ACTION_CENTRES.md` for the full capability and acceptance co
 
 ## 10. Workspace-local developer toolchain
 
-- [ ] Confirm `sovereign.local.developer` is registered as a first-party plugin with real adapters for Git status, Python syntax, Python unittest discovery and Node syntax checks.
+- [ ] Confirm `sovereign.local.developer` v1.2.0 is registered as a first-party plugin with real adapters for Git status/init, Python syntax/unittest and Node syntax/tests.
 - [ ] Confirm Git status is read-only, disables prompts/config hooks and rejects linked Git worktrees.
 - [ ] Confirm Python syntax checks parse bounded source files without executing project code.
 - [ ] Confirm Node syntax checks use only `node --check` on one workspace-relative JS/MJS/CJS file.
-- [ ] Confirm Git initialization and Python test execution are high risk, create persisted Approval Centre requests and do not start before approval.
+- [ ] Confirm Git initialization, Python unittest and Node test execution are high risk, create persisted Approval Centre requests and do not start before approval.
 - [ ] Confirm Git initialization creates only local .git metadata; it does not add a remote, commit, push or access the network.
-- [ ] Confirm Python test execution uses fixed unittest discovery, a reduced environment without inherited provider credentials, cancellation, a 180-second timeout and a 2 MB output ceiling. Network isolation is not guaranteed and must be disclosed.
+- [ ] Confirm Python and Node test execution use fixed runners, a reduced environment without inherited provider credentials, cancellation, a 180-second timeout and a 2 MB output ceiling. At least one test must be discovered; zero-test runs fail. Network isolation is not guaranteed and must be disclosed.
 - [ ] Confirm all project paths resolve under the active workspace agent folder; absolute paths, traversal, symlinks and out-of-workspace paths are rejected.
 - [ ] Confirm results are verified before a mission step is marked complete and failed checks remain failed rather than being reported as successful.
 - [ ] Confirm Git/Python/Node detection alone does not grant capability; each workspace needs its own plugin installation, enablement and capability permissions.
@@ -173,16 +173,27 @@ See `docs/WORKSPACE_ACTION_CENTRES.md` for the full capability and acceptance co
 - [ ] Confirm workspace-specific health checks cover workspace file storage, local inventory, browser/public reader, email handler-on-use, mailbox credential-vault connection, GitHub credential connection and local developer executables.
 - [ ] Import a bounded project ZIP from Workspace Files; verify files land under the active workspace's `projects/<name>` folder and no code/dependencies are executed or installed.
 - [ ] Confirm project import rejects traversal, symlinks, credentials/secrets, unsupported binaries, duplicate paths and oversized archives; skips .git, virtual environments, node_modules and build caches.
-- [ ] Confirm Git status is only available for a normal in-workspace Git repository; ZIP import intentionally does not import .git metadata. A separate approved Git initialization/clone path remains required.
+- [ ] Confirm Git status is only available for a normal in-workspace Git repository; ZIP import intentionally does not import .git metadata. Approved local Git initialization is available; remote clone/push is not.
 - [ ] Confirm Python and Node dependency installs use separate workspace extension environments, persisted approval, pinned SHA-256/integrity locks and dependency verification.
 - [ ] Confirm Python installs accept binary wheels only with --require-hashes; Node installs use npm ci --ignore-scripts and npm ls.
 - [ ] Confirm dependency installation never imports extension code, executes npm lifecycle scripts or activates a third-party adapter.
 - [ ] Confirm a reviewed trusted adapter and per-capability workspace grant are still required before any extension can execute.
-- [ ] Confirm Node build/test scripts, Docker, OBS, FFmpeg and VLC remain separate adapters with their own risk and verification contracts.
+- [ ] Confirm arbitrary Node build scripts remain future adapters. Docker, OBS and VS Code remain integration-request-only; FFmpeg and VLC are supported through the workspace media plugin.
 
-See docs/LOCAL_DEVELOPER_TOOLCHAIN.md and docs/EXTENSION_SDK_AND_TOOLCHAIN.md for exact operation schemas and acceptance steps.
+See `docs/LOCAL_DEVELOPER_TOOLCHAIN.md` for exact operation schemas and acceptance steps.
 
-## 11. Workspace publishing integrations
+
+## 11. Workspace media tools
+
+- [ ] Confirm detected VLC and FFmpeg applications route to the active workspace's media missions only when their adapters, grants and preflight are ready.
+- [ ] Confirm VLC accepts only a workspace-relative video under `media/`, disables network metadata lookups, and reports success only after its visible window is verified.
+- [ ] Confirm FFmpeg requires persisted high-risk approval, uses the fixed 720p H.264/AAC profile, allows only local-file protocol, preserves the source, never overwrites an existing output, and verifies the published MP4.
+- [ ] Confirm media input/output limits are enforced (100 MB source, 512 MB output, 10-minute duration, 180-second timeout and bounded diagnostics).
+- [ ] Confirm video files are visible in Workspace Files but are not exposed as text-readable files.
+- [ ] Confirm missing VLC/FFmpeg executables produce unavailable preflight and cannot be reported as ready.
+- [ ] Confirm Docker, OBS and VS Code remain unready until trusted adapters are implemented; their detection only opens an integration request.
+
+## 12. Workspace publishing integrations
 
 - [ ] Confirm WordPress, Blogger and Facebook Page connections are stored independently per workspace.
 - [ ] Confirm WordPress uses a public HTTPS site and verified Application Password, Blogger uses an OAuth refresh token and verified blog ID, and Facebook requires a Page ID and Page access token.
@@ -200,7 +211,7 @@ See docs/LOCAL_DEVELOPER_TOOLCHAIN.md and docs/EXTENSION_SDK_AND_TOOLCHAIN.md fo
 
 See docs/PUBLISHING_AUTOMATION.md for provider and permission details.
 
-## 12. Morning Intelligence background execution
+## 13. Morning Intelligence background execution
 
 - [ ] Confirm the desktop API lifespan starts the durable mission scheduler, mission worker and plugin worker together when background execution is enabled.
 - [ ] Confirm all three services stop cleanly on API shutdown and durable leases/schedules recover after restart.
