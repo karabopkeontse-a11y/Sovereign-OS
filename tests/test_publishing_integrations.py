@@ -154,6 +154,37 @@ class PublishingIntegrationTests(unittest.TestCase):
         self.assertTrue(result["verified"])
         self.assertEqual(result["post_id"], "123456789_555")
 
+    def test_wordpress_featured_image_is_workspace_confined_and_attached(self):
+        from sovereign_core.agent_tools import workspace_root
+        root = workspace_root(self.db_path, self.yard.id)
+        image = root / "media" / "cover.png"
+        image.parent.mkdir(parents=True)
+        image.write_bytes(b"png-test-data")
+        payload = {
+            "provider": "wordpress", "title": "Article with image",
+            "content": "Article body", "featured_image_path": "media/cover.png",
+        }
+        self.service._validate_post("publishing.post.create_draft", payload)
+        with patch.object(self.service, "_upload_wordpress_media",
+                          return_value={"id": 88, "url": "https://yard.example/media/cover.png"}), patch(
+            "sovereign_core.publishing_integrations._json_request",
+            return_value={"id": 103, "link": "https://yard.example/story", "status": "draft"},
+        ) as request:
+            result = self.service._wordpress(
+                self.yard.id,
+                {"username": "editor", "app_password": "app-password-123456"},
+                {"site_url": "https://yard.example"},
+                "publishing.post.create_draft", payload,
+            )
+        self.assertEqual(result["featured_media_id"], 88)
+        self.assertEqual(request.call_args.kwargs["payload"]["featured_media"], 88)
+        for invalid in ("../outside.png", r"media\\cover.png", "/absolute.png"):
+            with self.subTest(path=invalid):
+                with self.assertRaises(ValueError):
+                    self.service._validate_post("publishing.post.create_draft", {
+                        **payload, "featured_image_path": invalid,
+                    })
+
     def test_post_validator_rejects_unsupported_providers_and_unzoned_schedule(self):
         with self.assertRaisesRegex(ValueError, "Choose one connected"):
             self.service._validate_post("publishing.post.publish", {
