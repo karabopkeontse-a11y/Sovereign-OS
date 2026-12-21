@@ -2016,6 +2016,38 @@ async function loadAgentTasks(){
     });
     activitySection.append(activityHeading,activityList);card.append(activitySection);
    }
+   const executionHistory=entry.execution_history||[];
+   if(executionHistory.length){
+    const audit=document.createElement("details");audit.className="agent-execution-evidence";
+    const auditSummary=document.createElement("summary");auditSummary.textContent="Execution evidence · "+executionHistory.length+" plan steps";
+    audit.append(auditSummary);
+    const auditList=document.createElement("ol");auditList.className="agent-activity-list";
+    executionHistory.forEach(record=>{
+     const item=document.createElement("li");
+     const title=document.createElement("strong");
+     title.textContent="Step "+record.step_number+": "+record.step_status.replaceAll("_"," ");
+     const meta=document.createElement("small");
+     const facts=[];
+     if(record.tool_name)facts.push(record.tool_name);
+     if(record.receipt_status)facts.push("receipt "+record.receipt_status.replaceAll("_"," "));
+     if(record.input_sha256)facts.push("approved input SHA-256 "+record.input_sha256.slice(0,16)+"…");
+     if(record.receipt_updated_at)facts.push("updated "+new Date(record.receipt_updated_at).toLocaleString());
+     meta.textContent=facts.join(" · ")||"No tool execution receipt recorded";
+     item.append(title,meta);
+     (record.tool_runs||[]).forEach(run=>{
+      const line=document.createElement("small");
+      line.textContent="Tool: "+run.tool_name+" · "+run.outcome+" · "+(run.output_summary||"No output summary")+(run.ended_at?" · "+new Date(run.ended_at).toLocaleString():"");
+      item.append(line);
+     });
+     (record.verifications||[]).forEach(check=>{
+      const line=document.createElement("small");
+      line.textContent=(check.passed?"Verified":"Verification failed")+" · "+check.criterion+" · "+check.method+(check.evidence_reference?" · Evidence: "+check.evidence_reference:"");
+      item.append(line);
+     });
+     auditList.append(item);
+    });
+    audit.append(auditList);card.append(audit);
+   }
    const nextStep=entry.steps.find((step,index)=>{
     if(entry.steps.slice(0,index).some(previous=>previous.status!=="verified"))return false;
     const spec=specs.find(value=>value.step_id===step.id);
