@@ -144,7 +144,8 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
             "workspace.draw_illustration",
             {
                 "filename": "desktop-art.bmp", "width": 40, "height": 30,
-                "background": "#10243A", "shapes": [],
+                "background": "#10243A",
+                "shapes": [{"type": "circle", "cx": 20, "cy": 15, "radius": 6, "fill": "#F2C078"}],
             },
             root,
         )
