@@ -292,12 +292,22 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
             workspaces.ensure_default_workspaces()
             lifecycle = PluginLifecycleStore(db_path)
             tasks = TaskStore(db_path)
+            legacy_ids = {
+                "workspace.search_files", "workspace.list_recovery_items",
+                "workspace.create_note", "workspace.create_document",
+                "workspace.update_note", "workspace.delete_note", "workspace.restore_note",
+                "workspace.draw_illustration", "workspace.pencil_sketch",
+            }
+            legacy_capabilities = [
+                item for item in WORKSPACE_OPERATIONS_CAPABILITIES
+                if item["capability_id"] in legacy_ids
+            ]
             lifecycle.register(
                 plugin_id=WORKSPACE_OPERATIONS_PLUGIN_ID,
                 name="Sovereign Workspace Operations",
                 version="1.1.0",
                 source_type="builtin",
-                capabilities=WORKSPACE_OPERATIONS_CAPABILITIES,
+                capabilities=legacy_capabilities,
                 manifest={"publisher": "SovereignOS", "trust": "first_party"},
             )
             workspace = workspaces.list_workspaces()[0]
