@@ -41,6 +41,10 @@ TOOLS = {
     "github.branch.create": "external_effect",
     "github.commit.create": "external_effect",
     "github.pull_request.create": "external_effect",
+    "developer.git.status": "read_only",
+    "developer.python.syntax_check": "read_only",
+    "developer.python.tests": "external_effect",
+    "developer.node.syntax_check": "read_only",
 }
 
 
@@ -116,6 +120,38 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
         if not isinstance(message_id, str) or not re.fullmatch(r"[A-Za-z0-9_+=/-]{1,512}", message_id):
             raise ValueError("Mailbox message ID is invalid.")
         return {"provider": provider, "message_id": message_id}
+    if tool_name.startswith("developer."):
+        allowed = {
+            "developer.git.status", "developer.python.syntax_check",
+            "developer.python.tests", "developer.node.syntax_check",
+        }
+        if tool_name not in allowed:
+            raise ValueError("Local developer operation is not registered.")
+        expected = {"project_path", "path"} if tool_name == "developer.node.syntax_check" else {"project_path"}
+        if set(arguments) != expected:
+            raise ValueError("Developer tool arguments do not match the registered contract.")
+        project_path = arguments.get("project_path")
+        if (
+            not isinstance(project_path, str) or not project_path or len(project_path) > 240
+            or "\\\\" in project_path or "\\x00" in project_path
+            or project_path.startswith("/")
+            or any(part in {"", ".."} for part in project_path.split("/"))
+        ):
+            raise ValueError("Project path must be a safe workspace-relative folder (use . for the workspace root).")
+        if project_path != "." and any(part == "." for part in project_path.split("/")):
+            raise ValueError("Project path cannot contain dot segments.")
+        result = {"project_path": project_path}
+        if tool_name == "developer.node.syntax_check":
+            path = arguments.get("path")
+            if (
+                not isinstance(path, str) or not path or len(path) > 240
+                or "\\\\" in path or "\\x00" in path or path.startswith("/")
+                or any(part in {"", ".", ".."} for part in path.split("/"))
+                or Path(path).suffix.casefold() not in {".js", ".mjs", ".cjs"}
+            ):
+                raise ValueError("Node source path must be a safe relative .js, .mjs or .cjs file.")
+            result["path"] = path
+        return result
     if tool_name == "workspace.list_files":
         if arguments:
             raise ValueError("workspace.list_files takes no arguments.")
@@ -278,6 +314,9 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
     root = Path(root).resolve()
     if tool_name in {"mailbox.search_inbox", "mailbox.read_message"}:
         raise ValueError("Mailbox tools must execute through the authenticated Sovereign Mailbox plugin runtime.")
+    if tool_name.startswith("developer."):
+        from .local_developer import execute_local_developer_tool
+        return execute_local_developer_tool(tool_name, args, root, lambda: None)
     if tool_name == "workspace.list_files":
         files = []
         for item in root.rglob("*"):
@@ -575,6 +614,18 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
             and result.get("created") is True
         )
         return passed, "The original BMP illustration was saved and verified inside the active workspace.", result.get("path", "")
+    if tool_name == "developer.git.status":
+        passed = result.get("status") in {"ok", "failed"} and result.get("read_only") is True and result.get("network_access") is False and isinstance(result.get("git_status"), str) and isinstance(result.get("exit_code"), int)
+        return passed, "The selected workspace Git working tree was inspected without changing it or accessing the network.", "git-status:" + str(result.get("exit_code"))
+    if tool_name == "developer.python.syntax_check":
+        passed = result.get("status") in {"passed", "failed"} and result.get("read_only") is True and result.get("code_executed") is False and isinstance(result.get("files_checked"), int) and isinstance(result.get("error_count"), int) and result.get("error_count") == len(result.get("errors", []))
+        return passed, "Python source files were parsed without executing project code.", "python-syntax:" + str(result.get("files_checked"))
+    if tool_name == "developer.python.tests":
+        passed = result.get("status") in {"passed", "failed"} and result.get("project_code_executed") is True and isinstance(result.get("exit_code"), int) and isinstance(result.get("output_tail"), str) and len(result.get("output_tail", "")) <= 12000
+        return passed, "The approved Python unittest suite completed within the selected workspace project.", "python-tests:" + str(result.get("exit_code"))
+    if tool_name == "developer.node.syntax_check":
+        passed = result.get("status") in {"passed", "failed"} and result.get("read_only") is True and result.get("code_executed") is False and result.get("path") == arguments.get("path") and isinstance(result.get("exit_code"), int)
+        return passed, "The selected JavaScript source file passed through Node's syntax-only check.", "node-syntax:" + str(result.get("exit_code"))
     if tool_name == "github.repository.inspect":
         passed = (
             result.get("verified") is True
