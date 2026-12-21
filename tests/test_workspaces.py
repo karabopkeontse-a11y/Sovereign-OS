@@ -102,6 +102,32 @@ class WorkspaceServiceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "active tasks"):
             self.service.archive_workspace(assignment_workspace.id)
 
+    def test_workspace_with_unresolved_execution_receipt_cannot_be_archived(self):
+        workspace = self.service.create_workspace("Uncertain External Effect")
+        task = self.service.tasks.create_problem(
+            workspace.id, "Interrupted publication", "Inspect before retry"
+        )
+        step = self.service.tasks.add_plan_step(
+            task.id, 1, "Publish the approved update"
+        )
+        receipt = self.service.tasks.claim_step_execution(
+            workspace.id, task.id, step.id, "social.publish",
+            '{"message":"private content"}', "planned",
+        )
+        self.assertIsNotNone(receipt)
+        self.service.tasks.update_step_execution_receipt(
+            workspace.id, step.id, "executing"
+        )
+        # A terminal task status must not hide an external effect whose outcome
+        # remains uncertain from the workspace recovery workflow.
+        self.service.tasks.set_problem_status(task.id, "cancelled")
+        with self.assertRaisesRegex(ValueError, "reconcile unresolved execution receipts"):
+            self.service.archive_workspace(workspace.id)
+        self.assertEqual(
+            self.service.tasks.get_workspace_metadata(workspace.id)["status"],
+            "active",
+        )
+
     def test_archived_workspace_name_cannot_be_reused_and_defaults_do_not_reappear(self):
         workspace = self.service.create_workspace("Reusable Name")
         self.service.archive_workspace(workspace.id)
