@@ -524,7 +524,7 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
                 '<a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/>'
                 '<a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>'
                 '<p:sp><p:nvSpPr><p:cNvPr id="2" name="Content"/><p:cNvSpPr/>'
-                '<p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr>'
+                '<p:nvPr/></p:nvSpPr>'
                 '<p:spPr><a:xfrm><a:off x="914400" y="685800"/>'
                 '<a:ext cx="10972800" cy="5486400"/></a:xfrm>'
                 '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>'
@@ -591,6 +591,7 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
                 '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
                 '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
                 '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/>'
+                '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="../theme/theme1.xml"/>'
                 '</Relationships>'
             )
             theme_xml = (
@@ -645,7 +646,6 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
                     "ppt/slideMasters/slideMaster1.xml": master_xml,
                     "ppt/slideMasters/_rels/slideMaster1.xml.rels": master_rels,
                     "ppt/theme/theme1.xml": theme_xml,
-                    "ppt/theme/_rels/theme1.xml.rels": theme_rels,
                 }.items():
                     archive.writestr(name, value, compress_type=zipfile.ZIP_DEFLATED)
             document_format = "PPTX"
