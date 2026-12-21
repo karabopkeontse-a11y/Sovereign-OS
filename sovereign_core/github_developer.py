@@ -96,8 +96,6 @@ def validate_github_tool_input(capability_id: str, arguments) -> dict:
         "github.repository.inspect": {"repository"},
         "github.repository.tree": {"repository", "ref"},
         "github.file.read": {"repository", "path", "ref"},
-        "github.repository.tree": {"repository", "ref"},
-        "github.file.read": {"repository", "path", "ref"},
         "github.checks.read": {"repository", "ref"},
         "github.branch.create": {"repository", "branch", "base_ref"},
         "github.commit.create": {"repository", "branch", "message", "files"},
@@ -105,6 +103,8 @@ def validate_github_tool_input(capability_id: str, arguments) -> dict:
     }
     required = {
         "github.repository.inspect": {"repository"},
+        "github.repository.tree": {"repository", "ref"},
+        "github.file.read": {"repository", "path", "ref"},
         "github.checks.read": {"repository", "ref"},
         "github.branch.create": {"repository", "branch", "base_ref"},
         "github.commit.create": {"repository", "branch", "message", "files"},
