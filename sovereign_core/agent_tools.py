@@ -38,6 +38,7 @@ TOOLS = {
     "workspace.update_document": "external_effect",
     "workspace.delete_document": "external_effect",
     "workspace.restore_document": "external_effect",
+    "documents.open_workspace_odt": "external_effect",
     "workspace.update_note": "external_effect",
     "workspace.delete_note": "external_effect",
     "workspace.restore_note": "external_effect",
@@ -260,6 +261,15 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
         if "\x00" in content:
             raise ValueError("Document content contains an invalid null character.")
         return {"filename": filename, "content": content}
+    if tool_name == "documents.open_workspace_odt":
+        if set(arguments) != {"path"}:
+            raise ValueError("documents.open_workspace_odt requires exactly one workspace-relative path.")
+        path = arguments["path"]
+        if not isinstance(path, str) or not re.fullmatch(
+            r"documents/[A-Za-z0-9][A-Za-z0-9._-]{0,79}\\.(?:odt|docx|xlsx|pptx)", path, re.IGNORECASE
+        ):
+            raise ValueError("The editor handoff accepts one ODT, DOCX, XLSX or PPTX file directly inside this workspace documents folder.")
+        return {"path": path}
     if tool_name == "workspace.update_document":
         if set(arguments) - {"path", "content", "expected_sha256"} or not {"path", "content"}.issubset(arguments):
             raise ValueError("workspace.update_document requires path and content; expected_sha256 is supplied by the server.")
@@ -867,6 +877,25 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
             and result.get("format") == "ODT"
         )
         return passed, "The ODT document content, package and workspace location were read back and verified.", relative
+    if tool_name == "documents.open_workspace_odt":
+        relative = arguments.get("path")
+        target = root / relative if isinstance(relative, str) else root / "__invalid__"
+        try:
+            target.resolve(strict=True).relative_to((root / "documents").resolve(strict=True))
+            safe_file = target.is_file() and not target.is_symlink()
+        except (OSError, ValueError):
+            safe_file = False
+        passed = (
+            safe_file
+            and result.get("status") == "opened"
+            and result.get("opened") is True
+            and result.get("window_verified") is True
+            and result.get("path") == relative
+            and isinstance(result.get("process_id"), int)
+            and result.get("workspace_file_access_granted") is False
+            and result.get("scope") == "one integrity-checked office document in the active workspace"
+        )
+        return passed, "The approved workspace document was opened in its local editor and its visible application window was verified.", relative or ""
     if tool_name == "workspace.update_document":
         target = _existing_document(root, arguments["path"])
         backup = (root / result.get("backup_path", "")).resolve()
