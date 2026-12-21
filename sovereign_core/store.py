@@ -2325,9 +2325,21 @@ class TaskStore:
         if not name:
             raise ValueError("Workspace name is required")
         item = Workspace(str(uuid4()), name, purpose.strip(), _now())
+        if name in {"General", "SovereignOS"}:
+            kind = "core"
+        elif name in {"Nikolai Creative Studio", "Yard Truths"}:
+            kind = "placeholder"
+        else:
+            kind = "user"
         with self._connection() as db:
             db.execute("INSERT INTO workspaces VALUES (?, ?, ?, ?)",
                        (item.id, item.name, item.purpose, item.created_at))
+            db.execute(
+                """INSERT INTO workspace_metadata
+                   (workspace_id,kind,status,created_at,updated_at)
+                   VALUES (?,?,'active',?,?)""",
+                (item.id, kind, item.created_at, item.created_at),
+            )
         return item
 
     def get_workspace(self, workspace_id: str) -> Workspace | None:
@@ -2339,6 +2351,85 @@ class TaskStore:
         with self._connection() as db:
             rows = db.execute("SELECT * FROM workspaces ORDER BY name").fetchall()
         return [Workspace(**dict(row)) for row in rows]
+
+    def get_workspace_metadata(self, workspace_id: str) -> dict | None:
+        with self._connection() as db:
+            row = db.execute(
+                "SELECT workspace_id,kind,status,created_at,updated_at FROM workspace_metadata WHERE workspace_id=?",
+                (workspace_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def list_workspaces_by_status(self, status: str) -> list[Workspace]:
+        if status not in {"active", "disabled", "archived"}:
+            raise ValueError("Unsupported workspace status.")
+        with self._connection() as db:
+            rows = db.execute(
+                """SELECT w.* FROM workspaces w
+                   LEFT JOIN workspace_metadata m ON m.workspace_id=w.id
+                   WHERE COALESCE(m.status,'active')=?
+                   ORDER BY w.name""",
+                (status,),
+            ).fetchall()
+        return [Workspace(**dict(row)) for row in rows]
+
+    def set_workspace_status(self, workspace_id: str, status: str) -> dict:
+        if status not in {"active", "disabled", "archived"}:
+            raise ValueError("Unsupported workspace status.")
+        with self._connection() as db:
+            workspace = db.execute(
+                "SELECT id,name,created_at FROM workspaces WHERE id=?", (workspace_id,)
+            ).fetchone()
+            if not workspace:
+                raise ValueError("Workspace does not exist.")
+            existing = db.execute(
+                "SELECT kind FROM workspace_metadata WHERE workspace_id=?",
+                (workspace_id,),
+            ).fetchone()
+            if existing is None:
+                name = workspace["name"]
+                kind = (
+                    "core" if name in {"General", "SovereignOS"}
+                    else "placeholder" if name in {"Nikolai Creative Studio", "Yard Truths"}
+                    else "user"
+                )
+                db.execute(
+                    """INSERT INTO workspace_metadata
+                       (workspace_id,kind,status,created_at,updated_at)
+                       VALUES (?,?,?, ?, ?)""",
+                    (workspace_id, kind, status, workspace["created_at"], _now()),
+                )
+            else:
+                db.execute(
+                    "UPDATE workspace_metadata SET status=?,updated_at=? WHERE workspace_id=?",
+                    (status, _now(), workspace_id),
+                )
+            row = db.execute(
+                "SELECT workspace_id,kind,status,created_at,updated_at FROM workspace_metadata WHERE workspace_id=?",
+                (workspace_id,),
+            ).fetchone()
+        return dict(row)
+
+    def workspace_has_active_work(self, workspace_id: str) -> bool:
+        with self._connection() as db:
+            active_problem = db.execute(
+                """SELECT 1 FROM problems WHERE workspace_id=?
+                   AND status NOT IN ('completed','failed','blocked','cancelled')
+                   LIMIT 1""",
+                (workspace_id,),
+            ).fetchone()
+            active_job = db.execute(
+                """SELECT 1 FROM mission_jobs WHERE workspace_id=?
+                   AND status IN ('scheduled','queued','running','paused','retryable')
+                   LIMIT 1""",
+                (workspace_id,),
+            ).fetchone()
+            active_schedule = db.execute(
+                """SELECT 1 FROM mission_schedules WHERE workspace_id=?
+                   AND status='scheduled' LIMIT 1""",
+                (workspace_id,),
+            ).fetchone()
+        return bool(active_problem or active_job or active_schedule)
 
     def create_problem(self, workspace_id: str, title: str, description: str, priority: str = "normal") -> Problem:
         now = _now()
