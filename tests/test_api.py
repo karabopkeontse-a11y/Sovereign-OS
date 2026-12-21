@@ -1381,6 +1381,12 @@ class SovereignAPITests(unittest.TestCase):
         self.assertTrue(audit[0]["verifications"][-1]["passed"])
         self.assertNotIn("input_json", audit[0])
         self.assertNotIn("result_json", audit[0])
+        listed = client.get(
+            "/api/v1/workspaces/"+workspace["id"]+"/agent/tasks",
+            headers=self.headers,
+        )
+        self.assertEqual(listed.status_code, 200, listed.text)
+        self.assertEqual(listed.json()["tasks"][0]["execution_history"][0]["receipt_status"], "verified")
         other_workspace = next(w for w in workspaces if w["id"] != workspace["id"])
         cross_workspace = client.get(
             "/api/v1/workspaces/"+other_workspace["id"]+"/agent/tasks/"+task_id,
