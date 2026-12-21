@@ -2004,6 +2004,21 @@ def create_app(
                 "action, payment, transfer, permanent deletion or physical control. Include verification_criterion for "
                 "every tool step. The server assigns permissions independently."
             )
+            workspace_profile = get_workspace_capabilities(workspace.name, workspace.purpose)
+            planning_prompt += (
+                "\\nWorkspace-specific operating directive: "
+                + workspace_profile["assistant_directive"]
+                + " Workspace-relevant tool families: "
+                + ", ".join(workspace_profile["tool_families"])
+                + ". Tool availability note: "
+                + workspace_profile["tool_availability_note"]
+                + " The requested outcome must produce a tangible result. Prefer creating a complete "
+                + "workspace document or note when the deliverable is a brief, report, plan, research "
+                + "dossier or other reusable artifact. Use only the exact workspace tools listed above; "
+                + "require approval and verify every file write. If a tool or grant is unavailable, "
+                + "mark that step blocked and provide the draft without claiming it was saved. "
+                + "Never invent evidence, contacts, revenue, market data or external execution."
+            )
             mailbox_plugin = state.plugins.get_workspace_plugin(workspace.id, "sovereign.mailbox")
             connected_mailbox_providers = [
                 item["provider"] for item in state.mailbox_manager.status(workspace.id)
