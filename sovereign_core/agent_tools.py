@@ -27,7 +27,8 @@ ALLOWED_READ_EXTENSIONS = {
     ".go", ".rs", ".java", ".kt", ".c", ".h", ".cpp", ".hpp", ".cs",
     ".php", ".rb", ".swift", ".dart", ".vue", ".svelte",
 }
-ALLOWED_LIST_EXTENSIONS = ALLOWED_READ_EXTENSIONS | {".bmp", ".png", ".jpg", ".jpeg", ".odt", ".docx", ".xlsx", ".pptx"}
+ALLOWED_SPECIAL_FILENAMES = {".gitignore", ".gitattributes", ".dockerignore", ".editorconfig", ".npmignore", ".prettierrc"}
+ALLOWED_LIST_EXTENSIONS = ALLOWED_READ_EXTENSIONS | ALLOWED_SPECIAL_FILENAMES | {".bmp", ".png", ".jpg", ".jpeg", ".odt", ".docx", ".xlsx", ".pptx"}
 TOOLS = {
     "workspace.list_files": "read_only",
     "workspace.search_files": "read_only",
@@ -279,7 +280,7 @@ def _validate_relative_path(relative_path: str) -> None:
         raise ValueError("Absolute paths and parent-directory traversal are not allowed.")
     if _sensitive_workspace_path(candidate):
         raise ValueError("Sensitive or generated workspace paths are not available to agent file tools.")
-    if candidate.suffix.casefold() not in ALLOWED_READ_EXTENSIONS:
+    if candidate.suffix.casefold() not in ALLOWED_READ_EXTENSIONS and candidate.name.casefold() not in ALLOWED_SPECIAL_FILENAMES:
         raise ValueError("This workspace file type is not available to agent file tools.")
 
 
