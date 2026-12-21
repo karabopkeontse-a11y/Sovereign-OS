@@ -25,6 +25,16 @@ Opportunity Finder and Social Lead Hunter are deliberately separate. Opportunity
 
 The command centre provides an authenticated create-workspace flow. Names are trimmed and matched case-insensitively; duplicate names reuse the existing workspace rather than creating ambiguous duplicates. New workspaces receive active user-owned metadata and begin with the project-neutral General operating profile until a dedicated profile is defined. Their workspace ID remains the isolation boundary for conversations, memory, files, plugins and mission records.
 
+## Workspace deletion and recovery
+
+- The workspace "delete" action is a recoverable archive, not immediate data destruction.
+- Archiving removes the workspace from the active selector and blocks normal workspace API access and plugin installation.
+- Workspace ID, conversations, files, memory, agent tasks, discussions, plugin grants and audit history remain retained.
+- The Recovery Vault lists archived workspaces and restores the original workspace ID and retained state.
+- Core workspaces (General and SovereignOS) cannot be archived, and the final active workspace cannot be archived.
+- A workspace name remains reserved while archived; restore the existing workspace rather than creating a second workspace with the same name.
+- Permanent erasure is intentionally not part of this flow. It requires a separate, explicitly designed retention and confirmation policy.
+
 ## How quick actions work
 
 - Chat actions submit a workspace-specific prompt to the authenticated workspace chat.
