@@ -189,7 +189,7 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
             raise ValueError("workspace.restore_note requires a trash_path; expected_sha256 is supplied by the server.")
         trash_path = arguments["trash_path"]
         if not isinstance(trash_path, str) or not re.fullmatch(
-            r"\.trash/[0-9]{1,30}-[a-f0-9]{8}-[A-Za-z0-9][A-Za-z0-9._-]{0,79}\\.md",
+            r"\.trash/[0-9]{1,30}-[a-f0-9]{8}-[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.md",
             trash_path,
         ):
             raise ValueError("Choose one Markdown note from the active workspace recovery folder.")
@@ -465,7 +465,7 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
         current_hash = hashlib.sha256(current).hexdigest()
         if not args.get("expected_sha256") or current_hash != args["expected_sha256"]:
             raise ValueError("The recovery item changed after approval was prepared; no changes were made.")
-        match = re.fullmatch(r"[0-9]{1,30}-[a-f0-9]{8}-(.+\\.md)", source.name)
+        match = re.fullmatch(r"[0-9]{1,30}-[a-f0-9]{8}-(.+\.md)", source.name)
         if not match:
             raise ValueError("The recovery item has an invalid managed filename.")
         filename = match.group(1)
