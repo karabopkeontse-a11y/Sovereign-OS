@@ -123,14 +123,17 @@ class WorkspaceNodeExtensionManager:
         if not isinstance(dependencies, dict) or len(dependencies) > 30:
             raise ValueError("Node extensions may declare at most 30 direct dependencies.")
         if any(not isinstance(name, str) or not re.fullmatch(r"(@[a-z0-9_.-]+/)?[a-z0-9_.-]+", name)
-               or not isinstance(version, str) or not re.fullmatch(r"(?:\\^|~|>=|<=)?[0-9][A-Za-z0-9.*+_-]*", version)
+               or not isinstance(version, str) or not re.fullmatch(r"[0-9][A-Za-z0-9.*+_-]*", version.lstrip("^~"))
                for name, version in dependencies.items()):
             raise ValueError("Node dependencies must use registry package names and explicit semver versions.")
         if lock.get("lockfileVersion") not in {2, 3} or not isinstance(lock.get("packages"), dict):
             raise ValueError("Node extensions require npm lockfile version 2 or 3.")
         locked_root = lock["packages"].get("")
-        if not isinstance(locked_root, dict) or locked_root.get("dependencies", {}) != dependencies:
-            raise ValueError("package.json dependencies do not match the root package-lock entry.")
+        if (not isinstance(locked_root, dict)
+                or locked_root.get("dependencies", {}) != dependencies
+                or locked_root.get("name") != manifest["name"]
+                or locked_root.get("version") != manifest["version"]):
+            raise ValueError("package.json name, version and dependencies do not match the root package-lock entry.")
         packages = lock["packages"]
         if len(packages) > 151:
             raise ValueError("Node extension lock file exceeds 150 resolved packages.")
