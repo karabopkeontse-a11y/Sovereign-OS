@@ -320,6 +320,8 @@ test("free Qwen image generation UI requires remote-processing consent and durab
  assert.match(js,/Generate with free Qwen & local Paint fallback/);
  assert.match(js,/confirm_cloud_processing=true/);
  assert.match(js,/Send this prompt to the free hosted Qwen image service/);
+ assert.match(js,/Pollinations' free Sana service as a second option/);
+ assert.match(js,/that shared service is rate-limited/);
  assert.match(js,/will never switch to paid generation automatically/);
  assert.match(js,/Optional local Paint fallback drawing plan in JSON/);
  assert.match(js,/workspace\.draw_illustration/);
