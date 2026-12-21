@@ -32,6 +32,15 @@ class LocalDeveloperToolTests(unittest.TestCase):
         self.assertEqual(result["error_count"], 1)
         self.assertFalse(result["code_executed"])
 
+    def test_python_syntax_check_fails_when_project_has_no_python_source(self):
+        result = execute_local_developer_tool(
+            "developer.python.syntax_check", {"project_path": "projects/sample"},
+            self.root, self.check,
+        )
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["files_checked"], 0)
+        self.assertEqual(result["error_count"], 1)
+
     def test_node_syntax_check_uses_fixed_node_check_operation(self):
         import shutil
         import unittest.mock as mock
@@ -128,6 +137,10 @@ class LocalDeveloperToolTests(unittest.TestCase):
         self.assertEqual(run.call_args.args[0], ["node", "--test"])
         self.assertEqual(result["status"], "passed")
         self.assertEqual(result["tests_discovered"], 2)
+        passed, _criterion, _evidence = verify_workspace_tool(
+            "developer.node.tests", {"project_path": "projects/sample"}, result, self.root,
+        )
+        self.assertTrue(passed)
         with mock.patch("sovereign_core.local_developer.shutil.which", return_value="node"):
             with mock.patch("sovereign_core.local_developer._run_fixed", return_value={
                 "exit_code": 0, "output_tail": "ℹ tests 0\\nℹ pass 0\\nℹ fail 0",
