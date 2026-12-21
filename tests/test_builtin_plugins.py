@@ -1056,11 +1056,17 @@ class LocalApplicationPreflightTests(unittest.TestCase):
             }), patch("sovereign_core.builtin_plugins.shutil.which", side_effect=which):
                 application, executable = resolve_office_application(".docx", windows=True)
                 unsupported_application, unsupported_executable = resolve_office_application(".xlsx", windows=True)
+                libreoffice = Path(directory) / "LibreOffice" / "program" / "soffice.exe"
+                libreoffice.parent.mkdir(parents=True)
+                libreoffice.write_bytes(b"test executable")
+                libreoffice_application, libreoffice_executable = resolve_office_application(".xlsx", windows=True)
 
         self.assertEqual(application, "Microsoft Word")
         self.assertEqual(executable, str(word))
         self.assertIsNone(unsupported_application)
         self.assertIsNone(unsupported_executable)
+        self.assertEqual(libreoffice_application, "LibreOffice Calc")
+        self.assertEqual(libreoffice_executable, str(libreoffice))
 
     def test_image_editor_preflight_distinguishes_missing_and_available_executable(self):
         from unittest.mock import patch
