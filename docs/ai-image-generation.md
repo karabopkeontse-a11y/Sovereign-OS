@@ -23,6 +23,8 @@ The optional `local_fallback` object is a bounded vector drawing plan with a sim
 
 This local route is suitable for logos, diagrams, simple illustrations, icons and geometric artwork. It is not represented as a substitute for photorealistic diffusion-model generation.
 
+For offline-only work, install and enable the workspace's **Sovereign Workspace Operations** plugin and use its `workspace.draw_illustration` capability. That path does not contact Qwen, Pollinations or any other hosted service; it creates the validated BMP locally and still requires the workspace's normal approval.
+
 ## Integrated desktop tools
 
 SovereignOS already registers workspace-scoped, approval-gated integrations for:
