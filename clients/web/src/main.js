@@ -1835,7 +1835,7 @@ async function approvals(){
     (details.prompt||"[No prompt supplied]")+"\n\n"+
     "Output filename: "+(details.filename||"unspecified")+"\n"+
     "Version parent: "+(details.version_of||"New image")+"\n"+
-    "Cloud-processing consent: "+(details.confirm_cloud_processing===true?"confirmed in the plan":"not confirmed")+"\n"+
+    "Hosted prompt transmission: this exact prompt will be sent to free providers if you approve this step.\n"+
     "Paid provider fallback: never automatic. Approval authorizes this exact step only.";
   }
   const actions=document.createElement("div");actions.className="approval-actions";
