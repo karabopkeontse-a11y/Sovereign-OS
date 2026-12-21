@@ -448,6 +448,41 @@ class SovereignAPITests(unittest.TestCase):
             action["prompt"] for action in yard.json()["actions"]
         ).lower())
 
+    def test_workspace_capability_profile_reports_real_plugin_permission_and_adapter_state(self):
+        workspace_id = self._workspace_id("Opportunity Finder")
+        plugin_store = PluginLifecycleStore(
+            Path(self.temp.name) / "api.sqlite3"
+        )
+        plugin_store.install(workspace_id, "sovereign.browser.reader")
+        capability_id = "browser.read_public_page"
+
+        response = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/capabilities",
+            headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        plugin = response.json()["installed_plugins"][0]
+        self.assertEqual(plugin["plugin_id"], "sovereign.browser.reader")
+        capability = plugin["capabilities"][0]
+        self.assertTrue(capability["adapter_registered"])
+        self.assertFalse(capability["permission_granted"])
+
+        plugin_store.set_permission(
+            workspace_id, "sovereign.browser.reader", capability_id, True
+        )
+        plugin_store.set_enabled(
+            workspace_id, "sovereign.browser.reader", True
+        )
+        response = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/capabilities",
+            headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        plugin = response.json()["installed_plugins"][0]
+        self.assertEqual(plugin["status"], "enabled")
+        self.assertTrue(plugin["capabilities"][0]["permission_granted"])
+        self.assertTrue(plugin["capabilities"][0]["adapter_registered"])
+
     def test_workspace_capability_profile_rejects_unknown_workspace(self):
         response = self.client.get(
             "/api/v1/workspaces/not-a-real-workspace/capabilities",
