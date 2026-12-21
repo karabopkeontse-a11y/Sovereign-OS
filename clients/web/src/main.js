@@ -1278,7 +1278,7 @@ function renderPluginCapabilities(container,plugin,installed,allowRun=true){
      pathInput={filename,prompt,fallbackPlan};
      row.append(filename,prompt,fallbackPlan);
     }
-    const actionLabel=cap.capability_id==="image.generate_cloud"?"Generate with free Qwen & local Paint fallback":cap.risk_level==="medium"?(cap.capability_id==="email.compose_draft"?"Request approval & create draft":cap.capability_id==="browser.open_url"?(pathInput?.browserModeSelect?.value==="read_only"?"Request approval & read page":"Request approval & open"):cap.capability_id==="paint.open_workspace_image"?"Request approval & edit copy":cap.capability_id==="workspace.draw_illustration"?"Request approval & draw locally":cap.capability_id==="documents.open_workspace_odt"?"Request approval & open document":"Request approval & run"):cap.risk_level==="high"?"Request approval":"Run";
+    const actionLabel=cap.capability_id==="image.generate_cloud"?"Generate with free providers & local Paint fallback":cap.risk_level==="medium"?(cap.capability_id==="email.compose_draft"?"Request approval & create draft":cap.capability_id==="browser.open_url"?(pathInput?.browserModeSelect?.value==="read_only"?"Request approval & read page":"Request approval & open"):cap.capability_id==="paint.open_workspace_image"?"Request approval & edit copy":cap.capability_id==="workspace.draw_illustration"?"Request approval & draw locally":cap.capability_id==="documents.open_workspace_odt"?"Request approval & open document":"Request approval & run"):cap.risk_level==="high"?"Request approval":"Run";
     row.append(pluginAction(actionLabel,button=>queuePluginCapability(plugin,cap,pathInput,button),{className:"primary plugin-run-action"}));
     if(cap.risk_level==="low"){
      const scheduleFields=pluginElement("div","plugin-schedule-fields");
@@ -1332,9 +1332,9 @@ async function queuePluginCapability(plugin,cap,pathInput,button){
   if(!/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.png$/i.test(filename)){notice("Use a simple PNG filename, for example concept.png.","warning");pathInput.filename.focus();return;}
   if(prompt.length>4000){notice("Image description must be 4000 characters or fewer.","warning");pathInput.prompt.focus();return;}
   const confirmed=await inAppConfirm({
-   title:"Send this prompt to the free hosted Qwen image service?",
+   title:"Use free hosted image services for this prompt?",
    message:"SovereignOS tries free hosted Qwen first. If Qwen is unavailable, it may send the prompt to Pollinations' free Sana service as a second option; that shared service is rate-limited and may add its own wordmark. If both hosted services fail and you supplied a local drawing plan, SovereignOS can render that plan offline as a Paint-compatible BMP. Paint, GIMP and Krita can open verified workspace copies for manual editing. Paid generation is never automatic. Nothing is generated until you approve the exact request in the Approval Centre.\n\nPrompt: "+prompt,
-   confirmLabel:"Send prompt to Qwen"
+   confirmLabel:"Use free image providers"
   });
   if(!confirmed)return;
   payload.filename=filename;payload.prompt=prompt;payload.confirm_cloud_processing=true;
