@@ -196,6 +196,62 @@ class AgentWorkspaceToolTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             execute_workspace_tool("workspace.create_document", args, self.root)
 
+    def test_create_document_escapes_text_and_writes_well_formed_odt_xml(self):
+        import xml.etree.ElementTree as ET
+        import zipfile
+
+        content = 'A & B <launch>\nSecond line "quoted"'
+        args = {"filename": "escaped-content.odt", "content": content}
+        result = execute_workspace_tool("workspace.create_document", args, self.root)
+        target = self.root / result["path"]
+        with zipfile.ZipFile(target, "r") as archive:
+            self.assertEqual(
+                archive.read("mimetype"),
+                b"application/vnd.oasis.opendocument.text",
+            )
+            document = ET.fromstring(archive.read("content.xml"))
+            paragraphs = [
+                node.text or ""
+                for node in document.iter()
+                if node.tag.endswith("}p")
+            ]
+        self.assertEqual(paragraphs, ["A & B <launch>", 'Second line "quoted"'])
+        self.assertTrue(verify_workspace_tool(
+            "workspace.create_document", args, result, self.root
+        )[0])
+
+    def test_create_document_rejects_invalid_xml_characters_without_artifacts(self):
+        args = {"filename": "invalid-xml.odt", "content": "invalid\x01control"}
+        with self.assertRaisesRegex(ValueError, "XML 1.0"):
+            execute_workspace_tool("workspace.create_document", args, self.root)
+        folder = self.root / "documents"
+        self.assertFalse(folder.exists())
+
+    def test_create_document_cleans_temporary_package_after_write_failure(self):
+        from unittest.mock import patch
+        import zipfile
+
+        original_writestr = zipfile.ZipFile.writestr
+        calls = 0
+
+        def fail_after_first_member(archive, *args, **kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                raise OSError("simulated package write failure")
+            return original_writestr(archive, *args, **kwargs)
+
+        with patch("zipfile.ZipFile.writestr", new=fail_after_first_member):
+            with self.assertRaisesRegex(OSError, "simulated package write failure"):
+                execute_workspace_tool(
+                    "workspace.create_document",
+                    {"filename": "interrupted.odt", "content": "Must not be partial."},
+                    self.root,
+                )
+        folder = self.root / "documents"
+        self.assertFalse((folder / "interrupted.odt").exists())
+        self.assertEqual(list(folder.iterdir()), [])
+
     def test_update_note_is_version_checked_and_preserves_a_recovery_copy(self):
         target = self.root / "brief.md"
         target.write_text("original content", encoding="utf-8")
