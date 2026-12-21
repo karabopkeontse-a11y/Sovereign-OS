@@ -369,7 +369,7 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
                 break
             if not item.is_file():
                 continue
-            if any(part in {".trash", ".history"} for part in item.relative_to(root).parts):
+            if _sensitive_workspace_path(item.relative_to(root)):
                 continue
             resolved = item.resolve()
             try:
