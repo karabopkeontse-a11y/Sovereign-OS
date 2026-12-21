@@ -591,7 +591,7 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
             result.get("verified") is True
             and result.get("repository") == arguments.get("repository")
             and result.get("ref") == arguments.get("ref")
-            and isinstance(entries, list) and len(entries) <= 2000
+            and isinstance(entries, list) and len(entries) <= 150
             and all(isinstance(item, dict) and isinstance(item.get("path"), str)
                     and not item["path"].startswith("/") and ".." not in item["path"].split("/")
                     for item in entries)
