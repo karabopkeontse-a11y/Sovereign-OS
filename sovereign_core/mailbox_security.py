@@ -517,6 +517,19 @@ def mailbox_adapter(manager: MailboxConnectionManager):
     class MailboxReadAdapter(PluginAdapter):
         execution_targets = frozenset({"local"})
 
+        def health_check(self, workspace_id=None):
+            if not workspace_id:
+                return {"available": False, "reason": "A workspace identity is required for mailbox access."}
+            statuses = manager.status(workspace_id)
+            connected = [item["provider"] for item in statuses if item.get("connected")]
+            vault_available = any(item.get("vault_available") is True for item in statuses)
+            return {
+                "available": bool(connected) and vault_available,
+                "connected_providers": connected,
+                "vault_available": vault_available,
+                "reason": "" if connected and vault_available else "Connect a mailbox provider in Security Centre before using inbox tools.",
+            }
+
         def execute(self, context, payload):
             if not isinstance(payload, Mapping):
                 raise ValueError("Mailbox capability payload must be an object.")
