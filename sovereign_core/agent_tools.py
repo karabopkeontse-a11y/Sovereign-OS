@@ -280,7 +280,7 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
         }
         if (
             not isinstance(path, str) or not path or len(path) > 240
-            or "\\x00" in path or "\\\\" in path or path.startswith("/")
+            or "\x00" in path or "\\" in path or path.startswith("/")
             or any(part in {"", ".", ".."} or ":" in part for part in path.split("/"))
             or Path(path).suffix.casefold() not in allowed_suffixes
         ):
@@ -909,7 +909,7 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
     }:
         source_path = root / arguments["path"]
         editable_relative = result.get("editable_copy_path")
-        if not isinstance(editable_relative, str) or not editable_relative or "\\\\" in editable_relative:
+        if not isinstance(editable_relative, str) or not editable_relative or "\\" in editable_relative:
             return False, "The image editor did not return a safe editable-copy path.", ""
         editable_path = root / editable_relative
         try:
