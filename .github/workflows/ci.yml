@@ -1,4 +1,5 @@
 name: SovereignOS CI
+# Feature branches receive the same regression coverage as main-targeted changes.
 on:
   push:
     branches: [main, "feature/**"]
