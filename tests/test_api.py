@@ -354,6 +354,30 @@ class SovereignAPITests(unittest.TestCase):
             client.close()
         self.client.__exit__(None, None, None)
         self.temp.cleanup()
+    def test_local_acceptance_preview_origin_can_bootstrap_and_pass_cors(self):
+        origin = "http://127.0.0.1:4174"
+        client = TestClient(
+            create_app(
+                Path(self.temp.name) / "bootstrap.sqlite3",
+                router=FakeRouter(),
+                token="test-secret",
+            ),
+            client=("127.0.0.1", 12345),
+        )
+        with client:
+            response = client.get(
+                "/api/v1/bootstrap",
+                headers={"Origin": origin},
+            )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["api_url"], "http://127.0.0.1:8765")
+        self.assertEqual(response.json()["token"], "test-secret")
+        self.assertEqual(
+            response.headers.get("access-control-allow-origin"),
+            origin,
+        )
+
+
     def test_workspace_image_preview_supports_native_tiff_and_normalized_webp(self):
         from PIL import Image
         from sovereign_core.agent_tools import workspace_root
