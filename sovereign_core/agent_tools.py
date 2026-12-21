@@ -1009,9 +1009,12 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
                 os.replace(temporary, target)
             finally:
                 temporary.unlink(missing_ok=True)
-        except OSError:
-            backup.unlink(missing_ok=True)
-            backup_meta.unlink(missing_ok=True)
+        except Exception:
+            for cleanup_path in (backup, backup_meta):
+                try:
+                    cleanup_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
             raise
         return {
             "tool": tool_name, "path": original_path,
