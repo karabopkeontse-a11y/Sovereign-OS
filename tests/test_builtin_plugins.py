@@ -101,6 +101,7 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
         )
         self.assertEqual(items["count"], 1)
         self.assertEqual(items["items"][0]["original_filename"], "recoverable.md")
+        self.assertEqual(items["items"][0]["original_path"], "recoverable.md")
         self.assertNotIn("content", items["items"][0])
         with self.assertRaises(PermissionError):
             self.runtime.invoke(
