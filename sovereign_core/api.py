@@ -2294,6 +2294,8 @@ def create_app(
                 "as another history version, and retains the selected historical version. Update and delete only "
                 "existing Markdown notes in this workspace, require human approval, and use a server-captured file "
                 "version so changed files are never overwritten. Delete moves notes to recoverable trash. "
+                "Restore only one selected Markdown note with workspace.restore_note; require separate approval, "
+                "a server-captured recovery hash and never overwrite an existing file. "
                 "Draw only with bounded line, rectangle, circle and polygon shapes; save the original BMP in the active "
                 "workspace paint folder. Drawing requires human approval. Use list_files, search_files or "
                 "read_file only inside the selected workspace agent folder. "
