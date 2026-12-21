@@ -1195,7 +1195,7 @@ async function runSpecialistGroup(){
     if(active!==missionWorkspaceId){notice("Switch back to the workspace that owns this mission before creating its plan.","warning");return;}
     councilPlanButton.disabled=true;councilPlanButton.textContent="Preparing workspace plan…";
     try{
-     const created=await createAgentPlanFromCouncil(mission,leaderCheckpoint.result,councilPlanButton,missionWorkspaceId);
+     const created=await createAgentPlanFromCouncil(mission,leaderCheckpoint.result,councilPlanButton,missionWorkspaceId,runId);
      if(created){councilPlanButton.textContent="Plan saved · review in Approval Centre";councilPlanButton.disabled=true;}
      else{councilPlanButton.textContent="Try creating the approved workspace plan again ↗";councilPlanButton.disabled=false;}
     }catch(error){
@@ -2000,6 +2000,13 @@ async function loadAgentTasks(){
      else if(event.event_type==="verification")summary="Verification: "+(event.detail||"criterion")+" · "+(event.to_status||"");
      else if(event.event_type==="agent_execution")summary="Agent execution: "+(event.detail||"tool")+" · "+(event.to_status||"");
      label.textContent=summary;
+     if(event.event_type==="source_collaboration_run"&&event.detail){
+      const sourceButton=document.createElement("button");
+      sourceButton.type="button";sourceButton.className="secondary";
+      sourceButton.textContent="Open source Council mission ↗";
+      sourceButton.addEventListener("click",()=>openSavedLeaderReport(event.detail,sourceButton));
+      item.append(label,sourceButton);
+     }
      const meta=document.createElement("small");
      const when=event.created_at?new Date(event.created_at).toLocaleString():"";
      const details=[when];
@@ -2213,7 +2220,7 @@ async function createAgentPlan(){
  setBusy(button,true,"Planning…");feedback.textContent="Sovereign is structuring the goal into a workspace-specific plan. Nothing is being executed.";
  try{
   const allowCloudProcessing=cloudRequired&&cloudSessionApproval===approvalKey;
-  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent/plan",{method:"POST",body:JSON.stringify({goal,allow_cloud_processing:allowCloudProcessing}),timeoutMs:90000});
+  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent/plan",{method:"POST",body:JSON.stringify({goal,allow_cloud_processing:allowCloudProcessing,source_collaboration_run_id:field.dataset.sourceCollaborationRunId||null}),timeoutMs:90000});
   if(result.status==="needs_clarification"){
    feedback.textContent="Sovereign needs a little more context before it can make a sound plan. No task or tool steps were saved.";
    showAgentOutcomeQuestions(goal,result.questions||[]);return false;
@@ -2224,6 +2231,7 @@ async function createAgentPlan(){
   const councilButton=councilButtonId?document.getElementById(councilButtonId):null;
   if(councilButton){councilButton.textContent="Plan saved · review in Approval Centre";councilButton.disabled=true;}
   delete field.dataset.councilPlanButtonId;
+  delete field.dataset.sourceCollaborationRunId;
   try{await loadAgentTasks();await approvals();}
   catch(refreshError){
    feedback.textContent="Plan saved successfully. The task list or Approval Centre could not refresh; reload Mission Control to review it. No tools or external actions were executed.";
@@ -2234,7 +2242,7 @@ async function createAgentPlan(){
  }catch(error){feedback.textContent="Plan creation failed: "+error.message;notice("Agent planner failed: "+error.message,"error");return false;}
  finally{setBusy(button,false);}
 }
-async function createAgentPlanFromCouncil(mission,leaderReport,sourceButton,workspaceId){
+async function createAgentPlanFromCouncil(mission,leaderReport,sourceButton,workspaceId,runId){
  if(active!==workspaceId)throw Error("The active workspace changed. Reopen the mission in its owning workspace.");
  const field=el("agent-goal");
  if(!field)throw Error("The workspace agent planner is unavailable.");
@@ -2254,6 +2262,7 @@ async function createAgentPlanFromCouncil(mission,leaderReport,sourceButton,work
  if(goal.length>11000)throw Error("The combined mission and Council recommendation exceed the safe planning limit.");
  field.value=goal;
  if(sourceButton?.id)field.dataset.councilPlanButtonId=sourceButton.id;
+ field.dataset.sourceCollaborationRunId=String(runId||"");
  const created=await createAgentPlan();
  if(!created&&!el("agent-plan-feedback")?.textContent.includes("needs a little more context"))delete field.dataset.councilPlanButtonId;
  return !!created;
