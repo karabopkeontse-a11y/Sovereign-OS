@@ -1552,3 +1552,31 @@ video.workspace-media-full{width:100%;height:100%}
 .github-connect-form input{width:100%;min-width:0}
 .github-connect-form .mailbox-actions{display:flex;flex-wrap:wrap;gap:8px}
 .github-connect-form .security-footnote{line-height:1.55}
+
+
+/* Publishing provider setup remains compact and responsive in Security Centre. */
+.publishing-provider-grid{
+ display:grid;
+ grid-template-columns:repeat(auto-fit,minmax(240px,1fr));
+ gap:12px;
+ margin-top:14px;
+}
+.publishing-provider-grid .mailbox-policy-details{
+ min-width:0;
+ padding:14px;
+ border:1px solid var(--line,rgba(255,255,255,.12));
+ border-radius:14px;
+ background:rgba(8,18,34,.38);
+}
+.publishing-provider-grid .github-connect-form{
+ display:grid;
+ gap:8px;
+ margin-top:12px;
+}
+.publishing-provider-grid .github-connect-form input{
+ width:100%;
+ min-width:0;
+}
+.publishing-security-panel .security-panel-head{
+ align-items:flex-start;
+}
