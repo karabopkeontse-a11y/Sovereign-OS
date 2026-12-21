@@ -875,6 +875,8 @@ class TaskStore:
             raise ValueError("Assignment task is required")
 
         with self._connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self._assert_workspace_active(db, workspace_id)
             discussion = db.execute("""
                 SELECT status FROM agent_discussions
                 WHERE id = ? AND workspace_id = ?
