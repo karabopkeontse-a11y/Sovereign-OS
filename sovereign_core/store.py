@@ -266,6 +266,21 @@ class TaskStore:
                 VALUES (1, 'plugin_registry_foundation', ?)
             """, (now,))
 
+        # Correct the original migration's generic legacy classification for
+        # first-party application workspaces without touching user customizations.
+        db.execute(
+            """UPDATE workspace_metadata
+               SET kind='plugin', updated_at=?
+               WHERE kind='legacy' AND workspace_id IN (
+                   SELECT id FROM workspaces
+                   WHERE name IN (
+                       'SmartFlow BW', 'Opportunity Finder',
+                       'Social Lead Hunter', 'Hustle Pack BW'
+                   )
+               )""",
+            (_now(),),
+        )
+
     def _migrate_agent_collaboration(self, db) -> None:
         """Add persistent, workspace-isolated agent identities and discussions."""
         db.executescript("""
