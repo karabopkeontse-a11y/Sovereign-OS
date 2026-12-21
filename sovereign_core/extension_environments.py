@@ -20,7 +20,7 @@ _PLUGIN = re.compile(r"[a-z][a-z0-9_.-]{1,79}\Z")
 _VERSION = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.+-]{0,63}\Z")
 _REQUIREMENT = re.compile(
     r"([A-Za-z0-9][A-Za-z0-9_.-]{0,80})==([A-Za-z0-9][A-Za-z0-9_.+-]{0,63})"
-    r"\s+--hash=sha256:([a-fA-F0-9]{64})\Z"
+    r"(?:\s+--hash=sha256:[a-fA-F0-9]{64}){1,8}\Z"
 )
 _MAX_REQUIREMENTS = 12
 _MAX_LOCK_BYTES = 8_000
@@ -38,7 +38,7 @@ def _extension_root(workspace_path: Path, plugin_id: str) -> Path:
     current = Path(workspace_path).resolve()
     for part in (".sovereign", "extensions", plugin_id):
         current = current / part
-        if current.exists() and current.is_symlink():
+        if current.is_symlink():
             raise ValueError("Extension environments cannot cross symbolic links.")
     base.mkdir(parents=True, exist_ok=True)
     resolved = base.resolve()
@@ -268,8 +268,12 @@ def validate_extension_manifest(manifest: object) -> dict:
         seen.add(capability_id)
         normalized.append(dict(item))
     dependencies = manifest.get("dependencies", [])
-    if not isinstance(dependencies, list) or len(dependencies) > _MAX_REQUIREMENTS:
-        raise ValueError("Extension manifest dependencies exceed the limit.")
+    if not isinstance(dependencies, list) or len(dependencies) > _MAX_REQUIREMENTS or any(not isinstance(item, str) for item in dependencies):
+        raise ValueError("Extension manifest dependencies must be a list of at most 12 locked requirement lines.")
+    if dependencies:
+        validate_requirements_lock("\\n".join(dependencies))
+    if version in {".", ".."}:
+        raise ValueError("Extension manifest version is invalid.")
     return {**manifest, "capabilities": normalized, "dependencies": dependencies}
 
 
