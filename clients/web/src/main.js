@@ -1841,6 +1841,7 @@ async function approvals(){
   }else if(a.tool_name==="workspace.restore_document"||a.tool_name==="workspace.restore_note"){
    preview=document.createElement("pre");preview.className="approval-tool-preview";
    preview.textContent="Restore this recovery item: "+(details.trash_path||"unspecified")+"\n"+
+    "Original destination: "+(details.original_path||"unspecified")+"\n"+
     "Version lock: "+(details.expected_sha256?details.expected_sha256.slice(0,12):"missing")+"\n"+
     "Restore will not overwrite a file already at the original path.";
   }else if(a.tool_name==="workspace.read_file"){
