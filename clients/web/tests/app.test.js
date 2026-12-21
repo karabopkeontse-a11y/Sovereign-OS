@@ -330,3 +330,14 @@ test("workspace document opening reports approval, execution and verified missio
  assert.match(js,/item\.capability_id==="documents\.open_workspace_odt"/);
  assert.match(js,/Document opening was rejected\. No desktop application was launched/);
 });
+
+
+test("workspace office documents can be downloaded through an authenticated verified endpoint",async()=>{
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(html,/id="download-workspace-file"/);
+ assert.match(js,/selectedWorkspaceFile=\{path,binary:true\};el\("download-workspace-file"\)\.disabled=false/);
+ assert.match(js,/\/documents\/"\+encoded\+"\/download/);
+ assert.match(js,/Authorization":"Bearer "\+token/);
+ assert.match(js,/Verified "\+file\.path\.split\("\."\)\.pop\(\)\.toUpperCase\(\)\+" document downloaded/);
+});
