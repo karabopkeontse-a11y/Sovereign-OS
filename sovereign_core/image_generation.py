@@ -257,6 +257,7 @@ def _write_provenance_manifest(
     target: Path, root: Path, *, prompt: str, provider: str, model: str,
     runtime: str, image_format: str, width: int, height: int, data: bytes,
     version_context: dict, fallback_reason: str | None = None,
+    cloud_processing_confirmed: bool | None = None,
 ) -> dict:
     """Write and read-back verify a private, immutable sidecar for a saved asset."""
     relative_path = target.resolve().relative_to(Path(root).resolve()).as_posix()
@@ -282,7 +283,7 @@ def _write_provenance_manifest(
         "bytes": len(data),
         "sha256": digest,
         "created_at": datetime.now(timezone.utc).isoformat(),
-        "cloud_processing_confirmed": runtime == "cloud",
+        "cloud_processing_confirmed": runtime == "cloud" if cloud_processing_confirmed is None else cloud_processing_confirmed,
         "paid_provider_contacted": provider == "OpenAI",
         "fallback_reason": fallback_reason,
     }
@@ -648,6 +649,7 @@ class QwenImageGenerationAdapter(PluginAdapter):
                         image_format="BMP", width=local["width"], height=local["height"],
                         data=local_bytes, version_context=version_context,
                         fallback_reason="free_hosted_providers_unavailable",
+                        cloud_processing_confirmed=True,
                     )
                 except Exception:
                     local_path.unlink(missing_ok=True)
