@@ -39,7 +39,7 @@ class PublishingIntegrationTests(unittest.TestCase):
         self.ncs = next(w for w in self.workspaces.list_workspaces() if w.name == "Nikolai Creative Studio")
         self.vault = FakeVault()
         self.service = PublishingService(self.lifecycle, self.vault)
-        self.runtime = PluginRuntime(self.lifecycle)
+        self.runtime = PluginRuntime(self.lifecycle, approval_checker=lambda context, payload: True)
         register_builtin_publishing_plugin(self.lifecycle, self.runtime, self.service)
 
     def tearDown(self):
@@ -120,10 +120,13 @@ class PublishingIntegrationTests(unittest.TestCase):
         context = SimpleNamespace(workspace_id=self.yard.id,
                                   capability_id="publishing.post.create_draft",
                                   check_cancelled=lambda: None)
-        with self.assertRaisesRegex(ValueError, "does not provide a private post-draft"):
-            self.service.execute(context, {
-                "provider": "facebook", "title": "Title", "content": "Text"
-            })
+        result = self.service.execute(context, {
+            "provider": "facebook", "title": "Title", "content": "Text"
+        })
+        self.assertTrue(result["verified"])
+        self.assertTrue(result["local_only"])
+        self.assertEqual(result["status"], "draft")
+        self.assertTrue((Path(self.temp.name) / "agent_workspace" / self.yard.id / result["path"]).is_file())
 
     def test_facebook_publish_uses_page_token_and_verifies_post_id(self):
         self.service.connect_facebook = lambda *args, **kwargs: (
