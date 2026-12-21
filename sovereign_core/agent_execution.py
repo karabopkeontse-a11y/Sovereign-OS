@@ -34,6 +34,7 @@ def _timestamp() -> str:
 
 WORKSPACE_PLUGIN_TOOLS = frozenset({
     "workspace.list_files", "workspace.read_file", "workspace.search_files",
+    "workspace.list_recovery_items",
     "workspace.create_note", "workspace.create_document", "workspace.update_note",
     "workspace.delete_note", "workspace.restore_note",
     "workspace.draw_illustration", "workspace.pencil_sketch",
@@ -63,6 +64,8 @@ def _tool_output_summary(tool_name: str, result: dict) -> str:
         return f"Read public page {result.get('url')} ({len(result.get('text', ''))} characters)"
     if tool_name == "workspace.list_files":
         return f"Listed {result.get('count')} workspace files"
+    if tool_name == "workspace.list_recovery_items":
+        return f"Listed {result.get('count', 0)} recoverable workspace notes"
     if tool_name == "workspace.search_files":
         return (
             "Found " + str(result.get("count", 0)) + " matching filenames: "
