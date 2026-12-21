@@ -1545,6 +1545,80 @@ class SovereignAPITests(unittest.TestCase):
             )
             self.assertNotIn("prompt", unscoped_image["requested_details"])
 
+    def test_agent_planner_exposes_desktop_handoffs_only_after_workspace_grant(self):
+        class DesktopPlanningRouter(FakeRouter):
+            def __init__(self):
+                self.last_prompt = ""
+            def invoke(self, messages, **kwargs):
+                self.last_prompt = "\\n".join(
+                    str(getattr(message, "content", message)) for message in messages
+                )
+                class Reply:
+                    content = (
+                        '{"title":"Open the workspace brief",'
+                        '"description":"Open one verified workspace document in LibreOffice.",'
+                        '"steps":['
+                        '{"action":"Open the selected brief in LibreOffice","tool_name":"documents.open_workspace_odt",'
+                        '"arguments":{"path":"documents/brief.odt"},'
+                        '"verification_criterion":"The verified document is opened by the approved office application."},'
+                        '{"action":"Confirm the handoff result","tool_name":null,"arguments":{},'
+                        '"verification_criterion":"The workspace document remains intact."}]}'
+                    )
+                class Info:
+                    provider = "Test"
+                    model = "desktop-planner"
+                    runtime = "local"
+                return Reply(), Info(), 0
+
+        router = DesktopPlanningRouter()
+        app = create_app(
+            Path(self.temp.name) / "desktop-plan.sqlite3",
+            router=router, token="test-secret",
+        )
+        with TestClient(app) as client:
+            workspace = next(
+                item for item in client.get(
+                    "/api/v1/workspaces", headers=self.headers
+                ).json()["workspaces"] if item["name"] == "SovereignOS"
+            )
+            goal = (
+                "Open documents/brief.odt in LibreOffice on my desktop. "
+                "I explicitly authorize this local desktop handoff."
+            )
+            denied = client.post(
+                f"/api/v1/workspaces/{workspace['id']}/agent/plan",
+                headers=self.headers, json={"goal": goal},
+            )
+            self.assertEqual(denied.status_code, 403)
+
+            state = app.state.sovereign
+            state.plugins.install(workspace["id"], "sovereign.documents")
+            state.plugins.set_permission(
+                workspace["id"], "sovereign.documents",
+                "documents.open_workspace_odt", True,
+                note="Workspace owner enabled single-file LibreOffice handoff",
+            )
+            state.plugins.set_enabled(workspace["id"], "sovereign.documents", True)
+            allowed = client.post(
+                f"/api/v1/workspaces/{workspace['id']}/agent/plan",
+                headers=self.headers, json={"goal": goal},
+            )
+            self.assertEqual(allowed.status_code, 200, allowed.text)
+            self.assertIn("Desktop editor handoffs are local, fixed-application actions only", router.last_prompt)
+            tasks = client.get(
+                f"/api/v1/workspaces/{workspace['id']}/agent/tasks",
+                headers=self.headers,
+            ).json()["tasks"]
+            self.assertEqual(tasks[0]["tool_specs"][0]["tool_name"], "documents.open_workspace_odt")
+            self.assertEqual(tasks[0]["steps"][0]["permission_level"], "external_effect")
+            approvals = client.get(
+                "/api/v1/approvals?workspace_id=" + workspace["id"],
+                headers=self.headers,
+            ).json()["approvals"]
+            self.assertEqual(
+                approvals[0]["requested_details"]["path"], "documents/brief.odt"
+            )
+
     def test_agent_planner_interviews_before_saving_an_underspecified_business_mission(self):
         client = TestClient(create_app(
             Path(self.temp.name) / "interview.sqlite3",

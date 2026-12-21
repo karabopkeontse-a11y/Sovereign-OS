@@ -6,6 +6,7 @@ Python modules or imports third-party packages.
 from __future__ import annotations
 
 from pathlib import Path
+import hashlib
 from uuid import uuid4
 import shutil
 import subprocess
@@ -569,6 +570,8 @@ class PaintOpenWorkspaceImageAdapter(PluginAdapter):
             "status": "opened",
             "application": "Microsoft Paint",
             "source_path": source["path"],
+            "source_sha256": hashlib.sha256(source["data"]).hexdigest(),
+            "editable_copy_sha256": hashlib.sha256(editable_path.read_bytes()).hexdigest(),
             "editable_copy_path": editable_path.relative_to(root).as_posix(),
             "image_format": source["format"],
             "image_dimensions": {"width": source["width"], "height": source["height"]},
@@ -761,6 +764,8 @@ class OpenWorkspaceOdtAdapter(PluginAdapter):
             **result,
             "status": "opened",
             "application": {".odt": "LibreOffice Writer", ".docx": "LibreOffice Writer", ".xlsx": "LibreOffice Calc", ".pptx": "LibreOffice Impress"}[Path(relative_path).suffix.casefold()],
+            "source_sha256": hashlib.sha256((root / result["path"]).read_bytes()).hexdigest(),
+            "workspace_scoped": True,
             "scope": "one integrity-checked office document in the active workspace",
             "workspace_file_access_granted": False,
         }
@@ -1005,6 +1010,8 @@ class WorkspaceImageEditorAdapter(PluginAdapter):
             "status": "opened",
             "application": self.spec["application"],
             "source_path": source["path"],
+            "source_sha256": hashlib.sha256(source["data"]).hexdigest(),
+            "editable_copy_sha256": hashlib.sha256(editable_path.read_bytes()).hexdigest(),
             "editable_copy_path": editable_path.relative_to(root).as_posix(),
             "image_format": source["format"],
             "image_dimensions": {"width": source["width"], "height": source["height"]},

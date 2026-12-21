@@ -67,6 +67,116 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
         )
         return problem, step
 
+    def test_approved_office_document_handoff_uses_workspace_plugin(self):
+        from sovereign_core.agent_tools import execute_workspace_tool, workspace_root
+        from sovereign_core.builtin_plugins import (
+            DOCUMENTS_PLUGIN_ID, register_builtin_documents_plugin,
+        )
+        self.assertTrue(register_builtin_documents_plugin(
+            self.lifecycle, self.runtime, self.db_path
+        ))
+        self.lifecycle.install(self.workspace.id, DOCUMENTS_PLUGIN_ID)
+        self.lifecycle.set_permission(
+            self.workspace.id, DOCUMENTS_PLUGIN_ID, "documents.open_workspace_odt", True
+        )
+        self.lifecycle.set_enabled(self.workspace.id, DOCUMENTS_PLUGIN_ID, True)
+        root = workspace_root(self.db_path, self.workspace.id)
+        created = execute_workspace_tool(
+            "workspace.create_document",
+            {"filename": "desktop-brief.odt", "content": "Approved desktop handoff"},
+            root,
+        )
+        target = root / created["path"]
+        import hashlib
+        fake_open = {
+            "opened": True, "file_name": target.name, "path": created["path"],
+            "format": "ODT", "process_id": 731,
+            "scope": "Active SovereignOS workspace only",
+        }
+        problem, step = self.create_task(
+            tool="documents.open_workspace_odt",
+            arguments={"path": created["path"]},
+            permission="external_effect",
+        )
+        self.store.update_step_status(step.id, "approved")
+        self.store.record_approval_event(
+            self.workspace.id, problem.id, step.id, "approved",
+            "Open this exact workspace document in LibreOffice.",
+        )
+        with patch("sovereign_core.api.open_workspace_document", return_value=fake_open) as opener:
+            result = self.run_step(
+                self.store, self.db_path, self.workspace.id, problem.id, step.id
+            )
+        self.assertTrue(result["verified"])
+        self.assertEqual(result["tool_result"]["application"], "LibreOffice Writer")
+        self.assertEqual(
+            result["tool_result"]["source_sha256"],
+            hashlib.sha256(target.read_bytes()).hexdigest(),
+        )
+        self.assertFalse(result["tool_result"]["workspace_file_access_granted"])
+        opener.assert_called_once_with(root, created["path"], launch=True)
+        approvals = self.store.list_plugin_approval_requests(
+            self.workspace.id, status="consumed"
+        )
+        self.assertTrue(any(
+            item["plugin_id"] == DOCUMENTS_PLUGIN_ID
+            and item["capability_id"] == "documents.open_workspace_odt"
+            and item["status"] == "consumed"
+            for item in approvals
+        ))
+
+    def test_approved_paint_handoff_opens_only_a_verified_editable_copy(self):
+        import sys
+        from sovereign_core.agent_tools import execute_workspace_tool, workspace_root
+        from sovereign_core.builtin_plugins import (
+            PAINT_PLUGIN_ID, register_builtin_paint_plugin,
+        )
+        self.assertTrue(register_builtin_paint_plugin(
+            self.lifecycle, self.runtime, self.db_path
+        ))
+        self.lifecycle.install(self.workspace.id, PAINT_PLUGIN_ID)
+        self.lifecycle.set_permission(
+            self.workspace.id, PAINT_PLUGIN_ID, "paint.open_workspace_image", True
+        )
+        self.lifecycle.set_enabled(self.workspace.id, PAINT_PLUGIN_ID, True)
+        root = workspace_root(self.db_path, self.workspace.id)
+        created = execute_workspace_tool(
+            "workspace.draw_illustration",
+            {
+                "filename": "desktop-art.bmp", "width": 128, "height": 96,
+                "background": "#10243A",
+                "shapes": [{"type": "circle", "cx": 64, "cy": 48, "radius": 12, "fill": "#F2C078"}],
+            },
+            root,
+        )
+        problem, step = self.create_task(
+            tool="paint.open_workspace_image",
+            arguments={"path": created["path"]},
+            permission="external_effect",
+        )
+        self.store.update_step_status(step.id, "approved")
+        self.store.record_approval_event(
+            self.workspace.id, problem.id, step.id, "approved",
+            "Open this exact image in Microsoft Paint as a separate editable copy.",
+        )
+        class FakeProcess:
+            pid = 732
+        with patch("sovereign_core.builtin_plugins.shutil.which", return_value=sys.executable), patch(
+            "sovereign_core.builtin_plugins.subprocess.Popen", return_value=FakeProcess()
+        ):
+            result = self.run_step(
+                self.store, self.db_path, self.workspace.id, problem.id, step.id
+            )
+        self.assertTrue(result["verified"])
+        output = result["tool_result"]
+        self.assertEqual(output["application"], "Microsoft Paint")
+        self.assertTrue(output["original_preserved"])
+        self.assertFalse(output["workspace_file_access_granted"])
+        self.assertNotEqual(output["source_path"], output["editable_copy_path"])
+        self.assertTrue((root / output["source_path"]).is_file())
+        self.assertTrue((root / output["editable_copy_path"]).is_file())
+        self.assertEqual(output["source_sha256"], output["editable_copy_sha256"])
+
     def test_read_only_tool_uses_shared_workspace_execution_and_verification(self):
         problem, step = self.create_task()
         result = self.run_step(
