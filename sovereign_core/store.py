@@ -2778,6 +2778,8 @@ class TaskStore:
         This method never invokes a tool. The operator must inspect the external
         system and provide a durable evidence reference before reconciliation.
         """
+        import json
+
         outcome = (outcome or "").strip().lower()
         criterion = (criterion or "").strip()[:500]
         method = (method or "").strip()[:500]
