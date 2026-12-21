@@ -411,9 +411,9 @@ def _existing_document(root: Path, relative_path: str) -> Path:
 def capture_document_version(root: Path, relative_path: str) -> str:
     """Capture one existing office document's exact version before approval."""
     target = _existing_document(Path(root).resolve(), relative_path)
-    data = target.read_bytes()
-    if len(data) > MAX_DOCUMENT_BYTES:
+    if target.stat().st_size > MAX_DOCUMENT_BYTES:
         raise ValueError("The document is larger than the 25 MB agent update limit.")
+    data = target.read_bytes()
     return hashlib.sha256(data).hexdigest()
 
 
@@ -432,9 +432,9 @@ def capture_document_recovery_version(root: Path, trash_path: str) -> str:
         raise ValueError("Recovery item escaped the active workspace trash folder.") from exc
     if target.parent != trash or not target.is_file():
         raise FileNotFoundError("The selected recovery item is no longer available.")
-    data = target.read_bytes()
-    if len(data) > MAX_DOCUMENT_BYTES:
+    if target.stat().st_size > MAX_DOCUMENT_BYTES:
         raise ValueError("The recovery document is larger than the 25 MB restore limit.")
+    data = target.read_bytes()
     metadata_path = target.with_name(target.name + ".meta.json")
     if metadata_path.is_symlink() or (metadata_path.exists() and not metadata_path.is_file()):
         raise ValueError("Recovery metadata must be a regular, non-linked file.")
@@ -704,6 +704,8 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
         }
     if tool_name == "workspace.update_document":
         target = _existing_document(root, args["path"])
+        if target.stat().st_size > MAX_DOCUMENT_BYTES:
+            raise ValueError("The document is larger than the 25 MB update limit.")
         current = target.read_bytes()
         current_hash = hashlib.sha256(current).hexdigest()
         if not args.get("expected_sha256") or current_hash != args["expected_sha256"]:
@@ -744,9 +746,9 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
         }
     if tool_name == "workspace.delete_document":
         target = _existing_document(root, args["path"])
-        current = target.read_bytes()
-        if len(current) > MAX_DOCUMENT_BYTES:
+        if target.stat().st_size > MAX_DOCUMENT_BYTES:
             raise ValueError("The document is larger than the 25 MB recovery limit.")
+        current = target.read_bytes()
         current_hash = hashlib.sha256(current).hexdigest()
         if not args.get("expected_sha256") or current_hash != args["expected_sha256"]:
             raise ValueError("The document changed after approval was prepared; no changes were made. Read it again and create a new approval.")
@@ -785,9 +787,9 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
             raise ValueError("Recovery item escaped the active workspace trash folder.") from exc
         if source.parent != trash or not source.is_file():
             raise FileNotFoundError("The selected recovery document is no longer available.")
-        current = source.read_bytes()
-        if len(current) > MAX_DOCUMENT_BYTES:
+        if source.stat().st_size > MAX_DOCUMENT_BYTES:
             raise ValueError("The recovery document is larger than the 25 MB restore limit.")
+        current = source.read_bytes()
         current_hash = hashlib.sha256(current).hexdigest()
         metadata_path = source.with_name(source.name + ".meta.json")
         if metadata_path.is_symlink() or (metadata_path.exists() and not metadata_path.is_file()):
