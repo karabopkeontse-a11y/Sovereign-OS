@@ -236,7 +236,8 @@ def _resolve_version_context(root: Path, version_of: str | None) -> dict:
         raise ValueError("The selected image provenance record is unreadable.") from None
     digest = hashlib.sha256(source_bytes).hexdigest()
     if (
-        manifest.get("schema_version") != 1
+        not isinstance(manifest, dict)
+        or manifest.get("schema_version") != 1
         or manifest.get("path") != version_of
         or manifest.get("sha256") != digest
         or not isinstance(manifest.get("asset_id"), str)
