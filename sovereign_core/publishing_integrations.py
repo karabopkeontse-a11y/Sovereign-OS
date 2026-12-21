@@ -452,6 +452,14 @@ class PublishingService:
         if content_type not in {"image/jpeg", "image/png", "image/webp"}:
             raise ValueError("WordPress featured image format is unsupported.")
         data = resolved.read_bytes()
+        valid_signature = (
+            (content_type == "image/png" and data.startswith(b"\\x89PNG\\r\\n\\x1a\\n"))
+            or (content_type == "image/jpeg" and data.startswith(b"\\xff\\xd8\\xff"))
+            or (content_type == "image/webp" and len(data) >= 12
+                and data.startswith(b"RIFF") and data[8:12] == b"WEBP")
+        )
+        if not valid_signature:
+            raise ValueError("Featured image content does not match its declared image format.")
         safe_filename = re.sub(r"[^A-Za-z0-9._-]", "_", resolved.name)[:120] or "featured-image"
         request = Request(site + "/wp-json/wp/v2/media", data=data, headers={
             "Authorization": "Basic " + auth,
