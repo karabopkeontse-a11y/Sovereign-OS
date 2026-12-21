@@ -7,7 +7,7 @@ from pathlib import Path
 try:
     import httpx  # noqa: F401
     from fastapi.testclient import TestClient
-    from sovereign_core.api import create_app, open_workspace_document, open_latest_paint_image
+    from sovereign_core.api import (\n    create_app, open_workspace_document, open_latest_paint_image,\n    _agent_tool_plugin_grant, _workspace_agent_tool_granted,\n)
 except ImportError:
     TestClient = None
     create_app = None
@@ -308,6 +308,43 @@ class SovereignAPITests(unittest.TestCase):
                                              router=FakeRouter(), token="test-secret"))
         self.client.__enter__()
         self.headers = {"Authorization":"Bearer test-secret"}
+    def test_agent_tool_discovery_requires_exact_workspace_plugin_grants(self):
+        class PluginStore:
+            def __init__(self, plugins):
+                self.plugins = plugins
+            def get_workspace_plugin(self, workspace_id, plugin_id):
+                return self.plugins.get((workspace_id, plugin_id))
+
+        store = PluginStore({
+            ("workspace-a", "sovereign.workspace-operations"): {
+                "status": "enabled",
+                "permissions": {"workspace.create_document": True},
+            },
+            ("workspace-a", "sovereign.workspace-files"): {
+                "status": "enabled",
+                "permissions": {"workspace.list_files": True},
+            },
+        })
+        self.assertEqual(
+            _agent_tool_plugin_grant("workspace.create_document"),
+            ("sovereign.workspace-operations", "workspace.create_document"),
+        )
+        self.assertTrue(_workspace_agent_tool_granted(
+            store, "workspace-a", "workspace.create_document"
+        ))
+        self.assertFalse(_workspace_agent_tool_granted(
+            store, "workspace-a", "workspace.delete_note"
+        ))
+        self.assertTrue(_workspace_agent_tool_granted(
+            store, "workspace-a", "workspace.list_files"
+        ))
+        self.assertFalse(_workspace_agent_tool_granted(
+            store, "workspace-b", "workspace.list_files"
+        ))
+        self.assertFalse(_workspace_agent_tool_granted(
+            store, "workspace-a", "workspace.unregistered"
+        ))
+
     def grant_workspace_capability(self, client, workspace_id, capability_id):
         if not hasattr(client.app.state, "sovereign"):
             client.__enter__()
