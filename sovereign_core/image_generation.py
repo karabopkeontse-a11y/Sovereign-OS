@@ -1,7 +1,8 @@
-"""Workspace-scoped, explicitly approved cloud image generation.
+"""Workspace-scoped image generation using free hosted Qwen by default.
 
-The provider endpoint is fixed to OpenAI's Images API. No caller-controlled URL,
-provider key, filesystem path, or arbitrary model identifier is accepted.
+The Qwen endpoint is fixed in code. The optional paid OpenAI adapter is not
+registered by the default plugin. No caller-controlled URL or filesystem path
+is accepted.
 """
 from __future__ import annotations
 
@@ -255,6 +256,8 @@ class QwenImageGenerationAdapter(PluginAdapter):
             file_info = result[0]
             image_url = file_info.get("url") if isinstance(file_info, dict) else None
             image_path = file_info.get("path") if isinstance(file_info, dict) else None
+            if isinstance(image_url, str) and image_url.startswith("/"):
+                image_url = self.SPACE_ORIGIN + image_url
             if not image_url and isinstance(image_path, str) and image_path.startswith("/"):
                 image_url = self.SPACE_ORIGIN + "/gradio_api/file=" + image_path
             parsed = urllib.parse.urlparse(image_url or "")
