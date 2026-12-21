@@ -20,7 +20,7 @@ function fitMessageComposer(){
  const field=el("message");if(!field)return;
  field.style.setProperty("height","auto","important");field.style.setProperty("height",Math.min(120,Math.max(40,field.scrollHeight))+"px","important");
 }
-let base="",token="",workspaces=[],activeWorkspaceCapabilities=null,active="",intelligenceConversation=null,callConversation=null,collaborationConversation=null,routerData=null,callActive=false,voiceBusy=false,apiConnected=false,listenTimer=null,voiceWaitTimer=null,callSession=0,pendingImages=[],cloudSessionApproval="",voiceCapabilities=null;
+let base="",token="",workspaces=[],activeWorkspaceCapabilities=null,workspaceCapabilitiesCache=Object.create(null),active="",intelligenceConversation=null,callConversation=null,collaborationConversation=null,routerData=null,callActive=false,voiceBusy=false,apiConnected=false,listenTimer=null,voiceWaitTimer=null,callSession=0,pendingImages=[],cloudSessionApproval="",voiceCapabilities=null;
 let requestedWorkspaceFile=null,launchRequestedWorkspaceFile=false;
 let micStream=null,micRecorder=null,micAudioContext=null,micAnalyser=null,micFrame=null,micChunks=[],micDiscard=false,micFinalizing=false,micSpeechStartedAt=0,micLastVoiceAt=0,micNoiseFloor=0.003,micCalibrationStartedAt=0,micAboveCount=0,voiceTranscriptionController=null;
 const prefs={sound:true,noticeSeconds:10,voiceRate:1.14,voiceLanguage:"en-ZA",voiceName:""};
@@ -887,9 +887,15 @@ function renderWorkspaceProfile(workspace,remoteProfile=null){
 }
 async function loadWorkspaceCapabilities(workspace){
  const workspaceId=workspace?.id;if(!workspaceId)return;
+ if(workspaceCapabilitiesCache[workspaceId]){
+  activeWorkspaceCapabilities=workspaceCapabilitiesCache[workspaceId];
+  renderWorkspaceProfile(workspace,activeWorkspaceCapabilities);
+  return;
+ }
  try{
   const profile=await api("/api/v1/workspaces/"+encodeURIComponent(workspaceId)+"/capabilities");
   if(active!==workspaceId)return;
+  workspaceCapabilitiesCache[workspaceId]=profile;
   activeWorkspaceCapabilities=profile;renderWorkspaceProfile(workspace,profile);
  }catch(error){
   if(active!==workspaceId)return;
