@@ -109,6 +109,15 @@ class WorkspaceFilesAdapter(PluginAdapter):
         self.db_path = Path(db_path)
         self.tool_name = tool_name
 
+    def health_check(self, workspace_id: str | None = None) -> dict:
+        if not workspace_id:
+            return {"available": False, "reason": "A workspace identity is required for file access."}
+        try:
+            root = workspace_root(self.db_path, workspace_id)
+            return {"available": root.is_dir() and not root.is_symlink(), "workspace_root_available": True}
+        except (OSError, ValueError) as exc:
+            return {"available": False, "reason": str(exc)[:240]}
+
     def execute(
         self, context: PluginExecutionContext, payload
     ) -> dict:
@@ -190,6 +199,10 @@ class LocalToolDiscoveryAdapter(PluginAdapter):
     """Trusted read-only adapter exposing the local inventory to approved agents."""
 
     execution_targets = frozenset({"local"})
+
+    def health_check(self, workspace_id: str | None = None) -> dict:
+        from .local_tool_discovery import discover_local_tools
+        return {"available": callable(discover_local_tools), "inventory_only": True}
 
     def execute(self, context: PluginExecutionContext, payload) -> dict:
         if dict(payload):
@@ -772,6 +785,14 @@ class BrowserReadPublicPageAdapter(PluginAdapter):
     """Fetch one public page as untrusted text without browser state or side effects."""
 
     execution_targets = frozenset({"local"})
+
+    def health_check(self, workspace_id: str | None = None) -> dict:
+        from .safe_web_reader import fetch_public_page_text
+        return {
+            "available": callable(fetch_public_page_text),
+            "public_network_checked_per_request": True,
+            "reason": "The safe reader is loaded; public connectivity is verified for each requested URL.",
+        }
 
     def execute(self, context: PluginExecutionContext, payload) -> dict:
         payload = validate_tool_input("browser.read_public_page", dict(payload))
