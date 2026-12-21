@@ -1075,14 +1075,15 @@ def register_builtin_ai_image_generation_plugin(lifecycle, runtime, db_path):
             "input": "object",
             "required": ["filename", "prompt", "confirm_cloud_processing"],
             "description": (
-                "Generate an image with public no-key Qwen first. If Qwen is unavailable and an approved "
-                "local_fallback drawing specification is supplied, create a deterministic Paint-compatible BMP "
-                "inside the active workspace. Microsoft Paint, GIMP and Krita are separately approval-gated "
-                "manual editors for verified workspace images. Paid generation is never an automatic fallback. "
+                "Generate with public no-key Qwen first, then the free no-key Pollinations Sana route if Qwen is "
+                "unavailable. If both hosted routes fail and an approved local_fallback drawing specification "
+                "is supplied, create a deterministic Paint-compatible BMP inside the active workspace. Microsoft "
+                "Paint, GIMP and Krita are separately approval-gated manual editors for verified workspace images. "
+                "Paid generation is never an automatic fallback. "
                 "Requires explicit remote-processing confirmation, workspace installation and permission, and "
                 "human approval. The image is saved only inside this workspace's Paint folder."
             ),
-            "provider": "Qwen",
+            "provider": "Qwen, Pollinations",
             "paid_fallback": "disabled",
             "runtime": "cloud",
             "approval_required": True,
@@ -1103,7 +1104,7 @@ def register_builtin_ai_image_generation_plugin(lifecycle, runtime, db_path):
                 "publisher": "SovereignOS",
                 "trust": "first_party",
                 "execution": "approved_workspace_scoped_free_qwen_image_generation",
-                "provider": "Qwen",
+                "provider": "Qwen, Pollinations",
                 "paid_fallback": "disabled",
             },
         )
