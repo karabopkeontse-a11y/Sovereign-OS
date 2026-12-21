@@ -43,14 +43,14 @@ WORKSPACE_PLUGIN_TOOLS = frozenset({
 
 
 def _plugin_id_for_tool(tool_name: str) -> str | None:
+    if tool_name == "image.generate_cloud":
+        return "sovereign.ai-image-generation-free"
     if tool_name in WORKSPACE_PLUGIN_TOOLS:
         return (
             "sovereign.workspace-files"
             if tool_name in {"workspace.list_files", "workspace.read_file"}
             else "sovereign.workspace-operations"
         )
-    if tool_name == "image.generate_cloud":
-        return "sovereign.ai-image-generation-free"
     if tool_name.startswith("mailbox."):
         return "sovereign.mailbox"
     if tool_name.startswith("browser."):
