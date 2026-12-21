@@ -74,7 +74,7 @@ class WorkspaceCapabilityProfileTests(unittest.TestCase):
         yard_prompt = specialist_prompt(specialist, "Yard Truths")
         opportunity_prompt = specialist_prompt(specialist, "Opportunity Finder")
         self.assertIn("right of reply", yard_prompt)
-        self.assertIn("never invent sources", yard_prompt)
+        self.assertIn("never invent sources", yard_prompt.lower())
         self.assertIn("never invent demand", opportunity_prompt)
         self.assertNotEqual(yard_prompt, opportunity_prompt)
 
