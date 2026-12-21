@@ -49,6 +49,12 @@ TOOLS = {
     "github.branch.create": "external_effect",
     "github.commit.create": "external_effect",
     "github.pull_request.create": "external_effect",
+    "publishing.post.create_draft": "external_effect",
+    "publishing.post.publish": "external_effect",
+    "publishing.post.schedule": "external_effect",
+    "extensions.environment.inspect": "read_only",
+    "extensions.dependencies.install": "external_effect",
+    "extensions.environment.remove": "external_effect",
     "developer.git.status": "read_only",
     "developer.git.init": "external_effect",
     "developer.python.syntax_check": "read_only",
@@ -84,6 +90,25 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
     arguments = dict(arguments)
     if tool_name.startswith("github."):
         return validate_github_tool_input(tool_name, arguments)
+    if tool_name.startswith("publishing.post."):
+        from .publishing_integrations import PublishingService
+        return PublishingService._validate_post(tool_name, arguments)
+    if tool_name.startswith("extensions."):
+        if tool_name == "extensions.dependencies.install":
+            if set(arguments) != {"plugin_id", "version", "requirements_lock"}:
+                raise ValueError("Extension dependency installation requires plugin_id, version and requirements_lock.")
+            from .extension_environments import validate_extension_manifest, validate_requirements_lock
+            plugin_id, version = arguments["plugin_id"], arguments["version"]
+            validate_extension_manifest({"schema_version": 1, "plugin_id": plugin_id,
+                                         "name": plugin_id, "version": version})
+            validate_requirements_lock(arguments["requirements_lock"])
+            return arguments
+        if set(arguments) != {"plugin_id", "version"}:
+            raise ValueError("Extension environment operations require plugin_id and version.")
+        from .extension_environments import validate_extension_manifest
+        validate_extension_manifest({"schema_version": 1, "plugin_id": arguments["plugin_id"],
+                                     "name": arguments["plugin_id"], "version": arguments["version"]})
+        return arguments
     if tool_name == "browser.read_public_page":
         if set(arguments) != {"url"}:
             raise ValueError("browser.read_public_page requires a single public URL.")
@@ -731,6 +756,27 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
             and len(result["commit_sha"]) >= 20
         )
         return passed, "The GitHub branch head was read back and matched the approved commit.", "github-commit:" + str(result.get("commit_sha", ""))
+    if tool_name.startswith("publishing.post."):
+        passed = (
+            result.get("verified") is True
+            and result.get("provider") == arguments.get("provider")
+            and isinstance(result.get("post_id"), (str, int))
+            and bool(str(result.get("post_id")))
+            and result.get("status") in {"draft", "publish", "published", "future", "scheduled"}
+            and (tool_name != "publishing.post.publish" or result.get("status") in {"publish", "published"})
+            and (tool_name != "publishing.post.create_draft" or result.get("status") == "draft")
+            and (tool_name != "publishing.post.schedule" or result.get("status") in {"future", "scheduled"})
+        )
+        return passed, "The publishing provider returned a verified remote post ID and state.", "published-post:" + str(result.get("post_id", ""))
+    if tool_name == "extensions.environment.inspect":
+        passed = isinstance(result.get("installed"), bool) and result.get("activated") is False
+        return passed, "The workspace extension environment was inspected without loading extension code.", "extension-inspect:" + str(arguments.get("plugin_id"))
+    if tool_name == "extensions.dependencies.install":
+        passed = result.get("ready") is True and result.get("installed") is True and result.get("activated") is False and result.get("package_count") == len(validate_tool_input(tool_name, arguments)["requirements_lock"].splitlines())
+        return passed, "Hash-pinned dependencies were installed in a workspace-only environment and passed pip check; no extension code was loaded.", "extension-installed:" + str(arguments.get("plugin_id"))
+    if tool_name == "extensions.environment.remove":
+        passed = result.get("removed") is True
+        return passed, "The SovereignOS-owned workspace extension environment was removed.", "extension-removed:" + str(arguments.get("plugin_id"))
     if tool_name == "github.pull_request.create":
         url = result.get("url")
         passed = (
