@@ -1073,7 +1073,10 @@ class SovereignAPITests(unittest.TestCase):
         executable = r"C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE"
         with patch("sovereign_core.api.resolve_office_application", return_value=("Microsoft Word", executable)), patch(
             "sovereign_core.api.subprocess.Popen", return_value=process
-        ) as launch:
+        ) as launch, patch(
+            "sovereign_core.api._wait_for_editor_document_window",
+            return_value="brief.docx - Microsoft Word",
+        ):
             result = open_workspace_document(root, "documents/brief.docx", launch=True)
         self.assertTrue(result["opened"])
         self.assertEqual(result["application"], "Microsoft Word")
