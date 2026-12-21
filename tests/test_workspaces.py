@@ -34,6 +34,26 @@ class WorkspaceServiceTests(unittest.TestCase):
         self.assertIn("lead qualification", leads)
         self.assertNotEqual(opportunity, leads)
 
+    def test_existing_first_party_workspaces_migrate_from_legacy_to_plugin_kind(self):
+        workspaces = {
+            item.name: item
+            for item in self.service.ensure_default_workspaces()
+        }
+        workspace_id = workspaces["Opportunity Finder"].id
+        db_path = Path(self.temp.name) / "sovereign.sqlite3"
+        with sqlite3.connect(db_path) as db:
+            db.execute(
+                "UPDATE workspace_metadata SET kind='legacy' WHERE workspace_id=?",
+                (workspace_id,),
+            )
+        WorkspaceService(db_path)
+        with sqlite3.connect(db_path) as db:
+            kind = db.execute(
+                "SELECT kind FROM workspace_metadata WHERE workspace_id=?",
+                (workspace_id,),
+            ).fetchone()[0]
+        self.assertEqual(kind, "plugin")
+
     def test_seeded_workspaces_keep_registry_kinds(self):
         workspaces = self.service.ensure_default_workspaces()
         by_name = {item.name: item.id for item in workspaces}
