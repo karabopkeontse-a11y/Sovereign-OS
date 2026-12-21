@@ -11,7 +11,6 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import venv
 from pathlib import Path
 
@@ -88,7 +87,7 @@ class WorkspaceExtensionEnvironmentManager:
         return workspace, plugin_root
 
     def inspect(self, workspace_id: str, plugin_id: str, version: str) -> dict:
-        if not isinstance(version, str) or not _VERSION.fullmatch(version):
+        if not isinstance(version, str) or not _VERSION.fullmatch(version) or version in {'.', '..'}:
             raise ValueError("Provide a valid extension version.")
         workspace, plugin_root = self._root(workspace_id, plugin_id)
         target = plugin_root / version
@@ -129,7 +128,8 @@ class WorkspaceExtensionEnvironmentManager:
         if usage.free < 512 * 1024 * 1024:
             raise ExtensionEnvironmentError("At least 512 MB of free disk space is required for a safe extension install.")
         plugin_root.mkdir(parents=True, exist_ok=True)
-        staging = Path(tempfile.mkdtemp(prefix=".install-", dir=str(plugin_root)))
+        staging = target
+        staging.mkdir(parents=True, exist_ok=False)
         lock_path = staging / "requirements.lock"
         env_path = staging / "venv"
         try:
@@ -183,13 +183,14 @@ class WorkspaceExtensionEnvironmentManager:
                 "installed_at": datetime.now(timezone.utc).isoformat(),
                 "activation": "not_loaded",
             }
-            (staging / "sovereign-extension.json").write_text(
+            metadata_temp = staging / ".sovereign-extension.json.tmp"
+            metadata_temp.write_text(
                 json.dumps(metadata, sort_keys=True, indent=2), encoding="utf-8"
             )
             lock_path.unlink(missing_ok=True)
             check_cancelled()
-            # Atomic promotion prevents a partially installed environment from appearing ready.
-            os.replace(staging, target)
+            # The final marker appears atomically only after pip check succeeds.
+            os.replace(metadata_temp, staging / "sovereign-extension.json")
             return {
                 "ready": True, "installed": True, "activated": False,
                 "workspace_relative_path": target.relative_to(workspace).as_posix(),
@@ -200,7 +201,9 @@ class WorkspaceExtensionEnvironmentManager:
         except subprocess.TimeoutExpired as exc:
             raise ExtensionEnvironmentError("Dependency installation exceeded its 6-minute time limit; staging was discarded.") from exc
         finally:
-            if staging.exists():
+            # Virtual environments are not relocatable: create at final path.
+            # Without the final metadata marker, inspect() reports not ready.
+            if staging.exists() and not (staging / "sovereign-extension.json").is_file():
                 shutil.rmtree(staging, ignore_errors=True)
 
     def remove(self, workspace_id: str, plugin_id: str, version: str,
