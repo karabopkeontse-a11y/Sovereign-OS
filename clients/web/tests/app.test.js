@@ -576,8 +576,8 @@ test("workspace file browser imports bounded project ZIPs into the active worksp
 
 
 test("Security Centre exposes workspace-scoped WordPress Blogger and Facebook Page connections",async()=>{
- const html=await readFile(new URL("../index.html",root),"utf8");
- const js=await readFile(new URL("../src/main.js",root),"utf8");
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const js=await readFile(new URL("src/main.js",root),"utf8");
  assert.match(html,/publishing-wordpress-form/);
  assert.match(html,/publishing-blogger-form/);
  assert.match(html,/publishing-facebook-form/);
