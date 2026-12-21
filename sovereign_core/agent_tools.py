@@ -55,6 +55,9 @@ TOOLS = {
     "extensions.environment.inspect": "read_only",
     "extensions.dependencies.install": "external_effect",
     "extensions.environment.remove": "external_effect",
+    "extensions.node.environment.inspect": "read_only",
+    "extensions.node.dependencies.install": "external_effect",
+    "extensions.node.environment.remove": "external_effect",
     "developer.git.status": "read_only",
     "developer.git.init": "external_effect",
     "developer.python.syntax_check": "read_only",
@@ -94,6 +97,14 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
         from .publishing_integrations import PublishingService
         return PublishingService._validate_post(tool_name, arguments)
     if tool_name.startswith("extensions."):
+        if tool_name == "extensions.node.dependencies.install":
+            if set(arguments) != {"plugin_id", "version", "package_json", "package_lock"}:
+                raise ValueError("Node extension installation requires plugin_id, version, package_json and package_lock.")
+            from .extension_environments import WorkspaceNodeExtensionManager
+            WorkspaceNodeExtensionManager.validate_package_lock(arguments["package_json"], arguments["package_lock"])
+            validate_extension_manifest({"schema_version": 1, "plugin_id": arguments["plugin_id"],
+                                         "name": arguments["plugin_id"], "version": arguments["version"]})
+            return arguments
         if tool_name == "extensions.dependencies.install":
             if set(arguments) != {"plugin_id", "version", "requirements_lock"}:
                 raise ValueError("Extension dependency installation requires plugin_id, version and requirements_lock.")
@@ -777,6 +788,15 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
     if tool_name == "extensions.environment.remove":
         passed = result.get("removed") is True
         return passed, "The SovereignOS-owned workspace extension environment was removed.", "extension-removed:" + str(arguments.get("plugin_id"))
+    if tool_name == "extensions.node.environment.inspect":
+        passed = isinstance(result.get("installed"), bool) and result.get("activated") is False
+        return passed, "The workspace npm environment was inspected without loading extension code.", "node-extension-inspect:" + str(arguments.get("plugin_id"))
+    if tool_name == "extensions.node.dependencies.install":
+        passed = result.get("ready") is True and result.get("installed") is True and result.get("activated") is False and result.get("lifecycle_scripts") in {None, "disabled"}
+        return passed, "Integrity-verified npm dependencies were installed with lifecycle scripts disabled; extension code was not loaded.", "node-extension-installed:" + str(arguments.get("plugin_id"))
+    if tool_name == "extensions.node.environment.remove":
+        passed = result.get("removed") is True
+        return passed, "The SovereignOS-owned workspace npm environment was removed.", "node-extension-removed:" + str(arguments.get("plugin_id"))
     if tool_name == "github.pull_request.create":
         url = result.get("url")
         passed = (
