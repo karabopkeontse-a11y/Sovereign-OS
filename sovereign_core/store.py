@@ -2432,7 +2432,12 @@ class TaskStore:
                    AND status='scheduled' LIMIT 1""",
                 (workspace_id,),
             ).fetchone()
-        return bool(active_problem or active_job or active_schedule)
+            active_approval = db.execute(
+                """SELECT 1 FROM plugin_approval_requests WHERE workspace_id=?
+                   AND status IN ('pending','approved','executing') LIMIT 1""",
+                (workspace_id,),
+            ).fetchone()
+        return bool(active_problem or active_job or active_schedule or active_approval)
 
     def create_problem(self, workspace_id: str, title: str, description: str, priority: str = "normal") -> Problem:
         now = _now()
