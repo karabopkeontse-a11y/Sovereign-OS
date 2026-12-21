@@ -1,6 +1,6 @@
-"""Workspace-scoped image generation using free hosted Qwen by default.
+"""Workspace-scoped Image Studio: free hosted providers, then approved local rendering.
 
-The Qwen endpoint is fixed in code. The optional paid OpenAI adapter is not
+Provider endpoints are fixed in code. The optional paid OpenAI adapter is not
 registered by the default plugin. No caller-controlled URL or filesystem path
 is accepted.
 """
@@ -201,11 +201,10 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
 
 
 class QwenImageGenerationAdapter(PluginAdapter):
-    """No-key Qwen-Image-2512 public Gradio Space adapter.
+    """Provider-independent Image Studio router with free Qwen and Pollinations routes.
 
-    The Space is a shared community/demo service: queueing and availability are
-    best-effort. Prompt enhancement is deliberately disabled because that
-    optional feature calls a separate paid DashScope API.
+    Both hosted services are shared best-effort endpoints. Prompt enhancement is
+    disabled because the Qwen demo's optional path calls a separate paid API.
     """
     execution_targets = frozenset({"cloud"})
     provider_name = "Qwen"
