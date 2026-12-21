@@ -242,6 +242,13 @@ LOCAL_DEVELOPER_CAPABILITIES = [
                      "description": "Read Git branch and tracked-file status inside one selected workspace project. No network or mutations."},
     },
     {
+        "capability_id": "developer.git.init", "version": "1",
+        "execution_target": "local", "risk_level": "high",
+        "contract": {"input": "object", "required": ["project_path"],
+                     "description": "Initialize local Git metadata in one selected workspace project. Does not add remotes, commit, push or access the network.",
+                     "human_approval_required": True},
+    },
+    {
         "capability_id": "developer.python.syntax_check", "version": "1",
         "execution_target": "local", "risk_level": "low",
         "contract": {"input": "object", "required": ["project_path"],
@@ -278,6 +285,7 @@ class LocalDeveloperAdapter(PluginAdapter):
         health = developer_tool_health()
         tool = {
             "developer.git.status": "git",
+            "developer.git.init": "git",
             "developer.python.syntax_check": "python",
             "developer.python.tests": "python",
             "developer.node.syntax_check": "node",
