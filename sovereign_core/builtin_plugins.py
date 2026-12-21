@@ -269,8 +269,9 @@ class LocalDeveloperAdapter(PluginAdapter):
 
     execution_targets = frozenset({"local"})
 
-    def __init__(self, capability_id: str):
+    def __init__(self, capability_id: str, db_path: str | Path):
         self.capability_id = capability_id
+        self.db_path = Path(db_path)
 
     def health_check(self, workspace_id: str | None = None) -> dict:
         from .local_developer import developer_tool_health
@@ -294,9 +295,6 @@ class LocalDeveloperAdapter(PluginAdapter):
         from .agent_tools import validate_tool_input, workspace_root
         arguments = validate_tool_input(self.capability_id, dict(payload))
         context.check_cancelled()
-        root = workspace_root(Path(__file__).resolve().parents[1] / "sovereign.sqlite3", context.workspace_id)
-        # Use the runtime's configured database location, supplied on construction
-        # by the trusted registration function, rather than an agent-selected path.
         root = workspace_root(self.db_path, context.workspace_id)
         return execute_local_developer_tool(
             self.capability_id, arguments, root, context.check_cancelled
@@ -331,8 +329,7 @@ def register_builtin_local_developer_plugin(lifecycle, runtime, db_path) -> bool
     ):
         return False
     for capability_id in expected:
-        adapter = LocalDeveloperAdapter(capability_id)
-        adapter.db_path = Path(db_path)
+        adapter = LocalDeveloperAdapter(capability_id, db_path)
         runtime.register_builtin(LOCAL_DEVELOPER_PLUGIN_ID, capability_id, adapter)
     return True
 
