@@ -443,6 +443,9 @@ def capture_document_history_version(root: Path, history_path: str) -> str:
         or Path(original_path).suffix.casefold() not in {".odt", ".docx", ".xlsx", ".pptx"}
     ):
         raise ValueError("Historical metadata does not identify a supported workspace document.")
+    history_match = re.fullmatch(r"[0-9]{1,30}-[a-f0-9]{8}-(.+)", candidate.name)
+    if not history_match or history_match.group(1) != Path(original_path).name:
+        raise ValueError("Historical filename does not match its original workspace document.")
     target_candidate = root / original_path
     if target_candidate.is_symlink():
         raise ValueError("Workspace documents cannot be symbolic links.")
@@ -922,6 +925,9 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
             or Path(target_path_from_metadata).suffix.casefold() not in {".odt", ".docx", ".xlsx", ".pptx"}
         ):
             raise ValueError("Historical metadata does not identify a supported workspace document.")
+        history_match = re.fullmatch(r"[0-9]{1,30}-[a-f0-9]{8}-(.+)", source.name)
+        if not history_match or history_match.group(1) != Path(target_path_from_metadata).name:
+            raise ValueError("Historical filename does not match its original workspace document.")
         target_candidate = root / target_path_from_metadata
         if target_candidate.is_symlink():
             raise ValueError("Workspace documents cannot be symbolic links.")
