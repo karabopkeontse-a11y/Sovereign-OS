@@ -3437,10 +3437,13 @@ class TaskStore:
             "completed_at": None,
         }
         with self._connection() as db:
+            db.execute("BEGIN IMMEDIATE")
             if not db.execute(
-                "SELECT 1 FROM workspaces WHERE id=?", (workspace_id,)
+                """SELECT 1 FROM workspaces w JOIN workspace_metadata m ON m.workspace_id=w.id
+                   WHERE w.id=? AND m.status='active'""",
+                (workspace_id,),
             ).fetchone():
-                raise ValueError("Workspace does not exist.")
+                raise ValueError("Workspace does not exist or is archived.")
             if not db.execute(
                 "SELECT 1 FROM plugins WHERE plugin_id=?", (plugin_id,)
             ).fetchone():
@@ -3499,6 +3502,12 @@ class TaskStore:
         error = None
         result = None
         with self._connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if decision == "approved" and not db.execute(
+                "SELECT 1 FROM workspace_metadata WHERE workspace_id=? AND status='active'",
+                (workspace_id,),
+            ).fetchone():
+                raise ValueError("Archived workspace approvals cannot be executed. Restore the workspace first.")
             row = db.execute(
                 "SELECT * FROM plugin_approval_requests WHERE id=? AND workspace_id=?",
                 (request_id, workspace_id),
