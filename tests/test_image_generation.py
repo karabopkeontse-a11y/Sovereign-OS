@@ -352,7 +352,7 @@ class ImageGenerationPluginRegistrationTests(unittest.TestCase):
             )
             self.assertEqual(approval["risk_level"], "high")
             self.assertEqual(approval["status"], "pending")
-            self.assertIn(
-                "public, no-key Qwen-Image-2512 hosted demo",
-                json.loads(approval["contract_json"])["description"],
-            )
+            description = json.loads(approval["contract_json"])["description"]
+            self.assertIn("public no-key Qwen first", description)
+            self.assertIn("local_fallback", description)
+            self.assertIn("Paid generation is never an automatic fallback", description)
