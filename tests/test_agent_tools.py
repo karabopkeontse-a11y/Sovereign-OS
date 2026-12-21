@@ -84,6 +84,7 @@ class AgentWorkspaceToolTests(unittest.TestCase):
             "format": "PNG", "width": 2, "height": 3, "bytes": len(image_bytes),
             "sha256": digest, "created": True, "read_back_verified": True,
             "workspace_scoped": True, "cloud_processing_confirmed": True,
+            "paid_provider_contacted": False,
             "parent_asset_path": None, "parent_sha256": None, **provenance,
         }
         arguments = {
