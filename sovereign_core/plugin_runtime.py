@@ -107,6 +107,32 @@ def _safe_execution_failure_detail(plugin_id: str, capability_id: str, exc: Exce
             "diagnostic_code": "paint_execution_failed",
             "user_message": "SovereignOS could not complete the Paint handoff. Your original image was not intentionally modified; check that Paint is installed and retry.",
         }
+    if plugin_id in {"sovereign.vlc", "sovereign.ffmpeg"}:
+        if isinstance(exc, FileNotFoundError):
+            return {
+                "diagnostic_code": "workspace_media_or_application_unavailable",
+                "user_message": "The selected workspace video or required media application is unavailable. Check the media file and confirm VLC or FFmpeg is installed.",
+            }
+        if isinstance(exc, FileExistsError):
+            return {
+                "diagnostic_code": "workspace_media_output_exists",
+                "user_message": "The converted media output already exists. The original and existing output were left untouched.",
+            }
+        if isinstance(exc, TimeoutError):
+            return {
+                "diagnostic_code": "workspace_media_timeout",
+                "user_message": "The media operation exceeded its time limit. The original file was preserved and incomplete output was cleaned up.",
+            }
+        if isinstance(exc, ValueError):
+            return {
+                "diagnostic_code": "workspace_media_path_rejected",
+                "user_message": "The selected media path or format is not allowed. Choose a supported video inside this workspace's media folder.",
+            }
+        if isinstance(exc, (RuntimeError, OSError)):
+            return {
+                "diagnostic_code": "workspace_media_operation_failed",
+                "user_message": "The media operation could not be completed or verified. The original file was preserved.",
+            }
     return {}
 
 
