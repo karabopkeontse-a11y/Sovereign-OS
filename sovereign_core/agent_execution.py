@@ -37,6 +37,7 @@ WORKSPACE_PLUGIN_TOOLS = frozenset({
     "workspace.list_recovery_items",
     "workspace.create_note", "workspace.create_document", "workspace.update_note",
     "workspace.delete_note", "workspace.restore_note",
+    "workspace.update_document", "workspace.archive_document", "workspace.restore_document",
     "workspace.draw_illustration", "workspace.pencil_sketch",
     "image.generate_cloud",
     "documents.open_workspace_odt", "paint.open_workspace_image",
