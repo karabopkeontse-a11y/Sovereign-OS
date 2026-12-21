@@ -27,7 +27,12 @@ def _png(width=2, height=3):
     return (
         b"\x89PNG\r\n\x1a\n"
         + _chunk(b"IHDR", header)
-        + _chunk(b"IDAT", zlib.compress(b"\x00" + b"\x00" * (width * 3) * height))
+        + _chunk(
+            b"IDAT",
+            zlib.compress(b"".join(
+                b"\x00" + bytes(width * 3) for _ in range(height)
+            )),
+        )
         + _chunk(b"IEND", b"")
     )
 
