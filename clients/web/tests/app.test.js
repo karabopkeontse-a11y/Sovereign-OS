@@ -308,6 +308,7 @@ test("Sovereign Security Centre displays inventory-only local tool discovery",as
  assert.match(js,/PERMISSION NOT GRANTED/);
  assert.match(js,/adapter_health\?\.reason/);
  assert.match(js,/No trusted runtime adapter or required application is available/);
+ assert.match(js,/if\(!integration\)\{\s*const requestDetails/);
 });
 
 
