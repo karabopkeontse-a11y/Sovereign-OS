@@ -97,6 +97,24 @@ class AgentWorkspaceToolTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_tool_input("workspace.read_file", {"path": "..\\outside.md"})
 
+    def test_historical_document_restore_requires_managed_history_path(self):
+        from sovereign_core.agent_tools import validate_tool_input
+        valid = validate_tool_input(
+            "workspace.restore_document_version",
+            {"history_path": ".history/1790000000000000000-1234abcd-brief.docx"},
+        )
+        self.assertEqual(valid["history_path"], ".history/1790000000000000000-1234abcd-brief.docx")
+        for path in (
+            "../.history/1790000000000000000-1234abcd-brief.docx",
+            ".history/1790000000000000000-1234abcd-../escape.docx",
+            ".history/1790000000000000000-1234abcd-note.md",
+            ".trash/1790000000000000000-1234abcd-brief.docx",
+        ):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                validate_tool_input(
+                    "workspace.restore_document_version", {"history_path": path}
+                )
+
     def test_managed_office_paths_are_valid_but_office_files_are_not_readable_as_text(self):
         from sovereign_core.agent_tools import validate_tool_input
         self.assertEqual(

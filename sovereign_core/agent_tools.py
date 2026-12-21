@@ -6,12 +6,14 @@ No shell, process, network, or arbitrary host-filesystem tools are registered he
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 from collections.abc import Mapping
 import os
 import re
 import time
 import tempfile
+import zipfile
 from pathlib import Path
 from uuid import uuid4
 from urllib.parse import urlsplit
@@ -26,6 +28,8 @@ TOOLS = {
     "workspace.list_files": "read_only",
     "workspace.search_files": "read_only",
     "workspace.list_recovery_items": "read_only",
+    "workspace.list_document_versions": "read_only",
+    "workspace.restore_document_version": "external_effect",
     "workspace.read_file": "read_only",
     "workspace.create_note": "external_effect",
     "workspace.create_document": "external_effect",
@@ -121,6 +125,14 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
         if arguments:
             raise ValueError("workspace.list_recovery_items takes no arguments.")
         return {}
+    if tool_name == "workspace.list_document_versions":
+        if set(arguments) != {"path"} or not isinstance(arguments.get("path"), str):
+            raise ValueError("workspace.list_document_versions requires one document path.")
+        path = arguments["path"]
+        _validate_relative_path(path)
+        if Path(path).parent.as_posix() != "documents" or Path(path).suffix.casefold() not in {".odt", ".docx", ".xlsx", ".pptx"}:
+            raise ValueError("Document history is available only for supported office documents directly inside the workspace documents folder.")
+        return {"path": path}
     if tool_name == "workspace.search_files":
         if set(arguments) - {"query", "limit"}:
             raise ValueError("workspace.search_files accepts query and optional limit only.")
@@ -192,6 +204,24 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
         if expected is not None and (not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected)):
             raise ValueError("expected_sha256 must be a lowercase SHA-256 digest.")
         result = {"path": path}
+        if expected is not None:
+            result["expected_sha256"] = expected
+        return result
+    if tool_name == "workspace.restore_document_version":
+        if set(arguments) - {"history_path", "expected_sha256"} or "history_path" not in arguments:
+            raise ValueError("workspace.restore_document_version requires one history_path.")
+        history_path = arguments["history_path"]
+        if not isinstance(history_path, str) or not re.fullmatch(
+            r"\.history/[0-9]{1,30}-[a-f0-9]{8}-[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.(?:odt|docx|xlsx|pptx)",
+            history_path, re.IGNORECASE,
+        ):
+            raise ValueError("Choose one supported office document version from the active workspace history.")
+        expected = arguments.get("expected_sha256")
+        if expected is not None and (
+            not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected)
+        ):
+            raise ValueError("expected_sha256 must be a lowercase SHA-256 digest.")
+        result = {"history_path": history_path}
         if expected is not None:
             result["expected_sha256"] = expected
         return result
@@ -376,6 +406,104 @@ def capture_document_version(root: Path, relative_path: str) -> str:
     return hashlib.sha256(target.read_bytes()).hexdigest()
 
 
+
+
+def _validate_historical_office_package(data: bytes, suffix: str) -> None:
+    """Validate a bounded, macro-free office archive before a history restore."""
+    required = {
+        ".odt": {"mimetype", "content.xml", "META-INF/manifest.xml"},
+        ".docx": {"[Content_Types].xml", "_rels/.rels", "word/document.xml"},
+        ".xlsx": {"[Content_Types].xml", "_rels/.rels", "xl/workbook.xml"},
+        ".pptx": {"[Content_Types].xml", "_rels/.rels", "ppt/presentation.xml"},
+    }
+    if suffix not in required:
+        raise ValueError("Historical office document is not a valid supported package.")
+    try:
+        with zipfile.ZipFile(io.BytesIO(data), "r") as archive:
+            members = archive.infolist()
+            if len(members) > 10000 or sum(item.file_size for item in members) > 200 * 1024 * 1024:
+                raise ValueError("Historical office document exceeds safe archive limits.")
+            for item in members:
+                name = item.filename
+                member_path = Path(name)
+                if (
+                    not name or "\\" in name or member_path.is_absolute()
+                    or any(part in {"..", ""} for part in member_path.parts)
+                ):
+                    raise ValueError("Historical office document contains an unsafe archive path.")
+                if (item.external_attr >> 16) & 0o170000 == 0o120000:
+                    raise ValueError("Historical office document contains a symbolic link.")
+            names = {item.filename for item in members}
+            lowered_names = {name.casefold() for name in names}
+            if not required[suffix].issubset(names):
+                raise ValueError("Historical office document is not a valid supported package.")
+            if suffix == ".odt":
+                if archive.read("mimetype") != b"application/vnd.oasis.opendocument.text":
+                    raise ValueError("Historical office document is not a valid supported package.")
+                if any(name.startswith(("basic/", "scripts/")) for name in lowered_names):
+                    raise ValueError("Macro-bearing historical office documents are not accepted.")
+            else:
+                if "[Content_Types].xml" not in names:
+                    raise ValueError("Historical office document is not a valid supported package.")
+                if any(
+                    "vbaproject" in name
+                    or name.startswith(("word/activex/", "xl/activex/", "ppt/activex/"))
+                    for name in lowered_names
+                ):
+                    raise ValueError("Macro-bearing or ActiveX historical office documents are not accepted.")
+            if archive.testzip() is not None:
+                raise ValueError("Historical office document failed package integrity validation.")
+    except (OSError, KeyError, zipfile.BadZipFile) as exc:
+        raise ValueError("Historical office document is not a valid supported package.") from exc
+
+
+
+def capture_document_history_version(root: Path, history_path: str) -> str:
+    args = validate_tool_input(
+        "workspace.restore_document_version", {"history_path": history_path}
+    )
+    root = Path(root).resolve()
+    history = _managed_folder(root, ".history")
+    candidate = root / args["history_path"]
+    if candidate.parent != history or candidate.is_symlink() or not candidate.is_file():
+        raise FileNotFoundError("The selected historical document version is unavailable.")
+    metadata_path = candidate.with_name(candidate.name + ".meta.json")
+    if metadata_path.is_symlink() or not metadata_path.is_file() or metadata_path.stat().st_size > 8192:
+        raise ValueError("Historical document metadata is unavailable or invalid.")
+    if candidate.stat().st_size > 50 * 1024 * 1024:
+        raise ValueError("Historical documents larger than 50 MB cannot be restored.")
+    data = candidate.read_bytes()
+    metadata_data = metadata_path.read_bytes()
+    digest = hashlib.sha256(data).hexdigest()
+    try:
+        metadata = json.loads(metadata_data.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise ValueError("Historical document metadata is invalid.") from exc
+    if not isinstance(metadata, dict):
+        raise ValueError("Historical document metadata must be an object.")
+    original_path = metadata.get("original_path")
+    if (
+        metadata.get("format") != "sovereign-workspace-document-history-v1"
+        or metadata.get("sha256") != digest
+        or not isinstance(original_path, str)
+    ):
+        raise ValueError("Historical document metadata does not match the selected version.")
+    _validate_relative_path(original_path)
+    if (
+        Path(original_path).parent.as_posix() != "documents"
+        or Path(original_path).suffix.casefold() not in {".odt", ".docx", ".xlsx", ".pptx"}
+    ):
+        raise ValueError("Historical metadata does not identify a supported workspace document.")
+    history_match = re.fullmatch(r"[0-9]{1,30}-[a-f0-9]{8}-(.+)", candidate.name)
+    if not history_match or history_match.group(1) != Path(original_path).name:
+        raise ValueError("Historical filename does not match its original workspace document.")
+    target = _inside_workspace_office_document(root, original_path)
+    if not target.is_file() or target.stat().st_size > 50 * 1024 * 1024:
+        raise FileNotFoundError("The current workspace document is unavailable or too large.")
+    current = target.read_bytes()
+    return hashlib.sha256(data + b"\0" + metadata_data + b"\0" + current).hexdigest()
+
+
 def capture_document_recovery_version(root: Path, trash_path: str) -> str:
     args = validate_tool_input("workspace.restore_document", {"trash_path": trash_path})
     trash = _managed_folder(Path(root).resolve(), ".trash")
@@ -397,6 +525,33 @@ def _inside_root(root: Path, relative_path: str) -> Path:
         target.relative_to(root)
     except ValueError as exc:
         raise ValueError("Requested file resolves outside this workspace.") from exc
+    return target
+
+
+def _inside_workspace_office_document(root: Path, relative_path: str) -> Path:
+    """Resolve one office document without following workspace-folder symlinks."""
+    _validate_relative_path(relative_path)
+    relative = Path(relative_path)
+    if (
+        relative.parent.as_posix() != "documents"
+        or relative.suffix.casefold() not in {".odt", ".docx", ".xlsx", ".pptx"}
+    ):
+        raise ValueError("Choose a supported office document directly inside the workspace documents folder.")
+    documents = root / "documents"
+    if documents.is_symlink():
+        raise ValueError("The workspace documents folder cannot be a symbolic link.")
+    if not documents.is_dir():
+        raise FileNotFoundError("The workspace documents folder is unavailable.")
+    candidate = documents / relative.name
+    if candidate.is_symlink():
+        raise ValueError("Workspace documents cannot be symbolic links.")
+    target = candidate.resolve()
+    try:
+        target.relative_to(root)
+    except ValueError as exc:
+        raise ValueError("Office document resolves outside the active workspace.") from exc
+    if target.parent != documents.resolve():
+        raise ValueError("Office document must remain directly inside the workspace documents folder.")
     return target
 
 
@@ -422,6 +577,54 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
             if resolved.suffix.casefold() in ALLOWED_LIST_EXTENSIONS:
                 files.append(relative)
         return {"tool": tool_name, "files": sorted(files), "count": len(files)}
+    if tool_name == "workspace.list_document_versions":
+        history_candidate = root / ".history"
+        if history_candidate.is_symlink():
+            raise ValueError("Workspace history folder cannot be a symbolic link.")
+        if not history_candidate.exists():
+            return {"tool": tool_name, "path": args["path"], "versions": [], "count": 0}
+        history = _managed_folder(root, ".history")
+        versions = []
+        scanned_bytes = 0
+        for item in sorted(history.iterdir(), key=lambda entry: entry.name, reverse=True):
+            if len(versions) >= 100:
+                break
+            if item.is_symlink() or not item.is_file() or item.name.endswith(".meta.json"):
+                continue
+            metadata_path = item.with_name(item.name + ".meta.json")
+            if metadata_path.is_symlink() or not metadata_path.is_file() or metadata_path.stat().st_size > 8192:
+                continue
+            try:
+                metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError, TypeError):
+                continue
+            if not isinstance(metadata, dict):
+                continue
+            if metadata.get("format") != "sovereign-workspace-document-history-v1" or metadata.get("original_path") != args["path"]:
+                continue
+            size = item.stat().st_size
+            if size > 50 * 1024 * 1024 or scanned_bytes + size > 100 * 1024 * 1024:
+                continue
+            scanned_bytes += size
+            digest_state = hashlib.sha256()
+            with item.open("rb") as source:
+                for chunk in iter(lambda: source.read(1024 * 1024), b""):
+                    digest_state.update(chunk)
+            digest = digest_state.hexdigest()
+            if metadata.get("sha256") != digest:
+                continue
+            match = re.match(r"([0-9]{1,30})-[a-f0-9]{8}-(.+)$", item.name)
+            if not match or match.group(2) != Path(args["path"]).name:
+                continue
+            versions.append({
+                "history_path": ".history/" + item.name,
+                "original_path": args["path"],
+                "filename": item.name,
+                "bytes": size,
+                "saved_at": int(match.group(1)) / 1_000_000_000,
+                "sha256": digest,
+            })
+        return {"tool": tool_name, "path": args["path"], "versions": versions, "count": len(versions)}
     if tool_name == "workspace.list_recovery_items":
         trash = _managed_folder(root, ".trash")
         items = []
@@ -507,7 +710,6 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
         return {"tool": tool_name, "path": args["filename"],
                 "bytes": target.stat().st_size, "created": True}
     if tool_name == "workspace.create_document":
-        import zipfile
         from xml.sax.saxutils import escape
         folder = root / "documents"
         if folder.is_symlink():
@@ -551,7 +753,6 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
             document_format = "ODT"
         elif target.suffix.casefold() == ".xlsx":
             import csv
-            import io
             rows = list(csv.reader(io.StringIO(args["content"], newline="")))
             if not rows or len(rows) > 2000 or any(len(row) > 50 for row in rows):
                 raise ValueError("Spreadsheet CSV must contain 1 to 2,000 rows and no more than 50 columns.")
@@ -767,6 +968,120 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
             "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest(),
             "created": True, "format": document_format,
         }
+    if tool_name == "workspace.restore_document_version":
+        history = _managed_folder(root, ".history")
+        source_candidate = root / args["history_path"]
+        if source_candidate.parent != history or source_candidate.is_symlink() or not source_candidate.is_file():
+            raise FileNotFoundError("The selected historical document version is unavailable.")
+        source = source_candidate.resolve()
+        try:
+            source.relative_to(history)
+        except ValueError as exc:
+            raise ValueError("Historical version escaped the active workspace history folder.") from exc
+        metadata_path = source.with_name(source.name + ".meta.json")
+        if metadata_path.is_symlink() or not metadata_path.is_file() or metadata_path.stat().st_size > 8192:
+            raise ValueError("Historical document metadata is unavailable or invalid.")
+        historical = source.read_bytes()
+        metadata_data = metadata_path.read_bytes()
+        if len(historical) > 50 * 1024 * 1024:
+            raise ValueError("Historical documents larger than 50 MB cannot be restored.")
+        try:
+            approval_metadata = json.loads(metadata_data.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError) as exc:
+            raise ValueError("Historical document metadata is invalid.") from exc
+        if not isinstance(approval_metadata, dict):
+            raise ValueError("Historical document metadata must be an object.")
+        target_path_from_metadata = approval_metadata.get("original_path")
+        if not isinstance(target_path_from_metadata, str):
+            raise ValueError("Historical document metadata does not identify the current document.")
+        _validate_relative_path(target_path_from_metadata)
+        if (
+            Path(target_path_from_metadata).parent.as_posix() != "documents"
+            or Path(target_path_from_metadata).suffix.casefold() not in {".odt", ".docx", ".xlsx", ".pptx"}
+        ):
+            raise ValueError("Historical metadata does not identify a supported workspace document.")
+        history_match = re.fullmatch(r"[0-9]{1,30}-[a-f0-9]{8}-(.+)", source.name)
+        if not history_match or history_match.group(1) != Path(target_path_from_metadata).name:
+            raise ValueError("Historical filename does not match its original workspace document.")
+        target_for_approval = _inside_workspace_office_document(root, target_path_from_metadata)
+        if not target_for_approval.is_file() or target_for_approval.stat().st_size > 50 * 1024 * 1024:
+            raise FileNotFoundError("The current workspace document is unavailable or too large.")
+        current_for_approval = target_for_approval.read_bytes()
+        approval_hash = hashlib.sha256(
+            historical + b"\0" + metadata_data + b"\0" + current_for_approval
+        ).hexdigest()
+        if not args.get("expected_sha256") or approval_hash != args["expected_sha256"]:
+            raise ValueError("The historical version or current document changed after approval; no changes were made.")
+        try:
+            metadata = json.loads(metadata_data.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError) as exc:
+            raise ValueError("Historical document metadata is invalid.") from exc
+        if not isinstance(metadata, dict):
+            raise ValueError("Historical document metadata must be an object.")
+        historical_hash = hashlib.sha256(historical).hexdigest()
+        original_path = metadata.get("original_path")
+        if (
+            metadata.get("format") != "sovereign-workspace-document-history-v1"
+            or metadata.get("sha256") != historical_hash
+            or not isinstance(original_path, str)
+        ):
+            raise ValueError("Historical document metadata does not match the selected version.")
+        _validate_relative_path(original_path)
+        suffix = Path(original_path).suffix.casefold()
+        if Path(original_path).parent.as_posix() != "documents" or suffix not in {".odt", ".docx", ".xlsx", ".pptx"}:
+            raise ValueError("Historical metadata does not identify a supported workspace document.")
+        target = _inside_workspace_office_document(root, original_path)
+        if not target.is_file():
+            raise FileNotFoundError("The current workspace document is unavailable.")
+        current = current_for_approval
+        if len(current) > 50 * 1024 * 1024:
+            raise ValueError("Current documents larger than 50 MB cannot be replaced.")
+        if target.read_bytes() != current:
+            raise ValueError("The current document changed during restore validation; no changes were made.")
+        _validate_historical_office_package(historical, suffix)
+        current_hash = hashlib.sha256(current).hexdigest()
+        backup = history / (str(time.time_ns()) + "-" + uuid4().hex[:8] + "-" + target.name)
+        backup_meta = backup.with_name(backup.name + ".meta.json")
+        backup_metadata = {
+            "original_path": original_path,
+            "sha256": current_hash,
+            "format": "sovereign-workspace-document-history-v1",
+        }
+        with backup_meta.open("x", encoding="utf-8") as handle:
+            json.dump(backup_metadata, handle, sort_keys=True)
+            handle.flush()
+            os.fsync(handle.fileno())
+        try:
+            with backup.open("xb") as handle:
+                handle.write(current)
+                handle.flush()
+                os.fsync(handle.fileno())
+            temporary = target.with_name("." + target.name + "." + uuid4().hex + ".restore")
+            try:
+                with temporary.open("xb") as handle:
+                    handle.write(historical)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                if target.is_symlink() or not target.is_file() or target.read_bytes() != current:
+                    raise ValueError("The current document changed during restore; no changes were made.")
+                os.replace(temporary, target)
+            finally:
+                temporary.unlink(missing_ok=True)
+        except Exception:
+            for cleanup_path in (backup, backup_meta):
+                try:
+                    cleanup_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
+            raise
+        return {
+            "tool": tool_name, "path": original_path,
+            "history_path": args["history_path"],
+            "sha256": historical_hash, "previous_sha256": current_hash,
+            "backup_path": backup.relative_to(root).as_posix(),
+            "restored": True, "current_version_preserved": True,
+            "historical_version_retained": True,
+        }
     if tool_name == "workspace.update_document":
         candidate = root / args["path"]
         if candidate.is_symlink():
@@ -785,7 +1100,6 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
             generated = execute_workspace_tool("workspace.create_document",
                 {"filename": target.name, "content": args["content"]}, stage_root)
             replacement = stage_root / "documents" / target.name
-            import zipfile
             try:
                 with zipfile.ZipFile(replacement, "r") as archive:
                     required = {
@@ -1081,6 +1395,42 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
             )
         )
         return passed, "Listed recoverable Markdown notes in the active workspace without reading their contents.", "recovery-count:" + str(result.get("count", 0))
+    if tool_name == "workspace.restore_document_version":
+        passed = (
+            result.get("restored") is True
+            and result.get("current_version_preserved") is True
+            and result.get("historical_version_retained") is True
+            and isinstance(result.get("path"), str)
+            and Path(result["path"]).parent.as_posix() == "documents"
+            and Path(result["path"]).suffix.casefold() in {".odt", ".docx", ".xlsx", ".pptx"}
+            and isinstance(result.get("history_path"), str)
+            and result["history_path"] == arguments.get("history_path")
+            and isinstance(result.get("sha256"), str)
+            and re.fullmatch(r"[0-9a-f]{64}", result["sha256"]) is not None
+            and isinstance(result.get("backup_path"), str)
+            and Path(result["backup_path"]).parts[:1] == (".history",)
+        )
+        return passed, "Restored the selected verified office version and preserved the replaced version.", "document-version-restored"
+    if tool_name == "workspace.list_document_versions":
+        versions = result.get("versions")
+        passed = (
+            result.get("path") == arguments.get("path")
+            and isinstance(versions, list) and len(versions) <= 100
+            and result.get("count") == len(versions)
+            and all(
+                isinstance(item, dict)
+                and isinstance(item.get("history_path"), str)
+                and Path(item["history_path"]).parts == (".history", Path(item["history_path"]).name)
+                and isinstance(item.get("original_path"), str)
+                and item["original_path"] == arguments.get("path")
+                and isinstance(item.get("bytes"), int) and item["bytes"] >= 0
+                and isinstance(item.get("saved_at"), (int, float))
+                and isinstance(item.get("sha256"), str)
+                and re.fullmatch(r"[0-9a-f]{64}", item["sha256"]) is not None
+                for item in versions
+            )
+        )
+        return passed, "Listed integrity-checked prior document versions as metadata only.", "document-history-count:" + str(result.get("count", 0))
     if tool_name == "workspace.search_files":
         matches = result.get("matches")
         passed = (

@@ -16,10 +16,10 @@ from pydantic import BaseModel, Field, field_validator
 from dotenv import load_dotenv
 from .workspaces import WorkspaceService
 from .specialists import specialist_for, specialist_prompt
-from .agent_tools import TOOLS as AGENT_TOOLS, capture_file_version, capture_recovery_version, capture_document_version, capture_document_recovery_version, execute_workspace_tool, validate_tool_input, verify_workspace_tool, workspace_root
+from .agent_tools import TOOLS as AGENT_TOOLS, capture_file_version, capture_recovery_version, capture_document_version, capture_document_recovery_version, capture_document_history_version, execute_workspace_tool, validate_tool_input, verify_workspace_tool, workspace_root
 from .plugin_lifecycle import PluginLifecycleStore, _reject_secret_fields
 from .plugin_runtime import PluginRuntime, PluginApprovalRequired
-from .builtin_plugins import register_builtin_workspace_plugin, register_builtin_local_tool_plugin, register_builtin_browser_plugin, register_builtin_browser_reader_plugin, register_builtin_paint_plugin, register_builtin_documents_plugin, register_builtin_gimp_plugin, register_builtin_krita_plugin, register_builtin_email_plugin, _verified_workspace_editor_image
+from .builtin_plugins import register_builtin_workspace_plugin, register_builtin_local_tool_plugin, register_builtin_browser_plugin, register_builtin_browser_reader_plugin, register_builtin_paint_plugin, register_builtin_documents_plugin, register_builtin_gimp_plugin, register_builtin_krita_plugin, register_builtin_email_plugin, _verified_workspace_editor_image, WORKSPACE_OPERATIONS_PLUGIN_ID
 from .local_tool_discovery import discover_local_tools
 from .local_tool_requests import LocalToolIntegrationRequests
 from .mailbox_security import MailboxConnectionManager, MailboxSecurityError, register_builtin_mailbox_plugin
@@ -180,6 +180,12 @@ class PluginPermissionInput(BaseModel):
 class PluginInvokeInput(BaseModel):
     capability_id: str = Field(min_length=1, max_length=120)
     payload: dict = Field(default_factory=dict)
+
+class WorkspaceDocumentHistoryRestoreInput(BaseModel):
+    path: str = Field(min_length=1, max_length=260)
+    history_path: str = Field(min_length=1, max_length=260)
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
 
 class MailboxConnectInput(BaseModel):
     provider: str = Field(min_length=1, max_length=32)
@@ -1009,8 +1015,11 @@ def _agent_tool_plugin_grant(tool_name: str) -> tuple[str, str] | None:
         return "sovereign.workspace-files", tool_name
     if tool_name in {
         "workspace.search_files", "workspace.list_recovery_items",
+        "workspace.list_document_versions",
         "workspace.create_note", "workspace.create_document",
         "workspace.update_note", "workspace.delete_note", "workspace.restore_note",
+        "workspace.update_document", "workspace.delete_document", "workspace.restore_document",
+        "workspace.restore_document_version",
         "workspace.draw_illustration", "workspace.pencil_sketch",
     }:
         return "sovereign.workspace-operations", tool_name
@@ -1605,6 +1614,120 @@ def create_app(
             raise HTTPException(400, "Workspace file could not be read: " + str(exc))
 
     @app.get(
+        "/api/v1/workspaces/{workspace_id}/documents/history",
+        dependencies=[Depends(authorize)],
+    )
+    def list_workspace_document_history(workspace_id: str, relative_path: str, response: Response):
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+            policy = state.plugins.authorize_capability(
+                workspace_id, WORKSPACE_OPERATIONS_PLUGIN_ID,
+                "workspace.list_document_versions",
+            )
+            if policy["risk_level"] != "low":
+                raise HTTPException(409, "Document history inventory must remain read-only.")
+            result = state.plugin_runtime.invoke(
+                workspace_id, WORKSPACE_OPERATIONS_PLUGIN_ID,
+                "workspace.list_document_versions", {"path": relative_path},
+                actor="authenticated_api_client",
+            )
+            response.headers["Cache-Control"] = "private, no-store"
+            response.headers["X-Content-Type-Options"] = "nosniff"
+            return {
+                "workspace_id": workspace.id,
+                "path": result["path"],
+                "versions": result["versions"],
+                "count": result["count"],
+            }
+        except HTTPException:
+            raise
+        except FileNotFoundError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from exc
+        except PluginApprovalRequired as exc:
+            raise HTTPException(409, "Read-only history inventory unexpectedly requested approval.") from exc
+        except ValueError as exc:
+            status = 404 if "not installed" in str(exc).lower() or "workspace not found" in str(exc).lower() else 409
+            raise HTTPException(status, str(exc)) from exc
+        except (OSError, KeyError) as exc:
+            raise HTTPException(400, "Workspace document history could not be listed.") from exc
+
+    @app.post(
+        "/api/v1/workspaces/{workspace_id}/documents/history/restore",
+        status_code=202, dependencies=[Depends(authorize)],
+    )
+    def request_workspace_document_history_restore(
+        workspace_id: str, payload: WorkspaceDocumentHistoryRestoreInput,
+        response: Response,
+    ):
+        response.headers["Cache-Control"] = "private, no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+            policy = state.plugins.authorize_capability(
+                workspace_id, WORKSPACE_OPERATIONS_PLUGIN_ID,
+                "workspace.restore_document_version",
+            )
+            if policy["risk_level"] != "high":
+                raise HTTPException(409, "Historical document restoration must remain high-risk and approval-gated.")
+            if not state.plugin_runtime.has_adapter(
+                WORKSPACE_OPERATIONS_PLUGIN_ID, "workspace.restore_document_version"
+            ):
+                raise HTTPException(409, "No trusted historical document restore adapter is registered.")
+            arguments = validate_tool_input(
+                "workspace.list_document_versions", {"path": payload.path}
+            )
+            root = workspace_root(state.db_path, workspace.id)
+            inventory = execute_workspace_tool(
+                "workspace.list_document_versions", arguments, root
+            )
+            selected_version = next(
+                (
+                    item for item in inventory.get("versions", [])
+                    if item.get("history_path") == payload.history_path
+                ),
+                None,
+            )
+            if selected_version is None:
+                raise HTTPException(404, "The selected historical version does not belong to this document in the active workspace.")
+            if selected_version.get("sha256") != payload.sha256:
+                raise HTTPException(409, "The selected historical version changed after it was displayed. Refresh history before requesting restoration.")
+            restore_arguments = validate_tool_input(
+                "workspace.restore_document_version",
+                {"history_path": payload.history_path},
+            )
+            restore_arguments["expected_sha256"] = capture_document_history_version(
+                root, restore_arguments["history_path"]
+            )
+            state.plugin_runtime.invoke(
+                workspace_id, WORKSPACE_OPERATIONS_PLUGIN_ID,
+                "workspace.restore_document_version", restore_arguments,
+                actor="authenticated_api_client",
+            )
+        except HTTPException:
+            raise
+        except FileNotFoundError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except PluginApprovalRequired as exc:
+            return {
+                "status": "awaiting_approval",
+                "approval_id": exc.approval_id,
+                "workspace_id": workspace_id,
+                "plugin_id": WORKSPACE_OPERATIONS_PLUGIN_ID,
+                "capability_id": "workspace.restore_document_version",
+                "note": "No document was changed. Review this exact historical restore in the Approval Centre.",
+            }
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from exc
+        except ValueError as exc:
+            status = 404 if "not installed" in str(exc).lower() or "workspace not found" in str(exc).lower() else 409
+            raise HTTPException(status, str(exc)) from exc
+        except OSError as exc:
+            raise HTTPException(400, "The selected historical document version could not be prepared for approval.") from exc
+        raise HTTPException(500, "Historical document restoration did not enter the approval flow safely.")
+
+    @app.get(
         "/api/v1/workspaces/{workspace_id}/documents/{relative_path:path}/download",
         dependencies=[Depends(authorize)],
     )
@@ -2141,24 +2264,40 @@ def create_app(
                 "(arguments: {}), workspace.search_files (arguments: {\"query\":\"annual\",\"limit\":25}), "
                 "workspace.read_file (arguments: {\"path\":\"relative/path.md\"}), workspace.create_note "
                 "(arguments: {\"filename\":\"draft.md\",\"content\":\"draft text\"}), workspace.create_document "
-                "(arguments: {\"filename\":\"business-plan.odt\",\"content\":\"complete document text\"}), "
+                "(arguments: {\"filename\":\"business-plan.docx\",\"content\":\"complete document text\"}), "
                 "workspace.update_note (arguments: {\"path\":\"draft.md\",\"content\":\"revised text\"}), "
-                "workspace.list_recovery_items (arguments: {}), workspace.delete_note (arguments: {\"path\":\"obsolete.md\"}), workspace.restore_note "
-                "(arguments: {\"trash_path\":\".trash/123456789-abcdef12-obsolete.md\"}), and workspace.draw_illustration "
+                                "workspace.list_recovery_items (arguments: {}), workspace.delete_note (arguments: {\"path\":\"obsolete.md\"}), "
+                "workspace.restore_note (arguments: {\"trash_path\":\".trash/123456789-abcdef12-obsolete.md\"}), "
+                "workspace.update_document (arguments: {\"path\":\"documents/brief.docx\",\"content\":\"revised document text\"}), "
+                "workspace.delete_document (arguments: {\"path\":\"documents/brief.docx\"}), "
+                "workspace.restore_document (arguments: {\"trash_path\":\".trash/123456789-abcdef12-brief.docx\"}), "
+                "workspace.list_document_versions (arguments: {\"path\":\"documents/brief.docx\"}), "
+                "workspace.restore_document_version (arguments: {\"history_path\":\".history/123456789-abcdef12-brief.docx\"}), and workspace.draw_illustration "
                 "(arguments: {\"filename\":\"landscape.bmp\",\"width\":800,\"height\":600,\"background\":\"#0B172A\","
                 "\"shapes\":[{\"type\":\"circle\",\"cx\":400,\"cy\":150,\"radius\":60,\"fill\":\"#F4C078\"},"
                 "{\"type\":\"polygon\",\"points\":[[0,600],[300,280],[600,600]],\"fill\":\"#24556F\"}]}). "
                 "and workspace.pencil_sketch (arguments: {\"path\":\"paint/source.bmp\",\"filename\":\"source-sketch.bmp\"}). "
                 "Pencil sketch accepts only a bounded, uncompressed 24-bit BMP in the active workspace paint folder; "
                 "it creates a separate monochrome edge-sketch BMP, verifies its checksum and never overwrites the source. "
-                "Create documents as complete, copy-ready ODT work products in the active workspace documents folder; "
-                "document creation requires human approval. Draw only with bounded line, rectangle, circle and polygon "
-                "shapes; save the original BMP in the active workspace paint folder. Drawing requires human approval. "
-                "Update and delete only existing Markdown notes in this workspace, require human approval, and use a "
-                "server-captured file version so changed files are never overwritten. Delete moves notes to recoverable "
-                "trash. Use workspace.list_recovery_items to discover recoverable notes without reading their contents. "
-                "Restore only one selected note from workspace trash; restore requires separate human approval, "
-                "a server-captured content hash, and never overwrites an existing file. Use list_files, search_files or "
+                "Create complete, copy-ready office work products in the active workspace documents folder. "
+                "workspace.create_document supports ODT, DOCX, XLSX and PPTX, creates new files only, and requires approval. "
+                "Update or delete only existing supported office documents directly inside documents/; each action "
+                "requires human approval and a server-captured file version. Updates preserve the exact previous bytes "
+                "in workspace history; deletes move documents to recoverable trash. Use workspace.list_recovery_items "
+                "to discover recoverable notes and office documents without reading their contents. Restore only one "
+                "selected office document from trash with workspace.restore_document; restoration requires separate "
+                "approval, a server-captured recovery hash and never overwrites an existing file. Use "
+                "workspace.list_document_versions with a documents/ office path to inspect prior versions; it returns "
+                "integrity-checked metadata only, never document contents. Restore a selected history_path only with "
+                "workspace.restore_document_version; it requires separate high-risk approval, rechecks the historical "
+                "version and current document after approval, validates the office package, preserves the current file "
+                "as another history version, and retains the selected historical version. Update and delete only "
+                "existing Markdown notes in this workspace, require human approval, and use a server-captured file "
+                "version so changed files are never overwritten. Delete moves notes to recoverable trash. "
+                "Restore only one selected Markdown note with workspace.restore_note; require separate approval, "
+                "a server-captured recovery hash and never overwrite an existing file. "
+                "Draw only with bounded line, rectangle, circle and polygon shapes; save the original BMP in the active "
+                "workspace paint folder. Drawing requires human approval. Use list_files, search_files or "
                 "read_file only inside the selected workspace agent folder. "
                 "search_files matches filenames only and never reads file contents. Use create_note only to create a "
                 "new Markdown draft in that folder; it requires approval and never overwrites. Set tool_name to null "
@@ -2331,6 +2470,11 @@ def create_app(
                             arguments["expected_sha256"] = capture_document_recovery_version(
                                 workspace_root(state.db_path, workspace.id),
                                 arguments["trash_path"],
+                            )
+                        elif tool_name == "workspace.restore_document_version":
+                            arguments["expected_sha256"] = capture_document_history_version(
+                                workspace_root(state.db_path, workspace.id),
+                                arguments["history_path"],
                             )
                         permission = AGENT_TOOLS[tool_name]
                         if not criterion.strip():

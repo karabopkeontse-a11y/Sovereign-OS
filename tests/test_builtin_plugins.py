@@ -62,10 +62,11 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
         self.assertEqual(
             set(capabilities),
             {
-                "workspace.search_files", "workspace.list_recovery_items",
+                "workspace.search_files", "workspace.list_recovery_items", "workspace.list_document_versions",
                 "workspace.create_note", "workspace.create_document", "workspace.update_note",
                 "workspace.delete_note", "workspace.restore_note",
                 "workspace.update_document", "workspace.delete_document", "workspace.restore_document",
+                "workspace.restore_document_version",
                 "workspace.draw_illustration", "workspace.pencil_sketch",
             },
         )
@@ -112,6 +113,404 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
                 self.other_workspace.id, plugin_id, "workspace.list_recovery_items", {},
                 actor="test",
             )
+
+    def test_office_document_restore_rejects_symlinked_documents_directory(self):
+        from pathlib import Path
+        from unittest.mock import patch
+        from sovereign_core.agent_tools import (
+            _inside_workspace_office_document, workspace_root,
+        )
+
+        root = workspace_root(self.db_path, self.workspace.id)
+        documents = root / "documents"
+        documents.mkdir(exist_ok=True)
+        target = documents / "brief.docx"
+        target.write_bytes(b"workspace document")
+        original_is_symlink = Path.is_symlink
+
+        def report_documents_symlink(path):
+            if path == documents:
+                return True
+            return original_is_symlink(path)
+
+        with patch.object(Path, "is_symlink", report_documents_symlink):
+            with self.assertRaisesRegex(ValueError, "documents folder cannot be a symbolic link"):
+                _inside_workspace_office_document(root, "documents/brief.docx")
+
+    def test_document_history_inventory_is_workspace_scoped_integrity_checked_and_metadata_only(self):
+        import hashlib
+        import json
+        from sovereign_core.agent_tools import workspace_root
+        from sovereign_core.builtin_plugins import WORKSPACE_OPERATIONS_PLUGIN_ID
+
+        plugin_id = WORKSPACE_OPERATIONS_PLUGIN_ID
+        self.lifecycle.install(self.workspace.id, plugin_id)
+        self.lifecycle.set_permission(
+            self.workspace.id, plugin_id, "workspace.list_document_versions", True
+        )
+        self.lifecycle.set_enabled(self.workspace.id, plugin_id, True)
+        root = workspace_root(self.db_path, self.workspace.id)
+        history = root / ".history"
+        history.mkdir(exist_ok=True)
+        original_path = "documents/brief.docx"
+        prior_bytes = b"private historical document bytes"
+        stamp = "1790000000000000000"
+        backup = history / (stamp + "-1234abcd-brief.docx")
+        backup.write_bytes(prior_bytes)
+        (history / (backup.name + ".meta.json")).write_text(json.dumps({
+            "original_path": original_path,
+            "sha256": hashlib.sha256(prior_bytes).hexdigest(),
+            "format": "sovereign-workspace-document-history-v1",
+        }), encoding="utf-8")
+        # Corrupt backups and another document's history are never exposed.
+        corrupt = history / (stamp + "-abcd1234-corrupt.docx")
+        corrupt.write_bytes(b"tampered")
+        (history / (corrupt.name + ".meta.json")).write_text(json.dumps({
+            "original_path": original_path,
+            "sha256": "0" * 64,
+            "format": "sovereign-workspace-document-history-v1",
+        }), encoding="utf-8")
+        other = history / (stamp + "-deadbeef-other.docx")
+        other.write_bytes(prior_bytes)
+        (history / (other.name + ".meta.json")).write_text(json.dumps({
+            "original_path": "documents/other.docx",
+            "sha256": hashlib.sha256(prior_bytes).hexdigest(),
+            "format": "sovereign-workspace-document-history-v1",
+        }), encoding="utf-8")
+        malformed = history / (stamp + "-facefeed-malformed.docx")
+        malformed.write_bytes(prior_bytes)
+        (history / (malformed.name + ".meta.json")).write_text("[]", encoding="utf-8")
+        result = self.runtime.invoke(
+            self.workspace.id, plugin_id, "workspace.list_document_versions",
+            {"path": original_path}, actor="test",
+        )
+        self.assertEqual(result["count"], 1)
+        self.assertEqual(result["versions"][0]["history_path"], ".history/" + backup.name)
+        self.assertEqual(result["versions"][0]["sha256"], hashlib.sha256(prior_bytes).hexdigest())
+        self.assertNotIn("content", result["versions"][0])
+        self.assertNotIn("data", result["versions"][0])
+        with self.assertRaisesRegex(ValueError, "not installed"):
+            self.runtime.invoke(
+                self.other_workspace.id, plugin_id, "workspace.list_document_versions",
+                {"path": original_path}, actor="test",
+            )
+
+    def test_document_history_inventory_verifier_checks_bounded_metadata(self):
+        from sovereign_core.agent_tools import verify_workspace_tool, workspace_root
+        root = workspace_root(self.db_path, self.workspace.id)
+        arguments = {"path": "documents/brief.docx"}
+        valid = {
+            "path": arguments["path"],
+            "count": 1,
+            "versions": [{
+                "history_path": ".history/1790000000000000000-1234abcd-brief.docx",
+                "original_path": arguments["path"],
+                "bytes": 128,
+                "saved_at": 1790000000.0,
+                "sha256": "a" * 64,
+            }],
+        }
+        passed, _, _ = verify_workspace_tool(
+            "workspace.list_document_versions", arguments, valid, root
+        )
+        self.assertTrue(passed)
+        invalid = dict(valid)
+        invalid["versions"] = [dict(valid["versions"][0], history_path="../outside.docx")]
+        passed, _, _ = verify_workspace_tool(
+            "workspace.list_document_versions", arguments, invalid, root
+        )
+        self.assertFalse(passed)
+
+    def test_restore_document_version_requires_approval_and_preserves_replaced_version(self):
+        import hashlib
+        import json
+        from sovereign_core.agent_tools import (
+            capture_document_history_version, execute_workspace_tool, workspace_root,
+        )
+        from sovereign_core.builtin_plugins import WORKSPACE_OPERATIONS_PLUGIN_ID
+        from sovereign_core.plugin_runtime import PluginApprovalRequired
+
+        plugin_id = WORKSPACE_OPERATIONS_PLUGIN_ID
+        self.lifecycle.install(self.workspace.id, plugin_id)
+        self.lifecycle.set_permission(
+            self.workspace.id, plugin_id, "workspace.update_document", True
+        )
+        self.lifecycle.set_permission(
+            self.workspace.id, plugin_id, "workspace.restore_document_version", True
+        )
+        self.lifecycle.set_enabled(self.workspace.id, plugin_id, True)
+        root = workspace_root(self.db_path, self.workspace.id)
+        created = execute_workspace_tool(
+            "workspace.create_document",
+            {"filename": "brief.docx", "content": "Original approved version"},
+            root,
+        )
+        target = root / "documents" / "brief.docx"
+        original = target.read_bytes()
+        updated = execute_workspace_tool(
+            "workspace.update_document",
+            {
+                "path": "documents/brief.docx",
+                "content": "Current version before restore",
+                "expected_sha256": hashlib.sha256(original).hexdigest(),
+            },
+            root,
+        )
+        current = target.read_bytes()
+        history_path = updated["backup_path"]
+        payload = {
+            "history_path": history_path,
+            "expected_sha256": capture_document_history_version(root, history_path),
+        }
+        with self.assertRaises(PluginApprovalRequired) as pending:
+            self.runtime.invoke(
+                self.workspace.id, plugin_id, "workspace.restore_document_version",
+                payload, actor="test",
+            )
+        approval_id = pending.exception.approval_id
+        request = self.tasks.get_plugin_approval_request(self.workspace.id, approval_id)
+        self.assertEqual(request["risk_level"], "high")
+        self.tasks.decide_plugin_approval_request(
+            self.workspace.id, approval_id, "approved", decided_by="workspace_owner",
+            note="Restore this exact historical document version.",
+        )
+        restored = self.runtime.invoke(
+            self.workspace.id, plugin_id, "workspace.restore_document_version",
+            payload, actor="test", approval_request_id=approval_id,
+        )
+        self.assertTrue(restored["restored"])
+        self.assertTrue(restored["current_version_preserved"])
+        self.assertTrue(restored["historical_version_retained"])
+        self.assertEqual(target.read_bytes(), original)
+        self.assertTrue((root / history_path).is_file())
+        self.assertEqual((root / restored["backup_path"]).read_bytes(), current)
+        self.assertEqual(self.tasks.get_plugin_approval_request(
+            self.workspace.id, approval_id
+        )["status"], "consumed")
+
+    def test_restore_document_version_rejects_history_tampering_and_bad_packages(self):
+        import hashlib
+        import json
+        from sovereign_core.agent_tools import (
+            capture_document_history_version, execute_workspace_tool, workspace_root,
+        )
+        root = workspace_root(self.db_path, self.workspace.id)
+        execute_workspace_tool(
+            "workspace.create_document",
+            {"filename": "tamper.docx", "content": "Original version"},
+            root,
+        )
+        target = root / "documents" / "tamper.docx"
+        original = target.read_bytes()
+        updated = execute_workspace_tool(
+            "workspace.update_document",
+            {
+                "path": "documents/tamper.docx", "content": "Current version",
+                "expected_sha256": hashlib.sha256(original).hexdigest(),
+            },
+            root,
+        )
+        current = target.read_bytes()
+        history_path = updated["backup_path"]
+        expected = capture_document_history_version(root, history_path)
+        historical = root / history_path
+        historical.write_bytes(b"tampered package")
+        with self.assertRaisesRegex(ValueError, "changed after approval"):
+            execute_workspace_tool(
+                "workspace.restore_document_version",
+                {"history_path": history_path, "expected_sha256": expected},
+                root,
+            )
+        self.assertEqual(target.read_bytes(), current)
+        historical.write_bytes(original)
+        metadata_path = historical.with_name(historical.name + ".meta.json")
+        metadata_path.write_text("[]", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "must be an object"):
+            capture_document_history_version(root, history_path)
+        metadata_path.write_text(json.dumps({
+            "original_path": "documents/redirected.docx",
+            "sha256": hashlib.sha256(original).hexdigest(),
+            "format": "sovereign-workspace-document-history-v1",
+        }), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "filename does not match"):
+            capture_document_history_version(root, history_path)
+        self.assertEqual(target.read_bytes(), current)
+        bad_package = b"not a valid office package"
+        historical.write_bytes(bad_package)
+        metadata = {
+            "original_path": "documents/tamper.docx",
+            "sha256": hashlib.sha256(bad_package).hexdigest(),
+            "format": "sovereign-workspace-document-history-v1",
+        }
+        metadata_path.write_text(json.dumps(metadata, sort_keys=True), encoding="utf-8")
+        bad_package_approval = capture_document_history_version(root, history_path)
+        with self.assertRaisesRegex(ValueError, "not a valid supported package"):
+            execute_workspace_tool(
+                "workspace.restore_document_version",
+                {"history_path": history_path, "expected_sha256": bad_package_approval},
+                root,
+            )
+        self.assertEqual(target.read_bytes(), current)
+
+        # A ZIP with the required DOCX members is still unsafe if it carries VBA.
+        import io
+        import zipfile
+        macro_buffer = io.BytesIO()
+        with zipfile.ZipFile(io.BytesIO(original), "r") as source_archive:
+            with zipfile.ZipFile(macro_buffer, "w", zipfile.ZIP_DEFLATED) as unsafe_archive:
+                for member in source_archive.infolist():
+                    unsafe_archive.writestr(member, source_archive.read(member.filename))
+                unsafe_archive.writestr("word/vbaProject.bin", b"macro payload")
+        macro_package = macro_buffer.getvalue()
+        historical.write_bytes(macro_package)
+        metadata["sha256"] = hashlib.sha256(macro_package).hexdigest()
+        metadata_path.write_text(json.dumps(metadata, sort_keys=True), encoding="utf-8")
+        macro_approval = capture_document_history_version(root, history_path)
+        with self.assertRaisesRegex(ValueError, "Macro-bearing"):
+            execute_workspace_tool(
+                "workspace.restore_document_version",
+                {"history_path": history_path, "expected_sha256": macro_approval},
+                root,
+            )
+        self.assertEqual(target.read_bytes(), current)
+
+    def test_restore_document_version_rejects_changed_current_document_after_approval_capture(self):
+        import hashlib
+        from sovereign_core.agent_tools import (
+            capture_document_history_version, execute_workspace_tool, workspace_root,
+        )
+        root = workspace_root(self.db_path, self.workspace.id)
+        execute_workspace_tool(
+            "workspace.create_document",
+            {"filename": "stale.docx", "content": "Prior version"},
+            root,
+        )
+        target = root / "documents" / "stale.docx"
+        original = target.read_bytes()
+        updated = execute_workspace_tool(
+            "workspace.update_document",
+            {
+                "path": "documents/stale.docx", "content": "Current version",
+                "expected_sha256": hashlib.sha256(original).hexdigest(),
+            },
+            root,
+        )
+        history_path = updated["backup_path"]
+        expected = capture_document_history_version(root, history_path)
+        current = target.read_bytes()
+        target.write_bytes(current + b"changed after approval")
+        changed = target.read_bytes()
+        with self.assertRaisesRegex(ValueError, "current document changed after approval"):
+            execute_workspace_tool(
+                "workspace.restore_document_version",
+                {"history_path": history_path, "expected_sha256": expected},
+                root,
+            )
+        self.assertEqual(target.read_bytes(), changed)
+
+    def test_restore_document_version_rejects_unsafe_history_path(self):
+        from sovereign_core.agent_tools import validate_tool_input
+        with self.assertRaisesRegex(ValueError, "Choose one supported office document version"):
+            validate_tool_input(
+                "workspace.restore_document_version",
+                {"history_path": ".history/1790000000000000000-1234abcd-../escape.docx"},
+            )
+
+    def test_workspace_operations_plugin_upgrades_13_to_15_without_new_grants(self):
+        from sovereign_core.builtin_plugins import (
+            WORKSPACE_OPERATIONS_CAPABILITIES, WORKSPACE_OPERATIONS_PLUGIN_ID,
+            register_builtin_workspace_operations_plugin,
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            db_path = Path(temp) / "workspace-operations-13.sqlite3"
+            workspaces = WorkspaceService(db_path)
+            workspaces.ensure_default_workspaces()
+            lifecycle = PluginLifecycleStore(db_path)
+            tasks = TaskStore(db_path)
+            legacy_ids = {
+                "workspace.search_files", "workspace.list_recovery_items",
+                "workspace.create_note", "workspace.create_document",
+                "workspace.update_note", "workspace.delete_note", "workspace.restore_note",
+                "workspace.update_document", "workspace.delete_document", "workspace.restore_document",
+                "workspace.draw_illustration", "workspace.pencil_sketch",
+            }
+            legacy_capabilities = [
+                item for item in WORKSPACE_OPERATIONS_CAPABILITIES
+                if item["capability_id"] in legacy_ids
+            ]
+            lifecycle.register(
+                plugin_id=WORKSPACE_OPERATIONS_PLUGIN_ID,
+                name="Sovereign Workspace Operations",
+                version="1.3.0",
+                source_type="builtin",
+                capabilities=legacy_capabilities,
+                manifest={"publisher": "SovereignOS", "trust": "first_party"},
+            )
+            workspace = workspaces.list_workspaces()[0]
+            lifecycle.install(workspace.id, WORKSPACE_OPERATIONS_PLUGIN_ID)
+            lifecycle.set_permission(
+                workspace.id, WORKSPACE_OPERATIONS_PLUGIN_ID,
+                "workspace.create_note", True,
+            )
+            runtime = PluginRuntime(lifecycle, approval_store=tasks)
+            self.assertTrue(register_builtin_workspace_operations_plugin(
+                lifecycle, runtime, db_path
+            ))
+            registry = lifecycle.get_registry_plugin(WORKSPACE_OPERATIONS_PLUGIN_ID)
+            installed = lifecycle.get_workspace_plugin(
+                workspace.id, WORKSPACE_OPERATIONS_PLUGIN_ID
+            )
+            self.assertEqual(registry["version"], "1.5.0")
+            self.assertEqual(installed["installed_version"], "1.5.0")
+            self.assertIs(installed["permissions"]["workspace.create_note"], True)
+            self.assertIsNone(installed["permissions"].get("workspace.list_document_versions"))
+            self.assertIsNone(installed["permissions"].get("workspace.restore_document_version"))
+
+    def test_workspace_operations_plugin_upgrades_14_to_15_without_restore_grant(self):
+        from sovereign_core.builtin_plugins import (
+            WORKSPACE_OPERATIONS_CAPABILITIES, WORKSPACE_OPERATIONS_PLUGIN_ID,
+            register_builtin_workspace_operations_plugin,
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            db_path = Path(temp) / "workspace-operations-14.sqlite3"
+            workspaces = WorkspaceService(db_path)
+            workspaces.ensure_default_workspaces()
+            lifecycle = PluginLifecycleStore(db_path)
+            tasks = TaskStore(db_path)
+            previous_ids = {
+                item["capability_id"] for item in WORKSPACE_OPERATIONS_CAPABILITIES
+                if item["capability_id"] != "workspace.restore_document_version"
+            }
+            previous_capabilities = [
+                item for item in WORKSPACE_OPERATIONS_CAPABILITIES
+                if item["capability_id"] in previous_ids
+            ]
+            lifecycle.register(
+                plugin_id=WORKSPACE_OPERATIONS_PLUGIN_ID,
+                name="Sovereign Workspace Operations",
+                version="1.4.0",
+                source_type="builtin",
+                capabilities=previous_capabilities,
+                manifest={"publisher": "SovereignOS", "trust": "first_party"},
+            )
+            workspace = workspaces.list_workspaces()[0]
+            lifecycle.install(workspace.id, WORKSPACE_OPERATIONS_PLUGIN_ID)
+            lifecycle.set_permission(
+                workspace.id, WORKSPACE_OPERATIONS_PLUGIN_ID,
+                "workspace.list_document_versions", True,
+            )
+            runtime = PluginRuntime(lifecycle, approval_store=tasks)
+            self.assertTrue(register_builtin_workspace_operations_plugin(
+                lifecycle, runtime, db_path
+            ))
+            registry = lifecycle.get_registry_plugin(WORKSPACE_OPERATIONS_PLUGIN_ID)
+            installed = lifecycle.get_workspace_plugin(
+                workspace.id, WORKSPACE_OPERATIONS_PLUGIN_ID
+            )
+            self.assertEqual(registry["version"], "1.5.0")
+            self.assertEqual(installed["installed_version"], "1.5.0")
+            self.assertIs(installed["permissions"]["workspace.list_document_versions"], True)
+            self.assertIsNone(installed["permissions"].get("workspace.restore_document_version"))
 
     def test_restore_note_requires_exact_high_risk_approval_and_never_overwrites(self):
         import hashlib
@@ -275,8 +674,8 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
             installed = lifecycle.get_workspace_plugin(
                 workspace.id, WORKSPACE_OPERATIONS_PLUGIN_ID
             )
-            self.assertEqual(registry["version"], "1.3.0")
-            self.assertEqual(installed["installed_version"], "1.3.0")
+            self.assertEqual(registry["version"], "1.5.0")
+            self.assertEqual(installed["installed_version"], "1.5.0")
             self.assertIs(installed["permissions"]["workspace.create_note"], True)
             self.assertIsNone(installed["permissions"].get("workspace.restore_note"))
             self.assertIsNone(installed["permissions"].get("workspace.list_recovery_items"))
@@ -324,8 +723,8 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
             installed = lifecycle.get_workspace_plugin(
                 workspace.id, WORKSPACE_OPERATIONS_PLUGIN_ID
             )
-            self.assertEqual(registry["version"], "1.3.0")
-            self.assertEqual(installed["installed_version"], "1.3.0")
+            self.assertEqual(registry["version"], "1.5.0")
+            self.assertEqual(installed["installed_version"], "1.5.0")
             self.assertIs(installed["permissions"]["workspace.create_note"], True)
             self.assertIsNone(installed["permissions"].get("workspace.create_document"))
             self.assertTrue(runtime.has_adapter(
@@ -692,8 +1091,8 @@ if __name__ == "__main__":
             self.assertTrue(register_builtin_workspace_operations_plugin(lifecycle, runtime, db_path))
             registry = lifecycle.get_registry_plugin(WORKSPACE_OPERATIONS_PLUGIN_ID)
             installed = lifecycle.get_workspace_plugin(workspace.id, WORKSPACE_OPERATIONS_PLUGIN_ID)
-            self.assertEqual(registry["version"], "1.3.0")
-            self.assertEqual(installed["installed_version"], "1.3.0")
+            self.assertEqual(registry["version"], "1.5.0")
+            self.assertEqual(installed["installed_version"], "1.5.0")
             self.assertIs(installed["permissions"]["workspace.create_note"], True)
             for capability in ("workspace.update_document", "workspace.delete_document", "workspace.restore_document"):
                 self.assertIsNone(installed["permissions"].get(capability))
