@@ -313,7 +313,7 @@ def _document_target(root: Path, relative_path: str, *, must_exist: bool) -> Pat
         or relative.parts[0] != "documents"
         or any(part in {"", ".", ".."} for part in relative.parts)
         or relative.suffix.casefold() not in DOCUMENT_EXTENSIONS
-        or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\\.(?:odt|docx|xlsx|pptx)", relative.name, re.IGNORECASE)
+        or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.(?:odt|docx|xlsx|pptx)", relative.name, re.IGNORECASE)
     ):
         raise ValueError("Choose one supported document directly inside this workspace's documents folder.")
     folder = root / "documents"
