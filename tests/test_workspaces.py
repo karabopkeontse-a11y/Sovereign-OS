@@ -22,6 +22,21 @@ class WorkspaceServiceTests(unittest.TestCase):
         self.assertTrue({"General", "Nikolai Creative Studio", "Yard Truths",
                          "SmartFlow BW", "SovereignOS"}.issubset({w.name for w in second}))
 
+    def test_seeded_workspaces_keep_registry_kinds(self):
+        workspaces = self.service.ensure_default_workspaces()
+        by_name = {item.name: item.id for item in workspaces}
+        with sqlite3.connect(self.service.tasks.db_path) as db:
+            rows = dict(db.execute(
+                "SELECT w.name, m.kind FROM workspaces w "
+                "JOIN workspace_metadata m ON m.workspace_id=w.id"
+            ).fetchall())
+        self.assertEqual(rows["General"], "core")
+        self.assertEqual(rows["SovereignOS"], "core")
+        self.assertEqual(rows["Nikolai Creative Studio"], "placeholder")
+        self.assertEqual(rows["Yard Truths"], "placeholder")
+        self.assertEqual(rows["Opportunity Finder"], "plugin")
+        self.assertEqual(rows["Social Lead Hunter"], "plugin")
+
     def test_existing_custom_workspace_set_is_not_repopulated_with_defaults(self):
         custom = self.service.create_workspace("My Workspace", "User-created workspace")
         result = self.service.ensure_default_workspaces()
