@@ -41,4 +41,4 @@ The provider connection form clears secret fields after submission. Credentials 
 
 ## Current limits and next provider adapters
 
-This release covers text posts and links. It does not yet upload featured images or video, manage comments, edit existing remote posts, delete remote posts, or publish to Instagram. Those actions need separate narrowly scoped capabilities and provider-specific verification. Additional CMS providers can implement the same PublishingService adapter contract after the actual website platform is identified.
+This release covers text posts and links. WordPress supports a featured image from an existing workspace JPG, PNG or WebP file, uploaded and attached to the created post. Video uploads, Facebook photo uploads, comment management, editing or deleting existing remote posts, and Instagram publishing are not yet implemented. Those actions need separate narrowly scoped capabilities and provider-specific verification. Additional CMS providers can implement the same PublishingService adapter contract after the actual website platform is identified.
