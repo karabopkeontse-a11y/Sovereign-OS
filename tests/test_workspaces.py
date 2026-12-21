@@ -1,6 +1,7 @@
 """Tests for the provider-neutral workspace/memory service."""
 import tempfile
 import sqlite3
+from contextlib import closing
 import unittest
 from pathlib import Path
 
@@ -41,13 +42,13 @@ class WorkspaceServiceTests(unittest.TestCase):
         }
         workspace_id = workspaces["Opportunity Finder"].id
         db_path = Path(self.temp.name) / "sovereign.sqlite3"
-        with sqlite3.connect(db_path) as db:
+        with closing(sqlite3.connect(db_path)) as db:
             db.execute(
                 "UPDATE workspace_metadata SET kind='legacy' WHERE workspace_id=?",
                 (workspace_id,),
             )
         WorkspaceService(db_path)
-        with sqlite3.connect(db_path) as db:
+        with closing(sqlite3.connect(db_path)) as db:
             kind = db.execute(
                 "SELECT kind FROM workspace_metadata WHERE workspace_id=?",
                 (workspace_id,),
@@ -57,7 +58,7 @@ class WorkspaceServiceTests(unittest.TestCase):
     def test_seeded_workspaces_keep_registry_kinds(self):
         workspaces = self.service.ensure_default_workspaces()
         by_name = {item.name: item.id for item in workspaces}
-        with sqlite3.connect(self.service.tasks.db_path) as db:
+        with closing(sqlite3.connect(self.service.tasks.db_path)) as db:
             rows = dict(db.execute(
                 "SELECT w.name, m.kind FROM workspaces w "
                 "JOIN workspace_metadata m ON m.workspace_id=w.id"
@@ -79,7 +80,7 @@ class WorkspaceServiceTests(unittest.TestCase):
         workspace = self.service.create_workspace(
             "Research Lab", "Independent research"
         )
-        with sqlite3.connect(self.service.tasks.db_path) as db:
+        with closing(sqlite3.connect(self.service.tasks.db_path)) as db:
             row = db.execute(
                 "SELECT kind, status FROM workspace_metadata WHERE workspace_id=?",
                 (workspace.id,),
