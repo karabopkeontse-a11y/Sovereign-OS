@@ -2,18 +2,20 @@
 
 SovereignOS uses a provider-independent image workflow with a strict cost order:
 
-1. **Free hosted open-model generation:** public Qwen-Image-2512 is the default hosted provider. It requires no user API key, token, account setup, or per-image payment.
-2. **Local/offline generation fallback:** if Qwen is unavailable and the approved request includes a validated local drawing specification, SovereignOS renders a deterministic Paint-compatible BMP on the device.
-3. **Integrated desktop editing:** verified workspace images can be opened in Microsoft Paint, GIMP or Krita using a separate editable copy. These are editing tools, not falsely advertised as prompt-to-image AI models.
-4. **Paid generation:** never invoked automatically. It remains a separate, explicitly configured and explicitly selected option.
+1. **Free hosted Qwen:** Qwen-Image-2512 is attempted first, without a user key or per-image payment.
+2. **Free hosted Pollinations:** if Qwen is unavailable, the no-key Pollinations Free API Classic Sana route is attempted. It is a shared, legacy/best-effort route with a published one-image-per-45-seconds-per-IP limit and a baked-in wordmark; it may be unavailable or change.
+3. **Local/offline generation fallback:** if both hosted services fail and the approved request includes a validated local drawing specification, SovereignOS renders a deterministic Paint-compatible BMP on the device.
+4. **Integrated desktop editing:** verified workspace images can be opened in Microsoft Paint, GIMP or Krita using a separate editable copy. These are editing tools, not falsely advertised as prompt-to-image AI models.
+5. **Paid generation:** never invoked automatically. It remains a separate, explicitly configured and explicitly selected option.
 
 ## Hosted Qwen behaviour
 
 - The default provider is Qwen-Image-2512 at a fixed public Gradio Space endpoint in application code.
 - Prompt enhancement is disabled. The demo's optional enhancement path calls DashScope and requires a separate API key; SovereignOS sends the user's prompt directly to image inference.
 - The public Space is a shared demo service, not a production SLA. It can queue, sleep, rate-limit, change its API, or become unavailable.
-- If Qwen fails and a local drawing specification was included in the exact approval-bound request, SovereignOS uses the local renderer. If no local fallback was supplied, it returns a clear free-provider error.
-- Neither Qwen failure nor local-renderer failure can trigger a paid provider. The OpenAI adapter remains separate and is not registered as an automatic fallback.
+- If Qwen fails, SovereignOS tries Pollinations' no-key Free API Classic image route (Sana model). Official documentation describes a 768×768 maximum output area, no key/account/payment, and one image every 45 seconds per IP; the endpoint can be rate-limited and is not a production SLA.
+- If both hosted providers fail and a local drawing specification was included in the exact approval-bound request, SovereignOS uses the local renderer. If no local fallback was supplied, it returns a clear free-provider error.
+- Neither hosted-provider failure nor local-renderer failure can trigger a paid provider. The OpenAI adapter remains separate and is not registered as an automatic fallback.
 
 ## Local fallback payload
 
@@ -46,4 +48,4 @@ The confirmation means the prompt may be sent to a remote hosted service; it doe
 
 Hosted Qwen output is written under `agent_workspace/<workspace-id>/paint/ai-generated/`. Local vector fallback output is written under `agent_workspace/<workspace-id>/paint/`. Existing files are never overwritten. PNG chunks, image dimensions, and local drawing specifications are validated. Files are workspace-confined, read back and SHA-256 verified. Receipts contain provider/model and file metadata, not prompts or credentials.
 
-The provider endpoint is fixed in code; callers cannot select arbitrary URLs. No Hugging Face token, DashScope key, or OpenAI key is required for the default hosted provider or the local renderer.
+The provider endpoint is fixed in code; callers cannot select arbitrary URLs. No Hugging Face token, Pollinations key, DashScope key, or OpenAI key is required for the Qwen default, Pollinations Free API Classic fallback, or local renderer.
