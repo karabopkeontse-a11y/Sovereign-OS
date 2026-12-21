@@ -65,6 +65,7 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
                 "workspace.search_files", "workspace.list_recovery_items",
                 "workspace.create_note", "workspace.create_document", "workspace.update_note",
                 "workspace.delete_note", "workspace.restore_note",
+                "workspace.update_document", "workspace.delete_document", "workspace.restore_document",
                 "workspace.draw_illustration", "workspace.pencil_sketch",
             },
         )
@@ -274,8 +275,8 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
             installed = lifecycle.get_workspace_plugin(
                 workspace.id, WORKSPACE_OPERATIONS_PLUGIN_ID
             )
-            self.assertEqual(registry["version"], "1.2.0")
-            self.assertEqual(installed["installed_version"], "1.2.0")
+            self.assertEqual(registry["version"], "1.3.0")
+            self.assertEqual(installed["installed_version"], "1.3.0")
             self.assertIs(installed["permissions"]["workspace.create_note"], True)
             self.assertIsNone(installed["permissions"].get("workspace.restore_note"))
             self.assertIsNone(installed["permissions"].get("workspace.list_recovery_items"))
@@ -291,12 +292,22 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
             workspaces.ensure_default_workspaces()
             lifecycle = PluginLifecycleStore(db_path)
             tasks = TaskStore(db_path)
+            legacy_ids = {
+                "workspace.search_files", "workspace.list_recovery_items",
+                "workspace.create_note", "workspace.create_document",
+                "workspace.update_note", "workspace.delete_note", "workspace.restore_note",
+                "workspace.draw_illustration", "workspace.pencil_sketch",
+            }
+            legacy_capabilities = [
+                item for item in WORKSPACE_OPERATIONS_CAPABILITIES
+                if item["capability_id"] in legacy_ids
+            ]
             lifecycle.register(
                 plugin_id=WORKSPACE_OPERATIONS_PLUGIN_ID,
                 name="Sovereign Workspace Operations",
                 version="1.1.0",
                 source_type="builtin",
-                capabilities=WORKSPACE_OPERATIONS_CAPABILITIES,
+                capabilities=legacy_capabilities,
                 manifest={"publisher": "SovereignOS", "trust": "first_party"},
             )
             workspace = workspaces.list_workspaces()[0]
@@ -313,8 +324,8 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
             installed = lifecycle.get_workspace_plugin(
                 workspace.id, WORKSPACE_OPERATIONS_PLUGIN_ID
             )
-            self.assertEqual(registry["version"], "1.2.0")
-            self.assertEqual(installed["installed_version"], "1.2.0")
+            self.assertEqual(registry["version"], "1.3.0")
+            self.assertEqual(installed["installed_version"], "1.3.0")
             self.assertIs(installed["permissions"]["workspace.create_note"], True)
             self.assertIsNone(installed["permissions"].get("workspace.create_document"))
             self.assertTrue(runtime.has_adapter(
@@ -433,6 +444,10 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
         from sovereign_core.api import open_workspace_document
         verified = open_workspace_document(target.parent.parent, "documents/monthly-report.xlsx", launch=False)
         self.assertEqual(verified["format"], "XLSX")
+        from sovereign_core.agent_tools import verify_workspace_tool
+        self.assertTrue(verify_workspace_tool(
+            "workspace.create_document", payload, result, target.parent.parent
+        )[0])
         self.assertFalse(verified["opened"])
 
     def test_pptx_presentation_creation_is_approved_and_verified(self):
@@ -462,6 +477,10 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
         from sovereign_core.api import open_workspace_document
         verified = open_workspace_document(target.parent.parent, "documents/project-brief.pptx", launch=False)
         self.assertEqual(verified["format"], "PPTX")
+        from sovereign_core.agent_tools import verify_workspace_tool
+        self.assertTrue(verify_workspace_tool(
+            "workspace.create_document", payload, result, target.parent.parent
+        )[0])
         self.assertFalse(verified["opened"])
 
     def test_workspace_file_listing_and_read_are_scoped_and_permissioned(self):
@@ -545,6 +564,140 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_office_document_update_preserves_previous_bytes_and_checks_version(self):
+        import hashlib
+        from sovereign_core.agent_tools import execute_workspace_tool, workspace_root
+        root = workspace_root(self.db_path, self.workspace.id)
+        created = execute_workspace_tool("workspace.create_document",
+            {"filename": "brief.docx", "content": "Original brief"}, root)
+        path = root / created["path"]
+        original = path.read_bytes()
+        digest = hashlib.sha256(original).hexdigest()
+        updated = execute_workspace_tool("workspace.update_document",
+            {"path": created["path"], "content": "Revised brief", "expected_sha256": digest}, root)
+        backup = root / updated["backup_path"]
+        self.assertTrue(updated["updated"])
+        self.assertTrue(updated["previous_version_preserved"])
+        from sovereign_core.agent_tools import verify_workspace_tool
+        self.assertTrue(verify_workspace_tool(
+            "workspace.update_document",
+            {"path": created["path"], "content": "Revised brief", "expected_sha256": digest},
+            updated, root,
+        )[0])
+        self.assertEqual(backup.read_bytes(), original)
+        self.assertNotEqual(path.read_bytes(), original)
+        with self.assertRaisesRegex(ValueError, "changed after approval"):
+            execute_workspace_tool("workspace.update_document",
+                {"path": created["path"], "content": "Stale edit", "expected_sha256": digest}, root)
+
+    def test_office_document_delete_and_restore_are_recoverable_and_never_overwrite(self):
+        from sovereign_core.agent_tools import (
+            capture_document_version, capture_document_recovery_version,
+            execute_workspace_tool, workspace_root,
+        )
+        root = workspace_root(self.db_path, self.workspace.id)
+        created = execute_workspace_tool("workspace.create_document",
+            {"filename": "restore-me.xlsx", "content": "Name,Value\nAlpha,1"}, root)
+        original = (root / created["path"]).read_bytes()
+        digest = capture_document_version(root, created["path"])
+        delete_arguments = {"path": created["path"], "expected_sha256": digest}
+        deleted = execute_workspace_tool("workspace.delete_document", delete_arguments, root)
+        from sovereign_core.agent_tools import verify_workspace_tool
+        self.assertTrue(verify_workspace_tool(
+            "workspace.delete_document", delete_arguments, deleted, root
+        )[0])
+        self.assertFalse((root / created["path"]).exists())
+        self.assertEqual((root / deleted["trash_path"]).read_bytes(), original)
+        recovery_digest = capture_document_recovery_version(root, deleted["trash_path"])
+        (root / created["path"]).write_bytes(b"newer file")
+        with self.assertRaises(FileExistsError):
+            execute_workspace_tool("workspace.restore_document",
+                {"trash_path": deleted["trash_path"], "expected_sha256": recovery_digest}, root)
+        self.assertEqual((root / created["path"]).read_bytes(), b"newer file")
+        self.assertTrue((root / deleted["trash_path"]).is_file())
+        (root / created["path"]).unlink()
+        restore_arguments = {"trash_path": deleted["trash_path"], "expected_sha256": recovery_digest}
+        restored = execute_workspace_tool("workspace.restore_document", restore_arguments, root)
+        self.assertTrue(verify_workspace_tool(
+            "workspace.restore_document", restore_arguments, restored, root
+        )[0])
+        self.assertTrue(restored["restored"])
+        self.assertEqual((root / created["path"]).read_bytes(), original)
+        self.assertFalse((root / deleted["trash_path"]).exists())
+
+    def test_office_document_crud_capabilities_require_individual_grants_and_approval(self):
+        from sovereign_core.builtin_plugins import WORKSPACE_OPERATIONS_PLUGIN_ID
+        from sovereign_core.plugin_runtime import PluginApprovalRequired
+        plugin_id = WORKSPACE_OPERATIONS_PLUGIN_ID
+        self.lifecycle.install(self.workspace.id, plugin_id)
+        self.lifecycle.set_enabled(self.workspace.id, plugin_id, True)
+        for capability_id, payload in (
+            ("workspace.update_document", {"path": "documents/brief.docx", "content": "replacement"}),
+            ("workspace.delete_document", {"path": "documents/brief.docx"}),
+            ("workspace.restore_document", {"trash_path": ".trash/12345678-abcdef12-brief.docx"}),
+        ):
+            with self.subTest(capability=capability_id):
+                with self.assertRaises((ValueError, PermissionError)):
+                    self.runtime.invoke(self.workspace.id, plugin_id, capability_id, payload, actor="test")
+                self.lifecycle.set_permission(self.workspace.id, plugin_id, capability_id, True)
+                with self.assertRaises(PluginApprovalRequired):
+                    self.runtime.invoke(self.workspace.id, plugin_id, capability_id, payload, actor="test")
+                self.lifecycle.set_permission(self.workspace.id, plugin_id, capability_id, False)
+
+
+    def test_recovery_inventory_includes_office_documents_without_exposing_contents(self):
+        from sovereign_core.agent_tools import execute_workspace_tool, workspace_root
+        root = workspace_root(self.db_path, self.workspace.id)
+        created = execute_workspace_tool("workspace.create_document",
+            {"filename": "inventory.docx", "content": "Confidential document body"}, root)
+        import hashlib
+        execute_workspace_tool("workspace.delete_document",
+            {"path": created["path"], "expected_sha256": hashlib.sha256((root / created["path"]).read_bytes()).hexdigest()}, root)
+        items = execute_workspace_tool("workspace.list_recovery_items", {}, root)
+        office_items = [item for item in items["items"] if item.get("kind") == "office_document"]
+        self.assertEqual(len(office_items), 1)
+        self.assertEqual(office_items[0]["original_path"], created["path"])
+        self.assertNotIn("content", office_items[0])
+
+    def test_workspace_operations_12_upgrade_adds_document_crud_without_new_grants(self):
+        from sovereign_core.builtin_plugins import (
+            WORKSPACE_OPERATIONS_CAPABILITIES, WORKSPACE_OPERATIONS_PLUGIN_ID,
+            register_builtin_workspace_operations_plugin,
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            db_path = Path(temp) / "workspace-operations-12.sqlite3"
+            workspaces = WorkspaceService(db_path)
+            workspaces.ensure_default_workspaces()
+            lifecycle = PluginLifecycleStore(db_path)
+            tasks = TaskStore(db_path)
+            old_ids = {
+                "workspace.search_files", "workspace.list_recovery_items",
+                "workspace.create_note", "workspace.create_document",
+                "workspace.update_note", "workspace.delete_note", "workspace.restore_note",
+                "workspace.draw_illustration", "workspace.pencil_sketch",
+            }
+            old_capabilities = [item for item in WORKSPACE_OPERATIONS_CAPABILITIES
+                                if item["capability_id"] in old_ids]
+            lifecycle.register(plugin_id=WORKSPACE_OPERATIONS_PLUGIN_ID,
+                name="Sovereign Workspace Operations", version="1.2.0",
+                source_type="builtin", capabilities=old_capabilities,
+                manifest={"publisher": "SovereignOS", "trust": "first_party"})
+            workspace = workspaces.list_workspaces()[0]
+            lifecycle.install(workspace.id, WORKSPACE_OPERATIONS_PLUGIN_ID)
+            lifecycle.set_permission(workspace.id, WORKSPACE_OPERATIONS_PLUGIN_ID,
+                "workspace.create_note", True)
+            runtime = PluginRuntime(lifecycle, approval_store=tasks)
+            self.assertTrue(register_builtin_workspace_operations_plugin(lifecycle, runtime, db_path))
+            registry = lifecycle.get_registry_plugin(WORKSPACE_OPERATIONS_PLUGIN_ID)
+            installed = lifecycle.get_workspace_plugin(workspace.id, WORKSPACE_OPERATIONS_PLUGIN_ID)
+            self.assertEqual(registry["version"], "1.3.0")
+            self.assertEqual(installed["installed_version"], "1.3.0")
+            self.assertIs(installed["permissions"]["workspace.create_note"], True)
+            for capability in ("workspace.update_document", "workspace.delete_document", "workspace.restore_document"):
+                self.assertIsNone(installed["permissions"].get(capability))
+                self.assertTrue(runtime.has_adapter(WORKSPACE_OPERATIONS_PLUGIN_ID, capability))
 
 
 class BuiltinBrowserPluginTests(unittest.TestCase):

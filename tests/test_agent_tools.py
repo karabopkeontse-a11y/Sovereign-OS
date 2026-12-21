@@ -97,6 +97,23 @@ class AgentWorkspaceToolTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_tool_input("workspace.read_file", {"path": "..\\outside.md"})
 
+    def test_managed_office_paths_are_valid_but_office_files_are_not_readable_as_text(self):
+        from sovereign_core.agent_tools import validate_tool_input
+        self.assertEqual(
+            validate_tool_input("workspace.update_document", {
+                "path": "documents/brief.docx", "content": "replacement content",
+            })["path"],
+            "documents/brief.docx",
+        )
+        self.assertEqual(
+            validate_tool_input("workspace.delete_document", {
+                "path": "documents/brief.xlsx",
+            })["path"],
+            "documents/brief.xlsx",
+        )
+        with self.assertRaisesRegex(ValueError, "Only Markdown, text, JSON and CSV"):
+            validate_tool_input("workspace.read_file", {"path": "documents/brief.docx"})
+
     def test_create_note_is_new_only_and_readback_verified(self):
         args = {"filename": "approved-draft.md", "content": "# Approved draft\nLocal only."}
         result = execute_workspace_tool("workspace.create_note", args, self.root)
