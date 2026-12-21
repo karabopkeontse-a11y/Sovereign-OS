@@ -163,7 +163,7 @@ class PublishingIntegrationTests(unittest.TestCase):
         root = workspace_root(self.db_path, self.yard.id)
         image = root / "media" / "cover.png"
         image.parent.mkdir(parents=True)
-        image.write_bytes(b"png-test-data")
+        image.write_bytes(b"\x89PNG\r\n\x1a\n" + b"test-data")
         payload = {
             "provider": "wordpress", "title": "Article with image",
             "content": "Article body", "featured_image_path": "media/cover.png",
