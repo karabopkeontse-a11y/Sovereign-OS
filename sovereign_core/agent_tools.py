@@ -33,6 +33,7 @@ TOOLS = {
     "workspace.restore_note": "external_effect",
     "workspace.draw_illustration": "external_effect",
     "workspace.pencil_sketch": "external_effect",
+    "image.generate_cloud": "external_effect",
     "mailbox.search_inbox": "read_only",
     "mailbox.read_message": "read_only",
     "browser.read_public_page": "read_only",
@@ -64,6 +65,9 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
     if not isinstance(arguments, Mapping):
         raise ValueError("Tool arguments must be an object.")
     arguments = dict(arguments)
+    if tool_name == "image.generate_cloud":
+        from .image_generation import validate_image_request
+        return validate_image_request(arguments)
     if tool_name == "browser.read_public_page":
         if set(arguments) != {"url"}:
             raise ValueError("browser.read_public_page requires a single public URL.")
@@ -646,6 +650,68 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
 
 def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: Path) -> tuple[bool, str, str]:
     root = Path(root).resolve()
+    if tool_name == "image.generate_cloud":
+        from .image_generation import _validated_jpeg, _validated_png
+        relative = result.get("path")
+        try:
+            target = _inside_root(root, relative)
+            paint_root = root / "paint"
+            target.resolve().relative_to(paint_root.resolve())
+            manifest_path = target.with_name(target.name + ".provenance.json")
+            manifest_path.resolve().relative_to(paint_root.resolve())
+            if (
+                paint_root.is_symlink() or target.is_symlink()
+                or manifest_path.is_symlink() or not target.is_file()
+                or not manifest_path.is_file()
+            ):
+                raise ValueError("Image or provenance sidecar is missing or unsafe.")
+            image_bytes = target.read_bytes()
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            digest = hashlib.sha256(image_bytes).hexdigest()
+            image_format = result.get("format")
+            if image_format == "PNG":
+                dimensions = _validated_png(image_bytes)
+            elif image_format == "JPEG":
+                dimensions = _validated_jpeg(image_bytes)
+            elif image_format == "BMP" and image_bytes[:2] == b"BM" and len(image_bytes) >= 54:
+                import struct
+                width, height = struct.unpack_from("<ii", image_bytes, 18)
+                dimensions = (width, abs(height))
+            else:
+                dimensions = None
+            passed = (
+                isinstance(manifest, dict)
+                and dimensions == (result.get("width"), result.get("height"))
+                and result.get("status") == "created"
+                and result.get("created") is True
+                and result.get("read_back_verified") is True
+                and result.get("provenance_verified") is True
+                and result.get("workspace_scoped") is True
+                and result.get("cloud_processing_confirmed") is True
+                and result.get("sha256") == digest
+                and result.get("bytes") == len(image_bytes)
+                and manifest.get("schema_version") == 1
+                and manifest.get("path") == relative
+                and manifest.get("sha256") == digest
+                and manifest.get("bytes") == len(image_bytes)
+                and manifest.get("provider") == result.get("provider")
+                and manifest.get("model") == result.get("model")
+                and manifest.get("format") == image_format
+                and manifest.get("width") == dimensions[0]
+                and manifest.get("height") == dimensions[1]
+                and manifest.get("asset_id") == result.get("asset_id")
+                and manifest.get("version_number") == result.get("version_number")
+                and manifest.get("prompt") == arguments.get("prompt")
+                and manifest.get("prompt_sha256") == hashlib.sha256(
+                    arguments.get("prompt", "").encode("utf-8")
+                ).hexdigest()
+                and manifest.get("cloud_processing_confirmed") is True
+                and isinstance(result.get("asset_id"), str)
+                and isinstance(result.get("version_number"), int)
+            )
+        except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError):
+            passed = False
+        return passed, "Generated image and workspace provenance sidecar were read back and matched the approved prompt, provider, dimensions and SHA-256 digest.", str(relative or "")
     if tool_name == "browser.read_public_page":
         text = result.get("text")
         passed = (
