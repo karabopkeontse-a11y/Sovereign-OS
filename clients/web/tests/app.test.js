@@ -296,9 +296,9 @@ test("Sovereign Security Centre displays inventory-only local tool discovery",as
  assert.match(js,/Open a workspace document in Microsoft Word/);
  assert.match(js,/Open a workspace spreadsheet in Microsoft Excel/);
  assert.match(js,/Open a workspace presentation in Microsoft PowerPoint/);
- assert.match(js,/developer\\.git\\.status/);
- assert.match(js,/developer\\.python\\.syntax_check/);
- assert.match(js,/developer\\.node\\.syntax_check/);
+ assert.match(js,/developer\.git\.status/);
+ assert.match(js,/developer\.python\.syntax_check/);
+ assert.match(js,/developer\.node\.syntax_check/);
  assert.match(js,/Check Python source in a workspace project/);
  assert.match(js,/Check JavaScript source in a workspace project/);
  assert.match(js,/availableFormats/);
