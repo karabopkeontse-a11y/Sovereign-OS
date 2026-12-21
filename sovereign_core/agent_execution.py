@@ -288,10 +288,16 @@ def execute_registered_step(
                 workspace.id, plugin_id, tool_name
             )
         except Exception as exc:
+            capability_label = (
+                "Workspace operation" if plugin_id.startswith("sovereign.workspace-")
+                else "Mailbox" if plugin_id == "sovereign.mailbox"
+                else "Public web reader"
+            )
             raise AgentStepExecutionError(
                 403,
-                "The required workspace plugin capability is not installed, enabled and granted. "
-                "No action was executed; grant the exact capability and retry.",
+                capability_label + " access was denied because the required workspace plugin "
+                "capability is not installed, enabled and granted. No action was executed; "
+                "grant the exact capability and retry.",
             ) from exc
 
     if receipt is None:
