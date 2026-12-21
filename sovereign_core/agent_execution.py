@@ -262,6 +262,19 @@ def execute_registered_step(
         }:
             raise AgentStepExecutionError(409, "This execution receipt requires manual reconciliation; the tool will not be repeated.")
 
+    if problem.status in {"blocked", "failed", "completed", "cancelled"} and not receipt:
+        raise AgentStepExecutionError(409, "This task is not in an executable state.")
+
+    if selected.permission_level != "read_only":
+        decisions = [
+            event for event in store.list_approval_events(workspace.id, problem.id)
+            if event.get("step_id") == selected.id
+        ]
+        if not decisions or decisions[-1].get("decision") != "approved":
+            raise AgentStepExecutionError(
+                403, "This tool step requires explicit approval with a persisted approval decision before execution."
+            )
+
     tool_name = spec["tool_name"]
     plugin_id = _plugin_id_for_tool(tool_name)
     plugin_policy = None
@@ -280,19 +293,6 @@ def execute_registered_step(
                 "The required workspace plugin capability is not installed, enabled and granted. "
                 "No action was executed; grant the exact capability and retry.",
             ) from exc
-
-    if problem.status in {"blocked", "failed", "completed", "cancelled"} and not receipt:
-        raise AgentStepExecutionError(409, "This task is not in an executable state.")
-
-    if selected.permission_level != "read_only":
-        decisions = [
-            event for event in store.list_approval_events(workspace.id, problem.id)
-            if event.get("step_id") == selected.id
-        ]
-        if not decisions or decisions[-1].get("decision") != "approved":
-            raise AgentStepExecutionError(
-                403, "This tool step requires explicit approval with a persisted approval decision before execution."
-            )
 
     if receipt is None:
         if (
