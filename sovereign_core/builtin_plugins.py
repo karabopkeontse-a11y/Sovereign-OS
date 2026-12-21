@@ -134,7 +134,7 @@ WORKSPACE_OPERATIONS_CAPABILITIES = [
         "execution_target": "local", "risk_level": "low",
         "contract": {
             "input": "empty_object",
-            "description": "List up to 100 recoverable Markdown notes in the active workspace trash without reading their contents.",
+            "description": "List up to 100 recoverable Markdown notes and supported office documents in the active workspace trash without reading their contents.",
             "read_only": True,
         },
     },
