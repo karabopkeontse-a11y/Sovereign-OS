@@ -225,12 +225,12 @@ class AgentWorkspaceToolTests(unittest.TestCase):
         import zipfile
 
         content = (
-            "# Quarterly Report **Draft**\\n"
-            "## Executive Summary\\n"
-            "A concise **important** update.\\n"
-            "- First priority\\n"
-            "* Second priority\\n"
-            "1. First action\\n"
+            "# Quarterly Report **Draft**\n"
+            "## Executive Summary\n"
+            "A concise **important** update.\n"
+            "- First priority\n"
+            "* Second priority\n"
+            "1. First action\n"
             "2. Second action"
         )
         args = {"filename": "quarterly-report.odt", "content": content}
