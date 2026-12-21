@@ -20,7 +20,7 @@ from .specialists import specialist_for, specialist_prompt
 from .agent_tools import TOOLS as AGENT_TOOLS, capture_file_version, execute_workspace_tool, validate_tool_input, verify_workspace_tool, workspace_root
 from .plugin_lifecycle import PluginLifecycleStore, _reject_secret_fields
 from .plugin_runtime import PluginRuntime, PluginApprovalRequired
-from .builtin_plugins import register_builtin_workspace_plugin, register_builtin_local_tool_plugin, register_builtin_browser_plugin, register_builtin_browser_reader_plugin, register_builtin_paint_plugin, register_builtin_documents_plugin, register_builtin_gimp_plugin, register_builtin_krita_plugin, register_builtin_inkscape_plugin, register_builtin_photoshop_plugin, register_builtin_email_plugin, _verified_workspace_editor_image
+from .builtin_plugins import register_builtin_workspace_plugin, register_builtin_local_tool_plugin, register_builtin_browser_plugin, register_builtin_browser_reader_plugin, register_builtin_paint_plugin, register_builtin_documents_plugin, register_builtin_gimp_plugin, register_builtin_krita_plugin, register_builtin_inkscape_plugin, register_builtin_photoshop_plugin, register_builtin_email_plugin, _verified_workspace_editor_image, resolve_office_application
 from .local_tool_discovery import discover_local_tools
 from .local_tool_requests import LocalToolIntegrationRequests
 from .mailbox_security import MailboxConnectionManager, MailboxSecurityError, register_builtin_mailbox_plugin
@@ -687,30 +687,29 @@ def open_workspace_document(workspace_root: Path, relative_path: str, *, launch:
             "format": extension.lstrip(".").upper(),
             "scope": "Active SovereignOS workspace only",
         }
-    candidates = [shutil.which("soffice"), shutil.which("libreoffice")]
-    if os.name == "nt":
-        for variable in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"):
-            base = os.getenv(variable)
-            if base:
-                candidates.extend([
-                    str(Path(base) / "LibreOffice" / "program" / "soffice.exe"),
-                    str(Path(base) / "Programs" / "LibreOffice" / "program" / "soffice.exe"),
-                ])
-    executable = next((item for item in candidates if item and Path(item).is_file()), None)
+    application, executable = resolve_office_application(extension)
     if not executable:
-        raise FileNotFoundError("LibreOffice was not found. Install it or add soffice to PATH.")
-    launch_mode = formats[extension][2] or "--writer"
+        raise FileNotFoundError(
+            "LibreOffice or the matching Microsoft Office application was not found for "
+            + extension.lstrip(".").upper() + "."
+        )
+    if application.startswith("LibreOffice"):
+        launch_mode = formats[extension][2] or "--writer"
+        launch_args = [executable, launch_mode, "--norestore", "--nodefault", str(target)]
+    else:
+        launch_args = [executable, str(target)]
     process = subprocess.Popen(
-        [executable, launch_mode, "--norestore", "--nodefault", str(target)],
+        launch_args,
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         shell=False, close_fds=(os.name != "nt"),
     )
     return {
         "opened": True, "file_name": target.name,
         "path": relative.as_posix(), "format": extension.lstrip(".").upper(),
-        "process_id": process.pid,
-        "scope": "Active SovereignOS workspace only",
+        "application": application,
+        "process_id": process.pid, "scope": "Active SovereignOS workspace only",
     }
+
 
 
 def _schedule_collaboration_run(background_tasks, state, workspace_id, run_id):
