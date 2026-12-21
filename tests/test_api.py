@@ -638,6 +638,14 @@ class SovereignAPITests(unittest.TestCase):
         self.assertFalse(capability["adapter_health"]["available"])
         self.assertIn("Connect GitHub", capability["adapter_health"]["reason"])
         self.assertFalse(capability["ready_for_execution"])
+        workspace_plugins = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/plugins",
+            headers=self.headers,
+        )
+        self.assertEqual(workspace_plugins.status_code, 200, workspace_plugins.text)
+        installed = next(item for item in workspace_plugins.json()["plugins"] if item["plugin_id"] == plugin_id)
+        self.assertFalse(installed["runtime_available"])
+        self.assertFalse(installed["capabilities"][0]["runtime_available"])
 
     def test_workspace_capability_profile_rejects_unknown_workspace(self):
         response = self.client.get(
