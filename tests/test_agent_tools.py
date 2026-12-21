@@ -434,6 +434,26 @@ class AgentWorkspaceToolTests(unittest.TestCase):
             )
         self.assertEqual(outside.read_text(encoding="utf-8"), "outside")
 
+    def test_image_editor_handoff_accepts_only_safe_workspace_raster_paths(self):
+        tool_names = (
+            "paint.open_workspace_image", "gimp.open_workspace_image",
+            "krita.open_workspace_image", "inkscape.open_workspace_image",
+            "photoshop.open_workspace_image",
+        )
+        for tool_name in tool_names:
+            self.assertEqual(
+                validate_tool_input(tool_name, {"path": "images/source.png"}),
+                {"path": "images/source.png"},
+            )
+            for path in (
+                "../outside.png", "C:/outside.png", "images/../outside.png",
+                "images/source.svg", "images\\\\source.png",
+            ):
+                with self.subTest(tool=tool_name, path=path), self.assertRaises(ValueError):
+                    validate_tool_input(tool_name, {"path": path})
+            with self.assertRaises(ValueError):
+                validate_tool_input(tool_name, {"path": "images/source.png", "app": "arbitrary"})
+
     def test_document_editor_handoff_accepts_only_workspace_office_documents(self):
         self.assertEqual(
             validate_tool_input("documents.open_workspace_odt", {
