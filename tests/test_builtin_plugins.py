@@ -627,8 +627,8 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
             installed = lifecycle.get_workspace_plugin(
                 workspace.id, WORKSPACE_OPERATIONS_PLUGIN_ID
             )
-            self.assertEqual(registry["version"], "1.4.0")
-            self.assertEqual(installed["installed_version"], "1.4.0")
+            self.assertEqual(registry["version"], "1.5.0")
+            self.assertEqual(installed["installed_version"], "1.5.0")
             self.assertIs(installed["permissions"]["workspace.create_note"], True)
             self.assertIsNone(installed["permissions"].get("workspace.restore_note"))
             self.assertIsNone(installed["permissions"].get("workspace.list_recovery_items"))
@@ -676,8 +676,8 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
             installed = lifecycle.get_workspace_plugin(
                 workspace.id, WORKSPACE_OPERATIONS_PLUGIN_ID
             )
-            self.assertEqual(registry["version"], "1.4.0")
-            self.assertEqual(installed["installed_version"], "1.4.0")
+            self.assertEqual(registry["version"], "1.5.0")
+            self.assertEqual(installed["installed_version"], "1.5.0")
             self.assertIs(installed["permissions"]["workspace.create_note"], True)
             self.assertIsNone(installed["permissions"].get("workspace.create_document"))
             self.assertTrue(runtime.has_adapter(
@@ -1044,8 +1044,8 @@ if __name__ == "__main__":
             self.assertTrue(register_builtin_workspace_operations_plugin(lifecycle, runtime, db_path))
             registry = lifecycle.get_registry_plugin(WORKSPACE_OPERATIONS_PLUGIN_ID)
             installed = lifecycle.get_workspace_plugin(workspace.id, WORKSPACE_OPERATIONS_PLUGIN_ID)
-            self.assertEqual(registry["version"], "1.4.0")
-            self.assertEqual(installed["installed_version"], "1.4.0")
+            self.assertEqual(registry["version"], "1.5.0")
+            self.assertEqual(installed["installed_version"], "1.5.0")
             self.assertIs(installed["permissions"]["workspace.create_note"], True)
             for capability in ("workspace.update_document", "workspace.delete_document", "workspace.restore_document"):
                 self.assertIsNone(installed["permissions"].get(capability))
