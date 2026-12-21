@@ -843,16 +843,18 @@ async function loadLocalTools(){
     identity.includes("inkscape")?{plugin:"sovereign.inkscape",cap:"inkscape.open_workspace_image",view:"image-studio",label:"Use Inkscape on a workspace image"}:
     identity.includes("photoshop")?{plugin:"sovereign.photoshop",cap:"photoshop.open_workspace_image",view:"image-studio",label:"Use Photoshop on a workspace image"}:
     item.category==="productivity"&&/libreoffice|soffice/.test(identity)?{plugin:"sovereign.documents",cap:"documents.open_workspace_odt",view:"files",label:"Open a workspace document in LibreOffice"}:
-    item.category==="productivity"&&/winword|microsoft word|\bword\b/.test(identity)?{plugin:"sovereign.documents",cap:"documents.open_workspace_odt",view:"files",label:"Open a workspace document in Microsoft Word"}:
-    item.category==="productivity"&&/microsoft excel|\bexcel\b/.test(identity)?{plugin:"sovereign.documents",cap:"documents.open_workspace_odt",view:"files",label:"Open a workspace spreadsheet in Microsoft Excel"}:
-    item.category==="productivity"&&/powerpnt|powerpoint/.test(identity)?{plugin:"sovereign.documents",cap:"documents.open_workspace_odt",view:"files",label:"Open a workspace presentation in Microsoft PowerPoint"}:null;
+    item.category==="productivity"&&/winword|microsoft word|\bword\b/.test(identity)?{plugin:"sovereign.documents",cap:"documents.open_workspace_odt",view:"files",label:"Open a workspace document in Microsoft Word",format:"DOCX"}:
+    item.category==="productivity"&&/microsoft excel|\bexcel\b/.test(identity)?{plugin:"sovereign.documents",cap:"documents.open_workspace_odt",view:"files",label:"Open a workspace spreadsheet in Microsoft Excel",format:"XLSX"}:
+    item.category==="productivity"&&/powerpnt|powerpoint/.test(identity)?{plugin:"sovereign.documents",cap:"documents.open_workspace_odt",view:"files",label:"Open a workspace presentation in Microsoft PowerPoint",format:"PPTX"}:null;
    const installed=integration&&installedPlugins.find(value=>value.plugin_id===integration.plugin);
    const capability=installed?.capabilities?.find(value=>value.capability_id===integration.cap);
-   const ready=!!installed&&installed.status==="enabled"&&capability?.runtime_available===true&&installed.permissions?.[integration.cap]===true;
-   status.textContent=ready?"CONNECTED · READY":!integration?"DETECTED · NO TRUSTED ADAPTER":!installed?"DETECTED · PLUGIN NOT INSTALLED":installed.status!=="enabled"?"PLUGIN DISABLED":!capability?.runtime_available?"ADAPTER UNAVAILABLE":"PERMISSION NOT GRANTED";
+   const availableFormats=capability?.adapter_health?.available_formats;
+   const formatReady=!integration?.format||!availableFormats||Object.prototype.hasOwnProperty.call(availableFormats,integration.format);
+   const ready=!!installed&&installed.status==="enabled"&&capability?.runtime_available===true&&installed.permissions?.[integration.cap]===true&&formatReady;
+   status.textContent=ready?"CONNECTED · READY":!integration?"DETECTED · NO TRUSTED ADAPTER":!installed?"DETECTED · PLUGIN NOT INSTALLED":installed.status!=="enabled"?"PLUGIN DISABLED":!capability?.runtime_available||!formatReady?"ADAPTER UNAVAILABLE":"PERMISSION NOT GRANTED";
    status.className="status-tag "+(ready?"status-success":"status-idle");
    const footer=document.createElement("small");footer.className="muted";
-   footer.textContent=!integration?"Inventory only · no trusted adapter is mapped":!installed?"Detected · install the matching trusted plugin in this workspace":installed.status!=="enabled"?"Plugin installed but disabled":!capability?.runtime_available?(capability?.adapter_health?.reason||"No trusted runtime adapter or required application is available"):!ready?"Plugin enabled · capability permission not granted":"Connected to trusted workspace adapter · individual approval still applies";
+   footer.textContent=!integration?"Inventory only · no trusted adapter is mapped":!installed?"Detected · install the matching trusted plugin in this workspace":installed.status!=="enabled"?"Plugin installed but disabled":!capability?.runtime_available?(capability?.adapter_health?.reason||"No trusted runtime adapter or required application is available"):!formatReady?"The matching Microsoft Office application is not available for "+integration.format:""+(!ready?"Plugin enabled · capability permission not granted":"Connected to trusted workspace adapter · individual approval still applies");
    card.append(heading,status,category,path,caps,footer);
    if(ready){
     const workflowButton=document.createElement("button");workflowButton.type="button";workflowButton.className="secondary";
