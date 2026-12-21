@@ -64,8 +64,8 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
             {
                 "workspace.search_files", "workspace.create_note",
                 "workspace.create_document", "workspace.update_note",
-                "workspace.delete_note", "workspace.draw_illustration",
-                "workspace.pencil_sketch",
+                "workspace.delete_note", "workspace.restore_note",
+                "workspace.draw_illustration", "workspace.pencil_sketch",
             },
         )
         self.assertEqual(capabilities["workspace.search_files"]["risk_level"], "low")
@@ -74,6 +74,78 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
         self.assertIsNone(
             self.lifecycle.get_workspace_plugin(self.workspace.id, WORKSPACE_OPERATIONS_PLUGIN_ID)
         )
+
+    def test_restore_note_requires_exact_high_risk_approval_and_never_overwrites(self):
+        import hashlib
+        from sovereign_core.agent_tools import execute_workspace_tool, workspace_root
+        from sovereign_core.builtin_plugins import WORKSPACE_OPERATIONS_PLUGIN_ID
+        from sovereign_core.plugin_runtime import PluginApprovalRequired
+
+        plugin_id = WORKSPACE_OPERATIONS_PLUGIN_ID
+        self.lifecycle.install(self.workspace.id, plugin_id)
+        self.lifecycle.set_permission(
+            self.workspace.id, plugin_id, "workspace.restore_note", True
+        )
+        self.lifecycle.set_enabled(self.workspace.id, plugin_id, True)
+        root = workspace_root(self.db_path, self.workspace.id)
+        trash = root / ".trash"
+        trash.mkdir(exist_ok=True)
+        source = root / "recovered-brief.md"
+        source.write_text("Original approved content", encoding="utf-8")
+        original_hash = hashlib.sha256(source.read_bytes()).hexdigest()
+        deleted = execute_workspace_tool(
+            "workspace.delete_note",
+            {"path": "recovered-brief.md", "expected_sha256": original_hash},
+            root,
+        )
+        payload = {"trash_path": deleted["trash_path"],
+                   "expected_sha256": original_hash}
+        with self.assertRaises(PluginApprovalRequired) as pending:
+            self.runtime.invoke(
+                self.workspace.id, plugin_id, "workspace.restore_note",
+                payload, actor="test",
+            )
+        approval_id = pending.exception.approval_id
+        request = self.tasks.get_plugin_approval_request(self.workspace.id, approval_id)
+        self.assertEqual(request["risk_level"], "high")
+        self.tasks.decide_plugin_approval_request(
+            self.workspace.id, approval_id, "approved", decided_by="workspace_owner",
+            note="Approve recovery of this exact note.",
+        )
+        restored = self.runtime.invoke(
+            self.workspace.id, plugin_id, "workspace.restore_note",
+            payload, actor="test", approval_request_id=approval_id,
+        )
+        target = root / "recovered-brief.md"
+        self.assertTrue(restored["restored"])
+        self.assertEqual(target.read_text(encoding="utf-8"), "Original approved content")
+        self.assertFalse((root / deleted["trash_path"]).exists())
+        self.assertEqual(self.tasks.get_plugin_approval_request(
+            self.workspace.id, approval_id
+        )["status"], "consumed")
+
+    def test_restore_note_refuses_to_overwrite_existing_file(self):
+        import hashlib
+        from sovereign_core.agent_tools import execute_workspace_tool, workspace_root
+
+        root = workspace_root(self.db_path, self.workspace.id)
+        source = root / "duplicate.md"
+        source.write_text("recover me", encoding="utf-8")
+        digest = hashlib.sha256(source.read_bytes()).hexdigest()
+        deleted = execute_workspace_tool(
+            "workspace.delete_note",
+            {"path": "duplicate.md", "expected_sha256": digest},
+            root,
+        )
+        (root / "duplicate.md").write_text("newer file", encoding="utf-8")
+        with self.assertRaises(FileExistsError):
+            execute_workspace_tool(
+                "workspace.restore_note",
+                {"trash_path": deleted["trash_path"], "expected_sha256": digest},
+                root,
+            )
+        self.assertEqual((root / "duplicate.md").read_text(encoding="utf-8"), "newer file")
+        self.assertTrue((root / deleted["trash_path"]).is_file())
 
     def test_document_creation_requires_workspace_grant_and_exact_plugin_approval(self):
         from sovereign_core.builtin_plugins import WORKSPACE_OPERATIONS_PLUGIN_ID
