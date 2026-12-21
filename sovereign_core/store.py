@@ -1423,9 +1423,11 @@ class TaskStore:
         with self._connection() as db:
             db.execute("BEGIN IMMEDIATE")
             if not db.execute(
-                "SELECT 1 FROM workspaces WHERE id=?", (workspace_id,)
+                """SELECT 1 FROM workspaces w JOIN workspace_metadata m ON m.workspace_id=w.id
+                   WHERE w.id=? AND m.status='active'""",
+                (workspace_id,),
             ).fetchone():
-                raise ValueError("Workspace does not exist")
+                raise ValueError("Workspace does not exist or is archived")
             existing = db.execute("""
                 SELECT * FROM mission_schedules
                 WHERE workspace_id=? AND idempotency_key=?
@@ -1743,8 +1745,12 @@ class TaskStore:
         next_utc = first.astimezone(timezone.utc).isoformat()
         with self._connection() as db:
             db.execute("BEGIN IMMEDIATE")
-            if not db.execute("SELECT 1 FROM workspaces WHERE id=?", (workspace_id,)).fetchone():
-                raise ValueError("Workspace does not exist")
+            if not db.execute(
+                """SELECT 1 FROM workspaces w JOIN workspace_metadata m ON m.workspace_id=w.id
+                   WHERE w.id=? AND m.status='active'""",
+                (workspace_id,),
+            ).fetchone():
+                raise ValueError("Workspace does not exist or is archived")
             existing = db.execute("""
                 SELECT * FROM mission_recurring_schedules
                 WHERE workspace_id=? AND idempotency_key=?
