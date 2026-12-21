@@ -2007,6 +2007,9 @@ def create_app(
             checkpoints = tasks.list_agent_collaboration_checkpoints(
                 workspace_id, run_id
             )
+            linked_tasks = tasks.list_tasks_for_source_collaboration_run(
+                workspace_id, run_id
+            )
             public_run = {
                 key: value for key, value in run.items()
                 if key != "memory_context"
@@ -2026,7 +2029,7 @@ def create_app(
                     "path": "deliverables/" + deliverable_path.name,
                     "bytes": deliverable_path.stat().st_size,
                 }
-            return {"run": public_run, "checkpoints": checkpoints}
+            return {"run": public_run, "checkpoints": checkpoints, "linked_tasks": linked_tasks}
         except HTTPException:
             raise
         except ValueError:
