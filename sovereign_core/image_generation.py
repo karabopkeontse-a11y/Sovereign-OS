@@ -9,6 +9,8 @@ from __future__ import annotations
 import base64
 import binascii
 import hashlib
+from datetime import datetime, timezone
+from uuid import uuid4
 import json
 import os
 import re
@@ -17,7 +19,7 @@ import urllib.error
 import urllib.request
 import urllib.parse
 import zlib
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from .agent_tools import workspace_root
 from .paint_canvas import render_workspace_illustration, validate_drawing_spec
@@ -42,12 +44,12 @@ _ALLOWED_MODELS = frozenset({
 def validate_image_request(payload):
     if (
         not isinstance(payload, dict)
-        or set(payload) - {"filename", "prompt", "confirm_cloud_processing", "local_fallback"}
+        or set(payload) - {"filename", "prompt", "confirm_cloud_processing", "local_fallback", "version_of"}
         or not {"filename", "prompt", "confirm_cloud_processing"}.issubset(payload)
     ):
         raise ValueError(
             "Image generation requires filename, prompt and confirm_cloud_processing; "
-            "local_fallback is optional."
+            "local_fallback and version_of are optional."
         )
     filename = payload["filename"]
     prompt = payload["prompt"]
@@ -70,6 +72,20 @@ def validate_image_request(payload):
         "prompt": prompt.strip(),
         "confirm_cloud_processing": True,
     }
+    if "version_of" in payload:
+        version_of = payload["version_of"]
+        if not isinstance(version_of, str) or len(version_of) > 240 or "\\" in version_of:
+            raise ValueError("version_of must be a safe workspace-relative Paint image path.")
+        version_path = PurePosixPath(version_of)
+        if (
+            version_path.is_absolute()
+            or len(version_path.parts) not in {2, 3}
+            or version_path.parts[0] != "paint"
+            or any(part in {"", ".", ".."} for part in version_path.parts)
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.(png|jpe?g|bmp)", version_path.name, re.I)
+        ):
+            raise ValueError("version_of must point to an existing image directly inside the workspace Paint folder.")
+        result["version_of"] = version_path.as_posix()
     if "local_fallback" in payload:
         fallback = validate_drawing_spec(payload["local_fallback"])
         if not fallback["filename"].lower().endswith(".bmp"):
@@ -192,6 +208,189 @@ def _validated_jpeg(data: bytes) -> tuple[int, int]:
     if dimensions is None:
         raise ValueError("Provider JPEG has no supported frame header.")
     return dimensions
+
+
+def _resolve_version_context(root: Path, version_of: str | None) -> dict:
+    """Validate a prior workspace asset and return its immutable version lineage."""
+    if not version_of:
+        return {"asset_id": str(uuid4()), "version_number": 1, "parent_asset_path": None, "parent_sha256": None}
+    root = Path(root).resolve()
+    paint_root = root / "paint"
+    if paint_root.is_symlink():
+        raise ValueError("Workspace Paint folder cannot be a symbolic link.")
+    source = root.joinpath(*PurePosixPath(version_of).parts)
+    if source.is_symlink() or not source.is_file():
+        raise ValueError("The image selected as the version parent does not exist in this workspace.")
+    try:
+        source.resolve().relative_to(paint_root.resolve())
+    except (OSError, ValueError):
+        raise ValueError("The version parent must remain inside the active workspace Paint folder.") from None
+    manifest_path = source.with_name(source.name + ".provenance.json")
+    if manifest_path.is_symlink() or not manifest_path.is_file():
+        raise ValueError("The selected image has no verified provenance record and cannot be versioned.")
+    try:
+        manifest_bytes = manifest_path.read_bytes()
+        manifest = json.loads(manifest_bytes.decode("utf-8"))
+        source_bytes = source.read_bytes()
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        raise ValueError("The selected image provenance record is unreadable.") from None
+    digest = hashlib.sha256(source_bytes).hexdigest()
+    if (
+        manifest.get("schema_version") != 1
+        or manifest.get("path") != version_of
+        or manifest.get("sha256") != digest
+        or not isinstance(manifest.get("asset_id"), str)
+        or not manifest.get("asset_id")
+        or not isinstance(manifest.get("version_number"), int)
+        or manifest["version_number"] < 1
+    ):
+        raise ValueError("The selected image failed provenance or integrity verification.")
+    return {
+        "asset_id": manifest["asset_id"],
+        "version_number": manifest["version_number"] + 1,
+        "parent_asset_path": version_of,
+        "parent_sha256": digest,
+    }
+
+
+def _write_provenance_manifest(
+    target: Path, root: Path, *, prompt: str, provider: str, model: str,
+    runtime: str, image_format: str, width: int, height: int, data: bytes,
+    version_context: dict, fallback_reason: str | None = None,
+    cloud_processing_confirmed: bool | None = None,
+) -> dict:
+    """Write and read-back verify a private, immutable sidecar for a saved asset."""
+    relative_path = target.resolve().relative_to(Path(root).resolve()).as_posix()
+    manifest_path = target.with_name(target.name + ".provenance.json")
+    if manifest_path.exists() or manifest_path.is_symlink():
+        raise FileExistsError("An image provenance record already exists; existing history was preserved.")
+    digest = hashlib.sha256(data).hexdigest()
+    document = {
+        "schema_version": 1,
+        "asset_id": version_context["asset_id"],
+        "version_number": version_context["version_number"],
+        "parent_asset_path": version_context.get("parent_asset_path"),
+        "parent_sha256": version_context.get("parent_sha256"),
+        "path": relative_path,
+        "provider": provider,
+        "model": model,
+        "runtime": runtime,
+        "prompt": prompt,
+        "prompt_sha256": hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
+        "format": image_format,
+        "width": width,
+        "height": height,
+        "bytes": len(data),
+        "sha256": digest,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "cloud_processing_confirmed": runtime == "cloud" if cloud_processing_confirmed is None else cloud_processing_confirmed,
+        "paid_provider_contacted": provider == "OpenAI",
+        "fallback_reason": fallback_reason,
+    }
+    encoded = json.dumps(document, ensure_ascii=False, sort_keys=True, indent=2).encode("utf-8")
+    try:
+        descriptor = os.open(manifest_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(encoded)
+            handle.flush()
+            os.fsync(handle.fileno())
+        read_back = manifest_path.read_bytes()
+        if read_back != encoded or hashlib.sha256(read_back).hexdigest() != hashlib.sha256(encoded).hexdigest():
+            raise RuntimeError("Image provenance manifest failed read-back verification.")
+        parsed = json.loads(read_back.decode("utf-8"))
+        if parsed.get("sha256") != digest or parsed.get("path") != relative_path:
+            raise RuntimeError("Image provenance manifest does not match its saved asset.")
+    except Exception:
+        manifest_path.unlink(missing_ok=True)
+        raise
+    return {
+        "provenance_path": manifest_path.relative_to(Path(root).resolve()).as_posix(),
+        "asset_id": document["asset_id"],
+        "version_number": document["version_number"],
+        "provenance_verified": True,
+    }
+
+
+def list_workspace_image_provenance(db_path, workspace_id: str) -> list[dict]:
+    """List only workspace Paint images whose immutable sidecars match their bytes."""
+    root = workspace_root(db_path, workspace_id).resolve()
+    paint_root = root / "paint"
+    if paint_root.is_symlink() or not paint_root.exists():
+        return []
+    records = []
+    for manifest_path in paint_root.rglob("*.provenance.json"):
+        if manifest_path.is_symlink() or len(records) >= 200:
+            continue
+        try:
+            manifest_path.resolve().relative_to(paint_root.resolve())
+            document = json.loads(manifest_path.read_text(encoding="utf-8"))
+            if (
+                not isinstance(document, dict)
+                or document.get("schema_version") != 1
+                or not isinstance(document.get("asset_id"), str)
+                or not document.get("asset_id")
+                or not isinstance(document.get("version_number"), int)
+                or document.get("version_number", 0) < 1
+            ):
+                continue
+            relative = document.get("path")
+            relative_path = PurePosixPath(relative) if isinstance(relative, str) else None
+            if (
+                relative_path is None or relative_path.is_absolute()
+                or len(relative_path.parts) not in {2, 3}
+                or relative_path.parts[0] != "paint"
+                or any(part in {"", ".", ".."} for part in relative_path.parts)
+            ):
+                continue
+            asset = root.joinpath(*relative_path.parts)
+            asset.resolve().relative_to(paint_root.resolve())
+            if (
+                asset.is_symlink() or not asset.is_file()
+                or manifest_path.name != asset.name + ".provenance.json"
+            ):
+                continue
+            raw = asset.read_bytes()
+            digest = hashlib.sha256(raw).hexdigest()
+            image_format = document.get("format")
+            if image_format == "PNG" and asset.suffix.lower() == ".png":
+                dimensions = _validated_png(raw)
+            elif image_format == "JPEG" and asset.suffix.lower() in {".jpg", ".jpeg"}:
+                dimensions = _validated_jpeg(raw)
+            elif image_format == "BMP" and asset.suffix.lower() == ".bmp" and raw[:2] == b"BM" and len(raw) >= 54:
+                width, height = struct.unpack_from("<ii", raw, 18)
+                dimensions = (width, abs(height))
+            else:
+                continue
+            if (
+                document.get("sha256") != digest
+                or document.get("path") != relative_path.as_posix()
+                or document.get("bytes") != len(raw)
+                or document.get("width") != dimensions[0]
+                or document.get("height") != dimensions[1]
+            ):
+                continue
+            records.append({
+                "asset_id": document.get("asset_id"),
+                "version_number": document.get("version_number"),
+                "path": relative_path.as_posix(),
+                "provenance_path": manifest_path.relative_to(root).as_posix(),
+                "provider": document.get("provider"),
+                "model": document.get("model"),
+                "runtime": document.get("runtime"),
+                "format": document.get("format"),
+                "width": document.get("width"),
+                "height": document.get("height"),
+                "bytes": document.get("bytes"),
+                "sha256": digest,
+                "prompt": document.get("prompt"),
+                "parent_asset_path": document.get("parent_asset_path"),
+                "created_at": document.get("created_at"),
+                "integrity_verified": True,
+            })
+        except (OSError, ValueError, TypeError, AttributeError, json.JSONDecodeError):
+            continue
+    records.sort(key=lambda item: (str(item.get("asset_id")), int(item.get("version_number") or 0)))
+    return records
 
 
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -366,6 +565,7 @@ class QwenImageGenerationAdapter(PluginAdapter):
         args = validate_image_request(dict(payload))
         context.check_cancelled()
         root = workspace_root(self.db_path, context.workspace_id)
+        version_context = _resolve_version_context(root, args.get("version_of"))
         paint_root = root / "paint"
         if paint_root.is_symlink():
             raise ValueError("Workspace Paint folder cannot be a symbolic link.")
@@ -380,8 +580,12 @@ class QwenImageGenerationAdapter(PluginAdapter):
         except ValueError as exc:
             raise ValueError("AI image output folder escaped the active workspace.") from exc
         target = resolved_folder / args["filename"]
-        if target.exists() or target.is_symlink():
-            raise FileExistsError("An image with that filename already exists in this workspace.")
+        if (
+            target.exists() or target.is_symlink()
+            or target.with_name(target.name + ".provenance.json").exists()
+            or target.with_name(target.name + ".provenance.json").is_symlink()
+        ):
+            raise FileExistsError("An image or its provenance record already exists in this workspace.")
 
         provider = "Qwen"
         runtime = "cloud"
@@ -396,6 +600,12 @@ class QwenImageGenerationAdapter(PluginAdapter):
             # The second hosted route is also no-key and free, but is independently
             # rate-limited by the public service. It is never retried automatically.
             output_target = resolved_folder / (Path(args["filename"]).stem + ".jpg")
+            if (
+                output_target.exists() or output_target.is_symlink()
+                or output_target.with_name(output_target.name + ".provenance.json").exists()
+                or output_target.with_name(output_target.name + ".provenance.json").is_symlink()
+            ):
+                raise FileExistsError("A same-name JPEG or its provenance record already exists in this workspace.")
             image = None
             pollinations_error = "Free Pollinations image generation was unavailable."
             if output_target.exists() or output_target.is_symlink():
@@ -431,6 +641,19 @@ class QwenImageGenerationAdapter(PluginAdapter):
                 ):
                     local_path.unlink(missing_ok=True)
                     raise RuntimeError("Local Paint fallback failed workspace read-back verification.")
+                try:
+                    provenance = _write_provenance_manifest(
+                        local_path, root, prompt=args["prompt"],
+                        provider="SovereignOS Paint Renderer",
+                        model="deterministic-vector-bmp", runtime="local",
+                        image_format="BMP", width=local["width"], height=local["height"],
+                        data=local_bytes, version_context=version_context,
+                        fallback_reason="free_hosted_providers_unavailable",
+                        cloud_processing_confirmed=True,
+                    )
+                except Exception:
+                    local_path.unlink(missing_ok=True)
+                    raise
                 return {
                     "status": "created",
                     "provider": "SovereignOS Paint Renderer",
@@ -442,6 +665,7 @@ class QwenImageGenerationAdapter(PluginAdapter):
                     "height": local["height"],
                     "bytes": local["bytes"],
                     "sha256": local["sha256"],
+                    **provenance,
                     "created": True,
                     "read_back_verified": True,
                     "workspace_scoped": True,
@@ -473,6 +697,16 @@ class QwenImageGenerationAdapter(PluginAdapter):
         if hashlib.sha256(read_back).hexdigest() != digest or read_back != image:
             output_target.unlink(missing_ok=True)
             raise RuntimeError("Generated image failed workspace read-back verification.")
+        try:
+            provenance = _write_provenance_manifest(
+                output_target, root, prompt=args["prompt"], provider=provider,
+                model=model, runtime=runtime, image_format=image_format,
+                width=width, height=height, data=read_back,
+                version_context=version_context, fallback_reason=fallback_reason,
+            )
+        except Exception:
+            output_target.unlink(missing_ok=True)
+            raise
         return {
             "status": "created",
             "provider": provider,
@@ -484,6 +718,7 @@ class QwenImageGenerationAdapter(PluginAdapter):
             "height": height,
             "bytes": len(read_back),
             "sha256": digest,
+            **provenance,
             "created": True,
             "read_back_verified": True,
             "workspace_scoped": True,
@@ -589,6 +824,7 @@ class OpenAIImageGenerationAdapter(PluginAdapter):
 
         # Resolve and reserve the workspace destination before any billable API call.
         root = workspace_root(self.db_path, context.workspace_id)
+        version_context = _resolve_version_context(root, args.get("version_of"))
         paint_root = root / "paint"
         if paint_root.is_symlink():
             raise ValueError("Workspace Paint folder cannot be a symbolic link.")
@@ -603,8 +839,12 @@ class OpenAIImageGenerationAdapter(PluginAdapter):
         except ValueError as exc:
             raise ValueError("AI image output folder escaped the active workspace.") from exc
         target = resolved_folder / args["filename"]
-        if target.exists() or target.is_symlink():
-            raise FileExistsError("An image with that filename already exists in this workspace.")
+        if (
+            target.exists() or target.is_symlink()
+            or target.with_name(target.name + ".provenance.json").exists()
+            or target.with_name(target.name + ".provenance.json").is_symlink()
+        ):
+            raise FileExistsError("An image or its provenance record already exists in this workspace.")
 
         image, model = self._generate(args["prompt"])
         context.check_cancelled()
@@ -636,6 +876,16 @@ class OpenAIImageGenerationAdapter(PluginAdapter):
         ):
             target.unlink(missing_ok=True)
             raise RuntimeError("Generated image failed workspace read-back verification.")
+        try:
+            provenance = _write_provenance_manifest(
+                target, root, prompt=args["prompt"], provider=self.provider_name,
+                model=model, runtime="cloud", image_format="PNG",
+                width=width, height=height, data=read_back,
+                version_context=version_context,
+            )
+        except Exception:
+            target.unlink(missing_ok=True)
+            raise
         return {
             "status": "created",
             "provider": self.provider_name,
@@ -647,6 +897,7 @@ class OpenAIImageGenerationAdapter(PluginAdapter):
             "height": height,
             "bytes": len(read_back),
             "sha256": digest,
+            **provenance,
             "created": True,
             "read_back_verified": True,
             "workspace_scoped": True,

@@ -396,3 +396,15 @@ test("Mission Control reconciles interrupted executions only after explicit huma
  assert.match(css,/\.agent-execution-recovery/);
  assert.match(css,/\.agent-recovery-form/);
 });
+
+test("Image Studio exposes integrity-checked asset history and explicit version lineage",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ const css=await readFile(new URL("src/style.css",root),"utf8");
+ assert.match(js,/images\/provenance/);
+ assert.match(js,/versionOf/);
+ assert.match(js,/version_of=versionOf/);
+ assert.match(js,/Use as version parent/);
+ assert.match(js,/integrity verified/);
+ assert.match(css,/\.plugin-image-history/);
+ assert.match(css,/\.plugin-image-history-item/);
+});
