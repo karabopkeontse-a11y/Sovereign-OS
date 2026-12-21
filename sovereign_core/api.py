@@ -2198,7 +2198,7 @@ def create_app(
                 "Create documents as complete, copy-ready ODT work products in the active workspace documents folder; "
                 "document creation requires human approval. Draw only with bounded line, rectangle, circle and polygon "
                 "shapes; save the original BMP in the active workspace paint folder. Drawing requires human approval. "
-                "Update and delete only existing Markdown notes and supported office documents in this workspace, require human approval, and use a "
+                "Update existing Markdown notes and supported office documents, and archive only selected files in this workspace; require human approval and use a "
                 "server-captured file version so changed files are never overwritten. Document updates archive the previous bytes before atomically replacing the ODT or DOCX package. Delete moves notes and office documents to recoverable "
                 "trash. Use workspace.list_recovery_items to discover recoverable notes and documents without reading their contents. "
                 "Restore only one selected note or office document from workspace trash; restore requires separate human approval, "
