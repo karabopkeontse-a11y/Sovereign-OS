@@ -233,6 +233,110 @@ def register_builtin_local_tool_plugin(
     return True
 
 
+LOCAL_DEVELOPER_PLUGIN_ID = "sovereign.local.developer"
+LOCAL_DEVELOPER_CAPABILITIES = [
+    {
+        "capability_id": "developer.git.status", "version": "1",
+        "execution_target": "local", "risk_level": "low",
+        "contract": {"input": "object", "required": ["project_path"],
+                     "description": "Read Git branch and tracked-file status inside one selected workspace project. No network or mutations."},
+    },
+    {
+        "capability_id": "developer.python.syntax_check", "version": "1",
+        "execution_target": "local", "risk_level": "low",
+        "contract": {"input": "object", "required": ["project_path"],
+                     "description": "Parse bounded Python source files in one workspace project without executing project code."},
+    },
+    {
+        "capability_id": "developer.python.tests", "version": "1",
+        "execution_target": "local", "risk_level": "high",
+        "contract": {"input": "object", "required": ["project_path"],
+                     "description": "Run the fixed Python unittest discovery command in one workspace project. Executes project test code and requires persisted human approval.",
+                     "human_approval_required": True, "timeout_seconds": 180,
+                     "network_isolation": "not_guaranteed"},
+    },
+    {
+        "capability_id": "developer.node.syntax_check", "version": "1",
+        "execution_target": "local", "risk_level": "low",
+        "contract": {"input": "object", "required": ["project_path", "path"],
+                     "description": "Run Node.js syntax-only validation on one JavaScript source file. Does not execute the file."},
+    },
+]
+
+
+class LocalDeveloperAdapter(PluginAdapter):
+    """Expose fixed, workspace-confined development operations."""
+
+    execution_targets = frozenset({"local"})
+
+    def __init__(self, capability_id: str):
+        self.capability_id = capability_id
+
+    def health_check(self, workspace_id: str | None = None) -> dict:
+        from .local_developer import developer_tool_health
+        health = developer_tool_health()
+        tool = {
+            "developer.git.status": "git",
+            "developer.python.syntax_check": "python",
+            "developer.python.tests": "python",
+            "developer.node.syntax_check": "node",
+        }[self.capability_id]
+        selected = health["tools"][tool]
+        return {
+            "available": bool(selected["available"]),
+            "application": tool.title(),
+            "executable": selected["executable"],
+            "reason": "" if selected["available"] else tool.title() + " executable was not found.",
+        }
+
+    def execute(self, context: PluginExecutionContext, payload) -> dict:
+        from .local_developer import execute_local_developer_tool
+        from .agent_tools import validate_tool_input, workspace_root
+        arguments = validate_tool_input(self.capability_id, dict(payload))
+        context.check_cancelled()
+        root = workspace_root(Path(__file__).resolve().parents[1] / "sovereign.sqlite3", context.workspace_id)
+        # Use the runtime's configured database location, supplied on construction
+        # by the trusted registration function, rather than an agent-selected path.
+        root = workspace_root(self.db_path, context.workspace_id)
+        return execute_local_developer_tool(
+            self.capability_id, arguments, root, context.check_cancelled
+        )
+
+
+def register_builtin_local_developer_plugin(lifecycle, runtime, db_path) -> bool:
+    """Register local developer operations; test execution remains approval-gated."""
+    existing = lifecycle.get_registry_plugin(LOCAL_DEVELOPER_PLUGIN_ID)
+    if existing is None:
+        existing = lifecycle.register(
+            plugin_id=LOCAL_DEVELOPER_PLUGIN_ID,
+            name="Sovereign Local Developer Tools",
+            version="1.0.0",
+            source_type="builtin",
+            capabilities=LOCAL_DEVELOPER_CAPABILITIES,
+            manifest={"publisher": "SovereignOS", "trust": "first_party",
+                      "execution": "workspace_scoped_fixed_operations"},
+        )
+    expected = {item["capability_id"]: item for item in LOCAL_DEVELOPER_CAPABILITIES}
+    actual = {item["capability_id"]: item for item in existing.get("capabilities", [])}
+    if (
+        existing.get("source_type") != "builtin"
+        or existing.get("version") != "1.0.0"
+        or set(actual) != set(expected)
+        or any(
+            actual[key].get("version") != expected[key]["version"]
+            or actual[key].get("execution_target") != "local"
+            or actual[key].get("risk_level") != expected[key]["risk_level"]
+            for key in expected
+        )
+    ):
+        return False
+    for capability_id in expected:
+        adapter = LocalDeveloperAdapter(capability_id)
+        adapter.db_path = Path(db_path)
+        runtime.register_builtin(LOCAL_DEVELOPER_PLUGIN_ID, capability_id, adapter)
+    return True
+
+
 BROWSER_PLUGIN_ID = "sovereign.browser"
 BROWSER_CAPABILITIES = [{
     "capability_id": "browser.open_url",
