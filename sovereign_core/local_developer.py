@@ -90,6 +90,8 @@ def _run_fixed(argv: list[str], cwd: Path, check_cancelled, timeout: int = 120, 
                 time.sleep(0.15)
             output.seek(0, os.SEEK_END)
             size = output.tell()
+            if size > MAX_PROCESS_OUTPUT_BYTES:
+                raise RuntimeError("The project check exceeded the 2 MB output safety limit.")
             output.seek(max(0, size - MAX_OUTPUT_BYTES))
             raw = output.read(MAX_OUTPUT_BYTES + 1)
         except Exception:
