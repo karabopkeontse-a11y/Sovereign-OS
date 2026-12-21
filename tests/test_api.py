@@ -378,6 +378,39 @@ class SovereignAPITests(unittest.TestCase):
         )
 
 
+    def test_workspace_can_be_created_and_duplicate_names_reuse_the_same_record(self):
+        payload = {"name": "Research Lab", "purpose": "Independent research and validation"}
+        first = self.client.post(
+            "/api/v1/workspaces", json=payload, headers=self.headers
+        )
+        self.assertEqual(first.status_code, 200, first.text)
+        workspace = first.json()["workspace"]
+        self.assertEqual(workspace["name"], payload["name"])
+        self.assertEqual(workspace["purpose"], payload["purpose"])
+
+        second = self.client.post(
+            "/api/v1/workspaces",
+            json={"name": " research lab ", "purpose": "Ignored duplicate purpose"},
+            headers=self.headers,
+        )
+        self.assertEqual(second.status_code, 200, second.text)
+        self.assertEqual(second.json()["workspace"]["id"], workspace["id"])
+
+        profile = self.client.get(
+            f"/api/v1/workspaces/{workspace['id']}/capabilities",
+            headers=self.headers,
+        )
+        self.assertEqual(profile.status_code, 200, profile.text)
+        self.assertEqual(profile.json()["workspace_name"], "Research Lab")
+
+    def test_workspace_creation_rejects_blank_or_invalid_names(self):
+        response = self.client.post(
+            "/api/v1/workspaces",
+            json={"name": "   ", "purpose": ""},
+            headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 422)
+
     def test_workspace_capability_profiles_are_specialist_and_workspace_scoped(self):
         workspace_id = self._workspace_id("Opportunity Finder")
         response = self.client.get(
