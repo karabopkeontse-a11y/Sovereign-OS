@@ -470,6 +470,7 @@ test("each named workspace loads a specialist action centre from its authenticat
  assert.match(js,/name==="overview"&&active&&apiConnected/);
  assert.match(js,/action\.mode==="mission"/);
  assert.match(js,/Mission planning is not ready yet/);
+ assert.match(js,/A workspace response is already running/);
  assert.match(js,/agent-plan-button/);
  assert.match(js,/requestSubmit\(\)/);
  for(const name of ["General","Nikolai Creative Studio","Yard Truths","SmartFlow BW","Opportunity Finder","Social Lead Hunter","Hustle Pack BW","SovereignOS"]){
