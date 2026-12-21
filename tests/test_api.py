@@ -108,6 +108,11 @@ class FakePlanningRouter(FakeRouter):
         return Reply(), Info(), 0
 
 
+class FakeCouncilPlanningRouter(FakeCollaborationRouter):
+    def invoke(self, messages, **kwargs):
+        return FakePlanningRouter().invoke(messages, **kwargs)
+
+
 class FakeStructuredFallbackRouter(FakeRouter):
     candidates = [
         type("Candidate", (), {"info": type("Info", (), {
@@ -850,6 +855,14 @@ class SovereignAPITests(unittest.TestCase):
         )
         self.assertEqual(foreign_status.status_code, 404)
 
+        cross_workspace_plan = client.post(
+            f"/api/v1/workspaces/{other_workspace_id}/agent/plan",
+            headers=self.headers,
+            json={"goal": "Prepare a practical workspace launch plan",
+                  "source_collaboration_run_id": run_id},
+        )
+        self.assertEqual(cross_workspace_plan.status_code, 404)
+
         replay = client.post(
             f"/api/v1/workspaces/{workspace_id}/orchestrate",
             headers=headers, json=payload,
@@ -861,6 +874,116 @@ class SovereignAPITests(unittest.TestCase):
             headers=self.headers,
         ).json()["discussions"]
         self.assertEqual(len(discussions), 1)
+
+    def test_completed_council_handoff_survives_application_restart(self):
+        db_path = Path(self.temp.name) / "council-provenance-restart.sqlite3"
+        client = TestClient(create_app(
+            db_path, router=FakeCouncilPlanningRouter(), token="test-secret",
+        ))
+        client.__enter__()
+        self._extra_clients.append(client)
+        workspaces = client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
+        workspace = next(item for item in workspaces if item["name"] == "Nikolai Creative Studio")
+        workspace_id = workspace["id"]
+        mission = client.post(
+            f"/api/v1/workspaces/{workspace_id}/orchestrate",
+            headers={**self.headers, "Idempotency-Key": "council-provenance-restart"},
+            json={
+                "message": "Prepare a practical workspace launch plan",
+                "specialist_ids": ["specialist-0", "specialist-1"],
+                "max_agents": 2,
+            },
+        )
+        self.assertEqual(mission.status_code, 202, mission.text)
+        run_id = mission.json()["run_id"]
+        completed = client.get(
+            f"/api/v1/workspaces/{workspace_id}/agent-collaboration-runs/{run_id}",
+            headers=self.headers,
+        )
+        self.assertEqual(completed.status_code, 200, completed.text)
+        self.assertEqual(completed.json()["run"]["status"], "completed")
+
+        # A valid run ID is not sufficient: only completed Council missions may be linked.
+        db = sqlite3.connect(db_path)
+        try:
+            db.execute(
+                "UPDATE agent_collaboration_runs SET status='running' WHERE id=? AND workspace_id=?",
+                (run_id, workspace_id),
+            )
+            db.commit()
+        finally:
+            db.close()
+        premature = client.post(
+            f"/api/v1/workspaces/{workspace_id}/agent/plan",
+            headers=self.headers,
+            json={
+                "goal": "Prepare a practical launch plan from the completed Council recommendation.",
+                "source_collaboration_run_id": run_id,
+            },
+        )
+        self.assertEqual(premature.status_code, 409, premature.text)
+        self.assertEqual(
+            client.get(
+                f"/api/v1/workspaces/{workspace_id}/agent/tasks",
+                headers=self.headers,
+            ).json()["tasks"],
+            [],
+        )
+        db = sqlite3.connect(db_path)
+        try:
+            db.execute(
+                "UPDATE agent_collaboration_runs SET status='completed' WHERE id=? AND workspace_id=?",
+                (run_id, workspace_id),
+            )
+            db.commit()
+        finally:
+            db.close()
+
+        planned = client.post(
+            f"/api/v1/workspaces/{workspace_id}/agent/plan",
+            headers=self.headers,
+            json={
+                "goal": "Prepare a practical launch plan from the completed Council recommendation.",
+                "source_collaboration_run_id": run_id,
+            },
+        )
+        self.assertEqual(planned.status_code, 200, planned.text)
+        task_id = planned.json()["task"]["id"]
+        detail = client.get(
+            f"/api/v1/workspaces/{workspace_id}/agent/tasks/{task_id}",
+            headers=self.headers,
+        )
+        self.assertEqual(detail.status_code, 200, detail.text)
+        source_events = [
+            event for event in detail.json()["activity"]
+            if event["event_type"] == "source_collaboration_run"
+        ]
+        self.assertEqual(len(source_events), 1)
+        self.assertEqual(source_events[0]["detail"], run_id)
+
+        # Reopen the same durable database through a fresh application instance.
+        restarted = TestClient(create_app(
+            db_path, router=FakeCouncilPlanningRouter(), token="test-secret",
+        ))
+        restarted.__enter__()
+        self._extra_clients.append(restarted)
+        recovered = restarted.get(
+            f"/api/v1/workspaces/{workspace_id}/agent/tasks/{task_id}",
+            headers=self.headers,
+        )
+        self.assertEqual(recovered.status_code, 200, recovered.text)
+        recovered_sources = [
+            event for event in recovered.json()["activity"]
+            if event["event_type"] == "source_collaboration_run"
+        ]
+        self.assertEqual(len(recovered_sources), 1)
+        self.assertEqual(recovered_sources[0]["detail"], run_id)
+        recovered_mission = restarted.get(
+            f"/api/v1/workspaces/{workspace_id}/agent-collaboration-runs/{run_id}",
+            headers=self.headers,
+        )
+        self.assertEqual(recovered_mission.status_code, 200, recovered_mission.text)
+        self.assertEqual(recovered_mission.json()["run"]["status"], "completed")
 
     def test_collaboration_rejects_cloud_specialists_without_explicit_consent(self):
         client = TestClient(create_app(

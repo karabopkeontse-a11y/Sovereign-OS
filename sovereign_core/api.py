@@ -201,6 +201,7 @@ class AgentPlanInput(BaseModel):
     goal: str = Field(min_length=10, max_length=4000)
     allow_cloud_processing: bool = False
     intake_only: bool = False
+    source_collaboration_run_id: str | None = Field(default=None, max_length=80)
 
 
 class AgentDecisionInput(BaseModel):
@@ -2098,6 +2099,15 @@ def create_app(
             workspace = state.workspaces.get_workspace(workspace_id)
         except ValueError:
             raise HTTPException(404, "Workspace not found")
+        source_run = None
+        if payload.source_collaboration_run_id:
+            source_run = state.workspaces.tasks.get_agent_collaboration_run(
+                workspace.id, payload.source_collaboration_run_id
+            )
+            if not source_run:
+                raise HTTPException(404, "Source Council mission not found in this workspace")
+            if source_run.get("status") != "completed":
+                raise HTTPException(409, "The source Council mission must be completed before creating its plan.")
         try:
             from langchain_core.messages import HumanMessage, SystemMessage
             planning_prompt = (
@@ -2414,6 +2424,11 @@ def create_app(
             tasks = state.workspaces.tasks
             problem = tasks.create_problem(workspace.id, title, description)
             tasks.set_problem_status(problem.id, "diagnosing")
+            if source_run:
+                tasks.record_task_event(
+                    workspace.id, problem.id, "source_collaboration_run",
+                    payload.source_collaboration_run_id,
+                )
             steps = []
             for index, (action, permission, tool_name, arguments, criterion) in enumerate(actions, 1):
                 step = tasks.add_plan_step(problem.id, index, action, permission)

@@ -3029,6 +3029,31 @@ class TaskStore:
                 (_now(),),
             )
 
+    def record_task_event(self, workspace_id: str, problem_id: str, event_type: str, detail: str = "") -> None:
+        """Persist a workspace-owned task event, idempotently for provenance links."""
+        with self._connection() as db:
+            owner = db.execute(
+                "SELECT 1 FROM problems WHERE id=? AND workspace_id=?",
+                (problem_id, workspace_id),
+            ).fetchone()
+            if not owner:
+                raise ValueError("Task does not exist in this workspace")
+            if event_type == "source_collaboration_run":
+                existing = db.execute(
+                    """SELECT 1 FROM task_events
+                       WHERE workspace_id=? AND problem_id=? AND event_type=? AND detail=?""",
+                    (workspace_id, problem_id, event_type, detail),
+                ).fetchone()
+                if existing:
+                    return
+            db.execute(
+                """INSERT INTO task_events
+                   (id, workspace_id, problem_id, event_type, detail, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                (str(uuid4()), workspace_id, problem_id, event_type, detail, _now()),
+            )
+
+
     def list_task_activity(self, workspace_id: str, problem_id: str) -> list[dict]:
         """Return a workspace-isolated chronological view of existing durable task activity."""
         with self._connection() as db:

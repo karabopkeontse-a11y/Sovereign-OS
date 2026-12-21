@@ -72,6 +72,23 @@ class ProblemEngineTests(unittest.TestCase):
         self.assertIn("already blocked", events[0]["note"])
 
 
+    def test_source_collaboration_event_is_idempotent_and_workspace_scoped(self):
+        problem = self.engine.intake(self.ncs.id, "Council handoff", "Track the source mission")
+        self.store.record_task_event(
+            self.ncs.id, problem.id, "source_collaboration_run", "council-run-123"
+        )
+        self.store.record_task_event(
+            self.ncs.id, problem.id, "source_collaboration_run", "council-run-123"
+        )
+        activity = self.store.list_task_activity(self.ncs.id, problem.id)
+        linked = [event for event in activity if event["event_type"] == "source_collaboration_run"]
+        self.assertEqual(len(linked), 1)
+        self.assertEqual(linked[0]["detail"], "council-run-123")
+        with self.assertRaises(ValueError):
+            self.store.record_task_event(
+                self.smartflow.id, problem.id, "source_collaboration_run", "council-run-123"
+            )
+
     def test_task_activity_records_creation_and_status_transitions(self):
         problem = self.engine.intake(self.ncs.id, "Timeline", "Track task lifecycle")
         created = self.store.list_task_activity(self.ncs.id, problem.id)
