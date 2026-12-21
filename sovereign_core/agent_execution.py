@@ -38,6 +38,7 @@ WORKSPACE_PLUGIN_TOOLS = frozenset({
     "workspace.create_note", "workspace.create_document", "workspace.update_note",
     "workspace.delete_note", "workspace.restore_note",
     "workspace.draw_illustration", "workspace.pencil_sketch",
+    "image.generate_cloud",
 })
 
 
@@ -48,6 +49,8 @@ def _plugin_id_for_tool(tool_name: str) -> str | None:
             if tool_name in {"workspace.list_files", "workspace.read_file"}
             else "sovereign.workspace-operations"
         )
+    if tool_name == "image.generate_cloud":
+        return "sovereign.ai-image-generation-free"
     if tool_name.startswith("mailbox."):
         return "sovereign.mailbox"
     if tool_name.startswith("browser."):
@@ -86,6 +89,11 @@ def _tool_output_summary(tool_name: str, result: dict) -> str:
         return f"Created workspace illustration {result.get('path')}"
     if tool_name == "workspace.pencil_sketch":
         return f"Created verified pencil sketch {result.get('path')}"
+    if tool_name == "image.generate_cloud":
+        return (
+            f"Generated {result.get('format')} image {result.get('path')} "
+            f"with {result.get('provider')} · version {result.get('version_number')}"
+        )
     return "Completed registered workspace operation"
 
 
