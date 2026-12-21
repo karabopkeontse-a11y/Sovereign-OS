@@ -57,6 +57,16 @@ class WorkspaceCapabilityProfileTests(unittest.TestCase):
         tool_maps = {tuple(item["tool_families"]) for item in profiles.values()}
         self.assertEqual(len(tool_maps), len(self.WORKSPACES))
 
+    def test_yard_truths_uses_ncs_publishing_destination_without_separate_facebook_page(self):
+        profile = get_workspace_capabilities("Yard Truths")
+        tool_families = " ".join(profile["tool_families"])
+        action_prompts = " ".join(action["prompt"] for action in profile["actions"])
+        self.assertIn("Nikolai Creative Studio Blogger setup", tool_families)
+        self.assertIn("Nikolai Creative Studio Page", tool_families)
+        self.assertIn("no separate Yard Truths Page exists", tool_families)
+        self.assertIn("there is no separate Yard Truths Facebook Page", action_prompts)
+        self.assertIn("official logo", action_prompts)
+
     def test_profile_data_is_defensively_copied(self):
         first = get_workspace_capabilities("Yard Truths")
         first["actions"][0]["prompt"] = "tampered"

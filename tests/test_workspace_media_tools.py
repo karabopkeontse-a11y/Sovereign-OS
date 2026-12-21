@@ -6,6 +6,7 @@ from unittest.mock import patch
 from sovereign_core.workspace_media_tools import execute_workspace_media_tool
 from sovereign_core.agent_tools import verify_workspace_tool
 from sovereign_core.plugin_lifecycle import PluginLifecycleStore
+from sovereign_core.store import TaskStore
 from sovereign_core.plugin_runtime import PluginRuntime
 from sovereign_core.builtin_plugins import register_builtin_workspace_media_plugins
 
@@ -23,6 +24,7 @@ class WorkspaceMediaToolTests(unittest.TestCase):
 
     def test_vlc_and_ffmpeg_plugins_register_trusted_adapters(self):
         db_path = self.root / "plugins.sqlite3"
+        TaskStore(db_path)
         lifecycle = PluginLifecycleStore(db_path)
         runtime = PluginRuntime(lifecycle)
         self.assertTrue(register_builtin_workspace_media_plugins(lifecycle, runtime, db_path))
@@ -45,7 +47,9 @@ class WorkspaceMediaToolTests(unittest.TestCase):
         self.assertEqual(result["status"], "opened")
         self.assertTrue(result["window_verified"])
         self.assertIn("--no-metadata-network-access", launch.call_args.args[0])
-        self.assertEqual(launch.call_args.args[0][-1], str(self.root / "media" / "clip.mp4"))
+        self.assertTrue(
+            Path(launch.call_args.args[0][-1]).samefile(self.root / "media" / "clip.mp4")
+        )
         passed, _criterion, _evidence = verify_workspace_tool(
             "media.vlc.open_workspace_video", {"path": "media/clip.mp4"}, result, self.root,
         )

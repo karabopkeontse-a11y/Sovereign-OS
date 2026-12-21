@@ -8,14 +8,10 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 from pathlib import Path
-try:
-    import httpx  # noqa: F401
-    from fastapi.testclient import TestClient
-    from sovereign_core.api import SovereignAPI, create_app, open_workspace_document, open_latest_paint_image
-    from sovereign_core.plugin_lifecycle import PluginLifecycleStore
-except ImportError:
-    TestClient = None
-    create_app = None
+import httpx  # noqa: F401
+from fastapi.testclient import TestClient
+from sovereign_core.api import SovereignAPI, create_app, open_workspace_document
+from sovereign_core.plugin_lifecycle import PluginLifecycleStore
 
 class FakeRouter:
     configuration_warnings = []
@@ -240,6 +236,26 @@ class FakeUpdatePlanningRouter(FakeRouter):
         return Reply(), Info(), 0
 
 
+class FakeDocumentUpdatePlanningRouter(FakeRouter):
+    def invoke(self, messages, **kwargs):
+        class Reply:
+            content = (
+                '{"title":"Update a workspace document",'
+                '"description":"Revise an existing ODT with explicit approval.",'
+                '"steps":[{"action":"Update the approved ODT document",'
+                '"tool_name":"workspace.update_document",'
+                '"arguments":{"path":"documents/brief.odt","content":"# Revised\\nApproved revised document content."},'
+                '"verification_criterion":"The updated ODT is valid and its previous version is preserved."},'
+                '{"action":"Confirm the updated document is available in the workspace",'
+                '"verification_criterion":"The updated ODT and its recovery copy are present in the active workspace."}]}'
+            )
+        class Info:
+            provider = "Test"
+            model = "odt-update-planner"
+            runtime = "local"
+        return Reply(), Info(), 0
+
+
 class FakeDocumentPlanningRouter(FakeRouter):
     def invoke(self, messages, **kwargs):
         class Reply:
@@ -341,7 +357,6 @@ class FakeMixedChatRouter(FakeRouter):
         return super().invoke(messages, **kwargs)
 
 
-@unittest.skipIf(TestClient is None, "Install requirements-api.txt to run REST API tests")
 class SovereignAPITests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -1137,15 +1152,8 @@ class SovereignAPITests(unittest.TestCase):
             "shapes": [{"type": "circle", "cx": 80, "cy": 60, "radius": 25, "fill": "#F2C078"}],
         }
         image_result = execute_workspace_tool("workspace.draw_illustration", drawing, root)
-        opened_image = open_latest_paint_image(
-            root, launch=False, relative_path=image_result["path"]
-        )
-        self.assertFalse(opened_image["opened"])
-        self.assertEqual(opened_image["path"], image_result["path"])
-        with self.assertRaises(ValueError):
-            open_latest_paint_image(
-                root, launch=False, relative_path="../outside.bmp"
-            )
+        self.assertEqual(image_result["path"], "paint/selected-canvas.bmp")
+        self.assertTrue((root / image_result["path"]).is_file())
 
     def test_validated_docx_launches_in_matching_microsoft_word_adapter(self):
         import zipfile
@@ -1525,6 +1533,40 @@ class SovereignAPITests(unittest.TestCase):
                      "X-Sovereign-Cloud-Consent": "explicit-session"},
         )
         self.assertEqual(result.status_code, 422)
+
+    def test_publishing_status_is_authenticated_and_workspace_scoped(self):
+        workspaces = self.client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
+        yard = next(item for item in workspaces if item["name"] == "Yard Truths")
+        ncs = next(item for item in workspaces if item["name"] == "Nikolai Creative Studio")
+        yard_status = self.client.get(
+            f"/api/v1/workspaces/{yard['id']}/publishing/status", headers=self.headers
+        )
+        ncs_status = self.client.get(
+            f"/api/v1/workspaces/{ncs['id']}/publishing/status", headers=self.headers
+        )
+        self.assertEqual(yard_status.status_code, 200, yard_status.text)
+        self.assertEqual(ncs_status.status_code, 200, ncs_status.text)
+        self.assertEqual(set(yard_status.json()["providers"]), {"wordpress", "blogger", "facebook"})
+        self.assertFalse(any(item["connected"] for item in yard_status.json()["providers"].values()))
+        self.assertFalse(any(item["connected"] for item in ncs_status.json()["providers"].values()))
+        self.assertEqual(
+            self.client.get(f"/api/v1/workspaces/{yard['id']}/publishing/status").status_code,
+            401,
+        )
+
+    def test_background_execution_starts_scheduler_and_both_durable_workers(self):
+        app = create_app(
+            Path(self.temp.name) / "background-workers.sqlite3",
+            router=FakeRouter(), token="test-secret",
+            enable_mission_worker=True, mission_worker_poll_seconds=0.2,
+        )
+        with TestClient(app) as client:
+            response = client.get("/api/v1/runtime/workers", headers=self.headers)
+            self.assertEqual(response.status_code, 200, response.text)
+            data = response.json()
+            self.assertTrue(data["background_execution_enabled"])
+            for name in ("scheduler", "mission_worker", "plugin_worker"):
+                self.assertIn(data[name]["state"], {"running", "healthy", "starting"})
 
     def test_health_public_workspace_api_protected(self):
         self.assertEqual(self.client.get("/api/v1/health").status_code,200)
@@ -1945,9 +1987,135 @@ class SovereignAPITests(unittest.TestCase):
         backup = root / executed.json()["tool_result"]["backup_path"]
         self.assertEqual(backup.read_text(encoding="utf-8"), "Original approved source.")
 
-    def test_agent_planner_creates_approved_paint_illustration_in_workspace(self):
-        from sovereign_core.api import open_latest_paint_image
+    def test_agent_planner_updates_odt_with_server_captured_version_and_approval(self):
+        from sovereign_core.agent_tools import execute_workspace_tool, workspace_root
 
+        db_path = Path(self.temp.name) / "odt-update-plan.sqlite3"
+        client = TestClient(create_app(
+            db_path, router=FakeDocumentUpdatePlanningRouter(), token="test-secret"
+        ))
+        workspaces = client.get(
+            "/api/v1/workspaces", headers=self.headers
+        ).json()["workspaces"]
+        workspace = next(w for w in workspaces if w["name"] == "SovereignOS")
+        root = workspace_root(db_path, workspace["id"])
+        execute_workspace_tool("workspace.create_document", {
+            "filename": "brief.odt", "content": "# Original\\nOriginal document content.",
+        }, root)
+
+        created = client.post(
+            f"/api/v1/workspaces/{workspace['id']}/agent/plan",
+            headers=self.headers,
+            json={"goal": "Update documents/brief.odt with the approved revised content."},
+        )
+        self.assertEqual(created.status_code, 200, created.text)
+        step = created.json()["steps"][0]
+        self.assertEqual(step["status"], "awaiting_approval")
+        task_id = created.json()["task"]["id"]
+        decision = client.post(
+            f"/api/v1/workspaces/{workspace['id']}/agent/tasks/{task_id}/steps/{step['id']}/decision",
+            headers=self.headers,
+            json={"approved": True, "note": "Approve the exact ODT update."},
+        )
+        self.assertEqual(decision.status_code, 200, decision.text)
+        executed = client.post(
+            f"/api/v1/workspaces/{workspace['id']}/agent/tasks/{task_id}/execute-next",
+            headers=self.headers,
+            json={},
+        )
+        self.assertEqual(executed.status_code, 200, executed.text)
+        self.assertTrue(executed.json()["verified"])
+        self.assertTrue((root / "documents/brief.odt").is_file())
+        backup = root / executed.json()["tool_result"]["backup_path"]
+        self.assertTrue(backup.is_file())
+        self.assertTrue(backup.relative_to(root / ".history"))
+
+
+    def test_agent_planner_restores_deleted_note_with_server_captured_version(self):
+        from sovereign_core.agent_tools import (
+            capture_file_version, execute_workspace_tool, workspace_root,
+        )
+
+        db_path = Path(self.temp.name) / "restore-plan.sqlite3"
+
+        class RestorePlanningRouter(FakeRouter):
+            trash_path = ""
+
+            def invoke(self, messages, **kwargs):
+                class Reply:
+                    content = json.dumps({
+                        "title": "Restore a deleted workspace note",
+                        "description": "Restore the selected note from workspace recovery.",
+                        "steps": [{
+                            "action": "Restore the approved Markdown note",
+                            "tool_name": "workspace.restore_note",
+                            "arguments": {
+                                "path": "brief.md",
+                                "trash_path": self.trash_path,
+                            },
+                            "verification_criterion": "The note is restored with its original content.",
+                        }, {
+                            "action": "Confirm the restored note is available in the workspace",
+                            "verification_criterion": "The restored Markdown file exists at its original path.",
+                        }],
+                    })
+                class Info:
+                    provider = "Test"
+                    model = "restore-planner"
+                    runtime = "local"
+                return Reply(), Info(), 0
+
+        router = RestorePlanningRouter()
+        client = TestClient(create_app(db_path, router=router, token="test-secret"))
+        workspaces = client.get(
+            "/api/v1/workspaces", headers=self.headers
+        ).json()["workspaces"]
+        workspace = next(w for w in workspaces if w["name"] == "SovereignOS")
+        root = workspace_root(db_path, workspace["id"])
+        target = root / "brief.md"
+        target.write_text("Original recoverable content.", encoding="utf-8")
+        expected = capture_file_version(root, "brief.md")
+        deleted = execute_workspace_tool(
+            "workspace.delete_note",
+            {"path": "brief.md", "expected_sha256": expected},
+            root,
+        )
+        router.trash_path = deleted["trash_path"]
+
+        created = client.post(
+            f"/api/v1/workspaces/{workspace['id']}/agent/plan",
+            headers=self.headers,
+            json={"goal": "Restore brief.md from the workspace trash."},
+        )
+        self.assertEqual(created.status_code, 200, created.text)
+        task_id = created.json()["task"]["id"]
+        pending = client.get(
+            "/api/v1/approvals?workspace_id=" + workspace["id"],
+            headers=self.headers,
+        ).json()["approvals"]
+        restore_approval = next(
+            (item for item in pending if item["tool_name"] == "workspace.restore_note"),
+            None,
+        )
+        self.assertIsNotNone(restore_approval)
+
+        decision = client.post(
+            f"/api/v1/workspaces/{workspace['id']}/agent/tasks/{task_id}/steps/{restore_approval['step_id']}/decision",
+            headers=self.headers,
+            json={"approved": True, "note": "Approve recovery of the exact deleted note."},
+        )
+        self.assertEqual(decision.status_code, 200, decision.text)
+        executed = client.post(
+            f"/api/v1/workspaces/{workspace['id']}/agent/tasks/{task_id}/execute-next",
+            headers=self.headers,
+            json={},
+        )
+        self.assertEqual(executed.status_code, 200, executed.text)
+        self.assertTrue(executed.json()["verified"])
+        self.assertEqual(target.read_text(encoding="utf-8"), "Original recoverable content.")
+        self.assertFalse((root / deleted["trash_path"]).exists())
+
+    def test_agent_planner_creates_approved_paint_illustration_in_workspace(self):
         db_path = Path(self.temp.name)/"paint-plan.sqlite3"
         app = create_app(db_path, router=FakePaintPlanningRouter(), token="test-secret")
         client = TestClient(app)
@@ -1980,9 +2148,8 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(executed.status_code, 200, executed.text)
         self.assertTrue(executed.json()["verified"])
         root = Path(db_path).parent / "agent_workspace" / workspace["id"]
-        opened = open_latest_paint_image(root, launch=False)
-        self.assertEqual(opened["file_name"], "mountain-sunrise.bmp")
-        self.assertTrue((root / opened["path"]).is_file())
+        image_path = root / "paint" / "mountain-sunrise.bmp"
+        self.assertTrue(image_path.is_file())
 
     def test_agent_planner_executes_and_verifies_approved_pencil_sketch(self):
         from sovereign_core.paint_canvas import render_workspace_illustration

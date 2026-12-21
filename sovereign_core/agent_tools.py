@@ -11,7 +11,7 @@ from collections.abc import Mapping
 import os
 import re
 import time
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from uuid import uuid4
 from urllib.parse import urlsplit
 
@@ -35,8 +35,18 @@ TOOLS = {
     "workspace.read_file": "read_only",
     "workspace.create_note": "external_effect",
     "workspace.create_document": "external_effect",
+    "workspace.update_document": "external_effect",
+    "workspace.delete_document": "external_effect",
+    "workspace.restore_document": "external_effect",
+    "documents.open_workspace_odt": "external_effect",
+    "paint.open_workspace_image": "external_effect",
+    "gimp.open_workspace_image": "external_effect",
+    "krita.open_workspace_image": "external_effect",
+    "inkscape.open_workspace_image": "external_effect",
+    "photoshop.open_workspace_image": "external_effect",
     "workspace.update_note": "external_effect",
     "workspace.delete_note": "external_effect",
+    "workspace.restore_note": "external_effect",
     "workspace.draw_illustration": "external_effect",
     "workspace.pencil_sketch": "external_effect",
     "mailbox.search_inbox": "read_only",
@@ -49,6 +59,15 @@ TOOLS = {
     "github.branch.create": "external_effect",
     "github.commit.create": "external_effect",
     "github.pull_request.create": "external_effect",
+    "publishing.post.create_draft": "external_effect",
+    "publishing.post.publish": "external_effect",
+    "publishing.post.schedule": "external_effect",
+    "extensions.environment.inspect": "read_only",
+    "extensions.dependencies.install": "external_effect",
+    "extensions.environment.remove": "external_effect",
+    "extensions.node.environment.inspect": "read_only",
+    "extensions.node.dependencies.install": "external_effect",
+    "extensions.node.environment.remove": "external_effect",
     "developer.git.status": "read_only",
     "developer.git.init": "external_effect",
     "developer.python.syntax_check": "read_only",
@@ -87,6 +106,32 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
     arguments = dict(arguments)
     if tool_name.startswith("github."):
         return validate_github_tool_input(tool_name, arguments)
+    if tool_name.startswith("publishing.post."):
+        from .publishing_integrations import PublishingService
+        return PublishingService._validate_post(tool_name, arguments)
+    if tool_name.startswith("extensions."):
+        if tool_name == "extensions.node.dependencies.install":
+            if set(arguments) != {"plugin_id", "version", "package_json", "package_lock"}:
+                raise ValueError("Node extension installation requires plugin_id, version, package_json and package_lock.")
+            from .extension_environments import WorkspaceNodeExtensionManager, validate_extension_manifest
+            WorkspaceNodeExtensionManager.validate_package_lock(arguments["package_json"], arguments["package_lock"])
+            validate_extension_manifest({"schema_version": 1, "plugin_id": arguments["plugin_id"],
+                                         "name": arguments["plugin_id"], "version": arguments["version"]})
+            return arguments
+        if tool_name == "extensions.dependencies.install":
+            if set(arguments) != {"plugin_id", "version", "requirements_lock"}:
+                raise ValueError("Extension dependency installation requires plugin_id, version and requirements_lock.")
+            from .extension_environments import validate_extension_manifest, validate_requirements_lock
+            validate_extension_manifest({"schema_version": 1, "plugin_id": arguments["plugin_id"],
+                                         "name": arguments["plugin_id"], "version": arguments["version"]})
+            validate_requirements_lock(arguments["requirements_lock"])
+            return arguments
+        if set(arguments) != {"plugin_id", "version"}:
+            raise ValueError("Extension environment operations require plugin_id and version.")
+        from .extension_environments import validate_extension_manifest
+        validate_extension_manifest({"schema_version": 1, "plugin_id": arguments["plugin_id"],
+                                     "name": arguments["plugin_id"], "version": arguments["version"]})
+        return arguments
     if tool_name == "browser.read_public_page":
         if set(arguments) != {"url"}:
             raise ValueError("browser.read_public_page requires a single public URL.")
@@ -221,6 +266,80 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
         if "\x00" in content:
             raise ValueError("Document content contains an invalid null character.")
         return {"filename": filename, "content": content}
+    if tool_name in {
+        "paint.open_workspace_image", "gimp.open_workspace_image",
+        "krita.open_workspace_image", "inkscape.open_workspace_image",
+        "photoshop.open_workspace_image",
+    }:
+        if set(arguments) != {"path"}:
+            raise ValueError("An image editor handoff requires exactly one workspace-relative path.")
+        path = arguments["path"]
+        allowed_suffixes = {
+            ".avif", ".bmp", ".dib", ".gif", ".heic", ".heif", ".jfif",
+            ".jpe", ".jpeg", ".jpg", ".png", ".psd", ".tif", ".tiff", ".webp",
+        }
+        if (
+            not isinstance(path, str) or not path or len(path) > 240
+            or "\x00" in path or "\\" in path or path.startswith("/")
+            or any(part in {"", ".", ".."} or ":" in part for part in path.split("/"))
+            or Path(path).suffix.casefold() not in allowed_suffixes
+        ):
+            raise ValueError("Choose one supported raster image inside the active workspace; absolute paths and traversal are not allowed.")
+        return {"path": path}
+    if tool_name == "documents.open_workspace_odt":
+        if set(arguments) != {"path"}:
+            raise ValueError("documents.open_workspace_odt requires exactly one workspace-relative path.")
+        path = arguments["path"]
+        if not isinstance(path, str) or not re.fullmatch(
+            r"documents/[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.(?:odt|docx|xlsx|pptx)", path, re.IGNORECASE
+        ):
+            raise ValueError("The editor handoff accepts one ODT, DOCX, XLSX or PPTX file directly inside this workspace documents folder.")
+        return {"path": path}
+    if tool_name == "workspace.update_document":
+        if set(arguments) - {"path", "content", "expected_sha256"} or not {"path", "content"}.issubset(arguments):
+            raise ValueError("workspace.update_document requires path and content; expected_sha256 is supplied by the server.")
+        path, content = arguments["path"], arguments["content"]
+        if not isinstance(path, str) or not re.fullmatch(r"documents/[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.odt", path):
+            raise ValueError("Only a simple ODT document inside this workspace documents folder can be updated.")
+        if not isinstance(content, str) or not content.strip() or len(content.encode("utf-8")) > 50_000:
+            raise ValueError("Updated document content must be non-empty text no larger than 50 KB.")
+        from .document_generation import _validate_document_text
+        _validate_document_text(content)
+        expected = arguments.get("expected_sha256")
+        if expected is not None and (not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected)):
+            raise ValueError("expected_sha256 must be a lowercase SHA-256 digest.")
+        result = {"path": path, "content": content}
+        if expected is not None:
+            result["expected_sha256"] = expected
+        return result
+    if tool_name == "workspace.delete_document":
+        if set(arguments) - {"path", "expected_sha256"} or "path" not in arguments:
+            raise ValueError("workspace.delete_document requires a document path; expected_sha256 is supplied by the server.")
+        path = arguments["path"]
+        if not isinstance(path, str) or not re.fullmatch(r"documents/[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.odt", path):
+            raise ValueError("Only an ODT document inside this workspace documents folder can be deleted.")
+        expected = arguments.get("expected_sha256")
+        if expected is not None and (not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected)):
+            raise ValueError("expected_sha256 must be a lowercase SHA-256 digest.")
+        result = {"path": path}
+        if expected is not None:
+            result["expected_sha256"] = expected
+        return result
+    if tool_name == "workspace.restore_document":
+        if set(arguments) - {"path", "trash_path", "expected_sha256"} or not {"path", "trash_path"}.issubset(arguments):
+            raise ValueError("workspace.restore_document requires the original document path and its workspace trash path.")
+        path, trash_path = arguments["path"], arguments["trash_path"]
+        if not isinstance(path, str) or not re.fullmatch(r"documents/[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.odt", path):
+            raise ValueError("Only an ODT document path inside this workspace documents folder can be restored.")
+        if not isinstance(trash_path, str) or not re.fullmatch(r"\.trash/[0-9]+-[0-9a-f]{8}-[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.odt", trash_path):
+            raise ValueError("The recovery path must identify one ODT document created by SovereignOS in this workspace trash.")
+        expected = arguments.get("expected_sha256")
+        if expected is not None and (not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected)):
+            raise ValueError("expected_sha256 must be a lowercase SHA-256 digest.")
+        result = {"path": path, "trash_path": trash_path}
+        if expected is not None:
+            result["expected_sha256"] = expected
+        return result
     if tool_name == "workspace.update_note":
         if set(arguments) - {"path", "content", "expected_sha256"} or not {"path", "content"}.issubset(arguments):
             raise ValueError("workspace.update_note requires path and content; expected_sha256 is supplied by the server.")
@@ -252,6 +371,29 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
         ):
             raise ValueError("expected_sha256 must be a lowercase SHA-256 digest.")
         result = {"path": path}
+        if expected is not None:
+            result["expected_sha256"] = expected
+        return result
+    if tool_name == "workspace.restore_note":
+        if set(arguments) - {"path", "trash_path", "expected_sha256"} or not {"path", "trash_path"}.issubset(arguments):
+            raise ValueError("workspace.restore_note requires the original path and its workspace trash path.")
+        path, trash_path = arguments["path"], arguments["trash_path"]
+        if not isinstance(path, str):
+            raise ValueError("The restored note path must be a workspace-relative Markdown path.")
+        _validate_relative_path(path)
+        if Path(path).suffix.casefold() != ".md":
+            raise ValueError("Only Markdown notes can be restored.")
+        if not isinstance(trash_path, str) or not re.fullmatch(
+            r"\.trash/[0-9]+-[0-9a-f]{8}-[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.md",
+            trash_path,
+        ):
+            raise ValueError("The recovery path must identify one note created by SovereignOS in this workspace trash.")
+        expected = arguments.get("expected_sha256")
+        if expected is not None and (
+            not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected)
+        ):
+            raise ValueError("expected_sha256 must be a lowercase SHA-256 digest.")
+        result = {"path": path, "trash_path": trash_path}
         if expected is not None:
             result["expected_sha256"] = expected
         return result
@@ -334,12 +476,121 @@ def _managed_folder(root: Path, name: str) -> Path:
     return folder
 
 
+def _existing_document(root: Path, relative_path: str) -> Path:
+    if not isinstance(relative_path, str) or not re.fullmatch(
+        r"documents/[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.odt", relative_path
+    ):
+        raise ValueError("Only an ODT document directly inside the workspace documents folder is supported.")
+    root = Path(root).resolve()
+    folder = root / "documents"
+    candidate = root / relative_path
+    if folder.is_symlink() or candidate.is_symlink():
+        raise ValueError("Workspace documents and document files cannot be symbolic links.")
+    if not folder.is_dir() or not candidate.is_file():
+        raise FileNotFoundError("The requested ODT document does not exist in this workspace.")
+    target = candidate.resolve(strict=True)
+    try:
+        target.relative_to(folder.resolve(strict=True))
+    except ValueError as exc:
+        raise ValueError("The requested document escaped its approved workspace folder.") from exc
+    from .document_generation import ODT_MIMETYPE
+    import zipfile
+    from xml.etree import ElementTree
+    if target.stat().st_size > 5 * 1024 * 1024:
+        raise ValueError("The ODT document exceeds the 5 MB recovery limit.")
+    try:
+        with zipfile.ZipFile(target, "r") as archive:
+            if not {"mimetype", "content.xml", "META-INF/manifest.xml"}.issubset(set(archive.namelist())):
+                raise ValueError("The ODT document package is incomplete.")
+            if archive.read("mimetype") != ODT_MIMETYPE.encode("ascii"):
+                raise ValueError("The document is not a supported ODT package.")
+            ElementTree.fromstring(archive.read("content.xml"))
+            ElementTree.fromstring(archive.read("META-INF/manifest.xml"))
+            if archive.testzip() is not None:
+                raise ValueError("The ODT document package failed its integrity check.")
+    except (OSError, KeyError, zipfile.BadZipFile, ElementTree.ParseError) as exc:
+        raise ValueError("The ODT document package could not be verified.") from exc
+    return target
+
+
+def capture_document_version(root: Path, relative_path: str) -> str:
+    return hashlib.sha256(_existing_document(Path(root).resolve(), relative_path).read_bytes()).hexdigest()
+
+
+def _existing_trash_document(root: Path, trash_path: str) -> Path:
+    if not isinstance(trash_path, str) or not re.fullmatch(
+        r"\.trash/[0-9]+-[0-9a-f]{8}-[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.odt", trash_path
+    ):
+        raise ValueError("The recovery path is not a valid workspace ODT trash item.")
+    root = Path(root).resolve()
+    trash = root / ".trash"
+    candidate = root / trash_path
+    if trash.is_symlink() or not trash.is_dir() or candidate.is_symlink() or not candidate.is_file():
+        raise FileNotFoundError("The selected recoverable ODT document does not exist.")
+    resolved = candidate.resolve(strict=True)
+    try:
+        resolved.relative_to(trash.resolve(strict=True))
+    except ValueError as exc:
+        raise ValueError("The recovery document escaped the workspace trash folder.") from exc
+    if resolved.stat().st_size > 5 * 1024 * 1024:
+        raise ValueError("The recoverable ODT document exceeds the 5 MB limit.")
+    from .document_generation import ODT_MIMETYPE
+    import zipfile
+    from xml.etree import ElementTree
+    try:
+        with zipfile.ZipFile(resolved, "r") as archive:
+            if not {"mimetype", "content.xml", "META-INF/manifest.xml"}.issubset(set(archive.namelist())):
+                raise ValueError("The recovery ODT package is incomplete.")
+            if archive.read("mimetype") != ODT_MIMETYPE.encode("ascii") or archive.testzip() is not None:
+                raise ValueError("The recovery item is not a valid ODT document.")
+            ElementTree.fromstring(archive.read("content.xml"))
+            ElementTree.fromstring(archive.read("META-INF/manifest.xml"))
+    except (OSError, KeyError, zipfile.BadZipFile, ElementTree.ParseError) as exc:
+        raise ValueError("The recovery ODT package could not be verified.") from exc
+    return resolved
+
+
+def capture_trash_document_version(root: Path, trash_path: str) -> str:
+    return hashlib.sha256(_existing_trash_document(Path(root).resolve(), trash_path).read_bytes()).hexdigest()
+
+
 def capture_file_version(root: Path, relative_path: str) -> str:
     """Capture a note's current version before an approval request is presented."""
     target = _existing_note(Path(root).resolve(), relative_path)
     data = target.read_bytes()
     if len(data) > 50_000:
         raise ValueError("The note is larger than the 50 KB agent update limit.")
+    return hashlib.sha256(data).hexdigest()
+
+
+def _existing_trash_note(root: Path, trash_path: str) -> Path:
+    """Resolve one generated Markdown recovery item without following links."""
+    if not isinstance(trash_path, str) or not re.fullmatch(
+        r"\.trash/[0-9]+-[0-9a-f]{8}-[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.md",
+        trash_path,
+    ):
+        raise ValueError("The recovery path is not a valid workspace note trash item.")
+    root = Path(root).resolve()
+    trash = root / ".trash"
+    if trash.is_symlink() or not trash.is_dir():
+        raise ValueError("The workspace recovery folder is unavailable or unsafe.")
+    candidate = root / trash_path
+    if candidate.is_symlink() or not candidate.is_file():
+        raise FileNotFoundError("The selected recoverable note does not exist.")
+    resolved = candidate.resolve(strict=True)
+    try:
+        resolved.relative_to(trash.resolve())
+    except ValueError as exc:
+        raise ValueError("The recovery item escaped the workspace trash folder.") from exc
+    return resolved
+
+
+def capture_trash_file_version(root: Path, trash_path: str) -> str:
+    """Capture a deleted note's current version before restore approval."""
+    target = _existing_trash_note(Path(root).resolve(), trash_path)
+    data = target.read_bytes()
+    if len(data) > 50_000:
+        raise ValueError("The recoverable note is larger than the 50 KB agent limit.")
     return hashlib.sha256(data).hexdigest()
 
 
@@ -427,52 +678,69 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
         return {"tool": tool_name, "path": args["filename"],
                 "bytes": target.stat().st_size, "created": True}
     if tool_name == "workspace.create_document":
+        from .document_generation import create_verified_odt
+        return create_verified_odt(root, args["filename"], args["content"])
+    if tool_name == "workspace.update_document":
+        target = _existing_document(root, args["path"])
+        current = target.read_bytes()
+        current_hash = hashlib.sha256(current).hexdigest()
+        if not args.get("expected_sha256") or current_hash != args["expected_sha256"]:
+            raise ValueError("The document changed after approval was prepared; no changes were made. Read it again and create a new approval.")
+        from .document_generation import _document_xml, _manifest_xml, ODT_MIMETYPE, _verify_package
         import zipfile
-        from xml.sax.saxutils import escape
-        folder = root / "documents"
-        if folder.is_symlink():
-            raise ValueError("The workspace documents folder cannot be a symbolic link.")
-        folder.mkdir(parents=True, exist_ok=True)
-        folder = folder.resolve()
-        folder.relative_to(root)
-        target = folder / args["filename"]
-        if target.is_symlink():
-            raise ValueError("A workspace document cannot be a symbolic link.")
-        paragraphs = "".join(
-            "<text:p>" + escape(line) + "</text:p>"
-            for line in (args["content"].splitlines() or [args["content"]])
-        )
-        document_xml = (
-            '<?xml version="1.0" encoding="UTF-8"?>'
-            '<office:document-content '
-            'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
-            'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" '
-            'office:version="1.2"><office:body><office:text>'
-            + paragraphs + '</office:text></office:body></office:document-content>'
-        )
-        manifest_xml = (
-            '<?xml version="1.0" encoding="UTF-8"?>'
-            '<manifest:manifest '
-            'xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" '
-            'manifest:version="1.2">'
-            '<manifest:file-entry manifest:full-path="/" '
-            'manifest:media-type="application/vnd.oasis.opendocument.text"/>'
-            '<manifest:file-entry manifest:full-path="content.xml" '
-            'manifest:media-type="text/xml"/></manifest:manifest>'
-        )
-        with zipfile.ZipFile(target, "x") as archive:
-            archive.writestr(
-                "mimetype", "application/vnd.oasis.opendocument.text",
-                compress_type=zipfile.ZIP_STORED,
-            )
-            archive.writestr("content.xml", document_xml, compress_type=zipfile.ZIP_DEFLATED)
-            archive.writestr("META-INF/manifest.xml", manifest_xml, compress_type=zipfile.ZIP_DEFLATED)
+        history = _managed_folder(root, ".history")
+        backup = history / (str(time.time_ns()) + "-" + uuid4().hex[:8] + "-" + target.name + ".bak")
+        with backup.open("xb") as handle:
+            handle.write(current)
+            handle.flush()
+            os.fsync(handle.fileno())
+        temporary = target.with_name("." + target.name + "." + uuid4().hex + ".tmp")
+        try:
+            with zipfile.ZipFile(temporary, "x") as archive:
+                archive.writestr("mimetype", ODT_MIMETYPE, compress_type=zipfile.ZIP_STORED)
+                archive.writestr("content.xml", _document_xml(args["content"]), compress_type=zipfile.ZIP_DEFLATED)
+                archive.writestr("META-INF/manifest.xml", _manifest_xml(), compress_type=zipfile.ZIP_DEFLATED)
+            descriptor = os.open(temporary, os.O_RDWR)
+            try:
+                os.fsync(descriptor)
+            finally:
+                os.close(descriptor)
+            _verify_package(temporary, _document_xml(args["content"]))
+            os.replace(temporary, target)
+        finally:
+            temporary.unlink(missing_ok=True)
         data = target.read_bytes()
-        return {
-            "tool": tool_name, "path": "documents/" + target.name,
-            "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest(),
-            "created": True, "format": "ODT",
-        }
+        return {"tool": tool_name, "path": args["path"], "bytes": len(data),
+                "sha256": hashlib.sha256(data).hexdigest(),
+                "backup_path": backup.relative_to(root).as_posix(), "updated": True}
+    if tool_name == "workspace.delete_document":
+        target = _existing_document(root, args["path"])
+        current = target.read_bytes()
+        current_hash = hashlib.sha256(current).hexdigest()
+        if not args.get("expected_sha256") or current_hash != args["expected_sha256"]:
+            raise ValueError("The document changed after approval was prepared; no changes were made. Read it again and create a new approval.")
+        trash = _managed_folder(root, ".trash")
+        moved = trash / (str(time.time_ns()) + "-" + uuid4().hex[:8] + "-" + target.name)
+        target.replace(moved)
+        return {"tool": tool_name, "path": args["path"],
+                "trash_path": moved.relative_to(root).as_posix(),
+                "sha256": current_hash, "deleted": True, "recoverable": True}
+    if tool_name == "workspace.restore_document":
+        source = _existing_trash_document(root, args["trash_path"])
+        current = source.read_bytes()
+        current_hash = hashlib.sha256(current).hexdigest()
+        if not args.get("expected_sha256") or current_hash != args["expected_sha256"]:
+            raise ValueError("The recovery document changed after approval was prepared; no changes were made. Inspect it and create a new approval.")
+        folder = root / "documents"
+        target = root / args["path"]
+        if folder.is_symlink() or not folder.is_dir():
+            raise ValueError("The workspace documents folder is unavailable or unsafe.")
+        if target.is_symlink() or target.exists():
+            raise FileExistsError("A file already exists at the original document path; restore will not overwrite it.")
+        os.link(source, target)
+        source.unlink()
+        return {"tool": tool_name, "path": args["path"], "trash_path": args["trash_path"],
+                "sha256": current_hash, "restored": True}
     if tool_name == "workspace.update_note":
         target = _existing_note(root, args["path"])
         current = target.read_bytes()
@@ -508,6 +776,33 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
         return {"tool": tool_name, "path": args["path"],
                 "trash_path": moved.relative_to(root).as_posix(),
                 "sha256": current_hash, "deleted": True, "recoverable": True}
+    if tool_name == "workspace.restore_note":
+        source = _existing_trash_note(root, args["trash_path"])
+        current = source.read_bytes()
+        current_hash = hashlib.sha256(current).hexdigest()
+        if not args.get("expected_sha256") or current_hash != args["expected_sha256"]:
+            raise ValueError("The recovery copy changed after approval was prepared; no changes were made. Inspect it and create a new approval.")
+        target = root / args["path"]
+        current_parent = root
+        for part in Path(args["path"]).parts[:-1]:
+            current_parent = current_parent / part
+            if current_parent.is_symlink():
+                raise ValueError("Symbolic links cannot be used in a note restore path.")
+        parent = target.parent.resolve()
+        try:
+            parent.relative_to(root)
+        except ValueError as exc:
+            raise ValueError("The restore destination escaped this workspace.") from exc
+        if not parent.is_dir():
+            raise FileNotFoundError("The original note folder no longer exists.")
+        if target.exists() or target.is_symlink():
+            raise FileExistsError("A file already exists at the original note path; restore will not overwrite it.")
+        os.link(source, target)
+        source.unlink()
+        return {
+            "tool": tool_name, "path": args["path"], "trash_path": args["trash_path"],
+            "sha256": current_hash, "restored": True,
+        }
     if tool_name == "workspace.draw_illustration":
         return render_workspace_illustration(root, args)
     if tool_name == "workspace.pencil_sketch":
@@ -575,27 +870,132 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
         return passed, "The new note was read back and matched the approved content.", arguments["filename"]
     if tool_name == "workspace.create_document":
         import zipfile
+        from .document_generation import _document_xml, _manifest_xml
         relative = result.get("path", "")
-        target = (root / relative).resolve()
+        if not isinstance(relative, str) or not re.fullmatch(
+            r"documents/[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.odt", relative
+        ):
+            return False, "The document receipt contains an invalid workspace-relative path.", ""
+        candidate = root / relative
+        if candidate.is_symlink() or candidate.parent.is_symlink():
+            return False, "The document path contains a symbolic link.", relative
+        target = candidate.resolve()
         try:
-            target.relative_to(root)
+            target.relative_to(root.resolve())
         except ValueError:
             return False, "The document escaped the workspace.", ""
         try:
             with zipfile.ZipFile(target, "r") as archive:
+                content_xml = archive.read("content.xml")
                 valid = (
                     archive.read("mimetype") == b"application/vnd.oasis.opendocument.text"
-                    and b"<office:document-content" in archive.read("content.xml")
+                    and content_xml == _document_xml(arguments["content"])
+                    and archive.read("META-INF/manifest.xml") == _manifest_xml()
                     and archive.testzip() is None
                 )
-        except (OSError, KeyError, zipfile.BadZipFile):
+        except (OSError, KeyError, zipfile.BadZipFile, ValueError):
             valid = False
         passed = (
             valid and target.is_file()
             and hashlib.sha256(target.read_bytes()).hexdigest() == result.get("sha256")
             and result.get("created") is True
+            and result.get("format") == "ODT"
         )
-        return passed, "The ODT document package was read back and verified inside the active workspace.", relative
+        return passed, "The ODT document content, package and workspace location were read back and verified.", relative
+    if tool_name in {
+        "paint.open_workspace_image", "gimp.open_workspace_image",
+        "krita.open_workspace_image", "inkscape.open_workspace_image",
+        "photoshop.open_workspace_image",
+    }:
+        source_path = root / arguments["path"]
+        editable_relative = result.get("editable_copy_path")
+        if not isinstance(editable_relative, str) or not editable_relative or "\\" in editable_relative:
+            return False, "The image editor did not return a safe editable-copy path.", ""
+        editable_path = root / editable_relative
+        try:
+            for candidate in (source_path, editable_path):
+                candidate.resolve(strict=True).relative_to(root.resolve())
+                current = root
+                for part in candidate.relative_to(root).parts:
+                    current = current / part
+                    if current.is_symlink():
+                        raise ValueError("Symbolic links are not allowed in editor handoff paths.")
+            source_hash = hashlib.sha256(source_path.read_bytes()).hexdigest()
+            editable_hash = hashlib.sha256(editable_path.read_bytes()).hexdigest()
+        except (OSError, ValueError):
+            return False, "The source image or editable copy is missing or escaped the workspace.", ""
+        passed = (
+            result.get("status") == "opened"
+            and result.get("window_verified") is True
+            and result.get("source_path") == arguments["path"]
+            and result.get("source_sha256") == source_hash
+            and result.get("editable_copy_sha256") == editable_hash
+            and result.get("original_preserved") is True
+            and result.get("workspace_file_access_granted") is False
+            and isinstance(result.get("process_id"), int)
+            and bool(result.get("application"))
+            and result.get("scope") == "one verified raster image in the active workspace; original preserved"
+        )
+        return passed, "The approved image was opened in the selected local editor, the visible window was verified, and the original and editable copy were independently hashed.", editable_relative
+    if tool_name == "documents.open_workspace_odt":
+        relative = arguments.get("path")
+        target = root / relative if isinstance(relative, str) else root / "__invalid__"
+        try:
+            target.resolve(strict=True).relative_to((root / "documents").resolve(strict=True))
+            safe_file = target.is_file() and not target.is_symlink()
+        except (OSError, ValueError):
+            safe_file = False
+        passed = (
+            safe_file
+            and result.get("status") == "opened"
+            and result.get("opened") is True
+            and result.get("window_verified") is True
+            and result.get("path") == relative
+            and isinstance(result.get("process_id"), int)
+            and result.get("workspace_file_access_granted") is False
+            and result.get("scope") == "one integrity-checked office document in the active workspace"
+        )
+        return passed, "The approved workspace document was opened in its local editor and its visible application window was verified.", relative or ""
+    if tool_name == "workspace.update_document":
+        target = _existing_document(root, arguments["path"])
+        backup = (root / result.get("backup_path", "")).resolve()
+        try:
+            backup.relative_to((root / ".history").resolve())
+        except ValueError:
+            return False, "The document update backup escaped the workspace history folder.", ""
+        passed = (
+            target.is_file() and not target.is_symlink()
+            and hashlib.sha256(target.read_bytes()).hexdigest() == result.get("sha256")
+            and backup.is_file() and not backup.is_symlink()
+            and hashlib.sha256(backup.read_bytes()).hexdigest() == arguments.get("expected_sha256")
+            and result.get("updated") is True
+        )
+        return passed, "The approved ODT update was verified and the previous document version was preserved.", arguments["path"]
+    if tool_name == "workspace.delete_document":
+        original = root / arguments["path"]
+        moved = _existing_trash_document(root, result.get("trash_path", ""))
+        passed = (
+            not original.exists() and moved.is_file()
+            and hashlib.sha256(moved.read_bytes()).hexdigest() == arguments.get("expected_sha256")
+            and result.get("recoverable") is True
+        )
+        return passed, "The approved ODT document was moved to workspace recovery storage.", result.get("trash_path", "")
+    if tool_name == "workspace.restore_document":
+        target = root / arguments["path"]
+        source = root / arguments["trash_path"]
+        try:
+            _existing_document(root, arguments["path"])
+            source.resolve().relative_to((root / ".trash").resolve())
+        except (ValueError, FileNotFoundError):
+            return False, "The restored document or recovery receipt escaped its approved workspace folder or failed package validation.", ""
+        passed = (
+            target.is_file() and not target.is_symlink()
+            and hashlib.sha256(target.read_bytes()).hexdigest() == result.get("sha256")
+            and result.get("sha256") == arguments.get("expected_sha256")
+            and result.get("restored") is True
+            and not source.exists() and not source.is_symlink()
+        )
+        return passed, "The deleted ODT document was restored to its original workspace path and verified.", arguments["path"]
     if tool_name == "workspace.update_note":
         target = _existing_note(root, arguments["path"])
         backup = (root / result.get("backup_path", "")).resolve()
@@ -624,6 +1024,27 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
             and result.get("recoverable") is True
         )
         return passed, "The approved note was moved to the workspace recovery folder.", result.get("trash_path", "")
+    if tool_name == "workspace.restore_note":
+        target = root / arguments["path"]
+        trash_folder = root / ".trash"
+        source = root / arguments["trash_path"]
+        try:
+            target.resolve().relative_to(root)
+            source.resolve().relative_to(trash_folder.resolve())
+        except ValueError:
+            return False, "The restored note or recovery receipt escaped the active workspace.", ""
+        source_absent = (
+            trash_folder.is_dir() and not trash_folder.is_symlink()
+            and not source.exists() and not source.is_symlink()
+        )
+        passed = (
+            target.is_file() and not target.is_symlink()
+            and hashlib.sha256(target.read_bytes()).hexdigest() == result.get("sha256")
+            and result.get("sha256") == arguments.get("expected_sha256")
+            and result.get("restored") is True
+            and source_absent
+        )
+        return passed, "The deleted note was restored to its original workspace path and verified.", arguments["path"]
     if tool_name == "workspace.pencil_sketch":
         target = root / result.get("path", "")
         source = root / arguments["path"]
@@ -781,6 +1202,38 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
             and len(result["commit_sha"]) >= 20
         )
         return passed, "The GitHub branch head was read back and matched the approved commit.", "github-commit:" + str(result.get("commit_sha", ""))
+    if tool_name.startswith("publishing.post."):
+        passed = (
+            result.get("verified") is True
+            and result.get("provider") == arguments.get("provider")
+            and isinstance(result.get("post_id"), (str, int))
+            and bool(str(result.get("post_id")))
+            and result.get("status") in {"draft", "publish", "published", "future", "scheduled"}
+            and (tool_name != "publishing.post.publish" or result.get("status") in {"publish", "published"})
+            and (tool_name != "publishing.post.create_draft" or result.get("status") == "draft")
+            and (tool_name != "publishing.post.schedule" or result.get("status") in {"future", "scheduled"})
+        )
+        return passed, "The publishing provider returned a verified remote post ID and state.", "published-post:" + str(result.get("post_id", ""))
+    if tool_name == "extensions.environment.inspect":
+        passed = isinstance(result.get("installed"), bool) and result.get("activated") is False
+        return passed, "The workspace extension environment was inspected without loading extension code.", "extension-inspect:" + str(arguments.get("plugin_id"))
+    if tool_name == "extensions.dependencies.install":
+        from .extension_environments import validate_requirements_lock
+        expected_count = len(validate_requirements_lock(arguments["requirements_lock"]))
+        passed = result.get("ready") is True and result.get("installed") is True and result.get("activated") is False and result.get("package_count") == expected_count
+        return passed, "Hash-pinned dependencies were installed in a workspace-only environment and passed pip check; no extension code was loaded.", "extension-installed:" + str(arguments.get("plugin_id"))
+    if tool_name == "extensions.environment.remove":
+        passed = result.get("removed") is True
+        return passed, "The SovereignOS-owned workspace extension environment was removed.", "extension-removed:" + str(arguments.get("plugin_id"))
+    if tool_name == "extensions.node.environment.inspect":
+        passed = isinstance(result.get("installed"), bool) and result.get("activated") is False
+        return passed, "The workspace npm environment was inspected without loading extension code.", "node-extension-inspect:" + str(arguments.get("plugin_id"))
+    if tool_name == "extensions.node.dependencies.install":
+        passed = result.get("ready") is True and result.get("installed") is True and result.get("activated") is False and result.get("lifecycle_scripts") == "disabled"
+        return passed, "Integrity-verified npm dependencies were installed with lifecycle scripts disabled; extension code was not loaded.", "node-extension-installed:" + str(arguments.get("plugin_id"))
+    if tool_name == "extensions.node.environment.remove":
+        passed = result.get("removed") is True
+        return passed, "The SovereignOS-owned workspace npm environment was removed.", "node-extension-removed:" + str(arguments.get("plugin_id"))
     if tool_name == "github.pull_request.create":
         url = result.get("url")
         passed = (

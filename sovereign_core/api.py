@@ -17,7 +17,7 @@ from dotenv import load_dotenv
 from .workspaces import WorkspaceService
 from .workspace_capabilities import get_workspace_capabilities
 from .specialists import specialist_for, specialist_prompt
-from .agent_tools import TOOLS as AGENT_TOOLS, capture_file_version, execute_workspace_tool, validate_tool_input, verify_workspace_tool, workspace_root
+from .agent_tools import TOOLS as AGENT_TOOLS, capture_file_version, capture_trash_file_version, capture_document_version, capture_trash_document_version, execute_workspace_tool, validate_tool_input, verify_workspace_tool, workspace_root
 from .plugin_lifecycle import PluginLifecycleStore, _reject_secret_fields
 from .plugin_runtime import PluginRuntime, PluginApprovalRequired
 from .builtin_plugins import register_builtin_workspace_plugin, register_builtin_local_tool_plugin, register_builtin_local_developer_plugin, register_builtin_workspace_media_plugins, register_builtin_browser_plugin, register_builtin_browser_reader_plugin, register_builtin_paint_plugin, register_builtin_documents_plugin, register_builtin_gimp_plugin, register_builtin_krita_plugin, register_builtin_inkscape_plugin, register_builtin_photoshop_plugin, register_builtin_email_plugin, _verified_workspace_editor_image, resolve_office_application, _wait_for_editor_document_window
@@ -25,6 +25,8 @@ from .local_tool_discovery import discover_local_tools
 from .local_tool_requests import LocalToolIntegrationRequests
 from .mailbox_security import MailboxConnectionManager, MailboxSecurityError, register_builtin_mailbox_plugin
 from .github_developer import GitHubDeveloperService, GitHubSecurityError, register_builtin_github_developer_plugin
+from .publishing_integrations import PublishingSecurityError, register_builtin_publishing_plugin
+from .extension_environments import register_builtin_extension_manager_plugin
 from .workspace_projects import import_workspace_project
 
 # Load local provider credentials from the project root without overriding
@@ -184,6 +186,25 @@ class GitHubConnectInput(BaseModel):
     repositories: list[str] = Field(min_length=1, max_length=20)
 
 
+class WordPressConnectInput(BaseModel):
+    site_url: str = Field(min_length=10, max_length=500)
+    username: str = Field(min_length=1, max_length=160)
+    app_password: str = Field(min_length=12, max_length=256)
+
+
+class BloggerConnectInput(BaseModel):
+    blog_id: str = Field(min_length=1, max_length=32)
+    client_id: str = Field(min_length=1, max_length=4096)
+    client_secret: str = Field(min_length=1, max_length=4096)
+    refresh_token: str = Field(min_length=1, max_length=4096)
+
+
+class FacebookPageConnectInput(BaseModel):
+    page_id: str = Field(min_length=5, max_length=30)
+    page_access_token: str = Field(min_length=30, max_length=4096)
+    graph_version: str = Field(default="v24.0", min_length=4, max_length=8)
+
+
 class MailboxEnableInput(BaseModel):
     confirmed: bool = False
 
@@ -286,6 +307,12 @@ class SovereignAPI:
         register_builtin_mailbox_plugin(self.plugins, self.plugin_runtime, self.mailbox_manager)
         self.github_manager = register_builtin_github_developer_plugin(
             self.plugins, self.plugin_runtime
+        )
+        self.publishing_manager = register_builtin_publishing_plugin(
+            self.plugins, self.plugin_runtime
+        )
+        register_builtin_extension_manager_plugin(
+            self.plugins, self.plugin_runtime, self.db_path
         )
         self.router = router
         # Model clients are comparatively expensive to construct. Multiple
@@ -788,6 +815,15 @@ _AGENT_PLUGIN_TOOL_GRANTS = {
     "github.branch.create": ("sovereign.github.developer", "github.branch.create"),
     "github.commit.create": ("sovereign.github.developer", "github.commit.create"),
     "github.pull_request.create": ("sovereign.github.developer", "github.pull_request.create"),
+    "publishing.post.create_draft": ("sovereign.publishing", "publishing.post.create_draft"),
+    "publishing.post.publish": ("sovereign.publishing", "publishing.post.publish"),
+    "publishing.post.schedule": ("sovereign.publishing", "publishing.post.schedule"),
+    "extensions.environment.inspect": ("sovereign.extensions.manager", "extensions.environment.inspect"),
+    "extensions.dependencies.install": ("sovereign.extensions.manager", "extensions.dependencies.install"),
+    "extensions.environment.remove": ("sovereign.extensions.manager", "extensions.environment.remove"),
+    "extensions.node.environment.inspect": ("sovereign.extensions.manager", "extensions.node.environment.inspect"),
+    "extensions.node.dependencies.install": ("sovereign.extensions.manager", "extensions.node.dependencies.install"),
+    "extensions.node.environment.remove": ("sovereign.extensions.manager", "extensions.node.environment.remove"),
     "developer.git.status": ("sovereign.local.developer", "developer.git.status"),
     "developer.git.init": ("sovereign.local.developer", "developer.git.init"),
     "developer.python.syntax_check": ("sovereign.local.developer", "developer.python.syntax_check"),
@@ -796,6 +832,12 @@ _AGENT_PLUGIN_TOOL_GRANTS = {
     "developer.node.tests": ("sovereign.local.developer", "developer.node.tests"),
     "media.vlc.open_workspace_video": ("sovereign.vlc", "media.vlc.open_workspace_video"),
     "media.ffmpeg.convert_video": ("sovereign.ffmpeg", "media.ffmpeg.convert_video"),
+    "documents.open_workspace_odt": ("sovereign.documents", "documents.open_workspace_odt"),
+    "paint.open_workspace_image": ("sovereign.paint", "paint.open_workspace_image"),
+    "gimp.open_workspace_image": ("sovereign.gimp", "gimp.open_workspace_image"),
+    "krita.open_workspace_image": ("sovereign.krita", "krita.open_workspace_image"),
+    "inkscape.open_workspace_image": ("sovereign.inkscape", "inkscape.open_workspace_image"),
+    "photoshop.open_workspace_image": ("sovereign.photoshop", "photoshop.open_workspace_image"),
 }
 
 
@@ -837,6 +879,7 @@ def create_app(
     mission_runtime = {
         "worker": None, "thread": None, "stop_event": None,
         "plugin_worker": None, "plugin_thread": None,
+        "scheduler": None, "scheduler_thread": None,
     }
 
     @asynccontextmanager
@@ -847,6 +890,7 @@ def create_app(
             from .agent_execution import registered_agent_step_executor
             from .plugin_runtime import plugin_runtime_invocation_executor
             from .worker import MissionWorkerSupervisor
+            from .scheduler import MissionSchedulerSupervisor
 
             stop_event = threading.Event()
             executor = registered_agent_step_executor(
@@ -881,14 +925,27 @@ def create_app(
                 name="SovereignOS-Plugin-Worker",
                 daemon=True,
             )
+            scheduler_supervisor = MissionSchedulerSupervisor(
+                state.workspaces.tasks,
+                poll_interval_seconds=max(2.0, mission_worker_poll_seconds * 5),
+                stop_event=stop_event,
+            )
+            scheduler_thread = threading.Thread(
+                target=scheduler_supervisor.run_forever,
+                name="SovereignOS-Mission-Scheduler",
+                daemon=True,
+            )
             mission_runtime.update(
                 worker=supervisor, thread=thread, stop_event=stop_event,
                 plugin_worker=plugin_supervisor, plugin_thread=plugin_thread,
+                scheduler=scheduler_supervisor, scheduler_thread=scheduler_thread,
             )
             app.state.mission_worker = supervisor
             app.state.plugin_mission_worker = plugin_supervisor
+            app.state.mission_scheduler = scheduler_supervisor
             thread.start()
             plugin_thread.start()
+            scheduler_thread.start()
         try:
             yield
         finally:
@@ -901,12 +958,17 @@ def create_app(
             plugin_thread = mission_runtime.get("plugin_thread")
             if plugin_thread is not None:
                 plugin_thread.join(timeout=15)
+            scheduler_thread = mission_runtime.get("scheduler_thread")
+            if scheduler_thread is not None:
+                scheduler_thread.join(timeout=15)
             mission_runtime.update(
                 worker=None, thread=None, stop_event=None,
                 plugin_worker=None, plugin_thread=None,
+                scheduler=None, scheduler_thread=None,
             )
             app.state.mission_worker = None
             app.state.plugin_mission_worker = None
+            app.state.mission_scheduler = None
 
     app = FastAPI(title="SovereignOS API", version="1.0.0", lifespan=lifespan)
     origins = [x.strip() for x in os.getenv("SOVEREIGN_API_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173,http://localhost:4174,http://127.0.0.1:4174,http://localhost:8080,http://127.0.0.1:8080").split(",") if x.strip()]
@@ -1135,6 +1197,19 @@ def create_app(
     @app.get("/api/v1/health")
     def health():
         return {"status": "ok", "service": "SovereignOS API", "version": "1.0.0"}
+
+    @app.get("/api/v1/runtime/workers", dependencies=[Depends(authorize)])
+    def runtime_worker_health():
+        scheduler = getattr(app.state, "mission_scheduler", None)
+        mission_worker = getattr(app.state, "mission_worker", None)
+        plugin_worker = getattr(app.state, "plugin_mission_worker", None)
+        return {
+            "background_execution_enabled": bool(scheduler and mission_worker and plugin_worker),
+            "scheduler": scheduler.health() if scheduler else {"state": "not_started"},
+            "mission_worker": mission_worker.health() if mission_worker else {"state": "not_started"},
+            "plugin_worker": plugin_worker.health() if plugin_worker else {"state": "not_started"},
+            "note": "Schedules are promoted by the scheduler; mission and plugin workers execute durable queue jobs. Background execution is opt-in at startup.",
+        }
     @app.post("/api/v1/desktop/libreoffice/test", dependencies=[Depends(authorize)])
     def libreoffice_test():
         # Legacy direct-launch test retired: desktop applications must be
@@ -1327,6 +1402,87 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(404, "Workspace not found") from exc
         except GitHubSecurityError as exc:
+            raise HTTPException(503, str(exc)) from exc
+
+    @app.get(
+        "/api/v1/workspaces/{workspace_id}/publishing/status",
+        dependencies=[Depends(authorize)],
+    )
+    def publishing_connection_status(workspace_id: str):
+        try:
+            state.workspaces.get_workspace(workspace_id)
+            return state.publishing_manager.status(workspace_id)
+        except ValueError as exc:
+            raise HTTPException(404, "Workspace not found") from exc
+        except PublishingSecurityError as exc:
+            raise HTTPException(503, str(exc)) from exc
+
+    @app.post(
+        "/api/v1/workspaces/{workspace_id}/publishing/wordpress/connect",
+        dependencies=[Depends(authorize)],
+    )
+    def publishing_connect_wordpress(workspace_id: str, payload: WordPressConnectInput):
+        try:
+            state.workspaces.get_workspace(workspace_id)
+            return state.publishing_manager.connect_wordpress(
+                workspace_id, payload.site_url, payload.username, payload.app_password
+            )
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from exc
+        except PublishingSecurityError as exc:
+            raise HTTPException(503, str(exc)) from exc
+
+    @app.post(
+        "/api/v1/workspaces/{workspace_id}/publishing/blogger/connect",
+        dependencies=[Depends(authorize)],
+    )
+    def publishing_connect_blogger(workspace_id: str, payload: BloggerConnectInput):
+        try:
+            state.workspaces.get_workspace(workspace_id)
+            return state.publishing_manager.connect_blogger(
+                workspace_id, payload.blog_id, payload.client_id,
+                payload.client_secret, payload.refresh_token
+            )
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from exc
+        except PublishingSecurityError as exc:
+            raise HTTPException(503, str(exc)) from exc
+
+    @app.post(
+        "/api/v1/workspaces/{workspace_id}/publishing/facebook/connect",
+        dependencies=[Depends(authorize)],
+    )
+    def publishing_connect_facebook(workspace_id: str, payload: FacebookPageConnectInput):
+        try:
+            state.workspaces.get_workspace(workspace_id)
+            return state.publishing_manager.connect_facebook(
+                workspace_id, payload.page_id, payload.page_access_token,
+                payload.graph_version
+            )
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from exc
+        except PublishingSecurityError as exc:
+            raise HTTPException(503, str(exc)) from exc
+
+    @app.delete(
+        "/api/v1/workspaces/{workspace_id}/publishing/{provider}/disconnect",
+        dependencies=[Depends(authorize)],
+    )
+    def publishing_disconnect(workspace_id: str, provider: str):
+        try:
+            state.workspaces.get_workspace(workspace_id)
+            return state.publishing_manager.disconnect(workspace_id, provider)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from exc
+        except PublishingSecurityError as exc:
             raise HTTPException(503, str(exc)) from exc
 
     @app.get(
@@ -2205,9 +2361,11 @@ def create_app(
                 "(arguments: {}), workspace.search_files (arguments: {\"query\":\"annual\",\"limit\":25}), "
                 "workspace.read_file (arguments: {\"path\":\"relative/path.md\"}), workspace.create_note "
                 "(arguments: {\"filename\":\"draft.md\",\"content\":\"draft text\"}), workspace.create_document "
-                "(arguments: {\"filename\":\"business-plan.odt\",\"content\":\"complete document text\"}), "
+                "(arguments: {\"filename\":\"business-plan.odt\",\"content\":\"# Business Plan\\n## Executive Summary\\n- First priority\\n1. First action\\nUse **bold** for emphasis\"}), "
                 "workspace.update_note (arguments: {\"path\":\"draft.md\",\"content\":\"revised text\"}), "
-                "workspace.delete_note (arguments: {\"path\":\"obsolete.md\"}), and workspace.draw_illustration "
+                "workspace.delete_note (arguments: {\"path\":\"obsolete.md\"}), workspace.restore_note (arguments: {\"path\":\"obsolete.md\",\"trash_path\":\".trash/123456789-abcdef12-obsolete.md\"}), "
+                "workspace.update_document (arguments: {\"path\":\"documents/business-plan.odt\",\"content\":\"# Revised Plan\\nComplete revised content\"}), "
+                "workspace.delete_document (arguments: {\"path\":\"documents/obsolete.odt\"}), workspace.restore_document (arguments: {\"path\":\"documents/obsolete.odt\",\"trash_path\":\".trash/123456789-abcdef12-obsolete.odt\"}), and workspace.draw_illustration "
                 "(arguments: {\"filename\":\"landscape.bmp\",\"width\":800,\"height\":600,\"background\":\"#0B172A\","
                 "\"shapes\":[{\"type\":\"circle\",\"cx\":400,\"cy\":150,\"radius\":60,\"fill\":\"#F4C078\"},"
                 "{\"type\":\"polygon\",\"points\":[[0,600],[300,280],[600,600]],\"fill\":\"#24556F\"}]}). "
@@ -2217,9 +2375,12 @@ def create_app(
                 "Create documents as complete, copy-ready ODT work products in the active workspace documents folder; "
                 "document creation requires human approval. Draw only with bounded line, rectangle, circle and polygon "
                 "shapes; save the original BMP in the active workspace paint folder. Drawing requires human approval. "
-                "Update and delete only existing Markdown notes in this workspace, require human approval, and use a "
-                "server-captured file version so changed files are never overwritten. Delete moves notes to recoverable "
-                "trash. Use list_files, search_files or read_file only inside the selected workspace agent folder. "
+                "Update, delete and restore Markdown notes and generated ODT documents only in this workspace; all require "
+                "human approval and a server-captured file version so changed files are never overwritten. Updates preserve "
+                "the prior version in workspace history. Deletes move files to recoverable trash; restore uses the exact "
+                "trash_path from a prior delete receipt and never overwrites an existing file. ODT operations are restricted "
+                "to simple files directly inside documents/ and verify package integrity before and after changes. "
+                "Use list_files, search_files or read_file only inside the selected workspace agent folder. "
                 "search_files matches filenames only and never reads file contents. Use create_note only to create a "
                 "new Markdown draft in that folder; it requires approval and never overwrites. Set tool_name to null "
                 "when no listed tool fits. The local developer tools are developer.git.status (arguments: {\"project_path\":\"projects/my-project\"}), "
@@ -2245,7 +2406,9 @@ def create_app(
                 + workspace_profile["tool_availability_note"]
                 + " The requested outcome must produce a tangible result. Prefer creating a complete "
                 + "workspace document or note when the deliverable is a brief, report, plan, research "
-                + "dossier or other reusable artifact. Use only the exact workspace tools listed above; "
+                + "dossier or other reusable artifact. For ODT documents, use Markdown-style #, ## and ### headings, "
+                + "- and * bullet lines, numbered lines and **bold** emphasis; provide complete, well-structured "
+                + "content, not a short placeholder. Use only the exact workspace tools listed above; "
                 + "require approval and verify every file write. If a tool or grant is unavailable, "
                 + "mark that step blocked and provide the draft without claiming it was saved. "
                 + "Never invent evidence, contacts, revenue, market data or external execution."
@@ -2307,6 +2470,64 @@ def create_app(
                     " No public-web reading tool is available unless the user installs and explicitly enables "
                     "Sovereign Public Web Reader for this workspace in Security Centre."
                 )
+            documents_plugin = state.plugins.get_workspace_plugin(
+                workspace.id, "sovereign.documents"
+            )
+            documents_editor_granted = bool(
+                documents_plugin
+                and documents_plugin.get("status") == "enabled"
+                and documents_plugin.get("permissions", {}).get("documents.open_workspace_odt") is True
+            )
+            if documents_editor_granted:
+                planning_prompt += (
+                    " A workspace-granted local desktop editor handoff is available: "
+                    "documents.open_workspace_odt (arguments: {\"path\":\"documents/brief.odt\"}). "
+                    "It accepts one existing ODT, DOCX, XLSX or PPTX file directly inside documents/, "
+                    "opens it in the matching installed Office application and verifies the visible editor window. "
+                    "This is a bounded file-open handoff only; it does not grant arbitrary desktop, keyboard, mouse, "
+                    "screen-capture or host-file access. The exact editor launch requires human approval, and the "
+                    "server rechecks the workspace plugin grant at dispatch."
+                )
+            else:
+                planning_prompt += (
+                    " No local Office editor handoff is available until Sovereign Documents is enabled and "
+                    "documents.open_workspace_odt is granted in this workspace's Plugins/Security Centre."
+                )
+            image_editor_definitions = (
+                ("paint.open_workspace_image", "sovereign.paint", "paint.open_workspace_image",
+                 "Microsoft Paint", {"microsoft paint", "paint", "mspaint"}),
+                ("gimp.open_workspace_image", "sovereign.gimp", "gimp.open_workspace_image",
+                 "GIMP", {"gimp"}),
+                ("krita.open_workspace_image", "sovereign.krita", "krita.open_workspace_image",
+                 "Krita", {"krita"}),
+                ("inkscape.open_workspace_image", "sovereign.inkscape", "inkscape.open_workspace_image",
+                 "Inkscape", {"inkscape"}),
+                ("photoshop.open_workspace_image", "sovereign.photoshop", "photoshop.open_workspace_image",
+                 "Adobe Photoshop", {"adobe photoshop", "photoshop"}),
+            )
+            detected_local_apps = {
+                str(item.get("name", "")).strip().casefold()
+                for item in state.local_tool_inventory.get("tools", [])
+                if isinstance(item, dict)
+            }
+            for tool_name, plugin_id, capability_id, app_name, aliases in image_editor_definitions:
+                image_editor_plugin = state.plugins.get_workspace_plugin(workspace.id, plugin_id)
+                image_editor_granted = bool(
+                    image_editor_plugin
+                    and image_editor_plugin.get("status") == "enabled"
+                    and image_editor_plugin.get("permissions", {}).get(capability_id) is True
+                    and bool(aliases & detected_local_apps)
+                )
+                if image_editor_granted:
+                    planning_prompt += (
+                        f" A detected, workspace-granted local image editor is available: {tool_name} "
+                        f"(arguments: {{\"path\":\"images/approved-image.png\"}}). "
+                        f"It opens one verified raster image in {app_name}, creates a separate editable copy, "
+                        "preserves the original, and verifies the visible editor window. Only a single "
+                        "workspace-relative raster image may be opened; arbitrary desktop, keyboard, mouse, "
+                        "screen-capture and host-file access are not granted. The launch requires human approval, "
+                        "and the server rechecks this exact plugin grant at dispatch."
+                    )
             github_status = state.github_manager.status(workspace.id)
             github_plugin = state.plugins.get_workspace_plugin(
                 workspace.id, "sovereign.github.developer"
@@ -2345,6 +2566,92 @@ def create_app(
                 planning_prompt += (
                     " No GitHub development tools are available in this workspace until the user connects a fine-grained GitHub token, "
                     "allowlists repositories in Security Centre, enables the plugin and grants the specific capabilities in Plugins."
+                )
+            extension_plugin = state.plugins.get_workspace_plugin(
+                workspace.id, "sovereign.extensions.manager"
+            )
+            extension_grants = []
+            if extension_plugin and extension_plugin.get("status") == "enabled":
+                granted = extension_plugin.get("permissions", {})
+                extension_grants = [
+                    name for name in (
+                        "extensions.environment.inspect",
+                        "extensions.dependencies.install",
+                        "extensions.environment.remove",
+                        "extensions.node.environment.inspect",
+                        "extensions.node.dependencies.install",
+                        "extensions.node.environment.remove",
+                    ) if granted.get(name) is True
+                ]
+            if extension_grants:
+                planning_prompt += (
+                    " Workspace extension environment tools are available with these exact grants: "
+                    + ", ".join(extension_grants) + ". Schemas: "
+                    "extensions.environment.inspect {plugin_id,version}; "
+                    "extensions.dependencies.install {plugin_id,version,requirements_lock}; "
+                    "extensions.environment.remove {plugin_id,version}; "
+                    "extensions.node.environment.inspect {plugin_id,version}; "
+                    "extensions.node.dependencies.install {plugin_id,version,package_json,package_lock}; "
+                    "extensions.node.environment.remove {plugin_id,version}. "
+                    "Python dependency installation requires a pinned SHA-256 wheel lock and binary wheels only. "
+                    "Node dependency installation requires an integrity-verified package-lock file and disables lifecycle scripts. "
+                    "Both require persisted human approval, workspace-isolated environments and dependency verification. "
+                    "Never install unpinned packages, source distributions, arbitrary URLs, shell commands or run extension code. "
+                    "Installing dependencies does not activate or trust an extension; a separate reviewed adapter is required."
+                )
+            else:
+                planning_prompt += (
+                    " No Python/npm extension dependency installation is available until Sovereign Extension Manager "
+                    "is installed and the exact capability is granted in this workspace."
+                )
+            publishing_status = state.publishing_manager.status(workspace.id)
+            publishing_plugin = state.plugins.get_workspace_plugin(
+                workspace.id, "sovereign.publishing"
+            )
+            publishing_grants = []
+            if publishing_plugin and publishing_plugin.get("status") == "enabled":
+                granted = publishing_plugin.get("permissions", {})
+                publishing_grants = [
+                    name for name in (
+                        "publishing.post.create_draft",
+                        "publishing.post.publish",
+                        "publishing.post.schedule",
+                    ) if granted.get(name) is True
+                ]
+            connected_destinations = [
+                name for name, details in publishing_status.get("providers", {}).items()
+                if details.get("connected")
+            ]
+            if publishing_grants and connected_destinations:
+                planning_prompt += (
+                    " Workspace publishing tools are available only for these connected destinations: "
+                    + ", ".join(connected_destinations) + ". Granted capabilities: "
+                    + ", ".join(publishing_grants) + ". "
+                    "Tool schemas: publishing.post.create_draft {provider,title,content,excerpt?,link?,labels?,featured_image_path?}; "
+                    "publishing.post.publish {provider,title,content,excerpt?,link?,labels?,featured_image_path?}; "
+                    "publishing.post.schedule {provider,title,content,excerpt?,link?,labels?,featured_image_path?,scheduled_at}. "
+                    "featured_image_path is an existing workspace-relative JPG, PNG or WebP file and is currently WordPress-only. "
+                    "Prepare drafts first. External publishing and scheduling require persisted human approval of the exact step. "
+                    "Never claim publication without a provider-confirmed post ID and state."
+                )
+            else:
+                planning_prompt += (
+                    " No external publishing action is available until this workspace connects a WordPress, Blogger or "
+                    "Facebook Page destination, installs Sovereign Publishing Studio and grants the exact capability. "
+                    "Prepare local drafts only; never claim external publication."
+                )
+            if workspace.name == "Yard Truths":
+                planning_prompt += (
+                    " Publishing identity constraint: Yard Truths is published within the Nikolai Creative Studio Blogger setup "
+                    "and uses the Nikolai Creative Studio Facebook Page. There is no separate Yard Truths Facebook Page. "
+                    "Do not create, assume or request a separate Yard Truths Page. Keep Yard Truths editorial identity, byline, "
+                    "official Yard Truths logo and visual treatment distinct from Nikolai Creative Studio; the shared Page is "
+                    "only the publishing destination, not permission to merge workspace content or memory. Use the Blogger label Yard Truths."
+                )
+            if workspace.name == "Nikolai Creative Studio":
+                planning_prompt += (
+                    " Use the Nikolai Creative Studio Blogger and Facebook identities for NCS work. Do not substitute the "
+                    "Sephiri sa Masa Page unless the user explicitly selects that destination."
                 )
             if council_context:
                 planning_prompt += (
@@ -2451,6 +2758,21 @@ def create_app(
                             arguments["expected_sha256"] = capture_file_version(
                                 workspace_root(state.db_path, workspace.id),
                                 arguments["path"],
+                            )
+                        elif tool_name in {"workspace.update_document", "workspace.delete_document"}:
+                            arguments["expected_sha256"] = capture_document_version(
+                                workspace_root(state.db_path, workspace.id),
+                                arguments["path"],
+                            )
+                        elif tool_name == "workspace.restore_note":
+                            arguments["expected_sha256"] = capture_trash_file_version(
+                                workspace_root(state.db_path, workspace.id),
+                                arguments["trash_path"],
+                            )
+                        elif tool_name == "workspace.restore_document":
+                            arguments["expected_sha256"] = capture_trash_document_version(
+                                workspace_root(state.db_path, workspace.id),
+                                arguments["trash_path"],
                             )
                         permission = AGENT_TOOLS[tool_name]
                         if not criterion.strip():
@@ -2586,6 +2908,9 @@ def create_app(
                 if any(step.status == "awaiting_approval" for step in steps):
                     tasks.set_problem_status(problem.id, "awaiting_approval")
                 revised = False
+            problem = tasks.get_problem(problem.id)
+            if problem is None:
+                raise RuntimeError("The saved agent task could not be reloaded.")
             return {"task": problem.__dict__,
                     "steps": [step.__dict__ for step in steps],
                     "planner": {"provider": info.provider, "model": info.model},
@@ -2861,8 +3186,11 @@ def create_app(
         if step_index is None:
             raise HTTPException(404, "Plan step not found in this task")
         step = ordered_steps[step_index]
-        if any(item.status != "verified" for item in ordered_steps[:step_index]):
-            raise HTTPException(409, "Earlier plan steps must be verified before this step can be scheduled.")
+        if any(
+            item.status not in {"verified", "cancelled"}
+            for item in ordered_steps[:step_index]
+        ):
+            raise HTTPException(409, "Earlier plan steps must be verified or cancelled before this step can be scheduled.")
         if problem.status in {"blocked", "failed", "completed", "cancelled"}:
             raise HTTPException(409, "This task is closed to further execution.")
         if step.permission_level != "read_only":

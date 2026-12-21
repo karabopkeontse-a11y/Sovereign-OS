@@ -8,6 +8,7 @@ from __future__ import annotations
 from pathlib import Path, PurePosixPath
 from collections.abc import Mapping
 from uuid import uuid4
+import hashlib
 import shutil
 import subprocess
 import time
@@ -748,6 +749,8 @@ class PaintOpenWorkspaceImageAdapter(PluginAdapter):
             "window_title": window_title,
             "application": "Microsoft Paint",
             "source_path": source["path"],
+            "source_sha256": hashlib.sha256(source["data"]).hexdigest(),
+            "editable_copy_sha256": hashlib.sha256(editable_path.read_bytes()).hexdigest(),
             "editable_copy_path": editable_path.relative_to(root).as_posix(),
             "image_format": source["format"],
             "editable_copy_format": source["editable_suffix"].lstrip(".").upper(),
@@ -1268,6 +1271,8 @@ class WorkspaceImageEditorAdapter(PluginAdapter):
             "window_title": window_title,
             "application": self.spec["application"],
             "source_path": source["path"],
+            "source_sha256": hashlib.sha256(source["data"]).hexdigest(),
+            "editable_copy_sha256": hashlib.sha256(editable_path.read_bytes()).hexdigest(),
             "editable_copy_path": editable_path.relative_to(root).as_posix(),
             "image_format": source["format"],
             "editable_copy_format": source["editable_suffix"].lstrip(".").upper(),
@@ -1425,9 +1430,8 @@ def register_builtin_workspace_media_plugins(
                 or registered.get("risk_level") != definition["risk_level"]
             ):
                 return False
-        runtime.register_builtin(
-            plugin_id, "1.0.0",
-            {capability_id: WorkspaceMediaAdapter(db_path, capability_id)
-             for capability_id in expected},
-        )
+        for capability_id in expected:
+            runtime.register_builtin(
+                plugin_id, capability_id, WorkspaceMediaAdapter(db_path, capability_id)
+            )
     return True

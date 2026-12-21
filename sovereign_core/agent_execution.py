@@ -290,14 +290,22 @@ def execute_registered_step(
         started_at = _timestamp()
         started_clock = time.perf_counter()
 
-        if spec["tool_name"].startswith(("mailbox.", "browser.", "github.", "developer.", "media.")):
+        if spec["tool_name"].startswith(("mailbox.", "browser.", "github.", "developer.", "media.", "publishing.", "extensions.", "documents.", "paint.", "gimp.", "krita.", "inkscape.", "photoshop.")):
             if plugin_runtime is None:
                 raise RuntimeError("The authenticated workspace plugin runtime is unavailable.")
             plugin_id = (
                 "sovereign.mailbox" if spec["tool_name"].startswith("mailbox.")
                 else "sovereign.browser.reader" if spec["tool_name"].startswith("browser.")
                 else "sovereign.github.developer" if spec["tool_name"].startswith("github.")
+                else "sovereign.publishing" if spec["tool_name"].startswith("publishing.")
+                else "sovereign.extensions.manager" if spec["tool_name"].startswith("extensions.")
                 else "sovereign.local.developer" if spec["tool_name"].startswith("developer.")
+                else "sovereign.documents" if spec["tool_name"] == "documents.open_workspace_odt"
+                else "sovereign.paint" if spec["tool_name"] == "paint.open_workspace_image"
+                else "sovereign.gimp" if spec["tool_name"] == "gimp.open_workspace_image"
+                else "sovereign.krita" if spec["tool_name"] == "krita.open_workspace_image"
+                else "sovereign.inkscape" if spec["tool_name"] == "inkscape.open_workspace_image"
+                else "sovereign.photoshop" if spec["tool_name"] == "photoshop.open_workspace_image"
                 else "sovereign.vlc" if spec["tool_name"] == "media.vlc.open_workspace_video"
                 else "sovereign.ffmpeg"
             )
@@ -331,7 +339,15 @@ def execute_registered_step(
                     "Mailbox" if plugin_id == "sovereign.mailbox"
                     else "Public web reader" if plugin_id == "sovereign.browser.reader"
                     else "GitHub development" if plugin_id == "sovereign.github.developer"
+                    else "Publishing" if plugin_id == "sovereign.publishing"
+                    else "Extension manager" if plugin_id == "sovereign.extensions.manager"
                     else "Local developer" if plugin_id == "sovereign.local.developer"
+                    else "Documents editor" if plugin_id == "sovereign.documents"
+                    else "Microsoft Paint" if plugin_id == "sovereign.paint"
+                    else "GIMP" if plugin_id == "sovereign.gimp"
+                    else "Krita" if plugin_id == "sovereign.krita"
+                    else "Inkscape" if plugin_id == "sovereign.inkscape"
+                    else "Adobe Photoshop" if plugin_id == "sovereign.photoshop"
                     else "VLC media" if plugin_id == "sovereign.vlc"
                     else "FFmpeg media"
                 )
@@ -364,6 +380,14 @@ def execute_registered_step(
             if spec["tool_name"] == "media.ffmpeg.convert_video"
             else f"Checked Node syntax for {result.get('path')}"
             if spec["tool_name"] == "developer.node.syntax_check"
+            else f"Opened image in {result.get('application')}: {result.get('source_path')} (editable copy: {result.get('editable_copy_path')})"
+            if spec["tool_name"] in {
+                "paint.open_workspace_image", "gimp.open_workspace_image",
+                "krita.open_workspace_image", "inkscape.open_workspace_image",
+                "photoshop.open_workspace_image",
+            }
+            else f"Opened workspace document in {result.get('application')}: {result.get('path')}"
+            if spec["tool_name"] == "documents.open_workspace_odt"
             else f"Listed {len(result.get('entries', []))} GitHub repository paths"
             if spec["tool_name"] == "github.repository.tree"
             else f"Read GitHub file {result.get('path')} ({result.get('size', 0)} bytes)"

@@ -12,6 +12,11 @@ from sovereign_core.mailbox_security import MAILBOX_PLUGIN_ID, MailboxConnection
 from sovereign_core.plugin_lifecycle import PluginLifecycleStore
 from sovereign_core.plugin_runtime import PluginRuntime
 from sovereign_core.github_developer import GitHubDeveloperService, register_builtin_github_developer_plugin
+from sovereign_core.builtin_plugins import (
+    register_builtin_documents_plugin, register_builtin_gimp_plugin,
+    WorkspaceImageEditorAdapter,
+)
+from sovereign_core.agent_tools import execute_workspace_tool, workspace_root
 
 
 class MemoryGitHubVault:
@@ -110,6 +115,106 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
             self.store.get_step_execution_receipt(self.workspace.id, step.id)["status"],
             "verified",
         )
+
+    def test_approved_document_editor_handoff_uses_workspace_plugin_and_verifies_window(self):
+        lifecycle = PluginLifecycleStore(self.db_path)
+        runtime = PluginRuntime(lifecycle, approval_store=self.store)
+        register_builtin_documents_plugin(lifecycle, runtime, self.db_path)
+        lifecycle.install(self.workspace.id, "sovereign.documents")
+        lifecycle.set_permission(
+            self.workspace.id, "sovereign.documents",
+            "documents.open_workspace_odt", True,
+        )
+        lifecycle.set_enabled(self.workspace.id, "sovereign.documents", True)
+        root = workspace_root(self.db_path, self.workspace.id)
+        execute_workspace_tool("workspace.create_document", {
+            "filename": "brief.odt", "content": "# Approved brief\\nLocal document",
+        }, root)
+        problem, step = self.create_task(
+            tool="documents.open_workspace_odt",
+            arguments={"path": "documents/brief.odt"},
+            permission="external_effect",
+        )
+        self.store.update_step_status(step.id, "approved")
+        self.store.record_approval_event(
+            self.workspace.id, problem.id, step.id,
+            "approved", "Owner approved this local editor handoff.",
+        )
+        fake_process = type("FakeProcess", (), {"pid": 4321})()
+        with (
+            patch("sovereign_core.api.resolve_office_application",
+                  return_value=("LibreOffice Writer", "/usr/bin/soffice")),
+            patch("sovereign_core.api.subprocess.Popen", return_value=fake_process),
+            patch("sovereign_core.api._wait_for_editor_document_window",
+                  return_value="LibreOffice Writer - brief.odt"),
+        ):
+            result = execute_registered_step(
+                self.store, self.db_path, self.workspace.id, problem.id, step.id,
+                plugin_runtime=runtime,
+            )
+        self.assertTrue(result["verified"])
+        self.assertEqual(result["tool_result"]["status"], "opened")
+        self.assertTrue(result["tool_result"]["window_verified"])
+        self.assertFalse(result["tool_result"]["workspace_file_access_granted"])
+        self.assertEqual(result["tool_result"]["path"], "documents/brief.odt")
+        self.assertEqual(
+            self.store.get_step_execution_receipt(self.workspace.id, step.id)["status"],
+            "verified",
+        )
+
+    def test_approved_gimp_handoff_preserves_source_and_verifies_editable_copy(self):
+        from PIL import Image
+        import hashlib
+
+        lifecycle = PluginLifecycleStore(self.db_path)
+        runtime = PluginRuntime(lifecycle, approval_store=self.store)
+        register_builtin_gimp_plugin(lifecycle, runtime, self.db_path)
+        lifecycle.install(self.workspace.id, "sovereign.gimp")
+        lifecycle.set_permission(
+            self.workspace.id, "sovereign.gimp", "gimp.open_workspace_image", True,
+        )
+        lifecycle.set_enabled(self.workspace.id, "sovereign.gimp", True)
+        root = Path(self.temp.name) / "agent_workspace" / self.workspace.id
+        images = root / "images"
+        images.mkdir(parents=True)
+        source = images / "source.png"
+        Image.new("RGB", (12, 10), (20, 80, 160)).save(source, format="PNG")
+        original_hash = hashlib.sha256(source.read_bytes()).hexdigest()
+        problem, step = self.create_task(
+            tool="gimp.open_workspace_image",
+            arguments={"path": "images/source.png"},
+            permission="external_effect",
+        )
+        self.store.update_step_status(step.id, "approved")
+        self.store.record_approval_event(
+            self.workspace.id, problem.id, step.id,
+            "approved", "Owner approved opening this image in GIMP.",
+        )
+        fake_process = type("FakeProcess", (), {"pid": 5432})()
+        with (
+            patch.object(WorkspaceImageEditorAdapter, "_executable", return_value="/usr/bin/gimp"),
+            patch("sovereign_core.builtin_plugins.subprocess.Popen", return_value=fake_process),
+            patch("sovereign_core.builtin_plugins._wait_for_editor_document_window",
+                  return_value="GIMP - source-gimp-edit"),
+        ):
+            result = execute_registered_step(
+                self.store, self.db_path, self.workspace.id, problem.id, step.id,
+                plugin_runtime=runtime,
+            )
+        receipt = result["tool_result"]
+        self.assertTrue(result["verified"])
+        self.assertEqual(receipt["status"], "opened")
+        self.assertTrue(receipt["window_verified"])
+        self.assertTrue(receipt["original_preserved"])
+        self.assertEqual(receipt["source_sha256"], original_hash)
+        self.assertEqual(hashlib.sha256(source.read_bytes()).hexdigest(), original_hash)
+        editable = root / receipt["editable_copy_path"]
+        self.assertTrue(editable.is_file())
+        self.assertEqual(
+            hashlib.sha256(editable.read_bytes()).hexdigest(),
+            receipt["editable_copy_sha256"],
+        )
+        self.assertFalse(receipt["workspace_file_access_granted"])
 
     def test_github_read_only_repository_inspection_runs_through_workspace_plugin_grants(self):
         lifecycle = PluginLifecycleStore(self.db_path)

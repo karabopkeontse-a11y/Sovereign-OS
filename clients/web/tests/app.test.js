@@ -585,3 +585,50 @@ test("workspace file browser imports bounded project ZIPs into the active worksp
  assert.match(importer,/credentials_imported/);
  assert.match(importer,/SKIP_DIRECTORIES/);
 });
+
+
+test("Security Centre exposes workspace-scoped WordPress Blogger and Facebook Page connections",async()=>{
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(html,/publishing-wordpress-form/);
+ assert.match(html,/publishing-blogger-form/);
+ assert.match(html,/publishing-facebook-form/);
+ assert.match(html,/publishing-wp-password/);
+ assert.match(html,/publishing-blogger-refresh/);
+ assert.match(html,/publishing-facebook-token/);
+ assert.match(js,/async function loadPublishingConnections\(\)/);
+ assert.match(js,/async function connectPublishing\(event,provider\)/);
+ assert.match(js,/async function disconnectPublishing\(provider\)/);
+ assert.match(js,/publishing\/status/);
+ assert.match(js,/path="wordpress"/);
+ assert.match(js,/path="blogger"/);
+ assert.match(js,/path="facebook"/);
+ assert.match(js,/secretIds\.forEach/);
+});
+
+test("workspace publishing and extension tools are dispatched through the plugin runtime",async()=>{
+ const api=await readFile(new URL("../../sovereign_core/api.py",root),"utf8");
+ const execution=await readFile(new URL("../../sovereign_core/agent_execution.py",root),"utf8");
+ const tools=await readFile(new URL("../../sovereign_core/agent_tools.py",root),"utf8");
+ const extensions=await readFile(new URL("../../sovereign_core/extension_environments.py",root),"utf8");
+ assert.match(api,/sovereign\.publishing/);
+ assert.match(api,/sovereign\.extensions\.manager/);
+ assert.match(execution,/publishing\./);
+ assert.match(execution,/extensions\./);
+ assert.match(tools,/publishing\.post\.publish/);
+ assert.match(tools,/extensions\.dependencies\.install/);
+ assert.match(extensions,/--require-hashes/);
+ assert.match(extensions,/--only-binary=:all:/);
+ assert.match(extensions,/activated": False/);
+});
+
+test("Morning Intelligence reports actual scheduler and mission/plugin worker health",async()=>{
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ const api=await readFile(new URL("../../sovereign_core/api.py",root),"utf8");
+ assert.match(html,/id="briefing-workers"/);
+ assert.match(js,/async function loadBriefingWorkerHealth\(\)/);
+ assert.match(js,/renderBriefingWorkerHealth\(await api/);
+ assert.match(js,/Background execution is not enabled/);
+ assert.match(api,/SovereignOS-Mission-Scheduler/);
+});

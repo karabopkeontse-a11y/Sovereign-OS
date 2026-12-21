@@ -4,7 +4,8 @@ import unittest
 from pathlib import Path
 
 from sovereign_core.agent_tools import (
-    capture_file_version, execute_workspace_tool, validate_tool_input,
+    capture_file_version, capture_trash_file_version, capture_document_version,
+    capture_trash_document_version, execute_workspace_tool, validate_tool_input,
     verify_workspace_tool, workspace_root,
 )
 
@@ -196,6 +197,91 @@ class AgentWorkspaceToolTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             execute_workspace_tool("workspace.create_document", args, self.root)
 
+    def test_create_document_escapes_text_and_writes_well_formed_odt_xml(self):
+        import xml.etree.ElementTree as ET
+        import zipfile
+
+        content = 'A & B <launch>\nSecond line "quoted"'
+        args = {"filename": "escaped-content.odt", "content": content}
+        result = execute_workspace_tool("workspace.create_document", args, self.root)
+        target = self.root / result["path"]
+        with zipfile.ZipFile(target, "r") as archive:
+            self.assertEqual(
+                archive.read("mimetype"),
+                b"application/vnd.oasis.opendocument.text",
+            )
+            document = ET.fromstring(archive.read("content.xml"))
+            paragraphs = [
+                node.text or ""
+                for node in document.iter()
+                if node.tag.endswith("}p")
+            ]
+        self.assertEqual(paragraphs, ["A & B <launch>", 'Second line "quoted"'])
+        self.assertTrue(verify_workspace_tool(
+            "workspace.create_document", args, result, self.root
+        )[0])
+
+    def test_create_document_renders_headings_lists_and_bold_spans(self):
+        import xml.etree.ElementTree as ET
+        import zipfile
+
+        content = (
+            "# Quarterly Report **Draft**\n"
+            "## Executive Summary\n"
+            "A concise **important** update.\n"
+            "- First priority\n"
+            "* Second priority\n"
+            "1. First action\n"
+            "2. Second action"
+        )
+        args = {"filename": "quarterly-report.odt", "content": content}
+        result = execute_workspace_tool("workspace.create_document", args, self.root)
+        with zipfile.ZipFile(self.root / result["path"], "r") as archive:
+            document = ET.fromstring(archive.read("content.xml"))
+        headings = [node for node in document.iter() if node.tag.endswith("}h")]
+        paragraphs = [node for node in document.iter() if node.tag.endswith("}p")]
+        self.assertEqual(len(headings), 2)
+        self.assertEqual(headings[0].attrib.get("{urn:oasis:names:tc:opendocument:xmlns:text:1.0}outline-level"), "1")
+        self.assertEqual("".join(headings[0].itertext()), "Quarterly Report Draft")
+        paragraph_text = ["".join(node.itertext()) for node in paragraphs]
+        self.assertIn("• First priority", paragraph_text)
+        self.assertIn("• Second priority", paragraph_text)
+        self.assertIn("1. First action", paragraph_text)
+        self.assertIn("2. Second action", paragraph_text)
+        self.assertTrue(any(node.tag.endswith("}span") for node in document.iter()))
+
+    def test_create_document_rejects_invalid_xml_characters_without_artifacts(self):
+        args = {"filename": "invalid-xml.odt", "content": "invalid\x01control"}
+        with self.assertRaisesRegex(ValueError, "XML 1.0"):
+            execute_workspace_tool("workspace.create_document", args, self.root)
+        folder = self.root / "documents"
+        self.assertFalse(folder.exists())
+
+    def test_create_document_cleans_temporary_package_after_write_failure(self):
+        from unittest.mock import patch
+        import zipfile
+
+        original_writestr = zipfile.ZipFile.writestr
+        calls = 0
+
+        def fail_after_first_member(archive, *args, **kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                raise OSError("simulated package write failure")
+            return original_writestr(archive, *args, **kwargs)
+
+        with patch("zipfile.ZipFile.writestr", new=fail_after_first_member):
+            with self.assertRaisesRegex(OSError, "simulated package write failure"):
+                execute_workspace_tool(
+                    "workspace.create_document",
+                    {"filename": "interrupted.odt", "content": "Must not be partial."},
+                    self.root,
+                )
+        folder = self.root / "documents"
+        self.assertFalse((folder / "interrupted.odt").exists())
+        self.assertEqual(list(folder.iterdir()), [])
+
     def test_update_note_is_version_checked_and_preserves_a_recovery_copy(self):
         target = self.root / "brief.md"
         target.write_text("original content", encoding="utf-8")
@@ -249,6 +335,82 @@ class AgentWorkspaceToolTests(unittest.TestCase):
         listing = execute_workspace_tool("workspace.list_files", {}, self.root)
         self.assertNotIn(result["trash_path"], listing["files"])
 
+    def test_restore_note_recovers_deleted_content_and_verifies_the_receipt(self):
+        target = self.root / "reports" / "important.md"
+        target.parent.mkdir()
+        target.write_text("approved report content", encoding="utf-8")
+        expected = capture_file_version(self.root, "reports/important.md")
+        deleted = execute_workspace_tool(
+            "workspace.delete_note",
+            {"path": "reports/important.md", "expected_sha256": expected},
+            self.root,
+        )
+        self.assertFalse(target.exists())
+        restore_args = {
+            "path": "reports/important.md",
+            "trash_path": deleted["trash_path"],
+            "expected_sha256": capture_trash_file_version(self.root, deleted["trash_path"]),
+        }
+        restored = execute_workspace_tool("workspace.restore_note", restore_args, self.root)
+        self.assertTrue(restored["restored"])
+        self.assertEqual(target.read_text(encoding="utf-8"), "approved report content")
+        self.assertFalse((self.root / deleted["trash_path"]).exists())
+        self.assertTrue(verify_workspace_tool(
+            "workspace.restore_note", restore_args, restored, self.root
+        )[0])
+
+    def test_restore_note_refuses_changed_recovery_copy_and_preserves_it(self):
+        target = self.root / "important.md"
+        target.write_text("original", encoding="utf-8")
+        expected = capture_file_version(self.root, "important.md")
+        deleted = execute_workspace_tool(
+            "workspace.delete_note",
+            {"path": "important.md", "expected_sha256": expected},
+            self.root,
+        )
+        trash_file = self.root / deleted["trash_path"]
+        approved_hash = capture_trash_file_version(self.root, deleted["trash_path"])
+        trash_file.write_text("changed after approval", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "changed after approval"):
+            execute_workspace_tool(
+                "workspace.restore_note",
+                {"path": "important.md", "trash_path": deleted["trash_path"],
+                 "expected_sha256": approved_hash},
+                self.root,
+            )
+        self.assertFalse(target.exists())
+        self.assertEqual(trash_file.read_text(encoding="utf-8"), "changed after approval")
+
+    def test_restore_note_never_overwrites_an_existing_destination(self):
+        target = self.root / "important.md"
+        target.write_text("original", encoding="utf-8")
+        expected = capture_file_version(self.root, "important.md")
+        deleted = execute_workspace_tool(
+            "workspace.delete_note",
+            {"path": "important.md", "expected_sha256": expected},
+            self.root,
+        )
+        trash_file = self.root / deleted["trash_path"]
+        restore_args = {
+            "path": "important.md", "trash_path": deleted["trash_path"],
+            "expected_sha256": capture_trash_file_version(self.root, deleted["trash_path"]),
+        }
+        target.write_text("new user content", encoding="utf-8")
+        with self.assertRaisesRegex(FileExistsError, "will not overwrite"):
+            execute_workspace_tool("workspace.restore_note", restore_args, self.root)
+        self.assertEqual(target.read_text(encoding="utf-8"), "new user content")
+        self.assertEqual(trash_file.read_text(encoding="utf-8"), "original")
+
+    def test_restore_note_rejects_untrusted_trash_paths(self):
+        for trash_path in (
+            "../outside.md", ".trash/../../outside.md",
+            ".trash/not-a-sovereignos-entry.md",
+        ):
+            with self.subTest(trash_path=trash_path), self.assertRaises(ValueError):
+                validate_tool_input("workspace.restore_note", {
+                    "path": "restored.md", "trash_path": trash_path,
+                })
+
     def test_update_and_delete_reject_non_markdown_and_symlink_paths(self):
         with self.assertRaises(ValueError):
             validate_tool_input(
@@ -271,6 +433,155 @@ class AgentWorkspaceToolTests(unittest.TestCase):
                 self.root,
             )
         self.assertEqual(outside.read_text(encoding="utf-8"), "outside")
+
+    def test_image_editor_handoff_accepts_only_safe_workspace_raster_paths(self):
+        tool_names = (
+            "paint.open_workspace_image", "gimp.open_workspace_image",
+            "krita.open_workspace_image", "inkscape.open_workspace_image",
+            "photoshop.open_workspace_image",
+        )
+        for tool_name in tool_names:
+            self.assertEqual(
+                validate_tool_input(tool_name, {"path": "images/source.png"}),
+                {"path": "images/source.png"},
+            )
+            for path in (
+                "../outside.png", "C:/outside.png", "images/../outside.png",
+                "images/source.svg", "images\\\\source.png",
+            ):
+                with self.subTest(tool=tool_name, path=path), self.assertRaises(ValueError):
+                    validate_tool_input(tool_name, {"path": path})
+            with self.assertRaises(ValueError):
+                validate_tool_input(tool_name, {"path": "images/source.png", "app": "arbitrary"})
+
+    def test_document_editor_handoff_accepts_only_workspace_office_documents(self):
+        self.assertEqual(
+            validate_tool_input("documents.open_workspace_odt", {
+                "path": "documents/annual-report.odt",
+            }),
+            {"path": "documents/annual-report.odt"},
+        )
+        for path in (
+            "../outside.odt", "media/brief.odt", "documents/subfolder/brief.odt",
+            "documents/macro.docm", "documents/.hidden.odt",
+        ):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                validate_tool_input("documents.open_workspace_odt", {"path": path})
+        with self.assertRaises(ValueError):
+            validate_tool_input("documents.open_workspace_odt", {
+                "path": "documents/brief.odt", "launch_anything": True,
+            })
+
+    def test_update_document_is_version_checked_and_preserves_a_recovery_copy(self):
+        created = execute_workspace_tool("workspace.create_document", {
+            "filename": "editable.odt", "content": "# Original\\nOriginal document text",
+        }, self.root)
+        expected = capture_document_version(self.root, created["path"])
+        args = {
+            "path": created["path"],
+            "content": "# Revised\\nRevised document text",
+            "expected_sha256": expected,
+        }
+        result = execute_workspace_tool("workspace.update_document", args, self.root)
+        self.assertTrue(result["updated"])
+        self.assertTrue(verify_workspace_tool("workspace.update_document", args, result, self.root)[0])
+        self.assertNotEqual(result["sha256"], expected)
+        backup = self.root / result["backup_path"]
+        self.assertTrue(backup.is_file())
+        self.assertEqual(__import__("hashlib").sha256(backup.read_bytes()).hexdigest(), expected)
+
+    def test_update_document_refuses_a_stale_approval(self):
+        created = execute_workspace_tool("workspace.create_document", {
+            "filename": "stale.odt", "content": "Original",
+        }, self.root)
+        expected = capture_document_version(self.root, created["path"])
+        execute_workspace_tool("workspace.update_document", {
+            "path": created["path"], "content": "Changed by user",
+            "expected_sha256": expected,
+        }, self.root)
+        current = capture_document_version(self.root, created["path"])
+        with self.assertRaisesRegex(ValueError, "changed after approval"):
+            execute_workspace_tool("workspace.update_document", {
+                "path": created["path"], "content": "Stale replacement",
+                "expected_sha256": expected,
+            }, self.root)
+        self.assertEqual(capture_document_version(self.root, created["path"]), current)
+
+    def test_delete_and_restore_document_are_recoverable_and_verified(self):
+        created = execute_workspace_tool("workspace.create_document", {
+            "filename": "recoverable.odt", "content": "# Recovery\\nKeep this report",
+        }, self.root)
+        expected = capture_document_version(self.root, created["path"])
+        deleted = execute_workspace_tool("workspace.delete_document", {
+            "path": created["path"], "expected_sha256": expected,
+        }, self.root)
+        self.assertTrue(deleted["recoverable"])
+        self.assertFalse((self.root / created["path"]).exists())
+        self.assertTrue(verify_workspace_tool(
+            "workspace.delete_document",
+            {"path": created["path"], "expected_sha256": expected},
+            deleted, self.root,
+        )[0])
+        restore_args = {
+            "path": created["path"], "trash_path": deleted["trash_path"],
+            "expected_sha256": capture_trash_document_version(self.root, deleted["trash_path"]),
+        }
+        restored = execute_workspace_tool("workspace.restore_document", restore_args, self.root)
+        self.assertTrue(restored["restored"])
+        self.assertTrue(verify_workspace_tool(
+            "workspace.restore_document", restore_args, restored, self.root,
+        )[0])
+        self.assertEqual(capture_document_version(self.root, created["path"]), expected)
+
+    def test_document_restore_never_overwrites_an_existing_file(self):
+        created = execute_workspace_tool("workspace.create_document", {
+            "filename": "collision.odt", "content": "Original",
+        }, self.root)
+        expected = capture_document_version(self.root, created["path"])
+        deleted = execute_workspace_tool("workspace.delete_document", {
+            "path": created["path"], "expected_sha256": expected,
+        }, self.root)
+        restore_args = {
+            "path": created["path"], "trash_path": deleted["trash_path"],
+            "expected_sha256": capture_trash_document_version(self.root, deleted["trash_path"]),
+        }
+        replacement = execute_workspace_tool("workspace.create_document", {
+            "filename": "collision.odt", "content": "New user document",
+        }, self.root)
+        with self.assertRaisesRegex(FileExistsError, "will not overwrite"):
+            execute_workspace_tool("workspace.restore_document", restore_args, self.root)
+        self.assertEqual(capture_document_version(self.root, created["path"]), replacement["sha256"])
+
+    def test_document_recovery_rejects_corrupted_trash_package(self):
+        created = execute_workspace_tool("workspace.create_document", {
+            "filename": "tamper.odt", "content": "Original document",
+        }, self.root)
+        expected = capture_document_version(self.root, created["path"])
+        deleted = execute_workspace_tool("workspace.delete_document", {
+            "path": created["path"], "expected_sha256": expected,
+        }, self.root)
+        (self.root / deleted["trash_path"]).write_bytes(b"not-an-odt-package")
+        with self.assertRaisesRegex(ValueError, "could not be verified"):
+            capture_trash_document_version(self.root, deleted["trash_path"])
+
+    def test_document_version_capture_is_confined_to_the_selected_workspace(self):
+        created = execute_workspace_tool("workspace.create_document", {
+            "filename": "private.odt", "content": "Workspace A private document",
+        }, self.root)
+        other_root = workspace_root(self.database, "workspace-b")
+        with self.assertRaises(FileNotFoundError):
+            capture_document_version(other_root, created["path"])
+
+    def test_document_crud_rejects_paths_outside_documents_folder(self):
+        for tool, args in (
+            ("workspace.update_document", {"path": "../outside.odt", "content": "x"}),
+            ("workspace.delete_document", {"path": "reports/other.odt"}),
+            ("workspace.restore_document", {
+                "path": "../outside.odt", "trash_path": ".trash/123456789-abcdef12-other.odt",
+            }),
+        ):
+            with self.subTest(tool=tool), self.assertRaises(ValueError):
+                validate_tool_input(tool, args)
 
     def test_draw_illustration_creates_a_verified_bmp_in_workspace_paint_folder(self):
         spec = {

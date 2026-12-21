@@ -75,6 +75,10 @@
 <div id="briefing-schedules" class="briefing-story-grid"></div>
 <div id="briefing-schedule-timeline" class="panel hidden" aria-live="polite"></div>
 </details>
+<details class="briefing-section" open>
+<summary><span>Background execution</span><small>Scheduler · mission worker · plugin worker</small></summary>
+<div id="briefing-workers" class="briefing-worker-grid"><p class="muted">Checking background execution services…</p></div>
+</details>
 <details class="briefing-section">
 <summary><span>Mission outcomes</span><small>Progress · recovery</small></summary>
 <div id="briefing-missions" class="briefing-story-grid"></div>
@@ -219,6 +223,38 @@
   <p class="security-footnote">Create a fine-grained token restricted to the repositories you enter. Grant Metadata: read, Contents: read/write, Pull requests: read/write and Checks: read. Do not grant Actions write, Administration, Secrets or workflow permissions.</p>
   <p class="security-footnote">SovereignOS commits only to sovereignos/* branches, never force-pushes, and opens draft pull requests. Every branch, commit and pull request requires a separate durable approval. You review and merge; SovereignOS never merges or deploys automatically.</p>
  </details>
+</article>
+<article class="panel publishing-security-panel">
+ <div class="security-panel-head"><div><span class="security-kicker">CONTENT OPERATIONS / PUBLISHING</span><h3>Publishing destinations</h3><p>Connect the Yard Truths and Nikolai Creative Studio Blogger setup and Facebook Pages. Credentials are workspace-scoped and stored only in the native OS credential vault.</p></div><span class="security-chip">DRAFT FIRST · APPROVAL BEFORE PUBLISH</span></div>
+ <div id="publishing-connection-status" class="mailbox-connections"><p class="muted">Checking publishing destinations…</p></div>
+ <div class="publishing-provider-grid">
+  <details class="mailbox-policy-details"><summary>Connect WordPress website</summary>
+   <form id="publishing-wordpress-form" class="github-connect-form">
+    <label for="publishing-wp-url">Public HTTPS website URL</label><input id="publishing-wp-url" type="url" placeholder="https://example.com" autocomplete="url" required>
+    <label for="publishing-wp-user">WordPress username</label><input id="publishing-wp-user" type="text" autocomplete="off" required>
+    <label for="publishing-wp-password">WordPress application password</label><input id="publishing-wp-password" type="password" autocomplete="off" required>
+    <button class="primary" type="submit">Verify and connect WordPress</button>
+   </form>
+  </details>
+  <details class="mailbox-policy-details"><summary>Connect Blogger website</summary>
+   <form id="publishing-blogger-form" class="github-connect-form">
+    <label for="publishing-blogger-id">Blogger blog ID</label><input id="publishing-blogger-id" type="text" inputmode="numeric" autocomplete="off" required>
+    <label for="publishing-blogger-client">Google OAuth client ID</label><input id="publishing-blogger-client" type="text" autocomplete="off" required>
+    <label for="publishing-blogger-secret">Google OAuth client secret</label><input id="publishing-blogger-secret" type="password" autocomplete="off" required>
+    <label for="publishing-blogger-refresh">Google OAuth refresh token</label><input id="publishing-blogger-refresh" type="password" autocomplete="off" required>
+    <button class="primary" type="submit">Verify and connect Blogger</button>
+   </form>
+  </details>
+  <details class="mailbox-policy-details"><summary>Connect Facebook Page</summary>
+   <form id="publishing-facebook-form" class="github-connect-form">
+    <label for="publishing-facebook-page">Facebook Page ID</label><input id="publishing-facebook-page" type="text" inputmode="numeric" autocomplete="off" required>
+    <label for="publishing-facebook-token">Page access token</label><input id="publishing-facebook-token" type="password" autocomplete="off" required>
+    <label for="publishing-facebook-version">Graph API version</label><input id="publishing-facebook-version" type="text" value="v24.0" autocomplete="off" required>
+    <button class="primary" type="submit">Verify and connect Page</button>
+   </form>
+  </details>
+ </div>
+ <p class="security-footnote">WordPress uses an application password; Blogger uses a Google OAuth refresh token; Facebook requires a Page access token and Page publishing permissions. Personal Facebook profiles are not supported. Connecting does not publish anything. Draft, publish and schedule capabilities must be separately granted in Plugins; external publishing always requires a persisted mission approval.</p>
 </article>
 <details class="security-operations-details"><summary>Workspace posture and security events</summary>
 <div class="security-two-column">
