@@ -261,7 +261,10 @@ class SovereignAPI:
         self.workspaces = WorkspaceService(self.db_path)
         self.workspaces.ensure_default_workspaces()
         self.plugins = PluginLifecycleStore(self.db_path)
-        self.plugin_runtime = PluginRuntime(self.plugins, approval_store=self.workspaces.tasks)
+        self.plugin_runtime = PluginRuntime(
+            self.plugins, approval_store=self.workspaces.tasks,
+            execution_timeout_seconds=240.0,
+        )
         # Inventory-only local discovery runs when the API starts; no application is launched.
         self.local_tool_inventory = discover_local_tools()
         self.local_tool_requests = LocalToolIntegrationRequests(self.db_path)
