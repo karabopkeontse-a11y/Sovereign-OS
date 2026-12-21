@@ -362,7 +362,7 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
                 and metadata.get("format") == "sovereign-workspace-document-recovery-v1"
                 and metadata.get("original_path") == arguments.get("path")
                 and metadata.get("sha256") == digest
-                and result.get("deleted") is True
+                and result.get("archived") is True
                 and result.get("recoverable") is True
                 and result.get("workspace_scoped") is True
                 and result.get("workspace_file_access_granted") is False
@@ -840,7 +840,7 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
         return {
             "tool": tool_name, "path": args["path"],
             "trash_path": moved.relative_to(root).as_posix(),
-            "sha256": current_hash, "deleted": True, "recoverable": True,
+            "sha256": current_hash, "archived": True, "recoverable": True,
             "workspace_scoped": True, "workspace_file_access_granted": False,
         }
     if tool_name == "workspace.restore_document":
