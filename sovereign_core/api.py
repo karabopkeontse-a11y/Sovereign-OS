@@ -1335,7 +1335,7 @@ def create_app(
                             capability["capability_id"]
                         ) is True,
                         "adapter_registered": (adapter_health := state.plugin_runtime.inspect_adapter(
-                            plugin["plugin_id"], capability["capability_id"]
+                            plugin["plugin_id"], capability["capability_id"], workspace.id
                         ))["registered"],
                         "adapter_health": adapter_health,
                         "ready_for_execution": (
