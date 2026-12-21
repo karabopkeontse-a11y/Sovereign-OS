@@ -3169,6 +3169,54 @@ class TaskStore:
         return deliverables
 
 
+    def list_step_execution_history(self, workspace_id: str, problem_id: str) -> list[dict]:
+        """Return safe, workspace-scoped execution and verification evidence per task step.
+
+        Raw tool inputs and result payloads are deliberately excluded. The receipt
+        hash, state transitions, tool summaries and verification references are
+        sufficient to audit what happened without exposing document contents.
+        """
+        with self._connection() as db:
+            owner = db.execute(
+                "SELECT 1 FROM problems WHERE id=? AND workspace_id=?",
+                (problem_id, workspace_id),
+            ).fetchone()
+            if not owner:
+                raise ValueError("Task does not exist in this workspace")
+            steps = db.execute(
+                """SELECT s.id AS step_id, s.step_number, s.action, s.status AS step_status,
+                          r.tool_name, r.input_sha256, r.status AS receipt_status,
+                          r.evidence_reference AS receipt_evidence,
+                          r.created_at AS receipt_created_at, r.updated_at AS receipt_updated_at
+                   FROM plan_steps s
+                   LEFT JOIN agent_execution_receipts r
+                     ON r.step_id=s.id AND r.workspace_id=? AND r.problem_id=?
+                   WHERE s.problem_id=? ORDER BY s.step_number""",
+                (workspace_id, problem_id, problem_id),
+            ).fetchall()
+            result = []
+            for step in steps:
+                item = dict(step)
+                step_id = item["step_id"]
+                tool_runs = db.execute(
+                    """SELECT tool_name, output_summary, outcome, started_at, ended_at
+                       FROM tool_runs WHERE step_id=? ORDER BY started_at, id""",
+                    (step_id,),
+                ).fetchall()
+                verifications = db.execute(
+                    """SELECT criterion, method, passed, evidence_reference, created_at
+                       FROM verifications WHERE step_id=? ORDER BY created_at, id""",
+                    (step_id,),
+                ).fetchall()
+                item["tool_runs"] = [dict(row) for row in tool_runs]
+                item["verifications"] = [
+                    {**dict(row), "passed": bool(row["passed"])}
+                    for row in verifications
+                ]
+                result.append(item)
+        return result
+
+
     def _migrate_plugin_approvals(self, db) -> None:
         """Extend the existing Approval Centre with durable plugin requests (schema v10)."""
         db.executescript("""
