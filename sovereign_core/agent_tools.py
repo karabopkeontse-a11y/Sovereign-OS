@@ -131,6 +131,8 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
         if set(arguments) != {"path"} or not isinstance(arguments.get("path"), str):
             raise ValueError("workspace.read_file requires only a relative path.")
         _validate_relative_path(arguments["path"])
+        if any(part in {".trash", ".history"} for part in Path(arguments["path"]).parts):
+            raise ValueError("Internal recovery and history folders cannot be read directly.")
         return {"path": arguments["path"]}
     if tool_name == "workspace.create_note":
         if set(arguments) != {"filename", "content"}:
