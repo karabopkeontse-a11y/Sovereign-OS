@@ -1270,7 +1270,7 @@ function renderPluginCapabilities(container,plugin,installed,allowRun=true){
      pathInput={filename,prompt};
      row.append(filename,prompt);
     }
-    const actionLabel=cap.capability_id==="image.generate_cloud"?"Review cloud generation & request approval":cap.risk_level==="medium"?(cap.capability_id==="email.compose_draft"?"Request approval & create draft":cap.capability_id==="browser.open_url"?(pathInput?.browserModeSelect?.value==="read_only"?"Request approval & read page":"Request approval & open"):cap.capability_id==="paint.open_workspace_image"?"Request approval & edit copy":cap.capability_id==="documents.open_workspace_odt"?"Request approval & open document":"Request approval & run"):cap.risk_level==="high"?"Request approval":"Run";
+    const actionLabel=cap.capability_id==="image.generate_cloud"?"Generate with free Qwen & request approval":cap.risk_level==="medium"?(cap.capability_id==="email.compose_draft"?"Request approval & create draft":cap.capability_id==="browser.open_url"?(pathInput?.browserModeSelect?.value==="read_only"?"Request approval & read page":"Request approval & open"):cap.capability_id==="paint.open_workspace_image"?"Request approval & edit copy":cap.capability_id==="documents.open_workspace_odt"?"Request approval & open document":"Request approval & run"):cap.risk_level==="high"?"Request approval":"Run";
     row.append(pluginAction(actionLabel,button=>queuePluginCapability(plugin,cap,pathInput,button),{className:"primary plugin-run-action"}));
     if(cap.risk_level==="low"){
      const scheduleFields=pluginElement("div","plugin-schedule-fields");
@@ -1319,8 +1319,8 @@ async function queuePluginCapability(plugin,cap,pathInput,button){
   if(!/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.png$/i.test(filename)){notice("Use a simple PNG filename, for example concept.png.","warning");pathInput.filename.focus();return;}
   if(prompt.length>4000){notice("Image description must be 4000 characters or fewer.","warning");pathInput.prompt.focus();return;}
   const confirmed=await inAppConfirm({
-   title:"Send this prompt to OpenAI for image generation?",
-   message:"This is a cloud-only action and may incur separate OpenAI API charges. The prompt below will be sent to OpenAI. The generated PNG will be saved only in the active workspace. Nothing is generated until you approve the exact request in the Approval Centre.\n\nPrompt: "+prompt,
+   title:"Send this prompt to the free hosted Qwen image service?",
+   message:"This uses the free public Qwen-Image-2512 service. Your prompt will be sent to Qwen. The service is shared and may queue or be temporarily unavailable. SovereignOS will not switch to a paid provider automatically. The generated PNG will be saved only in the active workspace. Nothing is generated until you approve the exact request in the Approval Centre.\n\nPrompt: "+prompt,
    confirmLabel:"Confirm cloud processing"
   });
   if(!confirmed)return;
