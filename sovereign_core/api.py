@@ -200,6 +200,7 @@ class PluginScheduleInput(BaseModel):
 class AgentPlanInput(BaseModel):
     goal: str = Field(min_length=10, max_length=4000)
     allow_cloud_processing: bool = False
+    allow_image_prompt_cloud_processing: bool = False
     intake_only: bool = False
     source_collaboration_run_id: str | None = Field(default=None, max_length=80)
 
@@ -1034,6 +1035,8 @@ def _agent_tool_plugin_grant(tool_name: str) -> tuple[str, str] | None:
         return "sovereign.workspace-operations", tool_name
     if tool_name in {"mailbox.search_inbox", "mailbox.read_message"}:
         return "sovereign.mailbox", tool_name
+    if tool_name == "image.generate_cloud":
+        return "sovereign.ai-image-generation-free", tool_name
     if tool_name == "browser.read_public_page":
         return "sovereign.browser.reader", tool_name
     return None
@@ -2175,6 +2178,7 @@ def create_app(
                 "\"shapes\":[{\"type\":\"circle\",\"cx\":400,\"cy\":150,\"radius\":60,\"fill\":\"#F4C078\"},"
                 "{\"type\":\"polygon\",\"points\":[[0,600],[300,280],[600,600]],\"fill\":\"#24556F\"}]}). "
                 "and workspace.pencil_sketch (arguments: {\"path\":\"paint/source.bmp\",\"filename\":\"source-sketch.bmp\"}). "
+                "image.generate_cloud (arguments: {\"filename\":\"concept.png\",\"prompt\":\"complete visual brief\",\"confirm_cloud_processing\":true,\"version_of\":\"paint/ai-generated/prior.png\"}). "
                 "Pencil sketch accepts only a bounded, uncompressed 24-bit BMP in the active workspace paint folder; "
                 "it creates a separate monochrome edge-sketch BMP, verifies its checksum and never overwrites the source. "
                 "Create documents as complete, copy-ready ODT work products in the active workspace documents folder; "
@@ -2189,20 +2193,24 @@ def create_app(
                 "search_files matches filenames only and never reads file contents. Use create_note only to create a "
                 "new Markdown draft in that folder; it requires approval and never overwrites. Set tool_name to null "
                 "when no listed tool fits. Never invent a path, shell command, code, script, network request, publishing "
-                "action, payment, transfer, permanent deletion or physical control. Include verification_criterion for "
-                "every tool step. The server assigns permissions independently."
+                "action, payment, transfer, permanent deletion or physical control. "
+                "For image.generate_cloud, only select this high-risk capability when the request includes the separate server-verified allow_image_prompt_cloud_processing consent flag. This flag is distinct from consent to use a cloud planning model. A general request to create an image is not hosted image-prompt consent. If the flag is false, do not select image.generate_cloud; ask one concise clarification question and return no steps. The selected workspace must have Sovereign AI Image Generation (Free) installed, enabled and granted. The user must approve the exact image step before execution. Never include API keys or credentials. "
+                "The image tool tries free Qwen, then free Pollinations, then only an explicitly supplied local drawing fallback; paid generation is never an automatic fallback. A local fallback still follows a confirmed hosted attempt, so cloud prompt consent remains required. Use version_of only for a previously generated image path with verified provenance, and always choose a new output filename. Verify the generated image and provenance sidecar. "
+                "Include verification_criterion for every tool step. The server assigns permissions independently."
             )
             available_workspace_tools = sorted(
                 tool_name for tool_name in AGENT_TOOLS
-                if tool_name.startswith("workspace.")
+                if (
+                    tool_name.startswith("workspace.") or tool_name == "image.generate_cloud"
+                )
                 and _workspace_agent_tool_granted(state.plugins, workspace.id, tool_name)
             )
             planning_prompt += (
-                "\nWORKSPACE TOOL DISCOVERY (authoritative): The only workspace tools you may select "
+                "\nWORKSPACE TOOL DISCOVERY (authoritative): The only workspace and granted first-party plugin tools you may select "
                 "for this plan are the exact names in this JSON array: "
                 + json.dumps(available_workspace_tools)
                 + ". A registered schema above does not imply permission. If this array is empty, "
-                "do not select a workspace tool. The server independently validates every proposed tool."
+                "do not select a registered tool. The server independently validates every proposed tool."
             )
             mailbox_plugin = state.plugins.get_workspace_plugin(workspace.id, "sovereign.mailbox")
             connected_mailbox_providers = [
@@ -2277,7 +2285,14 @@ def create_app(
                     )
             planning_messages = [
                 SystemMessage(content=planning_prompt),
-                HumanMessage(content="Workspace: " + workspace.name + "\nGoal: " + payload.goal),
+                HumanMessage(
+                    content=(
+                        "Workspace: " + workspace.name
+                        + "\nGoal: " + payload.goal
+                        + "\nHosted image-prompt processing consent: "
+                        + ("GRANTED" if payload.allow_image_prompt_cloud_processing else "NOT GRANTED")
+                    )
+                ),
             ]
 
             def validate_planner_response(response):
@@ -2336,6 +2351,14 @@ def create_app(
                         if not isinstance(tool_name, str):
                             raise ValueError("The planner returned an invalid tool name.")
                         arguments = validate_tool_input(tool_name, arguments)
+                        if (
+                            tool_name == "image.generate_cloud"
+                            and not payload.allow_image_prompt_cloud_processing
+                        ):
+                            raise HTTPException(
+                                403,
+                                "This plan includes hosted image generation. Explicitly allow sending the exact image prompt to hosted image providers; cloud planning consent does not grant this permission. No task or tool steps were saved.",
+                            )
                         if not _workspace_agent_tool_granted(state.plugins, workspace.id, tool_name):
                             raise HTTPException(403, "This agent tool is not enabled for the active workspace in Security Centre.")
                         if tool_name in {"workspace.update_note", "workspace.delete_note"}:
@@ -3003,6 +3026,12 @@ def create_app(
                                    "content": arguments.get("content", "")}
                     elif item.get("tool_name") == "workspace.read_file":
                         details = {"path": arguments.get("path", "")}
+                    elif item.get("tool_name") == "image.generate_cloud" and workspace_id == item["workspace_id"]:
+                        details = {
+                            key: arguments[key]
+                            for key in ("filename", "prompt", "confirm_cloud_processing", "version_of", "local_fallback")
+                            if key in arguments
+                        }
                 item["requested_details"] = details
                 items.append(item)
 
@@ -3013,6 +3042,11 @@ def create_app(
                     details = json.loads(request["payload_json"])
                 except (TypeError, ValueError):
                     details = {}
+                if (
+                    request["plugin_id"] == "sovereign.ai-image-generation-free"
+                    and workspace_id != request["workspace_id"]
+                ):
+                    details.pop("prompt", None)
                 items.append({
                     "approval_type": "plugin_runtime",
                     "approval_id": request["id"],

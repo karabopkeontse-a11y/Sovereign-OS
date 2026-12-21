@@ -236,7 +236,8 @@ def _resolve_version_context(root: Path, version_of: str | None) -> dict:
         raise ValueError("The selected image provenance record is unreadable.") from None
     digest = hashlib.sha256(source_bytes).hexdigest()
     if (
-        manifest.get("schema_version") != 1
+        not isinstance(manifest, dict)
+        or manifest.get("schema_version") != 1
         or manifest.get("path") != version_of
         or manifest.get("sha256") != digest
         or not isinstance(manifest.get("asset_id"), str)
@@ -307,6 +308,8 @@ def _write_provenance_manifest(
         "provenance_path": manifest_path.relative_to(Path(root).resolve()).as_posix(),
         "asset_id": document["asset_id"],
         "version_number": document["version_number"],
+        "parent_asset_path": document["parent_asset_path"],
+        "parent_sha256": document["parent_sha256"],
         "provenance_verified": True,
     }
 
