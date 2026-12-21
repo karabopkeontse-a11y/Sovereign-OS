@@ -435,7 +435,7 @@ async function loadWorkspaceDocumentHistory(path){
     setBusy(restore,true,"Requesting approval…");
     try{
      const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/documents/history/restore",{
-      method:"POST",body:JSON.stringify({path,history_path:version.history_path})
+      method:"POST",body:JSON.stringify({path,history_path:version.history_path,sha256:version.sha256})
      });
      if(result.status!=="awaiting_approval")throw Error("The restore did not enter the approval flow.");
      status.textContent="Restore approval requested. The current document has not been changed.";
