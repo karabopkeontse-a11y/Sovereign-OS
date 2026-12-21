@@ -23,7 +23,6 @@ from .builtin_plugins import register_builtin_workspace_plugin, register_builtin
 from .local_tool_discovery import discover_local_tools
 from .local_tool_requests import LocalToolIntegrationRequests
 from .mailbox_security import MailboxConnectionManager, MailboxSecurityError, register_builtin_mailbox_plugin
-from .image_generation import list_workspace_image_provenance
 
 # Load local provider credentials from the project root without overriding
 # environment variables explicitly supplied by the launching process.
@@ -1419,6 +1418,7 @@ def create_app(
         dependencies=[Depends(authorize)],
     )
     def list_workspace_image_versions(workspace_id: str):
+        from .image_generation import list_workspace_image_provenance
         try:
             workspace = state.workspaces.get_workspace(workspace_id)
         except ValueError:
