@@ -1213,7 +1213,31 @@ def create_app(
             workspace = state.workspaces.get_workspace(workspace_id)
         except ValueError as exc:
             raise HTTPException(404, "Workspace not found") from exc
-        return get_workspace_capabilities(workspace.name, workspace.purpose)
+        profile = get_workspace_capabilities(workspace.name, workspace.purpose)
+        installed = state.plugins.list_workspace_plugins(workspace.id)
+        profile["installed_plugins"] = [
+            {
+                "plugin_id": plugin["plugin_id"],
+                "name": plugin["name"],
+                "status": plugin["status"],
+                "capabilities": [
+                    {
+                        "capability_id": capability["capability_id"],
+                        "execution_target": capability["execution_target"],
+                        "risk_level": capability["risk_level"],
+                        "permission_granted": plugin.get("permissions", {}).get(
+                            capability["capability_id"]
+                        ) is True,
+                        "adapter_registered": state.plugin_runtime.has_adapter(
+                            plugin["plugin_id"], capability["capability_id"]
+                        ),
+                    }
+                    for capability in plugin.get("capabilities", [])
+                ],
+            }
+            for plugin in installed
+        ]
+        return profile
 
     @app.post(
         "/api/v1/workspaces/{workspace_id}/images",
