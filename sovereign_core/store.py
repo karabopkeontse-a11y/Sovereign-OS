@@ -2451,9 +2451,15 @@ class TaskStore:
                AND status IN ('assigned','in_progress','blocked','failed') LIMIT 1""",
             (workspace_id,),
         ).fetchone()
+        unresolved_execution = db.execute(
+            """SELECT 1 FROM agent_execution_receipts WHERE workspace_id=?
+               AND status IN ('prepared','executing','effect_applied','unknown')
+               LIMIT 1""",
+            (workspace_id,),
+        ).fetchone()
         return bool(
             active_problem or active_job or active_schedule
-            or active_approval or active_assignment
+            or active_approval or active_assignment or unresolved_execution
         )
 
     def archive_workspace_safely(self, workspace_id: str) -> Workspace:
@@ -2474,7 +2480,7 @@ class TaskStore:
             if row["status"] != "active":
                 raise ValueError("Workspace is not active; restore it from Workspace Recovery first.")
             if self._workspace_has_active_work_in_db(db, workspace_id):
-                raise ValueError("Finish or cancel active tasks, scheduled missions and pending approvals before archiving this workspace.")
+                raise ValueError("Finish or cancel active tasks, reconcile unresolved execution receipts, and clear scheduled missions and pending approvals before archiving this workspace.")
             db.execute(
                 """INSERT INTO workspace_metadata
                    (workspace_id,kind,status,created_at,updated_at)
