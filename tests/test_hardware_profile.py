@@ -55,6 +55,7 @@ class HardwareProfileTests(unittest.TestCase):
             total_memory_bytes=None,
             available_memory_bytes=None,
             free_disk_bytes=None,
+            collect_missing=False,
         )
         self.assertEqual(result["profile"], "unknown")
         self.assertEqual(
