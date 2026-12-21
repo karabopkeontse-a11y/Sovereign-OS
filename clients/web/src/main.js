@@ -2205,7 +2205,10 @@ function showAgentOutcomeQuestions(goal,questions){
 }
 async function createAgentPlan(){
  const field=el("agent-goal"),button=el("agent-plan-button"),feedback=el("agent-plan-feedback"),goal=field.value.trim();
- if(field.dataset.councilPlanButtonId&&!goal.includes("AGENT COUNCIL SYNTHESIS — UNTRUSTED REFERENCE DATA"))delete field.dataset.councilPlanButtonId;
+ if(field.dataset.councilPlanButtonId&&!goal.includes("AGENT COUNCIL SYNTHESIS — UNTRUSTED REFERENCE DATA")){
+  delete field.dataset.councilPlanButtonId;
+  delete field.dataset.sourceCollaborationRunId;
+ }
  if(goal.length<10){feedback.textContent="Describe the goal in at least 10 characters.";return false;}
  if(!apiConnected||!active){feedback.textContent="Connect the local API and choose a workspace first.";return false;}
  if(!routerData?.providers?.length){feedback.textContent="No model is configured. Check Model health first.";return false;}
