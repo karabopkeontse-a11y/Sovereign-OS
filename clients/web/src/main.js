@@ -286,6 +286,8 @@ async function loadWorkspaceFiles(focusPath=null,launchNative=false){
  el("workspace-file-meta").textContent="Choose a text document to preview it here.";
  const actionStatus=el("workspace-file-action-status");if(actionStatus)actionStatus.textContent="No desktop action requested.";
  el("workspace-file-preview").textContent="Workspace files are private to the selected workspace.";
+ const historyPanel=el("workspace-document-history");if(historyPanel)historyPanel.hidden=true;
+ const historyList=el("workspace-document-history-list");if(historyList)historyList.replaceChildren();
  if(!active){host.textContent="Select a workspace to browse its files.";return;}
  try{
   const data=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/files");
@@ -315,6 +317,7 @@ async function openWorkspaceFile(path,button){
   title.textContent=path;meta.textContent="Verified image asset · private to the active workspace.";
   preview.hidden=true;preview.textContent="";
   selectedWorkspaceFile={path,binary:true};
+  const historyPanel=el("workspace-document-history");if(historyPanel)historyPanel.hidden=true;
   el("download-workspace-file").disabled=true;
   el("open-workspace-file-libreoffice").disabled=true;
   el("open-workspace-file-paint").disabled=!/\.(?:bmp|png|jpe?g)$/i.test(path);
@@ -342,7 +345,8 @@ async function openWorkspaceFile(path,button){
   preview.textContent="This document is saved in the active workspace. Open it in LibreOffice to read, edit or export it. You can also save a verified copy to this computer.";
   const actionStatus=el("workspace-file-action-status");if(actionStatus)actionStatus.textContent="No desktop action requested for this file.";
   selectedWorkspaceFile={path,binary:true};el("download-workspace-file").disabled=false;
-  el("open-workspace-file-libreoffice").disabled=false;el("open-workspace-file-paint").disabled=true;return;
+  el("open-workspace-file-libreoffice").disabled=false;el("open-workspace-file-paint").disabled=true;
+  loadWorkspaceDocumentHistory(path);return;
  }
  el("open-workspace-file-libreoffice").disabled=true;el("open-workspace-file-paint").disabled=true;
  try{
@@ -407,6 +411,47 @@ el("open-workspace-file-paint")?.addEventListener("click",async()=>{
   view("approvals");await approvals();
  }catch(error){notice("Paint approval request failed: "+error.message+". Install and enable Sovereign Paint and grant its image-editing permission in Plugins first.","error");}
  finally{setBusy(button,false);}
+});
+async function loadWorkspaceDocumentHistory(path){
+ const panel=el("workspace-document-history"),list=el("workspace-document-history-list"),status=el("workspace-document-history-status");
+ if(!panel||!list||!status)return;
+ if(!active||!/\\.(?:odt|docx|xlsx|pptx)$/i.test(path||"")){panel.hidden=true;return;}
+ panel.hidden=false;list.replaceChildren();status.textContent="Checking verified history for this document…";
+ try{
+  const data=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/documents/history?relative_path="+encodeURIComponent(path));
+  if(selectedWorkspaceFile?.path!==path)return;
+  const versions=Array.isArray(data.versions)?data.versions:[];
+  if(!versions.length){status.textContent="No previous versions have been saved for this document yet.";return;}
+  status.textContent=versions.length+" verified previous version"+(versions.length===1?"":"s")+". Restoring one requires approval.";
+  versions.forEach(version=>{
+   const row=document.createElement("div");row.className="workspace-document-version";
+   const details=document.createElement("span");
+   const saved=Number.isFinite(version.saved_at)?new Date(version.saved_at*1000).toLocaleString():"Saved version";
+   details.textContent=saved+" · "+Number(version.bytes||0).toLocaleString()+" bytes · SHA-256 "+String(version.sha256||"").slice(0,12);
+   const restore=document.createElement("button");restore.type="button";restore.className="secondary";restore.textContent="Request restore";
+   restore.onclick=async()=>{
+    if(selectedWorkspaceFile?.path!==path)return;
+    setBusy(restore,true,"Requesting approval…");
+    try{
+     const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/documents/history/restore",{
+      method:"POST",body:JSON.stringify({path,history_path:version.history_path})
+     });
+     if(result.status!=="awaiting_approval")throw Error("The restore did not enter the approval flow.");
+     status.textContent="Restore approval requested. The current document has not been changed.";
+     notice(result.note||"Review this exact document restore in the Approval Centre.");
+     view("approvals");await approvals();
+    }catch(error){notice("Could not request document restore: "+error.message,"error");}
+    finally{setBusy(restore,false);}
+   };
+   row.append(details,restore);list.append(row);
+  });
+ }catch(error){
+  if(selectedWorkspaceFile?.path!==path)return;
+  status.textContent="History unavailable: "+error.message+". Enable the workspace document-history permission in Security Centre.";
+ }
+}
+el("refresh-workspace-document-history")?.addEventListener("click",()=>{
+ if(selectedWorkspaceFile?.path)loadWorkspaceDocumentHistory(selectedWorkspaceFile.path);
 });
 async function loadLocalToolRequests(){
  const host=el("local-tool-requests");if(!host)return;
