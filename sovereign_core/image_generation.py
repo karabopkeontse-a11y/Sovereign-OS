@@ -1,0 +1,264 @@
+"""Workspace-scoped, explicitly approved cloud image generation.
+
+The provider endpoint is fixed to OpenAI's Images API. No caller-controlled URL,
+provider key, filesystem path, or arbitrary model identifier is accepted.
+"""
+from __future__ import annotations
+
+import base64
+import binascii
+import hashlib
+import json
+import os
+import re
+import struct
+import urllib.error
+import urllib.request
+import zlib
+from pathlib import Path
+
+from .agent_tools import workspace_root
+from .plugin_runtime import PluginAdapter, PluginExecutionContext
+
+
+PLUGIN_ID = "sovereign.ai-image-generation"
+PLUGIN_NAME = "Sovereign AI Image Generation"
+PLUGIN_VERSION = "1.0.0"
+CAPABILITY_ID = "image.generate_cloud"
+MAX_PROMPT_CHARS = 4000
+MAX_IMAGE_BYTES = 25 * 1024 * 1024
+MAX_RESPONSE_BYTES = 36 * 1024 * 1024
+MAX_PIXELS = 16_000_000
+_FILENAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.png")
+_ALLOWED_MODELS = frozenset({
+    "gpt-image-2.5-sunburst",
+    "gpt-image-2.5-flare",
+})
+
+
+def validate_image_request(payload):
+    if not isinstance(payload, dict) or set(payload) != {
+        "filename", "prompt", "confirm_cloud_processing"
+    }:
+        raise ValueError(
+            "Image generation requires filename, prompt and confirm_cloud_processing."
+        )
+    filename = payload["filename"]
+    prompt = payload["prompt"]
+    confirmed = payload["confirm_cloud_processing"]
+    if not isinstance(filename, str) or not _FILENAME.fullmatch(filename):
+        raise ValueError("Image filename must be a simple PNG filename.")
+    if (
+        not isinstance(prompt, str) or not prompt.strip()
+        or len(prompt) > MAX_PROMPT_CHARS
+        or "\x00" in prompt
+        or any(ord(char) < 32 and char not in "\n\t\r" for char in prompt)
+    ):
+        raise ValueError("Image prompt must contain 1 to 4000 safe characters.")
+    if confirmed is not True:
+        raise PermissionError(
+            "Cloud image generation requires explicit cloud-processing confirmation."
+        )
+    return {
+        "filename": filename,
+        "prompt": prompt.strip(),
+        "confirm_cloud_processing": True,
+    }
+
+
+def _validated_png(data: bytes) -> tuple[int, int]:
+    """Validate PNG structure, every chunk CRC, dimensions and total pixel budget."""
+    if not isinstance(data, bytes) or not 33 <= len(data) <= MAX_IMAGE_BYTES:
+        raise ValueError("Provider image is empty or exceeds the 25 MB image limit.")
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        raise ValueError("Provider did not return a PNG image.")
+    cursor = 8
+    width = height = 0
+    saw_header = saw_end = False
+    while cursor + 12 <= len(data):
+        length = struct.unpack_from(">I", data, cursor)[0]
+        chunk_end = cursor + 12 + length
+        if length > MAX_IMAGE_BYTES or chunk_end > len(data):
+            raise ValueError("Provider returned a truncated PNG chunk.")
+        chunk_type = data[cursor + 4:cursor + 8]
+        chunk_data = data[cursor + 8:cursor + 8 + length]
+        expected_crc = struct.unpack_from(">I", data, cursor + 8 + length)[0]
+        if zlib.crc32(chunk_type + chunk_data) & 0xFFFFFFFF != expected_crc:
+            raise ValueError("Provider PNG failed its chunk integrity check.")
+        if not saw_header:
+            if chunk_type != b"IHDR" or length != 13:
+                raise ValueError("Provider PNG has no valid image header.")
+            width, height = struct.unpack_from(">II", chunk_data, 0)
+            if (
+                width < 1 or height < 1 or width > 8192 or height > 8192
+                or width * height > MAX_PIXELS
+            ):
+                raise ValueError("Provider image dimensions exceed the safe pixel limit.")
+            saw_header = True
+        elif chunk_type == b"IHDR":
+            raise ValueError("Provider PNG contains multiple image headers.")
+        if chunk_type == b"IEND":
+            if length != 0:
+                raise ValueError("Provider PNG has an invalid end chunk.")
+            saw_end = True
+            cursor = chunk_end
+            break
+        cursor = chunk_end
+    if not saw_header or not saw_end or cursor != len(data):
+        raise ValueError("Provider PNG is incomplete or contains trailing data.")
+    return width, height
+
+
+class OpenAIImageGenerationAdapter(PluginAdapter):
+    """One-image OpenAI Images API adapter; cloud-only and fail-closed."""
+
+    execution_targets = frozenset({"cloud"})
+
+    def __init__(self, db_path, environ=None, opener=None):
+        self.db_path = Path(db_path)
+        self.environ = os.environ if environ is None else environ
+        self.opener = opener or urllib.request.urlopen
+
+    def _generate(self, prompt: str) -> tuple[bytes, str]:
+        if self.environ.get(
+            "SOVEREIGN_OPENAI_IMAGE_GENERATION_ENABLED", ""
+        ).casefold() not in {"1", "true", "yes", "on"}:
+            raise PermissionError(
+                "OpenAI image generation is disabled. Enable it explicitly in local provider settings."
+            )
+        api_key = self.environ.get("OPENAI_API_KEY", "").strip()
+        if not api_key:
+            raise RuntimeError(
+                "OpenAI image generation is not configured: OPENAI_API_KEY is missing."
+            )
+        model = self.environ.get(
+            "SOVEREIGN_OPENAI_IMAGE_MODEL", "gpt-image-2.5-flare"
+        ).strip()
+        if model not in _ALLOWED_MODELS:
+            raise ValueError("Configured OpenAI image model is not in the supported allowlist.")
+        try:
+            timeout = float(self.environ.get(
+                "SOVEREIGN_OPENAI_IMAGE_TIMEOUT_SECONDS", "90"
+            ))
+        except (TypeError, ValueError):
+            timeout = 90.0
+        timeout = max(10.0, min(timeout, 120.0))
+        body = json.dumps({
+            "model": model,
+            "prompt": prompt,
+            "size": "1024x1024",
+            "n": 1,
+            "output_format": "png",
+        }, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        request = urllib.request.Request(
+            "https://api.openai.com/v1/images/generations",
+            data=body,
+            headers={
+                "Authorization": "Bearer " + api_key,
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+            },
+            method="POST",
+        )
+        try:
+            with self.opener(request, timeout=timeout) as response:
+                raw = response.read(MAX_RESPONSE_BYTES + 1)
+        except urllib.error.HTTPError as exc:
+            # Never include provider response bodies, headers, or credentials in logs/receipts.
+            status = int(getattr(exc, "code", 0) or 0)
+            if status in {401, 403}:
+                raise RuntimeError(
+                    "OpenAI rejected the configured image-generation credentials or organization access."
+                ) from None
+            if status == 429:
+                raise RuntimeError(
+                    "OpenAI image-generation quota or rate limit was reached; no automatic retry was made."
+                ) from None
+            raise RuntimeError(
+                f"OpenAI image generation failed with HTTP status {status or 'unknown'}; no automatic retry was made."
+            ) from None
+        except (TimeoutError, OSError) as exc:
+            raise RuntimeError(
+                "OpenAI image generation could not complete due to a network or timeout failure; no automatic retry was made."
+            ) from None
+        if len(raw) > MAX_RESPONSE_BYTES:
+            raise ValueError("OpenAI image-generation response exceeded the response-size limit.")
+        try:
+            document = json.loads(raw.decode("utf-8"))
+            encoded = document["data"][0]["b64_json"]
+            if not isinstance(encoded, str) or not encoded:
+                raise ValueError
+            image = base64.b64decode(encoded, validate=True)
+        except (UnicodeDecodeError, json.JSONDecodeError, KeyError, IndexError,
+                TypeError, ValueError, binascii.Error):
+            raise RuntimeError(
+                "OpenAI returned no valid base64 image; no file was written."
+            ) from None
+        _validated_png(image)
+        return image, model
+
+    def execute(self, context: PluginExecutionContext, payload) -> dict:
+        args = validate_image_request(dict(payload))
+        context.check_cancelled()
+        image, model = self._generate(args["prompt"])
+        context.check_cancelled()
+
+        root = workspace_root(self.db_path, context.workspace_id)
+        folder = root / "paint" / "ai-generated"
+        paint_root = root / "paint"
+        if paint_root.is_symlink():
+            raise ValueError("Workspace Paint folder cannot be a symbolic link.")
+        paint_root.mkdir(parents=True, exist_ok=True)
+        if folder.is_symlink():
+            raise ValueError("AI image output folder cannot be a symbolic link.")
+        folder.mkdir(parents=True, exist_ok=True)
+        resolved_folder = folder.resolve()
+        try:
+            resolved_folder.relative_to(paint_root.resolve())
+        except ValueError as exc:
+            raise ValueError("AI image output folder escaped the active workspace.") from exc
+        target = resolved_folder / args["filename"]
+        if target.exists() or target.is_symlink():
+            raise FileExistsError("An image with that filename already exists in this workspace.")
+        width, height = _validated_png(image)
+        digest = hashlib.sha256(image).hexdigest()
+        try:
+            with target.open("xb") as handle:
+                try:
+                    os.chmod(target, 0o600)
+                except OSError:
+                    pass
+                handle.write(image)
+                handle.flush()
+                os.fsync(handle.fileno())
+        except FileExistsError:
+            raise FileExistsError(
+                "An image with that filename already exists in this workspace."
+            ) from None
+        except OSError:
+            target.unlink(missing_ok=True)
+            raise
+        read_back = target.read_bytes()
+        if (
+            hashlib.sha256(read_back).hexdigest() != digest
+            or read_back != image
+        ):
+            target.unlink(missing_ok=True)
+            raise RuntimeError("Generated image failed workspace read-back verification.")
+        return {
+            "status": "created",
+            "provider": "OpenAI",
+            "model": model,
+            "runtime": "cloud",
+            "path": target.relative_to(root).as_posix(),
+            "format": "PNG",
+            "width": width,
+            "height": height,
+            "bytes": len(read_back),
+            "sha256": digest,
+            "created": True,
+            "read_back_verified": True,
+            "workspace_scoped": True,
+            "cloud_processing_confirmed": True,
+            "automatic_retry": False,
+        }
