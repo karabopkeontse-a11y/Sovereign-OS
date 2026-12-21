@@ -180,7 +180,8 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
     def test_approved_document_update_runs_through_workspace_plugin_and_archives_old_version(self):
         import hashlib
         from sovereign_core.agent_tools import (
-            capture_document_version, execute_workspace_tool, workspace_root,
+            capture_document_version, capture_document_recovery_version,
+            execute_workspace_tool, workspace_root,
         )
         root = workspace_root(self.db_path, self.workspace.id)
         created = execute_workspace_tool(
@@ -223,6 +224,60 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
             and item["capability_id"] == "workspace.update_document"
             and item["status"] == "consumed"
             for item in approvals
+        ))
+
+        current_hash = capture_document_version(root, created["path"])
+        self.enable_workspace_operation("workspace.archive_document")
+        archive_problem, archive_step = self.create_task(
+            tool="workspace.archive_document",
+            arguments={"path": created["path"], "expected_sha256": current_hash},
+            permission="high_impact",
+        )
+        self.store.update_step_status(archive_step.id, "approved")
+        self.store.record_approval_event(
+            self.workspace.id, archive_problem.id, archive_step.id, "approved",
+            "Owner approved moving this document to recoverable workspace trash.",
+        )
+        archived = self.run_step(
+            self.store, self.db_path, self.workspace.id,
+            archive_problem.id, archive_step.id,
+        )
+        self.assertTrue(archived["verified"])
+        self.assertTrue(archived["tool_result"]["recoverable"])
+        self.assertFalse((root / created["path"]).exists())
+
+        recovery_hash = capture_document_recovery_version(
+            root, archived["tool_result"]["trash_path"]
+        )
+        self.enable_workspace_operation("workspace.restore_document")
+        restore_problem, restore_step = self.create_task(
+            tool="workspace.restore_document",
+            arguments={
+                "trash_path": archived["tool_result"]["trash_path"],
+                "expected_sha256": recovery_hash,
+            },
+            permission="high_impact",
+        )
+        self.store.update_step_status(restore_step.id, "approved")
+        self.store.record_approval_event(
+            self.workspace.id, restore_problem.id, restore_step.id, "approved",
+            "Owner approved restoring this exact recovery item.",
+        )
+        restored = self.run_step(
+            self.store, self.db_path, self.workspace.id,
+            restore_problem.id, restore_step.id,
+        )
+        self.assertTrue(restored["verified"])
+        self.assertTrue(restored["tool_result"]["restored"])
+        self.assertTrue((root / created["path"]).is_file())
+        approvals = self.store.list_plugin_approval_requests(
+            self.workspace.id, status="consumed"
+        )
+        self.assertTrue(any(
+            item["capability_id"] == "workspace.archive_document" for item in approvals
+        ))
+        self.assertTrue(any(
+            item["capability_id"] == "workspace.restore_document" for item in approvals
         ))
 
     def test_read_only_tool_uses_shared_workspace_execution_and_verification(self):
