@@ -22,8 +22,8 @@ from .agent_tools import workspace_root
 from .plugin_runtime import PluginAdapter, PluginExecutionContext
 
 
-PLUGIN_ID = "sovereign.ai-image-generation"
-PLUGIN_NAME = "Sovereign AI Image Generation"
+PLUGIN_ID = "sovereign.ai-image-generation-free"
+PLUGIN_NAME = "Sovereign AI Image Generation (Free)"
 PLUGIN_VERSION = "1.0.0"
 CAPABILITY_ID = "image.generate_cloud"
 MAX_PROMPT_CHARS = 4000
