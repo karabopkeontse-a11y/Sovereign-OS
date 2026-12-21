@@ -143,10 +143,14 @@ class PublishingIntegrationTests(unittest.TestCase):
                                   capability_id="publishing.post.publish",
                                   check_cancelled=lambda: None)
         with patch("sovereign_core.publishing_integrations.build_opener") as opener:
-            response = SimpleNamespace(read=lambda _n: b'{"id":"123456789_555"}')
-            response.__enter__ = lambda self: response
-            response.__exit__ = lambda *args: None
-            opener.return_value.open.return_value = response
+            class FakeResponse:
+                def read(self, _limit):
+                    return b'{"id":"123456789_555"}'
+                def __enter__(self):
+                    return self
+                def __exit__(self, *args):
+                    return False
+            opener.return_value.open.return_value = FakeResponse()
             result = self.runtime.invoke(
                 self.yard.id, PLUGIN_ID, "publishing.post.publish",
                 {"provider": "facebook", "title": "Title", "content": "Approved Page post"},
