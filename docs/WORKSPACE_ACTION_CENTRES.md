@@ -21,6 +21,10 @@ The authenticated endpoint `GET /api/v1/workspaces/{workspace_id}/capabilities` 
 
 Opportunity Finder and Social Lead Hunter are deliberately separate. Opportunity Finder evaluates markets, problems and business opportunities. Social Lead Hunter researches organisations and professional prospects against a defined ideal-customer profile. Neither may invent leads, demand, revenue or contact details. Outreach is drafted for human review and is never sent automatically.
 
+## Workspace creation
+
+The command centre provides an authenticated create-workspace flow. Names are trimmed and matched case-insensitively; duplicate names reuse the existing workspace rather than creating ambiguous duplicates. New workspaces receive active user-owned metadata and begin with the project-neutral General operating profile until a dedicated profile is defined. Their workspace ID remains the isolation boundary for conversations, memory, files, plugins and mission records.
+
 ## How quick actions work
 
 - Chat actions submit a workspace-specific prompt to the authenticated workspace chat.
