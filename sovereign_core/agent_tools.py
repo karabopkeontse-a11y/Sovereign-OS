@@ -651,7 +651,7 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
         from .document_generation import _document_xml, _manifest_xml
         relative = result.get("path", "")
         if not isinstance(relative, str) or not re.fullmatch(
-            r"documents/[A-Za-z0-9][A-Za-z0-9._-]{0,79}\\.odt", relative
+            r"documents/[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.odt", relative
         ):
             return False, "The document receipt contains an invalid workspace-relative path.", ""
         candidate = root / relative
