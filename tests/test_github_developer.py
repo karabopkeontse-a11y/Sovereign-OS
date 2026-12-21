@@ -1,11 +1,12 @@
 """Regression tests for the workspace-scoped GitHub developer integration."""
+import base64
 import tempfile
 import unittest
 from pathlib import Path
 
 from sovereign_core.github_developer import (
     GitHubDeveloperService, GitHubSecurityError, GitHubTokenVault,
-    register_builtin_github_developer_plugin,
+    register_builtin_github_developer_plugin, validate_github_tool_input,
 )
 from sovereign_core.plugin_lifecycle import PluginLifecycleStore
 from sovereign_core.plugin_runtime import PluginExecutionContext, PluginRuntime
@@ -39,6 +40,11 @@ class FakeGitHubService(GitHubDeveloperService):
                     "description": "Test repository", "html_url": "https://github.com/example/project"}
         if path == "/repos/example/project/commits/main":
             return {"sha": "base-sha"}
+        if path == "/repos/example/project/git/trees/main?recursive=1":
+            return {"tree": [{"type": "blob", "path": "README.md", "size": 5, "sha": "file-sha"}], "truncated": False}
+        if path == "/repos/example/project/contents/README.md?ref=main":
+            return {"type": "file", "encoding": "base64", "size": 5,
+                    "content": base64.b64encode(b"hello").decode("ascii"), "sha": "file-sha"}
         if path == "/repos/example/project/git/refs":
             return {"object": {"sha": "base-sha"}}
         if path == "/repos/example/project/git/ref/heads/sovereignos/task-1":
@@ -97,7 +103,7 @@ class GitHubDeveloperTests(unittest.TestCase):
 
     def test_all_declared_github_capabilities_have_trusted_adapters(self):
         plugin = self.lifecycle.get_registry_plugin("sovereign.github.developer")
-        self.assertEqual(len(plugin["capabilities"]), 5)
+        self.assertEqual(len(plugin["capabilities"]), 7)
         for capability in plugin["capabilities"]:
             self.assertTrue(self.runtime.has_adapter(
                 "sovereign.github.developer", capability["capability_id"]
@@ -143,6 +149,34 @@ class GitHubDeveloperTests(unittest.TestCase):
         self.assertEqual(result["default_branch"], "main")
         with self.assertRaises(PermissionError):
             self.service.execute(context, {"repository": "another/private-repo"})
+
+    def test_repository_tree_and_file_read_are_bounded_and_allowlisted(self):
+        token = "github_pat_" + "a" * 40
+        self.service.connect(self.workspace.id, token, ["example/project"])
+        tree_context = PluginExecutionContext(
+            workspace_id=self.workspace.id, plugin_id="sovereign.github.developer",
+            capability_id="github.repository.tree", actor="test", request_id="tree-1",
+            version="1", execution_target="cloud", risk_level="low", contract={},
+        )
+        tree = self.service.execute(tree_context, {
+            "repository": "example/project", "ref": "main",
+        })
+        self.assertTrue(tree["verified"])
+        self.assertEqual(tree["entries"][0]["path"], "README.md")
+
+        read_context = PluginExecutionContext(
+            workspace_id=self.workspace.id, plugin_id="sovereign.github.developer",
+            capability_id="github.file.read", actor="test", request_id="read-1",
+            version="1", execution_target="cloud", risk_level="low", contract={},
+        )
+        result = self.service.execute(read_context, {
+            "repository": "example/project", "path": "README.md", "ref": "main",
+        })
+        self.assertEqual(result["content"], "hello")
+        with self.assertRaises(ValueError):
+            validate_github_tool_input("github.file.read", {
+                "repository": "example/project", "path": ".env", "ref": "main",
+            })
 
     def test_branch_creation_is_restricted_to_isolated_sovereignos_prefix_and_verified(self):
         token = "github_pat_" + "a" * 40
