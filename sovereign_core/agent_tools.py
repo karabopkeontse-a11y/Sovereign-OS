@@ -709,19 +709,39 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
             paint_root = root / "paint"
             source.resolve().relative_to(paint_root.resolve())
             editable.resolve().relative_to(paint_root.resolve())
-            source_digest = hashlib.sha256(source.read_bytes()).hexdigest()
-            editable_digest = hashlib.sha256(editable.read_bytes()).hexdigest()
-            application = {
-                "paint.open_workspace_image": "Microsoft Paint",
-                "gimp.open_workspace_image": "GIMP",
-                "krita.open_workspace_image": "Krita",
+            source_bytes = source.read_bytes()
+            editable_bytes = editable.read_bytes()
+            source_digest = hashlib.sha256(source_bytes).hexdigest()
+            editable_digest = hashlib.sha256(editable_bytes).hexdigest()
+            image_format = result.get("image_format")
+            if image_format == "PNG":
+                from .image_generation import _validated_png
+                dimensions = _validated_png(source_bytes)
+            elif image_format == "JPEG":
+                from .image_generation import _validated_jpeg
+                dimensions = _validated_jpeg(source_bytes)
+            elif image_format == "BMP" and source_bytes[:2] == b"BM" and len(source_bytes) >= 54:
+                import struct
+                width, height = struct.unpack_from("<ii", source_bytes, 18)
+                dimensions = (width, abs(height))
+            else:
+                dimensions = None
+            application, editor_id = {
+                "paint.open_workspace_image": ("Microsoft Paint", "paint"),
+                "gimp.open_workspace_image": ("GIMP", "gimp"),
+                "krita.open_workspace_image": ("Krita", "krita"),
             }[tool_name]
+            image_dimensions = result.get("image_dimensions") or {}
             passed = (
                 not paint_root.is_symlink()
                 and not source.is_symlink() and not editable.is_symlink()
                 and source.is_file() and editable.is_file()
                 and source != editable and source.parent == editable.parent
                 and source.suffix.casefold() == editable.suffix.casefold()
+                and editable.stem.startswith(source.stem + "-" + editor_id + "-edit-")
+                and dimensions == (image_dimensions.get("width"), image_dimensions.get("height"))
+                and result.get("image_format") == source.suffix.lstrip(".").upper().replace("JPG", "JPEG")
+                and source_digest == editable_digest
                 and result.get("status") == "opened"
                 and result.get("source_path") == source_relative
                 and result.get("source_sha256") == source_digest
