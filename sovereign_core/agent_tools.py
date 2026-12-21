@@ -557,8 +557,12 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
                     metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
                     candidate_path = metadata.get("original_path")
                     if isinstance(candidate_path, str):
-                        _validate_relative_path(candidate_path)
-                        if Path(candidate_path).suffix.casefold() == ".md":
+                        suffix = Path(candidate_path).suffix.casefold()
+                        if suffix == ".md":
+                            _validate_relative_path(candidate_path)
+                            original_path = candidate_path
+                        elif suffix in DOCUMENT_EXTENSIONS:
+                            _document_target(root, candidate_path, must_exist=False)
                             original_path = candidate_path
                 except (OSError, ValueError, TypeError):
                     pass
@@ -566,6 +570,7 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
                 "trash_path": ".trash/" + item.name,
                 "original_filename": Path(original_path).name,
                 "original_path": original_path,
+                "kind": "document" if Path(original_path).suffix.casefold() in DOCUMENT_EXTENSIONS else "note",
                 "bytes": stat.st_size,
                 "deleted_at": stat.st_mtime,
             })
