@@ -358,7 +358,7 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
                 relative = resolved.relative_to(root).as_posix()
             except ValueError:
                 continue
-            if resolved.suffix.casefold() in ALLOWED_LIST_EXTENSIONS:
+            if resolved.suffix.casefold() in ALLOWED_LIST_EXTENSIONS or item.name.casefold() in ALLOWED_SPECIAL_FILENAMES:
                 files.append(relative)
         return {"tool": tool_name, "files": sorted(files), "count": len(files)}
     if tool_name == "workspace.search_files":
@@ -378,7 +378,7 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
                 relative = resolved.relative_to(root).as_posix()
             except ValueError:
                 continue
-            if resolved.suffix.casefold() in ALLOWED_LIST_EXTENSIONS and query in item.name.casefold():
+            if (resolved.suffix.casefold() in ALLOWED_LIST_EXTENSIONS or item.name.casefold() in ALLOWED_SPECIAL_FILENAMES) and query in item.name.casefold():
                 matches.append(relative)
         matches = sorted(set(matches))
         limit = args["limit"]
