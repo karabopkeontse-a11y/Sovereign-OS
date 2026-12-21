@@ -1324,7 +1324,9 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
             result.get("restored") is True
             and result.get("current_version_preserved") is True
             and result.get("historical_version_retained") is True
-            and isinstance(result.get("path"), str)\n            and Path(result["path"]).parent.as_posix() == "documents"\n            and Path(result["path"]).suffix.casefold() in {".odt", ".docx", ".xlsx", ".pptx"}
+            and isinstance(result.get("path"), str)
+            and Path(result["path"]).parent.as_posix() == "documents"
+            and Path(result["path"]).suffix.casefold() in {".odt", ".docx", ".xlsx", ".pptx"}
             and isinstance(result.get("history_path"), str)
             and result["history_path"] == arguments.get("history_path")
             and isinstance(result.get("sha256"), str)
