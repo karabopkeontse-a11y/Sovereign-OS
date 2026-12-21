@@ -15,6 +15,7 @@ import time
 from pathlib import Path, PurePosixPath
 
 MAX_OUTPUT_BYTES = 12_000
+MAX_PROCESS_OUTPUT_BYTES = 2_000_000
 MAX_PYTHON_FILES = 250
 MAX_SOURCE_BYTES = 1_000_000
 SKIP_DIRS = {".git", ".venv", "venv", "node_modules", "__pycache__", ".tox", ".mypy_cache"}
@@ -65,17 +66,22 @@ def _safe_env(*, git: bool = False) -> dict[str, str]:
     return env
 
 
-def _run_fixed(argv: list[str], cwd: Path, check_cancelled, timeout: int = 120) -> dict:
+def _run_fixed(argv: list[str], cwd: Path, check_cancelled, timeout: int = 120, *, git: bool = False) -> dict:
     started = time.monotonic()
     with tempfile.TemporaryFile() as output:
         process = subprocess.Popen(
-            argv, cwd=str(cwd), env=_safe_env(),
+            argv, cwd=str(cwd), env=_safe_env(git=git),
             stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
             shell=False, close_fds=(os.name != "nt"),
         )
         try:
             while process.poll() is None:
                 check_cancelled()
+                output.flush()
+                if output.tell() > MAX_PROCESS_OUTPUT_BYTES:
+                    process.kill()
+                    process.wait(timeout=5)
+                    raise RuntimeError("The project check exceeded the 2 MB output safety limit.")
                 if time.monotonic() - started > timeout:
                     process.kill()
                     process.wait(timeout=5)
@@ -105,11 +111,12 @@ def execute_local_developer_tool(tool_name: str, arguments: dict, workspace_root
         git = shutil.which("git")
         if not git:
             raise FileNotFoundError("Git is not installed or is not available on PATH.")
-        if not ((project / ".git").is_dir() or (project / ".git").is_file()):
-            raise ValueError("The selected project is not a Git working tree.")
+        git_metadata = project / ".git"
+        if git_metadata.is_symlink() or not git_metadata.is_dir():
+            raise ValueError("Git status requires a normal in-workspace .git directory; linked worktrees are not supported.")
         result = _run_fixed(
             [git, "-C", str(project), "status", "--short", "--branch", "--untracked-files=no"],
-            project, check_cancelled, timeout=20,
+            project, check_cancelled, timeout=20, git=True,
         )
         return {
             "tool": tool_name, "status": "ok" if result["exit_code"] == 0 else "failed",
