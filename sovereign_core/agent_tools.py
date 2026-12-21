@@ -277,12 +277,15 @@ def capture_recovery_version(root: Path, trash_path: str) -> str:
     args = validate_tool_input("workspace.restore_note", {"trash_path": trash_path})
     root = Path(root).resolve()
     trash = _managed_folder(root, ".trash")
-    target = (root / args["trash_path"]).resolve()
+    candidate = root / args["trash_path"]
+    if candidate.parent != trash or candidate.is_symlink():
+        raise ValueError("Recovery item must be a regular file directly inside workspace trash.")
+    target = candidate.resolve()
     try:
         target.relative_to(trash)
     except ValueError as exc:
         raise ValueError("Recovery item escaped the active workspace trash folder.") from exc
-    if target.parent != trash or target.is_symlink() or not target.is_file():
+    if target.parent != trash or not target.is_file():
         raise FileNotFoundError("The selected recovery item is no longer available.")
     data = target.read_bytes()
     if len(data) > 50_000:
@@ -454,12 +457,15 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
                 "sha256": current_hash, "deleted": True, "recoverable": True}
     if tool_name == "workspace.restore_note":
         trash = _managed_folder(root, ".trash")
-        source = (root / args["trash_path"]).resolve()
+        source_candidate = root / args["trash_path"]
+        if source_candidate.parent != trash or source_candidate.is_symlink():
+            raise ValueError("Recovery item must be a regular file directly inside workspace trash.")
+        source = source_candidate.resolve()
         try:
             source.relative_to(trash)
         except ValueError as exc:
             raise ValueError("Recovery item escaped the active workspace trash folder.") from exc
-        if source.parent != trash or source.is_symlink() or not source.is_file():
+        if source.parent != trash or not source.is_file():
             raise FileNotFoundError("The selected recovery item is no longer available.")
         current = source.read_bytes()
         current_hash = hashlib.sha256(current).hexdigest()
