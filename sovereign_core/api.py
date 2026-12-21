@@ -2006,7 +2006,7 @@ def create_app(
             )
             workspace_profile = get_workspace_capabilities(workspace.name, workspace.purpose)
             planning_prompt += (
-                "\\nWorkspace-specific operating directive: "
+                "\nWorkspace-specific operating directive: "
                 + workspace_profile["assistant_directive"]
                 + " Workspace-relevant tool families: "
                 + ", ".join(workspace_profile["tool_families"])
