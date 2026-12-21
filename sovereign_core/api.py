@@ -2026,7 +2026,7 @@ def create_app(
                 "time available when those details materially affect the recommendation. Ask only for missing "
                 "information; do not make the user repeat known context. If the goal is sufficiently clear, return "
                 "an empty clarifying_questions array and 2 to 8 ordered steps with action, tool_name, arguments and "
-                "verification_criterion. tool_name may be null. The ONLY available tools are workspace.list_files "
+                "verification_criterion. tool_name may be null. The registered workspace tool schemas include workspace.list_files "
                 "(arguments: {}), workspace.search_files (arguments: {\"query\":\"annual\",\"limit\":25}), "
                 "workspace.read_file (arguments: {\"path\":\"relative/path.md\"}), workspace.create_note "
                 "(arguments: {\"filename\":\"draft.md\",\"content\":\"draft text\"}), workspace.create_document "
@@ -2050,6 +2050,18 @@ def create_app(
                 "when no listed tool fits. Never invent a path, shell command, code, script, network request, publishing "
                 "action, payment, transfer, permanent deletion or physical control. Include verification_criterion for "
                 "every tool step. The server assigns permissions independently."
+            )
+            available_workspace_tools = sorted(
+                tool_name for tool_name in AGENT_TOOLS
+                if tool_name.startswith("workspace.")
+                and _workspace_agent_tool_granted(state.plugins, workspace.id, tool_name)
+            )
+            planning_prompt += (
+                "\\nWORKSPACE TOOL DISCOVERY (authoritative): The only workspace tools you may select "
+                "for this plan are the exact names in this JSON array: "
+                + json.dumps(available_workspace_tools)
+                + ". A registered schema above does not imply permission. If this array is empty, "
+                "do not select a workspace tool. The server independently validates every proposed tool."
             )
             mailbox_plugin = state.plugins.get_workspace_plugin(workspace.id, "sovereign.mailbox")
             connected_mailbox_providers = [
