@@ -30,6 +30,14 @@ _CAPABILITIES = [
      "execution_target": "cloud", "risk_level": "low",
      "contract": {"input": "object", "required": ["repository"],
                   "description": "Read repository metadata for one explicitly allowlisted repository."}},
+    {"capability_id": "github.repository.tree", "version": "1",
+     "execution_target": "cloud", "risk_level": "low",
+     "contract": {"input": "object", "required": ["repository", "ref"],
+                  "description": "List bounded, non-secret repository paths for an allowlisted repository and ref."}},
+    {"capability_id": "github.file.read", "version": "1",
+     "execution_target": "cloud", "risk_level": "low",
+     "contract": {"input": "object", "required": ["repository", "path", "ref"],
+                  "description": "Read one bounded UTF-8 source or documentation file while excluding credentials and secret paths."}},
     {"capability_id": "github.checks.read", "version": "1",
      "execution_target": "cloud", "risk_level": "low",
      "contract": {"input": "object", "required": ["repository", "ref"],
@@ -61,6 +69,24 @@ class _NoRedirect(HTTPRedirectHandler):
         return None
 
 
+def _validate_repository_file_path(path: str) -> list[str]:
+    if not isinstance(path, str) or not path or len(path) > 240 or path.startswith("/") or chr(92) in path or chr(0) in path:
+        raise ValueError("GitHub file paths must be safe relative repository paths.")
+    parts = path.split("/")
+    if any(part in {"", ".", ".."} for part in parts):
+        raise ValueError("GitHub file paths cannot contain traversal segments.")
+    lower_parts = [part.casefold() for part in parts]
+    forbidden = {".git", ".ssh", "secrets", ".github"}
+    if any(part in forbidden for part in lower_parts):
+        raise ValueError("Credential, secret and workflow paths cannot be read by this integration.")
+    lower = path.casefold()
+    if lower in {".env", ".env.local", ".env.production"} or "secret" in lower:
+        raise ValueError("Credential and secret files cannot be read by this integration.")
+    if lower.endswith((".pem", ".key", ".p12", ".pfx", ".sqlite", ".db", ".crt", ".cer", ".der", ".jks", ".keystore", ".ppk")):
+        raise ValueError("Credential and database files cannot be read by this integration.")
+    return parts
+
+
 def validate_github_tool_input(capability_id: str, arguments) -> dict:
     """Validate every agent/plugin GitHub payload before it reaches the network adapter."""
     if not isinstance(arguments, dict):
@@ -68,6 +94,10 @@ def validate_github_tool_input(capability_id: str, arguments) -> dict:
     payload = dict(arguments)
     schemas = {
         "github.repository.inspect": {"repository"},
+        "github.repository.tree": {"repository", "ref"},
+        "github.file.read": {"repository", "path", "ref"},
+        "github.repository.tree": {"repository", "ref"},
+        "github.file.read": {"repository", "path", "ref"},
         "github.checks.read": {"repository", "ref"},
         "github.branch.create": {"repository", "branch", "base_ref"},
         "github.commit.create": {"repository", "branch", "message", "files"},
@@ -90,6 +120,12 @@ def validate_github_tool_input(capability_id: str, arguments) -> dict:
     owner, name = repository.split("/", 1)
     if owner in {"", ".", ".."} or name in {"", ".", ".."}:
         raise ValueError("Repository identifiers cannot contain traversal segments.")
+    if capability_id in {"github.repository.tree", "github.file.read", "github.checks.read"}:
+        ref = payload["ref"]
+        if not isinstance(ref, str) or not re.fullmatch(r"[A-Za-z0-9._/-]{1,180}", ref) or ".." in ref or "//" in ref:
+            raise ValueError("Provide a valid branch or commit reference.")
+    if capability_id == "github.file.read":
+        _validate_repository_file_path(payload["path"])
     if capability_id == "github.checks.read":
         ref = payload["ref"]
         if not isinstance(ref, str) or not re.fullmatch(r"[A-Za-z0-9._/-]{1,180}", ref) or ".." in ref or "//" in ref:
@@ -372,6 +408,55 @@ class GitHubDeveloperService:
                 "private": bool(data.get("private")),
                 "description": (data.get("description") or "")[:500],
                 "html_url": data.get("html_url"),
+            }
+        if capability == "github.repository.tree":
+            ref = payload["ref"]
+            data = self._request(token, "GET", encoded_repo + "/git/trees/" + urllib.parse.quote(ref, safe="") + "?recursive=1")
+            entries = []
+            for item in data.get("tree", [])[:2000]:
+                if item.get("type") != "blob":
+                    continue
+                path = item.get("path")
+                try:
+                    _validate_repository_file_path(path)
+                except ValueError:
+                    continue
+                entries.append({
+                    "path": path, "size": item.get("size"),
+                    "sha": item.get("sha"),
+                })
+            return {
+                "verified": True, "repository": repository, "ref": ref,
+                "entries": entries, "total_count": len(data.get("tree", [])),
+                "truncated": bool(data.get("truncated")) or len(data.get("tree", [])) > 2000,
+            }
+        if capability == "github.file.read":
+            ref, path = payload["ref"], payload["path"]
+            parts = _validate_repository_file_path(path)
+            encoded_path = "/".join(urllib.parse.quote(part, safe="") for part in parts)
+            data = self._request(
+                token, "GET",
+                encoded_repo + "/contents/" + encoded_path + "?ref=" + urllib.parse.quote(ref, safe=""),
+            )
+            if data.get("type") != "file" or data.get("encoding") != "base64":
+                raise GitHubSecurityError("The selected GitHub path is not a supported regular text file.")
+            size = data.get("size")
+            if isinstance(size, bool) or not isinstance(size, int) or size < 0 or size > 40_000:
+                raise GitHubSecurityError("GitHub file reads are limited to 40 KB.")
+            encoded = data.get("content")
+            if not isinstance(encoded, str) or len(encoded) > 60_000:
+                raise GitHubSecurityError("GitHub returned an oversized file.")
+            try:
+                raw = base64.b64decode(encoded, validate=False)
+                content = raw.decode("utf-8")
+            except (ValueError, UnicodeError) as exc:
+                raise GitHubSecurityError("The selected GitHub file is not bounded UTF-8 text.") from exc
+            if len(raw) != size or chr(0) in content:
+                raise GitHubSecurityError("The selected GitHub file failed its size or text validation.")
+            return {
+                "verified": True, "repository": repository, "ref": ref,
+                "path": path, "content": content, "size": size,
+                "sha": data.get("sha"),
             }
         if capability == "github.checks.read":
             ref = payload.get("ref")
