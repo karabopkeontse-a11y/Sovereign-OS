@@ -525,7 +525,7 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
         current_hash = hashlib.sha256(current).hexdigest()
         if not args.get("expected_sha256") or current_hash != args["expected_sha256"]:
             raise ValueError("The recovery item changed after approval was prepared; no changes were made.")
-        match = re.fullmatch(r"[0-9]{1,30}-[a-f0-9]{8}-(.+\\.md)", source.name)
+        match = re.fullmatch(r"[0-9]{1,30}-[a-f0-9]{8}-(.+\.md)", source.name)
         if not match:
             raise ValueError("The recovery item has an invalid managed filename.")
         filename = match.group(1)
