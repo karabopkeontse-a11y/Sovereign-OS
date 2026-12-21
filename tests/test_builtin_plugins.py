@@ -274,11 +274,52 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
             installed = lifecycle.get_workspace_plugin(
                 workspace.id, WORKSPACE_OPERATIONS_PLUGIN_ID
             )
-            self.assertEqual(registry["version"], "1.1.0")
-            self.assertEqual(installed["installed_version"], "1.1.0")
+            self.assertEqual(registry["version"], "1.2.0")
+            self.assertEqual(installed["installed_version"], "1.2.0")
             self.assertIs(installed["permissions"]["workspace.create_note"], True)
             self.assertIsNone(installed["permissions"].get("workspace.restore_note"))
             self.assertIsNone(installed["permissions"].get("workspace.list_recovery_items"))
+
+    def test_workspace_operations_11_upgrade_adds_office_formats_without_grant_changes(self):
+        from sovereign_core.builtin_plugins import (
+            WORKSPACE_OPERATIONS_CAPABILITIES, WORKSPACE_OPERATIONS_PLUGIN_ID,
+            register_builtin_workspace_operations_plugin,
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            db_path = Path(temp) / "workspace-operations-11.sqlite3"
+            workspaces = WorkspaceService(db_path)
+            workspaces.ensure_default_workspaces()
+            lifecycle = PluginLifecycleStore(db_path)
+            tasks = TaskStore(db_path)
+            lifecycle.register(
+                plugin_id=WORKSPACE_OPERATIONS_PLUGIN_ID,
+                name="Sovereign Workspace Operations",
+                version="1.1.0",
+                source_type="builtin",
+                capabilities=WORKSPACE_OPERATIONS_CAPABILITIES,
+                manifest={"publisher": "SovereignOS", "trust": "first_party"},
+            )
+            workspace = workspaces.list_workspaces()[0]
+            lifecycle.install(workspace.id, WORKSPACE_OPERATIONS_PLUGIN_ID)
+            lifecycle.set_permission(
+                workspace.id, WORKSPACE_OPERATIONS_PLUGIN_ID,
+                "workspace.create_note", True,
+            )
+            runtime = PluginRuntime(lifecycle, approval_store=tasks)
+            self.assertTrue(register_builtin_workspace_operations_plugin(
+                lifecycle, runtime, db_path
+            ))
+            registry = lifecycle.get_registry_plugin(WORKSPACE_OPERATIONS_PLUGIN_ID)
+            installed = lifecycle.get_workspace_plugin(
+                workspace.id, WORKSPACE_OPERATIONS_PLUGIN_ID
+            )
+            self.assertEqual(registry["version"], "1.2.0")
+            self.assertEqual(installed["installed_version"], "1.2.0")
+            self.assertIs(installed["permissions"]["workspace.create_note"], True)
+            self.assertIsNone(installed["permissions"].get("workspace.create_document"))
+            self.assertTrue(runtime.has_adapter(
+                WORKSPACE_OPERATIONS_PLUGIN_ID, "workspace.create_document"
+            ))
 
     def test_document_creation_requires_workspace_grant_and_exact_plugin_approval(self):
         from sovereign_core.builtin_plugins import WORKSPACE_OPERATIONS_PLUGIN_ID
@@ -331,7 +372,7 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
         self.assertEqual(
             validate_tool_input("workspace.create_document", payload), payload
         )
-        with self.assertRaisesRegex(ValueError, "odt or .docx"):
+        with self.assertRaisesRegex(ValueError, r"odt, .docx, .xlsx or .pptx"):
             validate_tool_input(
                 "workspace.create_document",
                 {"filename": "unsafe.docm", "content": "not macro-enabled"},
@@ -365,6 +406,63 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
             self.tasks.get_plugin_approval_request(self.workspace.id, approval_id)["status"],
             "consumed",
         )
+
+    def test_xlsx_spreadsheet_creation_is_approved_and_verified(self):
+        import zipfile
+        from sovereign_core.agent_tools import validate_tool_input
+        from sovereign_core.builtin_plugins import WORKSPACE_OPERATIONS_PLUGIN_ID
+        from sovereign_core.plugin_runtime import PluginApprovalRequired
+        plugin_id = WORKSPACE_OPERATIONS_PLUGIN_ID
+        self.lifecycle.install(self.workspace.id, plugin_id)
+        self.lifecycle.set_permission(self.workspace.id, plugin_id, "workspace.create_document", True)
+        self.lifecycle.set_enabled(self.workspace.id, plugin_id, True)
+        payload = {"filename": "monthly-report.xlsx", "content": "Metric,Value\\nRevenue,1250\\nCosts,430"}
+        self.assertEqual(validate_tool_input("workspace.create_document", payload), payload)
+        with self.assertRaises(PluginApprovalRequired) as pending:
+            self.runtime.invoke(self.workspace.id, plugin_id, "workspace.create_document", payload, actor="test")
+        approval_id = pending.exception.approval_id
+        self.tasks.decide_plugin_approval_request(self.workspace.id, approval_id, "approved", decided_by="workspace_owner", note="Approve this exact spreadsheet output.")
+        result = self.runtime.invoke(self.workspace.id, plugin_id, "workspace.create_document", payload, actor="test", approval_request_id=approval_id)
+        self.assertEqual(result["format"], "XLSX")
+        target = Path(self.temp.name) / "agent_workspace" / self.workspace.id / "documents" / "monthly-report.xlsx"
+        with zipfile.ZipFile(target) as archive:
+            self.assertIsNone(archive.testzip())
+            sheet = archive.read("xl/worksheets/sheet1.xml").decode("utf-8")
+            self.assertIn("Revenue", sheet)
+            self.assertIn("1250", sheet)
+        from sovereign_core.api import open_workspace_document
+        verified = open_workspace_document(target.parent.parent, "documents/monthly-report.xlsx", launch=False)
+        self.assertEqual(verified["format"], "XLSX")
+        self.assertFalse(verified["opened"])
+
+    def test_pptx_presentation_creation_is_approved_and_verified(self):
+        import zipfile
+        from sovereign_core.agent_tools import validate_tool_input
+        from sovereign_core.builtin_plugins import WORKSPACE_OPERATIONS_PLUGIN_ID
+        from sovereign_core.plugin_runtime import PluginApprovalRequired
+        plugin_id = WORKSPACE_OPERATIONS_PLUGIN_ID
+        self.lifecycle.install(self.workspace.id, plugin_id)
+        self.lifecycle.set_permission(self.workspace.id, plugin_id, "workspace.create_document", True)
+        self.lifecycle.set_enabled(self.workspace.id, plugin_id, True)
+        payload = {"filename": "project-brief.pptx", "content": "SovereignOS\\nReliable local-first execution\\nWorkspace-safe delivery"}
+        self.assertEqual(validate_tool_input("workspace.create_document", payload), payload)
+        with self.assertRaises(PluginApprovalRequired) as pending:
+            self.runtime.invoke(self.workspace.id, plugin_id, "workspace.create_document", payload, actor="test")
+        approval_id = pending.exception.approval_id
+        self.tasks.decide_plugin_approval_request(self.workspace.id, approval_id, "approved", decided_by="workspace_owner", note="Approve this exact presentation.")
+        result = self.runtime.invoke(self.workspace.id, plugin_id, "workspace.create_document", payload, actor="test", approval_request_id=approval_id)
+        self.assertEqual(result["format"], "PPTX")
+        target = Path(self.temp.name) / "agent_workspace" / self.workspace.id / "documents" / "project-brief.pptx"
+        with zipfile.ZipFile(target) as archive:
+            self.assertIsNone(archive.testzip())
+            self.assertIn("ppt/presentation.xml", archive.namelist())
+            slide = archive.read("ppt/slides/slide1.xml").decode("utf-8")
+            self.assertIn("SovereignOS", slide)
+            self.assertIn("Workspace-safe delivery", slide)
+        from sovereign_core.api import open_workspace_document
+        verified = open_workspace_document(target.parent.parent, "documents/project-brief.pptx", launch=False)
+        self.assertEqual(verified["format"], "PPTX")
+        self.assertFalse(verified["opened"])
 
     def test_workspace_file_listing_and_read_are_scoped_and_permissioned(self):
         from sovereign_core.agent_tools import workspace_root

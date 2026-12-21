@@ -118,7 +118,7 @@ def register_builtin_workspace_plugin(
 
 
 WORKSPACE_OPERATIONS_PLUGIN_ID = "sovereign.workspace-operations"
-WORKSPACE_OPERATIONS_PLUGIN_VERSION = "1.1.0"
+WORKSPACE_OPERATIONS_PLUGIN_VERSION = "1.2.0"
 WORKSPACE_OPERATIONS_CAPABILITIES = [
     {
         "capability_id": "workspace.search_files", "version": "1",
@@ -152,7 +152,7 @@ WORKSPACE_OPERATIONS_CAPABILITIES = [
         "execution_target": "local", "risk_level": "medium",
         "contract": {
             "input": "object", "required": ["filename", "content"],
-            "description": "Generate a new ODT or DOCX document inside the active workspace documents folder without overwriting an existing file.",
+            "description": "Generate a new ODT, DOCX, XLSX or PPTX document inside the active workspace documents folder without overwriting an existing file. XLSX content is bounded CSV text; PPTX content is a single-slide text outline.",
             "approval_required": True,
         },
     },
@@ -242,6 +242,20 @@ def register_builtin_workspace_operations_plugin(
             version=WORKSPACE_OPERATIONS_PLUGIN_VERSION,
             capabilities=WORKSPACE_OPERATIONS_CAPABILITIES,
             expected_capability_ids=legacy_capability_ids,
+        )
+    version_11_ids = {
+        "workspace.search_files", "workspace.list_recovery_items",
+        "workspace.create_note", "workspace.create_document",
+        "workspace.update_note", "workspace.delete_note", "workspace.restore_note",
+        "workspace.draw_illustration", "workspace.pencil_sketch",
+    }
+    if existing.get("version") == "1.1.0" and actual_ids == version_11_ids:
+        existing = lifecycle.upgrade_builtin_additive(
+            plugin_id=WORKSPACE_OPERATIONS_PLUGIN_ID,
+            expected_version="1.1.0",
+            version=WORKSPACE_OPERATIONS_PLUGIN_VERSION,
+            capabilities=WORKSPACE_OPERATIONS_CAPABILITIES,
+            expected_capability_ids=version_11_ids,
         )
     expected = {item["capability_id"]: item for item in WORKSPACE_OPERATIONS_CAPABILITIES}
     actual = {item["capability_id"]: item for item in existing.get("capabilities", [])}
