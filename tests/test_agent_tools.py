@@ -566,5 +566,35 @@ class AgentWorkspaceToolTests(unittest.TestCase):
         self.assertTrue((self.root / deleted["trash_path"]).is_file())
 
 
+    def test_capture_recovery_version_rejects_symlinked_metadata(self):
+        original = self.root / "brief.md"
+        original.write_text("recoverable original", encoding="utf-8")
+        deleted = execute_workspace_tool(
+            "workspace.delete_note",
+            {"path": "brief.md", "expected_sha256": capture_file_version(self.root, "brief.md")},
+            self.root,
+        )
+        metadata_path = self.root / (deleted["trash_path"] + ".meta.json")
+        metadata_path.unlink()
+        outside_metadata = Path(self.temp.name) / "outside-meta.json"
+        outside_metadata.write_text(
+            json.dumps({
+                "format": "sovereign-workspace-recovery-v1",
+                "sha256": hashlib.sha256(b"recoverable original").hexdigest(),
+                "original_path": "redirected.md",
+            }),
+            encoding="utf-8",
+        )
+        try:
+            metadata_path.symlink_to(outside_metadata)
+        except (OSError, NotImplementedError):
+            self.skipTest("File symlinks are unavailable in this environment")
+        with self.assertRaisesRegex(ValueError, "regular, non-linked file"):
+            capture_recovery_version(self.root, deleted["trash_path"])
+        self.assertFalse((self.root / "redirected.md").exists())
+        self.assertTrue((self.root / deleted["trash_path"]).is_file())
+        self.assertTrue(outside_metadata.is_file())
+
+
 if __name__ == "__main__":
     unittest.main()
