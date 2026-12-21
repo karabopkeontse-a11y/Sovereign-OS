@@ -483,6 +483,19 @@ _EXTENSION_CAPABILITIES = [
      "contract": {"input": "object", "required": ["plugin_id", "version"],
                   "human_approval_required": True,
                   "description": "Remove one SovereignOS-owned workspace extension dependency environment."}},
+    {"capability_id": "extensions.node.environment.inspect", "version": "1",
+     "execution_target": "local", "risk_level": "low",
+     "contract": {"input": "object", "required": ["plugin_id", "version"],
+                  "description": "Inspect an isolated npm dependency environment for this workspace extension."}},
+    {"capability_id": "extensions.node.dependencies.install", "version": "1",
+     "execution_target": "local", "risk_level": "high",
+     "contract": {"input": "object", "required": ["plugin_id", "version", "package_json", "package_lock"],
+                  "human_approval_required": True,
+                  "description": "Install integrity-pinned npm dependencies with lifecycle scripts disabled."}},
+    {"capability_id": "extensions.node.environment.remove", "version": "1",
+     "execution_target": "local", "risk_level": "high",
+     "contract": {"input": "object", "required": ["plugin_id", "version"],
+                  "description": "Remove one SovereignOS-owned workspace npm dependency environment."}},
 ]
 
 
@@ -491,29 +504,46 @@ class ExtensionManagerAdapter(PluginAdapter):
 
     def __init__(self, db_path: str | Path):
         self.manager = WorkspaceExtensionEnvironmentManager(db_path)
+        self.node_manager = WorkspaceNodeExtensionManager(db_path)
 
     @staticmethod
-    def _payload(payload: dict, *, include_lock: bool = False) -> dict:
-        allowed = {"plugin_id", "version"} | ({"requirements_lock"} if include_lock else set())
+    def _payload(payload: dict, *, fields: set[str] | None = None) -> dict:
+        allowed = fields or {"plugin_id", "version"}
         if not isinstance(payload, dict) or set(payload) != allowed:
             raise ValueError("Extension operation payload contains missing or unsupported fields.")
         return payload
 
     def execute(self, context: PluginExecutionContext, payload):
         context.check_cancelled()
-        if context.capability_id == "extensions.environment.inspect":
+        capability = context.capability_id
+        if capability == "extensions.environment.inspect":
             data = self._payload(dict(payload))
             return self.manager.inspect(context.workspace_id, data["plugin_id"], data["version"])
-        if context.capability_id == "extensions.dependencies.install":
-            data = self._payload(dict(payload), include_lock=True)
+        if capability == "extensions.dependencies.install":
+            data = self._payload(dict(payload), fields={"plugin_id", "version", "requirements_lock"})
             return self.manager.install(
                 context.workspace_id, data["plugin_id"], data["version"],
                 data["requirements_lock"], approved=True,
                 check_cancelled=context.check_cancelled,
             )
-        if context.capability_id == "extensions.environment.remove":
+        if capability == "extensions.environment.remove":
             data = self._payload(dict(payload))
             return self.manager.remove(
+                context.workspace_id, data["plugin_id"], data["version"], approved=True
+            )
+        if capability == "extensions.node.environment.inspect":
+            data = self._payload(dict(payload))
+            return self.node_manager.inspect(context.workspace_id, data["plugin_id"], data["version"])
+        if capability == "extensions.node.dependencies.install":
+            data = self._payload(dict(payload), fields={"plugin_id", "version", "package_json", "package_lock"})
+            return self.node_manager.install(
+                context.workspace_id, data["plugin_id"], data["version"],
+                data["package_json"], data["package_lock"], approved=True,
+                check_cancelled=context.check_cancelled,
+            )
+        if capability == "extensions.node.environment.remove":
+            data = self._payload(dict(payload))
+            return self.node_manager.remove(
                 context.workspace_id, data["plugin_id"], data["version"], approved=True
             )
         raise ValueError("Unsupported extension manager capability.")
