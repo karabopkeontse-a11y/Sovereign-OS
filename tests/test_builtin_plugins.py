@@ -776,7 +776,8 @@ class BuiltinDocumentsPluginTests(unittest.TestCase):
             risk_level="medium", contract={},
         )
         expected = {"opened": True, "file_name": "brief.odt",
-                    "path": "agent_workspace/brief.odt", "process_id": 123}
+                    "path": "agent_workspace/brief.odt", "process_id": 123,
+                    "application": "LibreOffice Writer", "window_verified": True}
         with patch("sovereign_core.api.open_workspace_document",
                    return_value=expected) as opener:
             result = OpenWorkspaceOdtAdapter(self.db_path).execute(
