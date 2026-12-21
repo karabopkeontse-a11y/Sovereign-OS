@@ -120,7 +120,7 @@ This checklist groups the mission scheduler, authenticated inbox, Security Centr
 **Current local application inventory**
 - Discovery is inventory-only. A detected executable is not an installed integration and receives no permission from discovery.
 - Reviewed adapters currently cover workspace files/documents, Paint, GIMP, Krita, Inkscape and Photoshop image handoff, browser URL opening, public-page reading, email drafts and authenticated read-only mailbox access.
-- Microsoft Word, Excel and PowerPoint can open validated workspace-owned DOCX, XLSX and PPTX files through the Office document adapter when the matching application executable is available; LibreOffice supports all four validated formats. Outlook/Thunderbird, WhatsApp/Telegram, Git, Python, Node, Docker, OBS, FFmpeg and VLC may be detected, but detection alone does not make them callable tools. Photoshop and Inkscape have raster image-handoff adapters, not full native project-format automation. Each optional capability still needs a reviewed adapter, workspace grant and runtime verification.
+- Microsoft Word, Excel and PowerPoint can open validated workspace-owned DOCX, XLSX and PPTX files through the Office document adapter when the matching application executable is available; LibreOffice supports all four validated formats. Outlook/Thunderbird, WhatsApp/Telegram, Docker, OBS, FFmpeg and VLC may be detected, but detection alone does not make them callable tools. Git status, Python syntax/tests and Node syntax now have a separate workspace-scoped developer plugin; they are callable only after installation, capability grants and runtime preflight. Photoshop and Inkscape have raster image-handoff adapters, not full native project-format automation. Each optional capability still needs a reviewed adapter, workspace grant and runtime verification.
 - Unknown or unsupported candidates remain disabled and should create an integration review request rather than launching arbitrary code.
 
 **GitHub self-development (initial implementation)**
@@ -155,3 +155,19 @@ This checklist groups the mission scheduler, authenticated inbox, Security Centr
 - [ ] Confirm no action card sends messages, publishes content, spends money, deletes data or actuates physical devices without the existing approval policy.
 
 See `docs/WORKSPACE_ACTION_CENTRES.md` for the full capability and acceptance contract.
+
+
+## 10. Workspace-local developer toolchain
+
+- [ ] Confirm `sovereign.local.developer` is registered as a first-party plugin with real adapters for Git status, Python syntax, Python unittest discovery and Node syntax checks.
+- [ ] Confirm Git status is read-only, disables prompts/config hooks and rejects linked Git worktrees.
+- [ ] Confirm Python syntax checks parse bounded source files without executing project code.
+- [ ] Confirm Node syntax checks use only `node --check` on one workspace-relative JS/MJS/CJS file.
+- [ ] Confirm Python test execution is high risk, creates a persisted Approval Centre request and does not start before approval.
+- [ ] Confirm Python test execution uses fixed unittest discovery, a reduced environment without inherited provider credentials, cancellation, a 180-second timeout and a 2 MB output ceiling. Network isolation is not guaranteed and must be disclosed.
+- [ ] Confirm all project paths resolve under the active workspace agent folder; absolute paths, traversal, symlinks and out-of-workspace paths are rejected.
+- [ ] Confirm results are verified before a mission step is marked complete and failed checks remain failed rather than being reported as successful.
+- [ ] Confirm Git/Python/Node detection alone does not grant capability; each workspace needs its own plugin installation, enablement and capability permissions.
+- [ ] Confirm a local project import/checkout workflow is provided before claiming that arbitrary repositories can be run locally. Package install, Node build/test scripts, Docker, OBS, FFmpeg and VLC remain future adapters.
+
+See `docs/LOCAL_DEVELOPER_TOOLCHAIN.md` for exact operation schemas and acceptance steps.
