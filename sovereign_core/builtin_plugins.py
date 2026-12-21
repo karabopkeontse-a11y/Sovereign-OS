@@ -681,7 +681,7 @@ class OpenWorkspaceOdtAdapter(PluginAdapter):
     def __init__(self, db_path: str | Path):
         self.db_path = Path(db_path)
 
-    def health_check(self) -> dict:
+    def health_check(self, workspace_id: str | None = None) -> dict:
         import os
         candidates = [shutil.which("soffice"), shutil.which("libreoffice")]
         if os.name == "nt":
@@ -970,7 +970,7 @@ class WorkspaceImageEditorAdapter(PluginAdapter):
             "could not be resolved. Add its executable to PATH or install it in a supported location."
         )
 
-    def health_check(self) -> dict:
+    def health_check(self, workspace_id: str | None = None) -> dict:
         try:
             executable = self._executable()
             return {"available": True, "application": self.spec["application"],
