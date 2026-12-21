@@ -352,6 +352,8 @@ def execute_registered_step(
             if spec["tool_name"] == "developer.python.syntax_check"
             else f"Python unittest run {'passed' if result.get('status') == 'passed' else 'failed'} for {result.get('project_path')}"
             if spec["tool_name"] == "developer.python.tests"
+            else f"Node tests {'passed' if result.get('status') == 'passed' else 'failed'} for {result.get('project_path')}"
+            if spec["tool_name"] == "developer.node.tests"
             else f"Checked Node syntax for {result.get('path')}"
             if spec["tool_name"] == "developer.node.syntax_check"
             else f"Listed {len(result.get('entries', []))} GitHub repository paths"
