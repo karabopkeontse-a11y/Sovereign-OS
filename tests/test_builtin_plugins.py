@@ -314,8 +314,8 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
             installed = lifecycle.get_workspace_plugin(
                 workspace.id, WORKSPACE_OPERATIONS_PLUGIN_ID
             )
-            self.assertEqual(registry["version"], "1.2.0")
-            self.assertEqual(installed["installed_version"], "1.2.0")
+            self.assertEqual(registry["version"], "1.3.0")
+            self.assertEqual(installed["installed_version"], "1.3.0")
             self.assertIs(installed["permissions"]["workspace.create_note"], True)
             self.assertIsNone(installed["permissions"].get("workspace.create_document"))
             self.assertTrue(runtime.has_adapter(
