@@ -389,6 +389,10 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
             sheet = archive.read("xl/worksheets/sheet1.xml").decode("utf-8")
             self.assertIn("Revenue", sheet)
             self.assertIn("1250", sheet)
+        from sovereign_core.api import open_workspace_document
+        verified = open_workspace_document(target.parent.parent, "documents/monthly-report.xlsx", launch=False)
+        self.assertEqual(verified["format"], "XLSX")
+        self.assertFalse(verified["opened"])
 
     def test_workspace_file_listing_and_read_are_scoped_and_permissioned(self):
         from sovereign_core.agent_tools import workspace_root
