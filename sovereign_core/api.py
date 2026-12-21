@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field, field_validator
 from dotenv import load_dotenv
 from .workspaces import WorkspaceService
 from .specialists import specialist_for, specialist_prompt
-from .agent_tools import TOOLS as AGENT_TOOLS, capture_file_version, capture_recovery_version, capture_document_version, capture_document_recovery_version, execute_workspace_tool, validate_tool_input, verify_workspace_tool, workspace_root
+from .agent_tools import TOOLS as AGENT_TOOLS, capture_file_version, capture_recovery_version, capture_document_version, capture_document_recovery_version, capture_document_history_version, execute_workspace_tool, validate_tool_input, verify_workspace_tool, workspace_root
 from .plugin_lifecycle import PluginLifecycleStore, _reject_secret_fields
 from .plugin_runtime import PluginRuntime, PluginApprovalRequired
 from .builtin_plugins import register_builtin_workspace_plugin, register_builtin_local_tool_plugin, register_builtin_browser_plugin, register_builtin_browser_reader_plugin, register_builtin_paint_plugin, register_builtin_documents_plugin, register_builtin_gimp_plugin, register_builtin_krita_plugin, register_builtin_email_plugin, _verified_workspace_editor_image
@@ -2331,6 +2331,11 @@ def create_app(
                             arguments["expected_sha256"] = capture_document_recovery_version(
                                 workspace_root(state.db_path, workspace.id),
                                 arguments["trash_path"],
+                            )
+                        elif tool_name == "workspace.restore_document_version":
+                            arguments["expected_sha256"] = capture_document_history_version(
+                                workspace_root(state.db_path, workspace.id),
+                                arguments["history_path"],
                             )
                         permission = AGENT_TOOLS[tool_name]
                         if not criterion.strip():
