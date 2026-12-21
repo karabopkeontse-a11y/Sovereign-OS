@@ -1619,6 +1619,85 @@ class SovereignAPITests(unittest.TestCase):
                 approvals[0]["requested_details"]["path"], "documents/brief.odt"
             )
 
+    def test_agent_document_update_plan_captures_exact_version_before_owner_approval(self):
+        class DocumentUpdateRouter(FakeRouter):
+            def invoke(self, messages, **kwargs):
+                class Reply:
+                    content = (
+                        '{"title":"Revise the workspace brief",'
+                        '"description":"Update one existing office document safely.",'
+                        '"steps":['
+                        '{"action":"Update the brief with the approved revision","tool_name":"workspace.update_document",'
+                        '"arguments":{"path":"documents/brief.odt","content":"Approved revised brief"},'
+                        '"verification_criterion":"The new document matches the approved content and the previous version is archived."},'
+                        '{"action":"Confirm the archived version is preserved","tool_name":null,"arguments":{},'
+                        '"verification_criterion":"The prior document bytes remain available in workspace history."}]}'
+                    )
+                class Info:
+                    provider = "Test"
+                    model = "document-update-planner"
+                    runtime = "local"
+                return Reply(), Info(), 0
+
+        app = create_app(
+            Path(self.temp.name) / "document-update-plan.sqlite3",
+            router=DocumentUpdateRouter(), token="test-secret",
+        )
+        with TestClient(app) as client:
+            workspace = next(
+                item for item in client.get(
+                    "/api/v1/workspaces", headers=self.headers
+                ).json()["workspaces"] if item["name"] == "SovereignOS"
+            )
+            state = app.state.sovereign
+            from sovereign_core.agent_tools import execute_workspace_tool, workspace_root
+            root = workspace_root(state.db_path, workspace["id"])
+            execute_workspace_tool(
+                "workspace.create_document",
+                {"filename": "brief.odt", "content": "Original brief"},
+                root,
+            )
+            goal = (
+                "Update documents/brief.odt to say Approved revised brief. "
+                "I authorize this exact workspace document update."
+            )
+            denied = client.post(
+                f"/api/v1/workspaces/{workspace['id']}/agent/plan",
+                headers=self.headers, json={"goal": goal},
+            )
+            self.assertEqual(denied.status_code, 403)
+            state.plugins.install(workspace["id"], "sovereign.workspace-operations")
+            state.plugins.set_permission(
+                workspace["id"], "sovereign.workspace-operations",
+                "workspace.update_document", True,
+            )
+            state.plugins.set_enabled(
+                workspace["id"], "sovereign.workspace-operations", True
+            )
+            allowed = client.post(
+                f"/api/v1/workspaces/{workspace['id']}/agent/plan",
+                headers=self.headers, json={"goal": goal},
+            )
+            self.assertEqual(allowed.status_code, 200, allowed.text)
+            tasks = client.get(
+                f"/api/v1/workspaces/{workspace['id']}/agent/tasks",
+                headers=self.headers,
+            ).json()["tasks"]
+            arguments = tasks[0]["tool_specs"][0]["arguments"]
+            self.assertEqual(arguments["path"], "documents/brief.odt")
+            self.assertEqual(len(arguments["expected_sha256"]), 64)
+            approvals = client.get(
+                "/api/v1/approvals?workspace_id=" + workspace["id"],
+                headers=self.headers,
+            ).json()["approvals"]
+            self.assertEqual(
+                approvals[0]["requested_details"]["content"], "Approved revised brief"
+            )
+            self.assertEqual(
+                approvals[0]["requested_details"]["expected_sha256"],
+                arguments["expected_sha256"],
+            )
+
     def test_agent_planner_interviews_before_saving_an_underspecified_business_mission(self):
         client = TestClient(create_app(
             Path(self.temp.name) / "interview.sqlite3",
