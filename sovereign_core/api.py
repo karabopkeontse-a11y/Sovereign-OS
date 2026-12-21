@@ -832,6 +832,7 @@ _AGENT_PLUGIN_TOOL_GRANTS = {
     "developer.node.tests": ("sovereign.local.developer", "developer.node.tests"),
     "media.vlc.open_workspace_video": ("sovereign.vlc", "media.vlc.open_workspace_video"),
     "media.ffmpeg.convert_video": ("sovereign.ffmpeg", "media.ffmpeg.convert_video"),
+    "documents.open_workspace_odt": ("sovereign.documents", "documents.open_workspace_odt"),
 }
 
 
@@ -2463,6 +2464,29 @@ def create_app(
                 planning_prompt += (
                     " No public-web reading tool is available unless the user installs and explicitly enables "
                     "Sovereign Public Web Reader for this workspace in Security Centre."
+                )
+            documents_plugin = state.plugins.get_workspace_plugin(
+                workspace.id, "sovereign.documents"
+            )
+            documents_editor_granted = bool(
+                documents_plugin
+                and documents_plugin.get("status") == "enabled"
+                and documents_plugin.get("permissions", {}).get("documents.open_workspace_odt") is True
+            )
+            if documents_editor_granted:
+                planning_prompt += (
+                    " A workspace-granted local desktop editor handoff is available: "
+                    "documents.open_workspace_odt (arguments: {\\"path\\":\\"documents/brief.odt\\"}). "
+                    "It accepts one existing ODT, DOCX, XLSX or PPTX file directly inside documents/, "
+                    "opens it in the matching installed Office application and verifies the visible editor window. "
+                    "This is a bounded file-open handoff only; it does not grant arbitrary desktop, keyboard, mouse, "
+                    "screen-capture or host-file access. The exact editor launch requires human approval, and the "
+                    "server rechecks the workspace plugin grant at dispatch."
+                )
+            else:
+                planning_prompt += (
+                    " No local Office editor handoff is available until Sovereign Documents is enabled and "
+                    "documents.open_workspace_odt is granted in this workspace's Plugins/Security Centre."
                 )
             github_status = state.github_manager.status(workspace.id)
             github_plugin = state.plugins.get_workspace_plugin(
