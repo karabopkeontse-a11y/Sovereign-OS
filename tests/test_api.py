@@ -378,6 +378,45 @@ class SovereignAPITests(unittest.TestCase):
         )
 
 
+    def test_workspace_capability_profiles_are_specialist_and_workspace_scoped(self):
+        workspace_id = self._workspace_id("Opportunity Finder")
+        response = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/capabilities",
+            headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        profile = response.json()
+        self.assertEqual(profile["workspace_name"], "Opportunity Finder")
+        self.assertIn("evidence", profile["summary"].lower())
+        self.assertGreaterEqual(len(profile["actions"]), 4)
+        self.assertEqual(
+            {action["mode"] for action in profile["actions"]},
+            {"chat", "mission"},
+        )
+        self.assertEqual(
+            profile["execution_contract"]["external_side_effects"],
+            "approval_required",
+        )
+        self.assertTrue(all(action["prompt"].strip() for action in profile["actions"]))
+
+        yard_id = self._workspace_id("Yard Truths")
+        yard = self.client.get(
+            f"/api/v1/workspaces/{yard_id}/capabilities",
+            headers=self.headers,
+        )
+        self.assertEqual(yard.status_code, 200, yard.text)
+        self.assertNotEqual(profile["actions"][0]["id"], yard.json()["actions"][0]["id"])
+        self.assertIn("allegations", " ".join(
+            action["prompt"] for action in yard.json()["actions"]
+        ).lower())
+
+    def test_workspace_capability_profile_rejects_unknown_workspace(self):
+        response = self.client.get(
+            "/api/v1/workspaces/not-a-real-workspace/capabilities",
+            headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 404)
+
     def test_workspace_image_preview_supports_native_tiff_and_normalized_webp(self):
         from PIL import Image
         from sovereign_core.agent_tools import workspace_root
