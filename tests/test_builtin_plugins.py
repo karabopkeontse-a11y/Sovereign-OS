@@ -602,8 +602,12 @@ if __name__ == "__main__":
             {"filename": "restore-me.xlsx", "content": "Name,Value\nAlpha,1"}, root)
         original = (root / created["path"]).read_bytes()
         digest = capture_document_version(root, created["path"])
-        deleted = execute_workspace_tool("workspace.delete_document",
-            {"path": created["path"], "expected_sha256": digest}, root)
+        delete_arguments = {"path": created["path"], "expected_sha256": digest}
+        deleted = execute_workspace_tool("workspace.delete_document", delete_arguments, root)
+        from sovereign_core.agent_tools import verify_workspace_tool
+        self.assertTrue(verify_workspace_tool(
+            "workspace.delete_document", delete_arguments, deleted, root
+        )[0])
         self.assertFalse((root / created["path"]).exists())
         self.assertEqual((root / deleted["trash_path"]).read_bytes(), original)
         recovery_digest = capture_document_recovery_version(root, deleted["trash_path"])
@@ -614,8 +618,11 @@ if __name__ == "__main__":
         self.assertEqual((root / created["path"]).read_bytes(), b"newer file")
         self.assertTrue((root / deleted["trash_path"]).is_file())
         (root / created["path"]).unlink()
-        restored = execute_workspace_tool("workspace.restore_document",
-            {"trash_path": deleted["trash_path"], "expected_sha256": recovery_digest}, root)
+        restore_arguments = {"trash_path": deleted["trash_path"], "expected_sha256": recovery_digest}
+        restored = execute_workspace_tool("workspace.restore_document", restore_arguments, root)
+        self.assertTrue(verify_workspace_tool(
+            "workspace.restore_document", restore_arguments, restored, root
+        )[0])
         self.assertTrue(restored["restored"])
         self.assertEqual((root / created["path"]).read_bytes(), original)
         self.assertFalse((root / deleted["trash_path"]).exists())
