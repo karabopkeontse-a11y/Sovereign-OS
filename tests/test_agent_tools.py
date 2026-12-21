@@ -514,6 +514,26 @@ class AgentWorkspaceToolTests(unittest.TestCase):
             execute_workspace_tool("workspace.restore_document", restore_args, self.root)
         self.assertEqual(capture_document_version(self.root, created["path"]), replacement["sha256"])
 
+    def test_document_recovery_rejects_corrupted_trash_package(self):
+        created = execute_workspace_tool("workspace.create_document", {
+            "filename": "tamper.odt", "content": "Original document",
+        }, self.root)
+        expected = capture_document_version(self.root, created["path"])
+        deleted = execute_workspace_tool("workspace.delete_document", {
+            "path": created["path"], "expected_sha256": expected,
+        }, self.root)
+        (self.root / deleted["trash_path"]).write_bytes(b"not-an-odt-package")
+        with self.assertRaisesRegex(ValueError, "could not be verified"):
+            capture_trash_document_version(self.root, deleted["trash_path"])
+
+    def test_document_version_capture_is_confined_to_the_selected_workspace(self):
+        created = execute_workspace_tool("workspace.create_document", {
+            "filename": "private.odt", "content": "Workspace A private document",
+        }, self.root)
+        other_root = workspace_root(self.database, "workspace-b")
+        with self.assertRaises(FileNotFoundError):
+            capture_document_version(other_root, created["path"])
+
     def test_document_crud_rejects_paths_outside_documents_folder(self):
         for tool, args in (
             ("workspace.update_document", {"path": "../outside.odt", "content": "x"}),
