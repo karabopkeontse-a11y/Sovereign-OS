@@ -635,7 +635,6 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
         return {"tool": tool_name, "path": args["filename"],
                 "bytes": target.stat().st_size, "created": True}
     if tool_name == "workspace.create_document":
-        import zipfile
         from xml.sax.saxutils import escape
         folder = root / "documents"
         if folder.is_symlink():
@@ -1044,7 +1043,6 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
             generated = execute_workspace_tool("workspace.create_document",
                 {"filename": target.name, "content": args["content"]}, stage_root)
             replacement = stage_root / "documents" / target.name
-            import zipfile
             try:
                 with zipfile.ZipFile(replacement, "r") as archive:
                     required = {
