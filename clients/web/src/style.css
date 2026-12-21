@@ -1527,3 +1527,10 @@ video.workspace-media-full{width:100%;height:100%}
 .workspace-create-panel>small{grid-column:1/-1;line-height:1.5}
 @media(max-width:900px){.workspace-create-panel{grid-template-columns:1fr}.workspace-create-form{grid-template-columns:1fr 1fr}.workspace-create-form button{grid-column:1/-1}}
 @media(max-width:560px){.workspace-create-form{grid-template-columns:1fr}}
+
+
+.workspace-installed-tools{min-width:0}
+.workspace-plugin-item{padding:12px 0;border-top:1px solid var(--line)}
+.workspace-plugin-top{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.workspace-plugin-capability{margin:7px 0 0;color:var(--muted);font-size:11px;line-height:1.5;overflow-wrap:anywhere}
+.workspace-installed-tools>button{margin-top:12px}
