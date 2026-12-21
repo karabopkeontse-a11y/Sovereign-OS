@@ -545,7 +545,7 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
             if item.is_symlink() or not item.is_file():
                 continue
             match = re.fullmatch(
-                r"([0-9]{1,30})-([a-f0-9]{8})-(.+\.md)", item.name
+                r"([0-9]{1,30})-([a-f0-9]{8})-(.+\.(?:md|odt|docx|xlsx|pptx))", item.name, re.IGNORECASE
             )
             if not match:
                 continue
