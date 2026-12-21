@@ -970,6 +970,22 @@ class SovereignAPITests(unittest.TestCase):
     def test_health_public_workspace_api_protected(self):
         self.assertEqual(self.client.get("/api/v1/health").status_code,200)
         self.assertEqual(self.client.get("/api/v1/workspaces").status_code,401)
+    def test_hardware_profile_is_authenticated_and_read_only(self):
+        self.assertEqual(
+            self.client.get("/api/v1/system/hardware-profile").status_code, 401
+        )
+        response = self.client.get(
+            "/api/v1/system/hardware-profile", headers=self.headers
+        )
+        self.assertEqual(response.status_code, 200)
+        profile = response.json()
+        self.assertTrue(profile["scan"]["read_only"])
+        self.assertFalse(profile["scan"]["network_accessed"])
+        self.assertFalse(profile["local_image_model"]["automatic_install"])
+        self.assertIn(profile["profile"], {
+            "unknown", "minimal", "constrained", "standard", "accelerated_candidate"
+        })
+
     def test_invalid_token_rejected(self):
         self.assertEqual(self.client.get("/api/v1/workspaces",
                          headers={"Authorization":"Bearer bad"}).status_code,401)
