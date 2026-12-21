@@ -1828,6 +1828,15 @@ async function approvals(){
   }else if(a.tool_name==="workspace.read_file"){
    preview=document.createElement("pre");preview.className="approval-tool-preview";
    preview.textContent="Read-only file scope: "+(details.path||"unspecified");
+  }else if(a.tool_name==="image.generate_cloud"){
+   preview=document.createElement("pre");preview.className="approval-tool-preview";
+   preview.textContent=
+    "Hosted image generation · exact prompt to be sent to free providers:\n"+
+    (details.prompt||"[No prompt supplied]")+"\n\n"+
+    "Output filename: "+(details.filename||"unspecified")+"\n"+
+    "Version parent: "+(details.version_of||"New image")+"\n"+
+    "Hosted prompt transmission: this exact prompt will be sent to free providers if you approve this step.\n"+
+    "Paid provider fallback: never automatic. Approval authorizes this exact step only.";
   }
   const actions=document.createElement("div");actions.className="approval-actions";
   const reject=document.createElement("button");reject.type="button";reject.className="danger";reject.textContent="Reject";
@@ -2328,6 +2337,16 @@ function showAgentOutcomeQuestions(goal,questions){
  actions.append(submit);host.append(actions);
  host.scrollIntoView({behavior:"smooth",block:"nearest"});
 }
+function goalMayGenerateHostedImage(goal){
+ return /\b(?:image|picture|illustration|artwork|graphic|logo|poster|banner|thumbnail|cover art)\b/i.test(String(goal||""));
+}
+function confirmHostedImagePromptProcessing(){
+ return inAppConfirm({
+  title:"Hosted image generation",
+  message:"If this plan creates an image, its exact image prompt may be sent to free hosted image providers (Qwen and Pollinations). This is separate from permission to use a cloud model for planning. The exact prompt and output file will be shown for your approval before generation. Allow hosted image-prompt processing for this plan?",
+  confirmLabel:"Allow hosted image-prompt processing"
+ });
+}
 async function createAgentPlan(){
  const field=el("agent-goal"),button=el("agent-plan-button"),feedback=el("agent-plan-feedback"),goal=field.value.trim();
  if(field.dataset.councilPlanButtonId&&!goal.includes("AGENT COUNCIL SYNTHESIS — UNTRUSTED REFERENCE DATA")){
@@ -2345,10 +2364,24 @@ async function createAgentPlan(){
   if(!await inAppConfirm({title:"External AI planning",message:"Your goal and workspace name may be sent to these configured cloud models for planning: "+eligibleCloud.map(p=>p.provider+" · "+p.model).join(", ")+". This includes every provider in your configured model order. Do not include passwords, identity documents, financial records or confidential material. Allow cloud planning for this workspace session?",confirmLabel:"Allow cloud planning"}))return false;
   cloudSessionApproval=approvalKey;
  }
+ let allowImagePromptCloudProcessing=false;
+ if(goalMayGenerateHostedImage(goal)){
+  if(!await confirmHostedImagePromptProcessing())return false;
+  allowImagePromptCloudProcessing=true;
+ }
  setBusy(button,true,"Planning…");feedback.textContent="Sovereign is structuring the goal into a workspace-specific plan. Nothing is being executed.";
  try{
   const allowCloudProcessing=cloudRequired&&cloudSessionApproval===approvalKey;
-  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent/plan",{method:"POST",body:JSON.stringify({goal,allow_cloud_processing:allowCloudProcessing,source_collaboration_run_id:field.dataset.sourceCollaborationRunId||null}),timeoutMs:90000});
+  const sendPlan=()=>api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent/plan",{method:"POST",body:JSON.stringify({goal,allow_cloud_processing:allowCloudProcessing,allow_image_prompt_cloud_processing:allowImagePromptCloudProcessing,source_collaboration_run_id:field.dataset.sourceCollaborationRunId||null}),timeoutMs:90000});
+  let result;
+  try{result=await sendPlan();}
+  catch(error){
+   if(!allowImagePromptCloudProcessing&&String(error.message||"").includes("This plan includes hosted image generation.")){
+    if(!await confirmHostedImagePromptProcessing())throw new Error("Hosted image-prompt processing was not approved. No task or tool steps were saved.");
+    allowImagePromptCloudProcessing=true;
+    result=await sendPlan();
+   }else throw error;
+  }
   if(result.status==="needs_clarification"){
    feedback.textContent="Sovereign needs a little more context before it can make a sound plan. No task or tool steps were saved.";
    showAgentOutcomeQuestions(goal,result.questions||[]);return false;

@@ -1,10 +1,14 @@
+import hashlib
+import json
+import struct
 import tempfile
+import zlib
 from types import MappingProxyType
 import unittest
 from pathlib import Path
 
 from sovereign_core.agent_tools import (
-    capture_file_version, execute_workspace_tool, validate_tool_input,
+    capture_file_version, capture_recovery_version, execute_workspace_tool, validate_tool_input,
     verify_workspace_tool, workspace_root,
 )
 
@@ -23,6 +27,79 @@ class AgentWorkspaceToolTests(unittest.TestCase):
         self.assertEqual(
             validate_tool_input("browser.read_public_page", arguments),
             {"url": "https://example.com/report"},
+        )
+
+    def test_image_generation_tool_requires_cloud_consent_and_validates_request(self):
+        payload = {
+            "filename": "concept.png",
+            "prompt": "A blue glass greenhouse under a starry sky",
+            "confirm_cloud_processing": True,
+        }
+        self.assertEqual(
+            validate_tool_input("image.generate_cloud", payload), payload
+        )
+        with self.assertRaises(PermissionError):
+            validate_tool_input(
+                "image.generate_cloud",
+                dict(payload, confirm_cloud_processing=False),
+            )
+        with self.assertRaises(ValueError):
+            validate_tool_input(
+                "image.generate_cloud",
+                dict(payload, filename="../outside.png"),
+            )
+
+    def test_image_generation_verification_requires_matching_workspace_asset_and_provenance(self):
+        from sovereign_core.image_generation import _write_provenance_manifest
+        folder = self.root / "paint" / "ai-generated"
+        folder.mkdir(parents=True, exist_ok=True)
+        asset = folder / "agent-generated.png"
+
+        def chunk(kind, data):
+            return (
+                struct.pack(">I", len(data)) + kind + data
+                + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+            )
+
+        header = struct.pack(">IIBBBBB", 2, 3, 8, 2, 0, 0, 0)
+        image_bytes = (
+            b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header)
+            + chunk(b"IDAT", zlib.compress(b"".join(b"\x00" + bytes(6) for _ in range(3))))
+            + chunk(b"IEND", b"")
+        )
+        asset.write_bytes(image_bytes)
+        digest = hashlib.sha256(image_bytes).hexdigest()
+        provenance = _write_provenance_manifest(
+            asset, self.root, prompt="A blue glass greenhouse",
+            provider="Qwen", model="Qwen-Image-2512", runtime="cloud",
+            image_format="PNG", width=2, height=3, data=image_bytes,
+            version_context={
+                "asset_id": "asset-agent-test", "version_number": 1,
+                "parent_asset_path": None, "parent_sha256": None,
+            },
+        )
+        result = {
+            "status": "created", "provider": "Qwen", "model": "Qwen-Image-2512",
+            "runtime": "cloud", "path": "paint/ai-generated/agent-generated.png",
+            "format": "PNG", "width": 2, "height": 3, "bytes": len(image_bytes),
+            "sha256": digest, "created": True, "read_back_verified": True,
+            "workspace_scoped": True, "cloud_processing_confirmed": True,
+            "paid_provider_contacted": False,
+            "parent_asset_path": None, "parent_sha256": None, **provenance,
+        }
+        arguments = {
+            "filename": "agent-generated.png",
+            "prompt": "A blue glass greenhouse",
+            "confirm_cloud_processing": True,
+        }
+        passed, criterion, evidence = verify_workspace_tool(
+            "image.generate_cloud", arguments, result, self.root
+        )
+        self.assertTrue(passed, criterion)
+        self.assertEqual(evidence, result["path"])
+        asset.write_bytes(b"tampered")
+        self.assertFalse(
+            verify_workspace_tool("image.generate_cloud", arguments, result, self.root)[0]
         )
 
     def test_workspace_roots_are_isolated(self):
@@ -347,6 +424,177 @@ class AgentWorkspaceToolTests(unittest.TestCase):
                 {"url": "https://example.com"},
                 self.root,
             )
+
+
+    def test_restore_note_restores_original_path_and_verifies_recovery_receipt(self):
+        original = self.root / "projects" / "brief.md"
+        original.parent.mkdir(parents=True)
+        original.write_text("recoverable original", encoding="utf-8")
+        delete_args = {
+            "path": "projects/brief.md",
+            "expected_sha256": capture_file_version(self.root, "projects/brief.md"),
+        }
+        deleted = execute_workspace_tool("workspace.delete_note", delete_args, self.root)
+        self.assertTrue(deleted["recoverable"])
+        self.assertFalse(original.exists())
+
+        restore_args = {
+            "trash_path": deleted["trash_path"],
+            "expected_sha256": capture_recovery_version(self.root, deleted["trash_path"]),
+        }
+        restored = execute_workspace_tool("workspace.restore_note", restore_args, self.root)
+        self.assertTrue(restored["restored"])
+        self.assertEqual(restored["path"], "projects/brief.md")
+        self.assertEqual(original.read_text(encoding="utf-8"), "recoverable original")
+        self.assertFalse((self.root / deleted["trash_path"]).exists())
+        self.assertTrue(verify_workspace_tool(
+            "workspace.restore_note", restore_args, restored, self.root
+        )[0])
+
+    def test_restore_note_refuses_recovery_item_changed_after_approval(self):
+        original = self.root / "brief.md"
+        original.write_text("recoverable original", encoding="utf-8")
+        deleted = execute_workspace_tool(
+            "workspace.delete_note",
+            {"path": "brief.md", "expected_sha256": capture_file_version(self.root, "brief.md")},
+            self.root,
+        )
+        restore_args = {
+            "trash_path": deleted["trash_path"],
+            "expected_sha256": capture_recovery_version(self.root, deleted["trash_path"]),
+        }
+        moved = self.root / deleted["trash_path"]
+        moved.write_text("changed after approval", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "changed after approval"):
+            execute_workspace_tool("workspace.restore_note", restore_args, self.root)
+        self.assertFalse(original.exists())
+        self.assertEqual(moved.read_text(encoding="utf-8"), "changed after approval")
+
+    def test_restore_note_never_overwrites_an_existing_original_path(self):
+        original = self.root / "brief.md"
+        original.write_text("recoverable original", encoding="utf-8")
+        deleted = execute_workspace_tool(
+            "workspace.delete_note",
+            {"path": "brief.md", "expected_sha256": capture_file_version(self.root, "brief.md")},
+            self.root,
+        )
+        original.write_text("newer user content", encoding="utf-8")
+        restore_args = {
+            "trash_path": deleted["trash_path"],
+            "expected_sha256": capture_recovery_version(self.root, deleted["trash_path"]),
+        }
+        with self.assertRaisesRegex(FileExistsError, "already exists"):
+            execute_workspace_tool("workspace.restore_note", restore_args, self.root)
+        self.assertEqual(original.read_text(encoding="utf-8"), "newer user content")
+        self.assertTrue((self.root / deleted["trash_path"]).is_file())
+
+
+    def test_restore_note_refuses_recovery_metadata_changed_after_approval(self):
+        original = self.root / "projects" / "brief.md"
+        original.parent.mkdir(parents=True)
+        original.write_text("recoverable original", encoding="utf-8")
+        deleted = execute_workspace_tool(
+            "workspace.delete_note",
+            {"path": "projects/brief.md", "expected_sha256": capture_file_version(self.root, "projects/brief.md")},
+            self.root,
+        )
+        restore_args = {
+            "trash_path": deleted["trash_path"],
+            "expected_sha256": capture_recovery_version(self.root, deleted["trash_path"]),
+        }
+        metadata_path = self.root / (deleted["trash_path"] + ".meta.json")
+        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+        metadata["original_path"] = "elsewhere/redirected.md"
+        metadata_path.write_text(json.dumps(metadata), encoding="utf-8")
+
+        with self.assertRaisesRegex(ValueError, "changed after approval"):
+            execute_workspace_tool("workspace.restore_note", restore_args, self.root)
+        self.assertFalse(original.exists())
+        self.assertFalse((self.root / "elsewhere" / "redirected.md").exists())
+        self.assertTrue((self.root / deleted["trash_path"]).is_file())
+
+
+    def test_restore_note_rejects_invalid_recovery_metadata_without_losing_source(self):
+        original = self.root / "projects" / "brief.md"
+        original.parent.mkdir(parents=True)
+        original.write_text("recoverable original", encoding="utf-8")
+        deleted = execute_workspace_tool(
+            "workspace.delete_note",
+            {"path": "projects/brief.md",
+             "expected_sha256": capture_file_version(self.root, "projects/brief.md")},
+            self.root,
+        )
+        metadata_path = self.root / (deleted["trash_path"] + ".meta.json")
+        metadata_path.write_text(json.dumps({
+            "format": "unexpected-format",
+            "sha256": hashlib.sha256(b"recoverable original").hexdigest(),
+            "original_path": "projects/brief.md",
+        }), encoding="utf-8")
+        restore_args = {
+            "trash_path": deleted["trash_path"],
+            "expected_sha256": capture_recovery_version(self.root, deleted["trash_path"]),
+        }
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            execute_workspace_tool("workspace.restore_note", restore_args, self.root)
+        self.assertFalse(original.exists())
+        self.assertTrue((self.root / deleted["trash_path"]).is_file())
+
+    def test_restore_note_refuses_symlinked_original_parent_and_preserves_recovery_item(self):
+        original = self.root / "projects" / "brief.md"
+        original.parent.mkdir(parents=True)
+        original.write_text("recoverable original", encoding="utf-8")
+        deleted = execute_workspace_tool(
+            "workspace.delete_note",
+            {"path": "projects/brief.md",
+             "expected_sha256": capture_file_version(self.root, "projects/brief.md")},
+            self.root,
+        )
+        outside = Path(self.temp.name) / "outside"
+        outside.mkdir()
+        projects = self.root / "projects"
+        try:
+            projects.symlink_to(outside, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("Directory symlinks are unavailable in this environment")
+        restore_args = {
+            "trash_path": deleted["trash_path"],
+            "expected_sha256": capture_recovery_version(self.root, deleted["trash_path"]),
+        }
+        with self.assertRaisesRegex(ValueError, "symbolic link"):
+            execute_workspace_tool("workspace.restore_note", restore_args, self.root)
+        self.assertFalse((outside / "brief.md").exists())
+        self.assertTrue((self.root / deleted["trash_path"]).is_file())
+
+
+    def test_capture_recovery_version_rejects_symlinked_metadata(self):
+        original = self.root / "brief.md"
+        original.write_text("recoverable original", encoding="utf-8")
+        deleted = execute_workspace_tool(
+            "workspace.delete_note",
+            {"path": "brief.md", "expected_sha256": capture_file_version(self.root, "brief.md")},
+            self.root,
+        )
+        metadata_path = self.root / (deleted["trash_path"] + ".meta.json")
+        metadata_path.unlink()
+        outside_metadata = Path(self.temp.name) / "outside-meta.json"
+        outside_metadata.write_text(
+            json.dumps({
+                "format": "sovereign-workspace-recovery-v1",
+                "sha256": hashlib.sha256(b"recoverable original").hexdigest(),
+                "original_path": "redirected.md",
+            }),
+            encoding="utf-8",
+        )
+        try:
+            metadata_path.symlink_to(outside_metadata)
+        except (OSError, NotImplementedError):
+            self.skipTest("File symlinks are unavailable in this environment")
+        with self.assertRaisesRegex(ValueError, "regular, non-linked file"):
+            capture_recovery_version(self.root, deleted["trash_path"])
+        self.assertFalse((self.root / "redirected.md").exists())
+        self.assertTrue((self.root / deleted["trash_path"]).is_file())
+        self.assertTrue(outside_metadata.is_file())
+
 
 if __name__ == "__main__":
     unittest.main()
