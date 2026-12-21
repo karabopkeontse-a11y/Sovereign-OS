@@ -276,6 +276,14 @@ LOCAL_DEVELOPER_CAPABILITIES = [
                      "network_isolation": "not_guaranteed"},
     },
     {
+        "capability_id": "developer.node.tests", "version": "1",
+        "execution_target": "local", "risk_level": "high",
+        "contract": {"input": "object", "required": ["project_path"],
+                     "description": "Run the fixed Node built-in --test runner in one selected workspace project. Executes project test code and requires persisted human approval.",
+                     "human_approval_required": True, "timeout_seconds": 180,
+                     "network_isolation": "not_guaranteed"},
+    },
+    {
         "capability_id": "developer.node.syntax_check", "version": "1",
         "execution_target": "local", "risk_level": "low",
         "contract": {"input": "object", "required": ["project_path", "path"],
@@ -302,6 +310,7 @@ class LocalDeveloperAdapter(PluginAdapter):
             "developer.python.syntax_check": "python",
             "developer.python.tests": "python",
             "developer.node.syntax_check": "node",
+            "developer.node.tests": "node",
         }[self.capability_id]
         selected = health["tools"][tool]
         return {
@@ -329,15 +338,16 @@ def register_builtin_local_developer_plugin(lifecycle, runtime, db_path) -> bool
         existing = lifecycle.register(
             plugin_id=LOCAL_DEVELOPER_PLUGIN_ID,
             name="Sovereign Local Developer Tools",
-            version="1.1.0",
+            version="1.2.0",
             source_type="builtin",
             capabilities=LOCAL_DEVELOPER_CAPABILITIES,
             manifest={"publisher": "SovereignOS", "trust": "first_party",
                       "execution": "workspace_scoped_fixed_operations"},
         )
-    if existing.get("version") == "1.0.0":
+    if existing.get("version") in {"1.0.0", "1.1.0"}:
+        previous_version = existing["version"]
         if not lifecycle.upgrade_builtin_additive(
-            LOCAL_DEVELOPER_PLUGIN_ID, "1.0.0", "1.1.0",
+            LOCAL_DEVELOPER_PLUGIN_ID, previous_version, "1.2.0",
             LOCAL_DEVELOPER_CAPABILITIES,
         ):
             return False
@@ -346,7 +356,7 @@ def register_builtin_local_developer_plugin(lifecycle, runtime, db_path) -> bool
     actual = {item["capability_id"]: item for item in existing.get("capabilities", [])}
     if (
         existing.get("source_type") != "builtin"
-        or existing.get("version") != "1.1.0"
+        or existing.get("version") != "1.2.0"
         or set(actual) != set(expected)
         or any(
             actual[key].get("version") != expected[key]["version"]
