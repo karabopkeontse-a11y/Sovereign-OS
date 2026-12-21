@@ -94,6 +94,38 @@ This checklist groups the mission scheduler, authenticated inbox, Security Centr
 - Do not claim that a detected application is integrated merely because it appears in inventory.
 
 
+## 8. Workspace archive and recovery
+
+**Implemented**
+- Workspace deletion is a soft archive. The workspace is removed from active listings and normal API access, but its workspace ID and data remain retained.
+- The Recovery Vault lists archived workspaces and restores the same identity, conversations, files, memory, agent history and plugin grants.
+- Core workspaces and the last active workspace cannot be archived.
+- Archived names remain reserved so a duplicate cannot silently shadow a recoverable workspace.
+
+**Release checks**
+- Create a user workspace, add a note, memory record, agent task and plugin grant, then archive it.
+- Confirm the workspace disappears from the active selector and its normal API endpoints return 404.
+- Confirm the Recovery Vault lists only metadata and does not expose archived private contents.
+- Restore the workspace and confirm the original ID, files, memory, conversations and plugin grants remain intact.
+- Confirm General and SovereignOS cannot be archived and the final active workspace is protected.
+- Confirm an archived workspace cannot invoke plugins, create missions or receive new plugin installations until restored.
+- Confirm repeated archive/restore requests fail safely and do not duplicate workspace records.
+
+## 10. Tool integration truth and self-development
+
+**Current local application inventory**
+- Discovery is inventory-only. A detected executable is not an installed integration and receives no permission from discovery.
+- Reviewed adapters currently cover workspace files/documents, Paint, GIMP, Krita, browser URL opening, public-page reading, email drafts and authenticated read-only mailbox access.
+- Microsoft Word, Excel, PowerPoint, Photoshop, Inkscape, Outlook/Thunderbird, WhatsApp/Telegram, Git, Python, Node, Docker, OBS, FFmpeg and VLC may be detected on a host, but detection alone does not make them callable tools. Each needs a reviewed adapter, workspace grant and runtime verification.
+- Unknown or unsupported candidates remain disabled and should create an integration review request rather than launching arbitrary code.
+
+**GitHub self-development gate**
+- SovereignOS must connect directly to GitHub using a workspace-scoped credential held only in an approved native OS vault.
+- Restrict access to explicitly allowlisted repositories and fine-grained permissions; never store tokens in SQLite, manifests, browser storage, logs or mission payloads.
+- Read repository state and CI results without approval; branch creation, commits and pull-request creation require a durable human approval and are auditable.
+- Self-development must use isolated branches, non-force updates, tests and verification evidence. No automatic merge, release, secret access, workflow changes or deployment without separate explicit policy.
+- A failed or revoked connection must stop execution safely and preserve local work for recovery.
+
 ## 9. Workspace-specific action centres
 
 - [ ] Confirm General remains project-neutral and provides personal research, planning, notes and document workflows.
