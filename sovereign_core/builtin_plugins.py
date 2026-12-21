@@ -1057,3 +1057,67 @@ def register_builtin_gimp_plugin(lifecycle, runtime, db_path):
 
 def register_builtin_krita_plugin(lifecycle, runtime, db_path):
     return _register_image_editor_plugin(lifecycle, runtime, db_path, "krita")
+
+
+def register_builtin_ai_image_generation_plugin(lifecycle, runtime, db_path):
+    """Register the explicit, cloud-only AI image generation capability."""
+    from .image_generation import (
+        CAPABILITY_ID, PLUGIN_ID, PLUGIN_NAME, PLUGIN_VERSION,
+        QwenImageGenerationAdapter,
+    )
+
+    capability = [{
+        "capability_id": CAPABILITY_ID,
+        "version": "1",
+        "execution_target": "cloud",
+        "risk_level": "high",
+        "contract": {
+            "input": "object",
+            "required": ["filename", "prompt", "confirm_cloud_processing"],
+            "description": (
+                "Generate one PNG using the public, no-key Qwen-Image-2512 hosted demo. "
+                "The prompt is sent to the hosted Qwen service; this shared free service may queue or be unavailable. "
+                "No paid fallback is automatic. Requires explicit remote-processing confirmation, "
+                "workspace installation and permission, and human approval. "
+                "The image is saved only inside this workspace's Paint/AI Generated folder."
+            ),
+            "provider": "Qwen",
+            "paid_fallback": "disabled",
+            "runtime": "cloud",
+            "approval_required": True,
+            "explicit_remote_processing_confirmation_required": True,
+            "workspace_confined": True,
+            "no_automatic_retry": True,
+        },
+    }]
+    existing = lifecycle.get_registry_plugin(PLUGIN_ID)
+    if existing is None:
+        existing = lifecycle.register(
+            plugin_id=PLUGIN_ID,
+            name=PLUGIN_NAME,
+            version=PLUGIN_VERSION,
+            source_type="builtin",
+            capabilities=capability,
+            manifest={
+                "publisher": "SovereignOS",
+                "trust": "first_party",
+                "execution": "approved_workspace_scoped_free_qwen_image_generation",
+                "provider": "Qwen",
+                "paid_fallback": "disabled",
+            },
+        )
+    actual = {item["capability_id"]: item for item in existing.get("capabilities", [])}
+    expected = capability[0]
+    if (
+        existing.get("source_type") != "builtin"
+        or existing.get("version") != PLUGIN_VERSION
+        or set(actual) != {CAPABILITY_ID}
+        or actual[CAPABILITY_ID].get("version") != expected["version"]
+        or actual[CAPABILITY_ID].get("execution_target") != "cloud"
+        or actual[CAPABILITY_ID].get("risk_level") != "high"
+    ):
+        return False
+    runtime.register_builtin(
+        PLUGIN_ID, CAPABILITY_ID, QwenImageGenerationAdapter(db_path)
+    )
+    return True

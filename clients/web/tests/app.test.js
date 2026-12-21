@@ -273,7 +273,7 @@ test("browser plugin UI collects a URL and makes medium-risk approval explicit",
  assert.match(js,/payload\.url=url/);
  assert.match(js,/request-approval/);
  assert.match(js,/view\("approvals"\)/);
- assert.match(js,/\["low","medium"\]\.includes\(cap\.risk_level\)/);
+ assert.match(js,/\["low","medium","high"\]\.includes\(cap\.risk_level\)/);
 });
 
 
@@ -312,4 +312,15 @@ test("workspace lifecycle UI exposes create, archive and recovery controls",asyn
  assert.match(js,/\/restore/);
  assert.match(js,/Type the exact workspace name/);
  assert.match(css,/\.workspace-management-grid/);
+});
+
+test("free Qwen image generation UI requires remote-processing consent and durable high-risk approval",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(js,/capability_id==="image\.generate_cloud"/);
+ assert.match(js,/Generate with free Qwen & request approval/);
+ assert.match(js,/confirm_cloud_processing=true/);
+ assert.match(js,/Send this prompt to the free hosted Qwen image service/);
+ assert.match(js,/will not switch to a paid provider automatically/);
+ assert.match(js,/const endpoint=elevated\?"request-approval":"invoke"/);
+ assert.match(js,/\["low","medium","high"\]\.includes\(cap\.risk_level\)/);
 });
