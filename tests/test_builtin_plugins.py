@@ -180,6 +180,59 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
         self.assertEqual((root / "duplicate.md").read_text(encoding="utf-8"), "newer file")
         self.assertTrue((root / deleted["trash_path"]).is_file())
 
+    def test_existing_workspace_operations_plugin_upgrades_additively_without_new_grants(self):
+        from sovereign_core.builtin_plugins import (
+            WORKSPACE_OPERATIONS_CAPABILITIES, WORKSPACE_OPERATIONS_PLUGIN_ID,
+            register_builtin_workspace_plugin,
+        )
+
+        with tempfile.TemporaryDirectory() as temp:
+            db_path = Path(temp) / "legacy.sqlite3"
+            workspaces = WorkspaceService(db_path)
+            workspaces.ensure_default_workspaces()
+            lifecycle = PluginLifecycleStore(db_path)
+            tasks = TaskStore(db_path)
+            legacy_ids = {
+                "workspace.search_files", "workspace.create_note",
+                "workspace.create_document", "workspace.update_note",
+                "workspace.delete_note", "workspace.draw_illustration",
+                "workspace.pencil_sketch",
+            }
+            legacy_capabilities = [
+                item for item in WORKSPACE_OPERATIONS_CAPABILITIES
+                if item["capability_id"] in legacy_ids
+            ]
+            lifecycle.register(
+                plugin_id=WORKSPACE_OPERATIONS_PLUGIN_ID,
+                name="Sovereign Workspace Operations",
+                version="1.0.0",
+                source_type="builtin",
+                capabilities=legacy_capabilities,
+                manifest={"publisher": "SovereignOS", "trust": "first_party"},
+            )
+            workspace = next(
+                item for item in workspaces.list_workspaces()
+                if item.name == "Nikolai Creative Studio"
+            )
+            lifecycle.install(workspace.id, WORKSPACE_OPERATIONS_PLUGIN_ID)
+            lifecycle.set_permission(
+                workspace.id, WORKSPACE_OPERATIONS_PLUGIN_ID,
+                "workspace.create_note", True,
+            )
+            runtime = PluginRuntime(lifecycle, approval_store=tasks)
+            self.assertTrue(register_builtin_workspace_plugin(
+                lifecycle, runtime, db_path
+            ))
+            registry = lifecycle.get_registry_plugin(WORKSPACE_OPERATIONS_PLUGIN_ID)
+            installed = lifecycle.get_workspace_plugin(
+                workspace.id, WORKSPACE_OPERATIONS_PLUGIN_ID
+            )
+            self.assertEqual(registry["version"], "1.1.0")
+            self.assertEqual(installed["installed_version"], "1.1.0")
+            self.assertIs(installed["permissions"]["workspace.create_note"], True)
+            self.assertIsNone(installed["permissions"].get("workspace.restore_note"))
+            self.assertIsNone(installed["permissions"].get("workspace.list_recovery_items"))
+
     def test_document_creation_requires_workspace_grant_and_exact_plugin_approval(self):
         from sovereign_core.builtin_plugins import WORKSPACE_OPERATIONS_PLUGIN_ID
         from sovereign_core.plugin_runtime import PluginApprovalRequired
