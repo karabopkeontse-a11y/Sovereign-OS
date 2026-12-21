@@ -621,16 +621,16 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
         )
         return passed, "The original BMP illustration was saved and verified inside the active workspace.", result.get("path", "")
     if tool_name == "developer.git.status":
-        passed = result.get("status") in {"ok", "failed"} and result.get("read_only") is True and result.get("network_access") is False and isinstance(result.get("git_status"), str) and isinstance(result.get("exit_code"), int)
+        passed = result.get("status") == "ok" and result.get("exit_code") == 0 and result.get("read_only") is True and result.get("network_access") is False and isinstance(result.get("git_status"), str)
         return passed, "The selected workspace Git working tree was inspected without changing it or accessing the network.", "git-status:" + str(result.get("exit_code"))
     if tool_name == "developer.python.syntax_check":
-        passed = result.get("status") in {"passed", "failed"} and result.get("read_only") is True and result.get("code_executed") is False and isinstance(result.get("files_checked"), int) and isinstance(result.get("error_count"), int) and result.get("error_count") == len(result.get("errors", []))
+        passed = result.get("status") == "passed" and result.get("read_only") is True and result.get("code_executed") is False and isinstance(result.get("files_checked"), int) and result.get("error_count") == 0 and result.get("error_count") == len(result.get("errors", []))
         return passed, "Python source files were parsed without executing project code.", "python-syntax:" + str(result.get("files_checked"))
     if tool_name == "developer.python.tests":
-        passed = result.get("status") in {"passed", "failed"} and result.get("project_code_executed") is True and isinstance(result.get("exit_code"), int) and isinstance(result.get("output_tail"), str) and len(result.get("output_tail", "")) <= 12000
+        passed = result.get("status") == "passed" and result.get("exit_code") == 0 and result.get("project_code_executed") is True and isinstance(result.get("output_tail"), str) and len(result.get("output_tail", "")) <= 12000
         return passed, "The approved Python unittest suite completed within the selected workspace project.", "python-tests:" + str(result.get("exit_code"))
     if tool_name == "developer.node.syntax_check":
-        passed = result.get("status") in {"passed", "failed"} and result.get("read_only") is True and result.get("code_executed") is False and result.get("path") == arguments.get("path") and isinstance(result.get("exit_code"), int)
+        passed = result.get("status") == "passed" and result.get("exit_code") == 0 and result.get("read_only") is True and result.get("code_executed") is False and result.get("path") == arguments.get("path")
         return passed, "The selected JavaScript source file passed through Node's syntax-only check.", "node-syntax:" + str(result.get("exit_code"))
     if tool_name == "github.repository.inspect":
         passed = (
