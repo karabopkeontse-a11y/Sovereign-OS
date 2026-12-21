@@ -340,6 +340,15 @@ class SovereignAPITests(unittest.TestCase):
             _agent_tool_plugin_grant("workspace.list_recovery_items"),
             ("sovereign.workspace-operations", "workspace.list_recovery_items"),
         )
+        for tool_name in (
+            "workspace.list_document_versions", "workspace.update_document",
+            "workspace.delete_document", "workspace.restore_document",
+            "workspace.restore_document_version",
+        ):
+            self.assertEqual(
+                _agent_tool_plugin_grant(tool_name),
+                ("sovereign.workspace-operations", tool_name),
+            )
         self.assertTrue(_workspace_agent_tool_granted(
             store, "workspace-a", "workspace.create_document"
         ))
