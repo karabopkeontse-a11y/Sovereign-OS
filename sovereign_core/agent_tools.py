@@ -389,6 +389,7 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
             source.resolve().relative_to((root / ".trash").resolve())
             passed = (
                 not source.exists() and not source.is_symlink()
+                and result.get("path") == arguments.get("original_path")
                 and target.is_file() and not target.is_symlink()
                 and hashlib.sha256(target.read_bytes()).hexdigest() == result.get("sha256")
                 and result.get("restored") is True
@@ -894,6 +895,8 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
             or metadata.get("sha256") != current_hash
         ):
             raise ValueError("Recovery document metadata does not match the saved document.")
+        if metadata.get("original_path") != args.get("original_path"):
+            raise ValueError("The recovery item's original destination changed after approval was prepared.")
         target = _document_target(root, metadata.get("original_path"), must_exist=False)
         if target.exists() or target.is_symlink():
             raise FileExistsError("A document already exists at the original path; restore will not overwrite it.")
