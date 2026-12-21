@@ -1862,13 +1862,32 @@ async function openSavedLeaderReport(runId,button){
  setBusy(button,true,"Opening…");
  try{
   const data=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent-collaboration-runs/"+encodeURIComponent(runId));
-  const run=data.run||{},checkpoints=data.checkpoints||[];
+  const run=data.run||{},checkpoints=data.checkpoints||[],linkedTasks=data.linked_tasks||[];
   panel.replaceChildren();
   const heading=document.createElement("h3");heading.textContent="Sovereign Lead · Saved mission report";
   const meta=document.createElement("p");meta.className="muted";
   meta.textContent=(run.task||"Saved mission")+" · "+String(run.status||"unknown").replaceAll("_"," ")+
    " · Updated "+String(run.updated_at||"time unavailable");
   panel.append(heading,meta);
+  const linkedSection=document.createElement("section");linkedSection.className="agent-linked-plans";
+  const linkedHeading=document.createElement("h4");linkedHeading.textContent="Workspace plans created from this mission";
+  linkedSection.append(linkedHeading);
+  if(linkedTasks.length){
+   const linkedList=document.createElement("ul");
+   linkedTasks.forEach(task=>{
+    const item=document.createElement("li");
+    const taskTitle=document.createElement("strong");taskTitle.textContent=task.title||"Workspace plan";
+    const taskStatus=document.createElement("small");taskStatus.textContent=String(task.status||"unknown").replaceAll("_"," ")+
+     (task.updated_at?" · Updated "+task.updated_at:"");
+    item.append(taskTitle,taskStatus);linkedList.append(item);
+   });
+   linkedSection.append(linkedList);
+  }else{
+   const empty=document.createElement("p");empty.className="muted";
+   empty.textContent="No workspace plan has been created from this Council mission yet.";
+   linkedSection.append(empty);
+  }
+  panel.append(linkedSection);
   const leader=checkpoints.find(item=>item.stage==="leader_synthesis"&&item.status==="completed");
   if(leader){
    const report=document.createElement("div");report.className="leader-report-content";

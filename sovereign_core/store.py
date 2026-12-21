@@ -2543,6 +2543,29 @@ class TaskStore:
             rows = db.execute("SELECT * FROM problems WHERE workspace_id=? ORDER BY updated_at DESC", (workspace_id,)).fetchall()
         return [Problem(**dict(row)) for row in rows]
 
+    def list_tasks_for_source_collaboration_run(
+        self, workspace_id: str, run_id: str
+    ) -> list[dict]:
+        """Return plans linked to a Council run, never crossing workspace boundaries."""
+        with self._connection() as db:
+            source = db.execute(
+                "SELECT id FROM agent_collaboration_runs WHERE id=? AND workspace_id=?",
+                (run_id, workspace_id),
+            ).fetchone()
+            if not source:
+                raise ValueError("Collaboration run does not exist in this workspace")
+            rows = db.execute(
+                """SELECT DISTINCT p.id, p.title, p.status, p.updated_at
+                   FROM problems AS p
+                   JOIN task_events AS e
+                     ON e.problem_id=p.id AND e.workspace_id=p.workspace_id
+                   WHERE p.workspace_id=? AND e.event_type='source_collaboration_run'
+                     AND e.detail=?
+                   ORDER BY p.updated_at DESC""",
+                (workspace_id, run_id),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
     def set_problem_status(self, problem_id: str, status: str) -> Problem:
         allowed = {
             "new": {"diagnosing", "cancelled"},

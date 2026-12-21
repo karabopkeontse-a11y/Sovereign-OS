@@ -56,12 +56,14 @@ test("completed Agent Council can hand its Leader synthesis to the approval-gate
  const bridge=js.slice(start,end);
  assert.doesNotMatch(bridge,/execute-next|run-safe|plugin_runtime/);
 });
-test("Council-to-plan handoff preserves the source mission identifier",async()=>{
+test("Council-to-plan handoff preserves bidirectional source provenance",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
  assert.match(js,/source_collaboration_run_id:field\.dataset\.sourceCollaborationRunId\|\|null/);
  assert.match(js,/createAgentPlanFromCouncil\(mission,leaderCheckpoint\.result,councilPlanButton,missionWorkspaceId,runId\)/);
  assert.match(js,/Open source Council mission/);
  assert.match(js,/openSavedLeaderReport\(event\.detail,sourceButton\)/);
+ assert.match(js,/linkedTasks=data\.linked_tasks\|\|\[\]/);
+ assert.match(js,/Workspace plans created from this mission/);
 });
 test("Mission Control renders safe execution receipts and verification evidence",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");

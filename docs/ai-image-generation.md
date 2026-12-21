@@ -27,7 +27,7 @@ For offline-only work, install and enable the workspace's **Sovereign Workspace 
 
 ## Council source provenance in Mission Control
 
-When a completed Agent Council mission is handed to the workspace planner, the saved task records the original collaboration run ID as a durable workspace-scoped activity event. Mission Control exposes an **Open source Council mission** action that reopens the saved Leader report. The API rejects missing or cross-workspace source runs and refuses to create a linked plan from a mission that has not completed. This provenance link is retained independently of the copied synthesis text.
+When a completed Agent Council mission is handed to the workspace planner, the saved task records the original collaboration run ID as a durable workspace-scoped activity event. Mission Control exposes an **Open source Council mission** action that reopens the saved Leader report. The saved report also lists the workspace plans created from that mission, making provenance navigable in both directions. The API rejects missing or cross-workspace source runs and refuses to create a linked plan from a mission that has not completed. This provenance link is retained independently of the copied synthesis text.
 
 ## Agent execution evidence in Mission Control
 
