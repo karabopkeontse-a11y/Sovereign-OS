@@ -241,4 +241,7 @@ class ImageGenerationPluginRegistrationTests(unittest.TestCase):
             )
             self.assertEqual(approval["risk_level"], "high")
             self.assertEqual(approval["status"], "pending")
-            self.assertIn("separately billed OpenAI cloud image API", approval["contract"]["description"])
+            self.assertIn(
+                "separately billed OpenAI cloud image API",
+                json.loads(approval["contract_json"])["description"],
+            )
