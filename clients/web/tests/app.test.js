@@ -296,6 +296,9 @@ test("Sovereign Security Centre displays inventory-only local tool discovery",as
  assert.match(js,/Open a workspace document in Microsoft Word/);
  assert.match(js,/Open a workspace spreadsheet in Microsoft Excel/);
  assert.match(js,/Open a workspace presentation in Microsoft PowerPoint/);
+ assert.match(js,/availableFormats/);
+ assert.match(js,/formatReady/);
+ assert.match(js,/The matching Microsoft Office application is not available for/);
  assert.match(js,/Detected · unverified/i);
  assert.match(js,/CONNECTED · READY/);
  assert.match(js,/DETECTED · NO TRUSTED ADAPTER/);
