@@ -118,7 +118,7 @@ def register_builtin_workspace_plugin(
 
 
 WORKSPACE_OPERATIONS_PLUGIN_ID = "sovereign.workspace-operations"
-WORKSPACE_OPERATIONS_PLUGIN_VERSION = "1.3.0"
+WORKSPACE_OPERATIONS_PLUGIN_VERSION = "1.5.0"
 WORKSPACE_OPERATIONS_CAPABILITIES = [
     {
         "capability_id": "workspace.search_files", "version": "1",
@@ -136,6 +136,24 @@ WORKSPACE_OPERATIONS_CAPABILITIES = [
             "input": "empty_object",
             "description": "List up to 100 recoverable Markdown notes and supported office documents in the active workspace trash without reading their contents.",
             "read_only": True,
+        },
+    },
+    {
+        "capability_id": "workspace.restore_document_version", "version": "1",
+        "execution_target": "local", "risk_level": "high",
+        "contract": {
+            "input": "object", "required": ["history_path"],
+            "description": "Restore one integrity-checked prior office document version in the active workspace after explicit approval. Preserve the current document as another history version and retain the selected historical version.",
+            "workspace_confined": True, "approval_required": True,
+        },
+    },
+    {
+        "capability_id": "workspace.list_document_versions", "version": "1",
+        "execution_target": "local", "risk_level": "low",
+        "contract": {
+            "input": "object", "required": ["path"],
+            "description": "List up to 100 integrity-checked prior versions of one supported office document in the active workspace history. Returns metadata and hashes only, never document contents.",
+            "read_only": True, "workspace_confined": True,
         },
     },
     {
@@ -291,6 +309,37 @@ def register_builtin_workspace_operations_plugin(
             expected_capability_ids=version_12_ids - {
                 "workspace.update_document", "workspace.delete_document", "workspace.restore_document"
             },
+        )
+    version_13_ids = {
+        "workspace.search_files", "workspace.list_recovery_items",
+        "workspace.create_note", "workspace.create_document",
+        "workspace.update_note", "workspace.delete_note", "workspace.restore_note",
+        "workspace.update_document", "workspace.delete_document", "workspace.restore_document",
+        "workspace.draw_illustration", "workspace.pencil_sketch",
+    }
+    if existing.get("version") == "1.3.0" and actual_ids == version_13_ids:
+        existing = lifecycle.upgrade_builtin_additive(
+            plugin_id=WORKSPACE_OPERATIONS_PLUGIN_ID,
+            expected_version="1.3.0",
+            version=WORKSPACE_OPERATIONS_PLUGIN_VERSION,
+            capabilities=WORKSPACE_OPERATIONS_CAPABILITIES,
+            expected_capability_ids=version_13_ids,
+        )
+    version_14_ids = {
+        "workspace.search_files", "workspace.list_recovery_items",
+        "workspace.list_document_versions",
+        "workspace.create_note", "workspace.create_document",
+        "workspace.update_note", "workspace.delete_note", "workspace.restore_note",
+        "workspace.update_document", "workspace.delete_document", "workspace.restore_document",
+        "workspace.draw_illustration", "workspace.pencil_sketch",
+    }
+    if existing.get("version") == "1.4.0" and actual_ids == version_14_ids:
+        existing = lifecycle.upgrade_builtin_additive(
+            plugin_id=WORKSPACE_OPERATIONS_PLUGIN_ID,
+            expected_version="1.4.0",
+            version=WORKSPACE_OPERATIONS_PLUGIN_VERSION,
+            capabilities=WORKSPACE_OPERATIONS_CAPABILITIES,
+            expected_capability_ids=version_14_ids,
         )
     version_11_ids = {
         "workspace.search_files", "workspace.list_recovery_items",

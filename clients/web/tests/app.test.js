@@ -341,3 +341,19 @@ test("workspace office documents can be downloaded through an authenticated veri
  assert.match(js,/Authorization":"Bearer "\+token/);
  assert.match(js,/Verified "\+file\.path\.split\("\."\)\.pop\(\)\.toUpperCase\(\)\+" document downloaded/);
 });
+
+test("workspace office file panel lists verified history and requests explicit restore approval",async()=>{
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ const css=await readFile(new URL("src/style.css",root),"utf8");
+ assert.match(html,/id="workspace-document-history"/);
+ assert.match(html,/id="refresh-workspace-document-history"/);
+ assert.match(js,/async function loadWorkspaceDocumentHistory/);
+ assert.match(js,/documents\/history\?relative_path=/);
+ assert.match(js,/documents\/history\/restore/);
+ assert.match(js,/sha256:version\.sha256/);
+ assert.match(js,/if\(active!==workspaceId\|\|selectedWorkspaceFile\?\.path!==path\)return;/);
+ assert.match(js,/status!=="awaiting_approval"/);
+ assert.match(js,/current document has not been changed/);
+ assert.match(css,/\.workspace-document-version/);
+});
