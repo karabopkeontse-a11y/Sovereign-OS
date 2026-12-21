@@ -180,7 +180,7 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
     def test_approved_document_update_runs_through_workspace_plugin_and_archives_old_version(self):
         import hashlib
         from sovereign_core.agent_tools import (
-            capture_document_version, capture_document_recovery_version,
+            capture_document_version, capture_document_recovery_details,
             execute_workspace_tool, workspace_root,
         )
         root = workspace_root(self.db_path, self.workspace.id)
@@ -248,7 +248,7 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
         self.assertTrue(archived["tool_result"]["recoverable"])
         self.assertFalse((root / created["path"]).exists())
 
-        recovery_hash = capture_document_recovery_version(
+        recovery_details = capture_document_recovery_details(
             root, archived["tool_result"]["trash_path"]
         )
         self.enable_workspace_operation("workspace.restore_document")
@@ -256,7 +256,7 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
             tool="workspace.restore_document",
             arguments={
                 "trash_path": archived["tool_result"]["trash_path"],
-                "expected_sha256": recovery_hash,
+                **recovery_details,
             },
             permission="high_impact",
         )
