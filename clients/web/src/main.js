@@ -2188,12 +2188,16 @@ async function createAgentPlan(){
   }
   el("agent-intake-questions")?.classList.add("hidden");
   field.value="";feedback.textContent="Plan saved. "+result.steps.length+" steps created. No tools or external actions were executed.";
-  await loadAgentTasks();await approvals();
-  notice("Agent plan saved to "+(workspaces.find(w=>w.id===active)?.name||"the active workspace")+".");
   const councilButtonId=field.dataset.councilPlanButtonId;
   const councilButton=councilButtonId?document.getElementById(councilButtonId):null;
   if(councilButton){councilButton.textContent="Plan saved · review in Approval Centre";councilButton.disabled=true;}
   delete field.dataset.councilPlanButtonId;
+  try{await loadAgentTasks();await approvals();}
+  catch(refreshError){
+   feedback.textContent="Plan saved successfully. The task list or Approval Centre could not refresh; reload Mission Control to review it. No tools or external actions were executed.";
+   notice("Plan saved, but the workspace view needs refreshing: "+refreshError.message,"warning");
+  }
+  notice("Agent plan saved to "+(workspaces.find(w=>w.id===active)?.name||"the active workspace")+".");
   return true;
  }catch(error){feedback.textContent="Plan creation failed: "+error.message;notice("Agent planner failed: "+error.message,"error");return false;}
  finally{setBusy(button,false);}
