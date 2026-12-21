@@ -434,6 +434,10 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
         from sovereign_core.api import open_workspace_document
         verified = open_workspace_document(target.parent.parent, "documents/monthly-report.xlsx", launch=False)
         self.assertEqual(verified["format"], "XLSX")
+        from sovereign_core.agent_tools import verify_workspace_tool
+        self.assertTrue(verify_workspace_tool(
+            "workspace.create_document", payload, result, target.parent.parent
+        )[0])
         self.assertFalse(verified["opened"])
 
     def test_pptx_presentation_creation_is_approved_and_verified(self):
@@ -463,6 +467,10 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
         from sovereign_core.api import open_workspace_document
         verified = open_workspace_document(target.parent.parent, "documents/project-brief.pptx", launch=False)
         self.assertEqual(verified["format"], "PPTX")
+        from sovereign_core.agent_tools import verify_workspace_tool
+        self.assertTrue(verify_workspace_tool(
+            "workspace.create_document", payload, result, target.parent.parent
+        )[0])
         self.assertFalse(verified["opened"])
 
     def test_workspace_file_listing_and_read_are_scoped_and_permissioned(self):
@@ -562,6 +570,12 @@ if __name__ == "__main__":
         backup = root / updated["backup_path"]
         self.assertTrue(updated["updated"])
         self.assertTrue(updated["previous_version_preserved"])
+        from sovereign_core.agent_tools import verify_workspace_tool
+        self.assertTrue(verify_workspace_tool(
+            "workspace.update_document",
+            {"path": created["path"], "content": "Revised brief", "expected_sha256": digest},
+            updated, root,
+        )[0])
         self.assertEqual(backup.read_bytes(), original)
         self.assertNotEqual(path.read_bytes(), original)
         with self.assertRaisesRegex(ValueError, "changed after approval"):
