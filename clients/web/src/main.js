@@ -339,9 +339,9 @@ async function openWorkspaceFile(path,button){
  }
  if(/\.(?:odt|docx|xlsx|pptx)$/i.test(path)){
   title.textContent=path;meta.textContent="Office document · created or saved inside this workspace.";
-  preview.textContent="This document is saved in the active workspace. Open it in LibreOffice to read, edit or export it.";
+  preview.textContent="This document is saved in the active workspace. Open it in LibreOffice to read, edit or export it. You can also save a verified copy to this computer.";
   const actionStatus=el("workspace-file-action-status");if(actionStatus)actionStatus.textContent="No desktop action requested for this file.";
-  selectedWorkspaceFile={path,binary:true};el("download-workspace-file").disabled=true;
+  selectedWorkspaceFile={path,binary:true};el("download-workspace-file").disabled=false;
   el("open-workspace-file-libreoffice").disabled=false;el("open-workspace-file-paint").disabled=true;return;
  }
  el("open-workspace-file-libreoffice").disabled=true;el("open-workspace-file-paint").disabled=true;
@@ -360,11 +360,27 @@ async function openWorkspaceFile(path,button){
  }
 }
 el("refresh-workspace-files")?.addEventListener("click",loadWorkspaceFiles);
-el("download-workspace-file")?.addEventListener("click",()=>{
- if(!selectedWorkspaceFile)return;
- const blob=new Blob([selectedWorkspaceFile.content],{type:"text/plain;charset=utf-8"});
+el("download-workspace-file")?.addEventListener("click",async()=>{
+ const file=selectedWorkspaceFile;if(!file)return;
+ if(file.binary){
+  if(!/\.(?:odt|docx|xlsx|pptx)$/i.test(file.path))return;
+  const encoded=file.path.split("/").map(encodeURIComponent).join("/");
+  const button=el("download-workspace-file");setBusy(button,true,"Preparing download…");
+  try{
+   const response=await fetch(base.replace(/\/$/,"")+"/api/v1/workspaces/"+encodeURIComponent(active)+"/documents/"+encoded+"/download",{
+    headers:{"Authorization":"Bearer "+token},signal:AbortSignal.timeout(30000)
+   });
+   if(!response.ok){const detail=await response.json().catch(()=>({detail:"Document download failed."}));throw Error(detail.detail||("HTTP "+response.status));}
+   const blob=await response.blob(),url=URL.createObjectURL(blob),link=document.createElement("a");
+   link.href=url;link.download=file.path.split("/").pop();document.body.append(link);link.click();link.remove();URL.revokeObjectURL(url);
+   const status=el("workspace-file-action-status");if(status&&selectedWorkspaceFile?.path===file.path)status.textContent="Verified "+file.path.split(".").pop().toUpperCase()+" document downloaded to this computer.";
+  }catch(error){notice("Document download failed: "+error.message,"error");}
+  finally{setBusy(button,false);}
+  return;
+ }
+ const blob=new Blob([file.content],{type:"text/plain;charset=utf-8"});
  const url=URL.createObjectURL(blob),link=document.createElement("a");
- link.href=url;link.download=selectedWorkspaceFile.path.split("/").pop();
+ link.href=url;link.download=file.path.split("/").pop();
  document.body.append(link);link.click();link.remove();URL.revokeObjectURL(url);
 });
 el("open-workspace-file-libreoffice")?.addEventListener("click",async()=>{

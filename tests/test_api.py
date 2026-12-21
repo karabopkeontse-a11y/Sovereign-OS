@@ -796,6 +796,59 @@ class SovereignAPITests(unittest.TestCase):
         )
         self.assertEqual(cross_workspace.status_code, 404)
 
+    def test_workspace_office_document_download_is_authenticated_confined_and_integrity_checked(self):
+        import io
+        import zipfile
+
+        workspaces = self.client.get(
+            "/api/v1/workspaces", headers=self.headers
+        ).json()["workspaces"]
+        first = next(item for item in workspaces if item["name"] == "Nikolai Creative Studio")
+        second = next(item for item in workspaces if item["name"] == "Yard Truths")
+        root = Path(self.temp.name) / "agent_workspace" / first["id"]
+        documents = root / "documents"
+        documents.mkdir(parents=True, exist_ok=True)
+        target = documents / "client-proposal.docx"
+        with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("[Content_Types].xml", b"<Types/>")
+            archive.writestr("word/document.xml", b"<w:document/>")
+
+        url = (
+            f"/api/v1/workspaces/{first['id']}/documents/"
+            "documents/client-proposal.docx/download"
+        )
+        response = self.client.get(url, headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.headers["content-type"].split(";")[0],
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        )
+        self.assertIn('filename="client-proposal.docx"',
+                      response.headers["content-disposition"])
+        with zipfile.ZipFile(io.BytesIO(response.content)) as downloaded:
+            self.assertIn("word/document.xml", downloaded.namelist())
+            self.assertEqual(downloaded.read("word/document.xml"), b"<w:document/>")
+
+        cross_workspace = self.client.get(
+            f"/api/v1/workspaces/{second['id']}/documents/"
+            "documents/client-proposal.docx/download",
+            headers=self.headers,
+        )
+        self.assertEqual(cross_workspace.status_code, 404)
+        unauthenticated = self.client.get(url)
+        self.assertEqual(unauthenticated.status_code, 401)
+
+        macro = documents / "client-proposal.docm"
+        with zipfile.ZipFile(macro, "w") as archive:
+            archive.writestr("[Content_Types].xml", b"<Types/>")
+            archive.writestr("word/document.xml", b"<w:document/>")
+        rejected = self.client.get(
+            f"/api/v1/workspaces/{first['id']}/documents/"
+            "documents/client-proposal.docm/download",
+            headers=self.headers,
+        )
+        self.assertEqual(rejected.status_code, 400)
+
     def test_orchestration_returns_durable_run_and_idempotent_replay(self):
         client = TestClient(create_app(
             Path(self.temp.name) / "collaboration.sqlite3",
