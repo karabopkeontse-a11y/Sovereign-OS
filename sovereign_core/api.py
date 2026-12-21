@@ -783,6 +783,10 @@ _AGENT_PLUGIN_TOOL_GRANTS = {
     "github.branch.create": ("sovereign.github.developer", "github.branch.create"),
     "github.commit.create": ("sovereign.github.developer", "github.commit.create"),
     "github.pull_request.create": ("sovereign.github.developer", "github.pull_request.create"),
+    "developer.git.status": ("sovereign.local.developer", "developer.git.status"),
+    "developer.python.syntax_check": ("sovereign.local.developer", "developer.python.syntax_check"),
+    "developer.python.tests": ("sovereign.local.developer", "developer.python.tests"),
+    "developer.node.syntax_check": ("sovereign.local.developer", "developer.node.syntax_check"),
 }
 
 
