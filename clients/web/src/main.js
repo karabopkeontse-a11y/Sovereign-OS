@@ -1254,7 +1254,7 @@ function renderPluginCapabilities(container,plugin,installed,allowRun=true){
      row.append(pathInput);
     }else if(cap.capability_id==="paint.open_workspace_image"){
      pathInput=pluginElement("input","plugin-path-input");
-     pathInput.type="text";pathInput.placeholder="paint/image-name.png";pathInput.setAttribute("aria-label","Workspace Paint image path");
+     pathInput.type="text";pathInput.placeholder="paint/image-name.png or paint/ai-generated/concept.jpg";pathInput.setAttribute("aria-label","Workspace Paint image path");
      row.append(pathInput);
     }else if(cap.capability_id==="workspace.draw_illustration"){
      pathInput=pluginElement("textarea","plugin-path-input");
