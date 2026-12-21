@@ -466,7 +466,10 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
         self.assertTrue(result["tool_result"]["provenance_verified"])
         self.assertEqual(result["tool_result"]["provider"], "Qwen")
         self.assertFalse(result["tool_result"]["paid_provider_contacted"])
-        self.assertEqual(result["verification"]["evidence_reference"], "paint/ai-generated/agent-image.png")
+        self.assertEqual(
+            self.store.get_step_execution_receipt(self.workspace.id, step.id)["evidence_reference"],
+            "paint/ai-generated/agent-image.png",
+        )
         approvals = self.store.list_plugin_approval_requests(
             self.workspace.id, status="consumed"
         )
