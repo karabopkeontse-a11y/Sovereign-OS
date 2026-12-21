@@ -340,6 +340,48 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
         approvals = self.store.list_approval_events(self.workspace.id, problem.id)
         self.assertEqual([event["decision"] for event in approvals], ["approved"])
 
+    def test_approved_document_generation_uses_plugin_runtime_and_is_verified(self):
+        import zipfile
+        self.enable_workspace_operation("workspace.create_document")
+        problem, step = self.create_task(
+            tool="workspace.create_document",
+            arguments={
+                "filename": "business-plan.odt",
+                "content": "# Business plan\\nA complete approved work product.",
+            },
+            permission="external_effect",
+        )
+        self.store.update_step_status(step.id, "approved")
+        self.store.record_approval_event(
+            self.workspace.id, problem.id, step.id,
+            "approved", "Owner approved the document deliverable.",
+        )
+        result = self.run_step(
+            self.store, self.db_path, self.workspace.id, problem.id, step.id,
+        )
+        self.assertTrue(result["verified"])
+        self.assertEqual(result["tool_result"]["path"], "documents/business-plan.odt")
+        target = (
+            Path(self.temp.name) / "agent_workspace" / self.workspace.id
+            / "documents" / "business-plan.odt"
+        )
+        with zipfile.ZipFile(target) as archive:
+            self.assertIn(b"Business plan", archive.read("content.xml"))
+        approvals = self.store.list_plugin_approval_requests(
+            self.workspace.id, status="consumed"
+        )
+        self.assertTrue(any(
+            item["capability_id"] == "workspace.create_document"
+            and item["status"] == "consumed"
+            for item in approvals
+        ))
+        self.assertTrue(any(
+            event["event_type"] == "execution_completed"
+            for event in self.lifecycle.audit(
+                self.workspace.id, self.workspace_operations_plugin_id
+            )
+        ))
+
     def test_task_deliverables_expose_only_verified_workspace_file_outputs(self):
         self.enable_workspace_operation("workspace.create_note")
         problem, step = self.create_task(
