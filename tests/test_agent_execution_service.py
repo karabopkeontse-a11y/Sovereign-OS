@@ -12,6 +12,8 @@ from sovereign_core.mailbox_security import MAILBOX_PLUGIN_ID, MailboxConnection
 from sovereign_core.plugin_lifecycle import PluginLifecycleStore
 from sovereign_core.plugin_runtime import PluginRuntime
 from sovereign_core.github_developer import GitHubDeveloperService, register_builtin_github_developer_plugin
+from sovereign_core.builtin_plugins import register_builtin_documents_plugin
+from sovereign_core.agent_tools import execute_workspace_tool, workspace_root
 
 
 class MemoryGitHubVault:
@@ -106,6 +108,46 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
         )
         self.assertTrue(recovered["verified"])
         self.assertEqual(recovered["tool_result"]["matches"], ["Annual-Report.md"])
+        self.assertEqual(
+            self.store.get_step_execution_receipt(self.workspace.id, step.id)["status"],
+            "verified",
+        )
+
+    def test_approved_document_editor_handoff_uses_workspace_plugin_and_verifies_window(self):
+        lifecycle = PluginLifecycleStore(self.db_path)
+        runtime = PluginRuntime(lifecycle, approval_store=self.store)
+        register_builtin_documents_plugin(lifecycle, runtime, self.db_path)
+        lifecycle.set_permission(
+            self.workspace.id, "sovereign.documents",
+            "documents.open_workspace_odt", True,
+        )
+        lifecycle.set_enabled(self.workspace.id, "sovereign.documents", True)
+        root = workspace_root(self.db_path, self.workspace.id)
+        execute_workspace_tool("workspace.create_document", {
+            "filename": "brief.odt", "content": "# Approved brief\\nLocal document",
+        }, root)
+        problem, step = self.create_task(
+            tool="documents.open_workspace_odt",
+            arguments={"path": "documents/brief.odt"},
+            permission="external_effect",
+        )
+        fake_process = type("FakeProcess", (), {"pid": 4321})()
+        with (
+            patch("sovereign_core.api.resolve_office_application",
+                  return_value=("LibreOffice Writer", "/usr/bin/soffice")),
+            patch("sovereign_core.api.subprocess.Popen", return_value=fake_process),
+            patch("sovereign_core.api._wait_for_editor_document_window",
+                  return_value="LibreOffice Writer - brief.odt"),
+        ):
+            result = execute_registered_step(
+                self.store, self.db_path, self.workspace.id, problem.id, step.id,
+                plugin_runtime=runtime,
+            )
+        self.assertTrue(result["verified"])
+        self.assertEqual(result["tool_result"]["status"], "opened")
+        self.assertTrue(result["tool_result"]["window_verified"])
+        self.assertFalse(result["tool_result"]["workspace_file_access_granted"])
+        self.assertEqual(result["tool_result"]["path"], "documents/brief.odt")
         self.assertEqual(
             self.store.get_step_execution_receipt(self.workspace.id, step.id)["status"],
             "verified",
