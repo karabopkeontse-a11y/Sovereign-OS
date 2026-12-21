@@ -301,7 +301,7 @@ def capture_recovery_version(root: Path, trash_path: str) -> str:
         raise ValueError("Recovery metadata cannot be a symbolic link.")
     metadata_data = metadata_path.read_bytes() if metadata_path.is_file() else b""
     return (
-        hashlib.sha256(data + b"\\0" + metadata_data).hexdigest()
+        hashlib.sha256(data + b"\0" + metadata_data).hexdigest()
         if metadata_data else hashlib.sha256(data).hexdigest()
     )
 
@@ -539,7 +539,7 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
             raise ValueError("Recovery metadata cannot be a symbolic link.")
         metadata_data = metadata_path.read_bytes() if metadata_path.is_file() else b""
         approval_hash = (
-            hashlib.sha256(current + b"\\0" + metadata_data).hexdigest()
+            hashlib.sha256(current + b"\0" + metadata_data).hexdigest()
             if metadata_data else current_hash
         )
         if not args.get("expected_sha256") or approval_hash != args["expected_sha256"]:
