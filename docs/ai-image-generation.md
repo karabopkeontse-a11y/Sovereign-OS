@@ -25,6 +25,17 @@ This local route is suitable for logos, diagrams, simple illustrations, icons an
 
 For offline-only work, install and enable the workspace's **Sovereign Workspace Operations** plugin and use its `workspace.draw_illustration` capability. That path does not contact Qwen, Pollinations or any other hosted service; it creates the validated BMP locally and still requires the workspace's normal approval.
 
+## Hardware-aware local model readiness
+
+The authenticated `GET /api/v1/system/hardware-profile` endpoint performs a read-only scan of platform, CPU, physical RAM and free disk space. Image Studio displays the measured RAM/disk values and a conservative local-model recommendation.
+
+- Below 12 GiB RAM: local image models are marked **not recommended**.
+- Below 20 GiB free disk: local image models are marked **not recommended**.
+- With sufficient RAM and disk but no verified accelerator: a CPU-only experiment may be offered, not installed or started automatically.
+- A verified accelerator is only a candidate; a compatible backend and smoke benchmark are still required.
+
+Unknown measurements remain unknown; shared graphics memory is not treated as dedicated VRAM. The scan does not download model weights, install runtimes, access the network or start a background service. The current low-memory Celeron/4 GiB class of device should remain on the free hosted providers and deterministic local Paint renderer rather than attempting a heavy diffusion model.
+
 ## Integrated desktop tools
 
 SovereignOS already registers workspace-scoped, approval-gated integrations for:
