@@ -1034,3 +1034,22 @@ class BuiltinImageEditorPluginTests(unittest.TestCase):
                 self.workspace.id, plugin_id, capability_id,
                 {"path": "paint/example.bmp"},
             )
+
+
+class LocalApplicationPreflightTests(unittest.TestCase):
+    def test_image_editor_preflight_distinguishes_missing_and_available_executable(self):
+        from unittest.mock import patch
+        from sovereign_core.builtin_plugins import WorkspaceImageEditorAdapter
+
+        adapter = WorkspaceImageEditorAdapter(Path("unused.sqlite3"), "inkscape")
+        with patch.object(adapter, "_executable", side_effect=FileNotFoundError("Inkscape was not found")):
+            missing = adapter.health_check()
+        self.assertFalse(missing["available"])
+        self.assertEqual(missing["application"], "Inkscape")
+        self.assertIn("not found", missing["reason"])
+
+        with patch.object(adapter, "_executable", return_value="/usr/bin/inkscape"):
+            available = adapter.health_check()
+        self.assertTrue(available["available"])
+        self.assertEqual(available["executable"], "/usr/bin/inkscape")
+        self.assertEqual(available["reason"], "")
