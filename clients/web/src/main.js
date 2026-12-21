@@ -1937,18 +1937,87 @@ el("agent-run-history")?.addEventListener("click",event=>{
  const button=event.target.closest("button[data-run-id]");if(!button)return;
  openSavedLeaderReport(button.dataset.runId,button);
 });
+function renderExecutionRecoveryPanel(list,items){
+ if(!Array.isArray(items)||!items.length)return;
+ const workspaceId=active;
+ const panel=document.createElement("section");panel.className="agent-task-card agent-execution-recovery";
+ const heading=document.createElement("h3");heading.textContent="Interrupted executions · human review required";
+ const intro=document.createElement("p");intro.className="muted";
+ intro.textContent="These actions may already have affected an external system. Inspect the real outcome before recording it. SovereignOS will not repeat the action.";
+ panel.append(heading,intro);
+ items.forEach(record=>{
+  const card=document.createElement("article");card.className="agent-recovery-item";
+  const title=document.createElement("strong");title.textContent=(record.task_title||"Task")+" · Step "+record.step_number;
+  const action=document.createElement("p");action.textContent=record.step_action||"Interrupted step";
+  const meta=document.createElement("small");meta.textContent=(record.tool_name||"Registered tool")+" · receipt "+String(record.receipt_status||"unknown").replaceAll("_"," ")+" · "+String(record.updated_at||"");
+  card.append(title,action,meta);
+  if(record.error){
+   const error=document.createElement("small");error.className="muted";error.textContent="Last execution note: "+record.error;card.append(error);
+  }
+  const form=document.createElement("form");form.className="agent-recovery-form";
+  const outcomeLabel=document.createElement("label");outcomeLabel.textContent="Inspected outcome";
+  const outcome=document.createElement("select");
+  [["verified","Confirmed successful"],["failed","Confirmed failed"]].forEach(([value,label])=>{
+   const option=document.createElement("option");option.value=value;option.textContent=label;outcome.append(option);
+  });
+  outcomeLabel.append(outcome);
+  const makeField=(caption,maxLength,placeholder)=>{
+   const label=document.createElement("label");label.textContent=caption;
+   const input=document.createElement("input");input.type="text";input.maxLength=maxLength;input.required=true;input.placeholder=placeholder;
+   label.append(input);return {label,input};
+  };
+  const criterion=makeField("Verification criterion",500,"What had to be true?");
+  const method=makeField("Inspection method",500,"How did you inspect the external result?");
+  const evidence=makeField("Evidence reference",2000,"URL, record ID, or workspace evidence reference");
+  const noteLabel=document.createElement("label");noteLabel.textContent="Operator note (optional)";
+  const note=document.createElement("textarea");note.rows=2;note.maxLength=1000;note.placeholder="Additional context";
+  noteLabel.append(note);
+  const confirmLabel=document.createElement("label");confirmLabel.className="agent-recovery-confirm";
+  const confirm=document.createElement("input");confirm.type="checkbox";confirm.required=true;
+  const confirmText=document.createElement("span");confirmText.textContent="I inspected the external system and confirm this outcome. I understand this will not rerun the action.";
+  confirmLabel.append(confirm,confirmText);
+  const submit=document.createElement("button");submit.type="submit";submit.className="primary";submit.textContent="Record inspected outcome";
+  const feedback=document.createElement("small");feedback.className="muted";feedback.setAttribute("aria-live","polite");
+  form.append(outcomeLabel,criterion.label,method.label,evidence.label,noteLabel,confirmLabel,submit,feedback);
+  form.addEventListener("submit",async event=>{
+   event.preventDefault();
+   if(!confirm.checked)return;
+   setBusy(submit,true,"Recording…");
+   try{
+    const path="/api/v1/workspaces/"+encodeURIComponent(workspaceId)+"/agent/tasks/"+
+     encodeURIComponent(record.problem_id)+"/steps/"+encodeURIComponent(record.step_id)+"/reconcile-execution";
+    const result=await api(path,{method:"POST",body:JSON.stringify({
+     outcome:outcome.value,criterion:criterion.input.value.trim(),
+     method:method.input.value.trim(),evidence_reference:evidence.input.value.trim(),
+     note:note.value.trim()
+    })});
+    feedback.textContent="Recorded "+result.step_status+"; no tool was invoked.";
+    notice("Interrupted execution reconciled. No action was repeated.");
+    await loadAgentTasks();
+   }catch(error){
+    feedback.textContent="Not reconciled: "+error.message;
+    notice("Execution remains unresolved: "+error.message,"warning");
+    setBusy(submit,false);
+   }
+  });
+  card.append(form);panel.append(card);
+ });
+ list.append(panel);
+}
 async function loadAgentTasks(){
  const list=el("agent-task-list");if(!list||!active||agentTasksLoading)return;
  agentTasksLoading=true;
  try{
   refreshMissionWorkerHealth();
   const workspacePath="/api/v1/workspaces/"+encodeURIComponent(active);
-  const [data,missionData]=await Promise.all([
+  const [data,missionData,recoveryData]=await Promise.all([
    api(workspacePath+"/agent/tasks"),
-   api(workspacePath+"/missions")
+   api(workspacePath+"/missions"),
+   api(workspacePath+"/agent/execution-recovery")
   ]);
   const missions=missionData.missions||[];
   list.replaceChildren();
+  renderExecutionRecoveryPanel(list,recoveryData.items||[]);
   if(!data.tasks.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="No agent plans in this workspace yet. Give SovereignOS a goal above to create the first plan.";list.append(empty);}
   data.tasks.forEach(entry=>{
    const card=document.createElement("article");card.className="agent-task-card";

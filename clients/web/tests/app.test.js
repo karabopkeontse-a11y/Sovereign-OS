@@ -382,3 +382,17 @@ test("free Qwen image generation UI requires remote-processing consent and durab
  assert.match(js,/const endpoint=elevated\?"request-approval":"invoke"/);
  assert.match(js,/\["low","medium","high"\]\.includes\(cap\.risk_level\)/);
 });
+
+test("Mission Control reconciles interrupted executions only after explicit human inspection",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ const css=await readFile(new URL("src/style.css",root),"utf8");
+ assert.match(js,/agent\/execution-recovery/);
+ assert.match(js,/renderExecutionRecoveryPanel/);
+ assert.match(js,/reconcile-execution/);
+ assert.match(js,/I inspected the external system and confirm this outcome/);
+ assert.match(js,/evidence_reference:evidence\.input\.value\.trim\(\)/);
+ assert.match(js,/result\.step_status/);
+ assert.match(js,/SovereignOS will not repeat the action/);
+ assert.match(css,/\.agent-execution-recovery/);
+ assert.match(css,/\.agent-recovery-form/);
+});
