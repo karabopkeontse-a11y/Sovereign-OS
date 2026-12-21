@@ -133,7 +133,7 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
         project_path = arguments.get("project_path")
         if (
             not isinstance(project_path, str) or not project_path or len(project_path) > 240
-            or "\\\\" in project_path or "\\x00" in project_path
+            or "\\" in project_path or "\x00" in project_path
             or project_path.startswith("/")
             or any(part in {"", ".."} for part in project_path.split("/"))
         ):
@@ -145,7 +145,7 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
             path = arguments.get("path")
             if (
                 not isinstance(path, str) or not path or len(path) > 240
-                or "\\\\" in path or "\\x00" in path or path.startswith("/")
+                or "\\" in path or "\x00" in path or path.startswith("/")
                 or any(part in {"", ".", ".."} for part in path.split("/"))
                 or Path(path).suffix.casefold() not in {".js", ".mjs", ".cjs"}
             ):
