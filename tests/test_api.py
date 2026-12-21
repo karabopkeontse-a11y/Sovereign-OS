@@ -880,6 +880,8 @@ class SovereignAPITests(unittest.TestCase):
         client = TestClient(create_app(
             db_path, router=FakeCouncilPlanningRouter(), token="test-secret",
         ))
+        client.__enter__()
+        self._extra_clients.append(client)
         workspaces = client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
         workspace = next(item for item in workspaces if item["name"] == "Nikolai Creative Studio")
         workspace_id = workspace["id"]
@@ -927,6 +929,8 @@ class SovereignAPITests(unittest.TestCase):
         restarted = TestClient(create_app(
             db_path, router=FakeCouncilPlanningRouter(), token="test-secret",
         ))
+        restarted.__enter__()
+        self._extra_clients.append(restarted)
         recovered = restarted.get(
             f"/api/v1/workspaces/{workspace_id}/agent/tasks/{task_id}",
             headers=self.headers,
