@@ -153,7 +153,17 @@ class AgentWorkspaceToolTests(unittest.TestCase):
         folder.mkdir(parents=True, exist_ok=True)
         source = folder / "desktop-source.png"
         editable = folder / "desktop-source-paint-edit-1234567890.png"
-        image_bytes = b"\\x89PNG\\r\\n\\x1a\\n" + bytes(32)
+        def chunk(kind, data):
+            return (
+                struct.pack(">I", len(data)) + kind + data
+                + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+            )
+        header = struct.pack(">IIBBBBB", 2, 3, 8, 2, 0, 0, 0)
+        image_bytes = (
+            b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header)
+            + chunk(b"IDAT", zlib.compress(b"".join(b"\x00" + bytes(6) for _ in range(3))))
+            + chunk(b"IEND", b"")
+        )
         source.write_bytes(image_bytes)
         editable.write_bytes(image_bytes)
         source_path = source.relative_to(self.root).as_posix()
@@ -169,6 +179,7 @@ class AgentWorkspaceToolTests(unittest.TestCase):
                 "source_sha256": hashlib.sha256(image_bytes).hexdigest(),
                 "editable_copy_path": editable_path,
                 "editable_copy_sha256": hashlib.sha256(image_bytes).hexdigest(),
+                "image_format": "PNG", "image_dimensions": {"width": 2, "height": 3},
                 "process_id": 456, "original_preserved": True,
                 "workspace_file_access_granted": False,
             }
