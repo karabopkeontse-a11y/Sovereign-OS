@@ -588,9 +588,9 @@ test("Security Centre exposes workspace-scoped WordPress Blogger and Facebook Pa
  assert.match(js,/async function connectPublishing\(event,provider\)/);
  assert.match(js,/async function disconnectPublishing\(provider\)/);
  assert.match(js,/publishing\/status/);
- assert.match(js,/publishing\/wordpress\/connect/);
- assert.match(js,/publishing\/blogger\/connect/);
- assert.match(js,/publishing\/facebook\/connect/);
+ assert.match(js,/path="wordpress"/);
+ assert.match(js,/path="blogger"/);
+ assert.match(js,/path="facebook"/);
  assert.match(js,/secretIds\.forEach/);
 });
 
