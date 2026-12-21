@@ -1104,6 +1104,41 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
             and result.get("created") is True
         )
         return passed, "The " + str(result.get("format", "office")) + " document package was read back and verified inside the active workspace.", relative
+    if tool_name == "workspace.update_document":
+        target = _inside_root(root, arguments["path"])
+        backup = (root / result.get("backup_path", "")).resolve()
+        try:
+            backup.relative_to((root / ".history").resolve())
+        except ValueError:
+            return False, "The document history backup escaped workspace history.", ""
+        passed = (target.is_file() and not target.is_symlink()
+            and hashlib.sha256(target.read_bytes()).hexdigest() == result.get("sha256")
+            and backup.is_file()
+            and hashlib.sha256(backup.read_bytes()).hexdigest() == arguments.get("expected_sha256")
+            and result.get("previous_version_preserved") is True)
+        return passed, "The office document was updated and its previous version was preserved.", arguments["path"]
+    if tool_name == "workspace.delete_document":
+        original = _inside_root(root, arguments["path"])
+        moved = (root / result.get("trash_path", "")).resolve()
+        try:
+            moved.relative_to((root / ".trash").resolve())
+        except ValueError:
+            return False, "The document recovery copy escaped workspace trash.", ""
+        passed = (not original.exists() and moved.is_file()
+            and hashlib.sha256(moved.read_bytes()).hexdigest() == arguments.get("expected_sha256")
+            and result.get("recoverable") is True)
+        return passed, "The office document was moved to recoverable workspace trash.", result.get("trash_path", "")
+    if tool_name == "workspace.restore_document":
+        target = _inside_root(root, result.get("path", ""))
+        source = root / arguments["trash_path"]
+        try:
+            source.resolve().relative_to((root / ".trash").resolve())
+        except ValueError:
+            return False, "The recovery source escaped active workspace trash.", ""
+        passed = (target.is_file() and not target.is_symlink()
+            and hashlib.sha256(target.read_bytes()).hexdigest() == result.get("sha256")
+            and result.get("restored") is True and not source.exists())
+        return passed, "The office document was restored without overwriting an existing file.", result.get("path", "")
     if tool_name == "workspace.update_note":
         target = _existing_note(root, arguments["path"])
         backup = (root / result.get("backup_path", "")).resolve()
