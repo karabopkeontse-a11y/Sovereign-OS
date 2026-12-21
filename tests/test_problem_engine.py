@@ -67,6 +67,26 @@ class ProblemEngineTests(unittest.TestCase):
             self.store.set_problem_status(problem.id, "completed")
         self.assertEqual(self.store.get_problem(problem.id).status, "verifying")
 
+    def test_unresolved_execution_queue_is_workspace_scoped_and_payload_safe(self):
+        problem = self.engine.intake(self.ncs.id, "Interrupted publish", "Check before retry")
+        step = self.engine.add_step(problem.id, 1, "Publish the approved update")
+        receipt = self.store.claim_step_execution(
+            self.ncs.id, problem.id, step.id, "social.publish",
+            '{"message":"private content"}', "planned"
+        )
+        self.assertIsNotNone(receipt)
+        self.store.update_step_execution_receipt(
+            self.ncs.id, step.id, "executing"
+        )
+
+        items = self.store.list_unresolved_execution_receipts(self.ncs.id)
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["receipt_status"], "executing")
+        self.assertEqual(items[0]["tool_name"], "social.publish")
+        self.assertNotIn("input_json", items[0])
+        self.assertNotIn("result_json", items[0])
+        self.assertEqual(self.store.list_unresolved_execution_receipts(self.smartflow.id), [])
+
     def test_startup_reconciles_legacy_approvals_on_terminal_tasks(self):
         problem = self.engine.intake(self.ncs.id, "Legacy task", "Repair old pending approval")
         self.store.set_problem_status(problem.id, "diagnosing")
