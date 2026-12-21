@@ -254,14 +254,32 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
     raise ValueError("This agent tool is not registered.")
 
 
+def _sensitive_workspace_path(relative_path: str | Path) -> bool:
+    parts = [part.casefold() for part in Path(relative_path).parts]
+    if any(part in {".git", ".ssh", ".aws", ".azure", ".venv", "venv", "node_modules", "__pycache__", ".trash", ".history"} for part in parts):
+        return True
+    basename = parts[-1] if parts else ""
+    if (
+        basename in {".env", ".npmrc", ".pypirc", ".netrc", "credentials.json",
+                     "secrets.json", "id_rsa", "id_ed25519"}
+        or basename.startswith(".env.")
+        or any(word in basename for word in ("secret", "token", "credential"))
+        or Path(basename).suffix in {".pem", ".key", ".p12", ".pfx", ".keystore", ".jks"}
+    ):
+        return True
+    return False
+
+
 def _validate_relative_path(relative_path: str) -> None:
     if not relative_path or "\x00" in relative_path or "\\" in relative_path:
         raise ValueError("Use a non-empty relative path with forward slashes.")
     candidate = Path(relative_path)
     if candidate.is_absolute() or any(part in {"", ".", ".."} for part in candidate.parts):
         raise ValueError("Absolute paths and parent-directory traversal are not allowed.")
+    if _sensitive_workspace_path(candidate):
+        raise ValueError("Sensitive or generated workspace paths are not available to agent file tools.")
     if candidate.suffix.casefold() not in ALLOWED_READ_EXTENSIONS:
-        raise ValueError("Only Markdown, text, JSON and CSV files can be read.")
+        raise ValueError("This workspace file type is not available to agent file tools.")
 
 
 def _existing_note(root: Path, relative_path: str) -> Path:
@@ -331,7 +349,7 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
                 break
             if not item.is_file():
                 continue
-            if any(part in {".trash", ".history"} for part in item.relative_to(root).parts):
+            if _sensitive_workspace_path(item.relative_to(root)):
                 continue
             resolved = item.resolve()
             try:
