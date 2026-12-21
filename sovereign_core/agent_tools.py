@@ -146,37 +146,19 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
             raise ValueError("Note content contains an invalid null character.")
         return {"filename": filename, "content": content}
     if tool_name == "workspace.create_document":
-        import zipfile
-        relative = result.get("path", "")
-        target = (root / relative).resolve()
-        try:
-            target.relative_to(root)
-        except ValueError:
-            return False, "The document escaped the workspace.", ""
-        try:
-            with zipfile.ZipFile(target, "r") as archive:
-                if result.get("format") == "ODT":
-                    valid = (
-                        archive.read("mimetype") == b"application/vnd.oasis.opendocument.text"
-                        and b"<office:document-content" in archive.read("content.xml")
-                        and archive.testzip() is None
-                    )
-                elif result.get("format") == "DOCX":
-                    valid = (
-                        b"<w:document" in archive.read("word/document.xml")
-                        and b"word/document.xml" in archive.read("_rels/.rels")
-                        and archive.testzip() is None
-                    )
-                else:
-                    valid = False
-        except (OSError, KeyError, zipfile.BadZipFile):
-            valid = False
-        passed = (
-            valid and target.is_file()
-            and hashlib.sha256(target.read_bytes()).hexdigest() == result.get("sha256")
-            and result.get("created") is True
-        )
-        return passed, "The " + str(result.get("format", "office")) + " document package was read back and verified inside the active workspace.", relative
+        if set(arguments) != {"filename", "content"}:
+            raise ValueError("workspace.create_document requires filename and content only.")
+        filename, content = arguments["filename"], arguments["content"]
+        if not isinstance(filename, str) or not re.fullmatch(
+            r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.(?:odt|docx)", filename,
+            flags=re.IGNORECASE,
+        ):
+            raise ValueError("Document filename must be a simple .odt or .docx filename.")
+        if not isinstance(content, str) or not content.strip() or len(content.encode("utf-8")) > 50_000:
+            raise ValueError("Document content must be non-empty and no larger than 50 KB.")
+        if "\x00" in content:
+            raise ValueError("Document content contains an invalid null character.")
+        return {"filename": filename, "content": content}
     if tool_name == "workspace.update_note":
         if set(arguments) - {"path", "content", "expected_sha256"} or not {"path", "content"}.issubset(arguments):
             raise ValueError("workspace.update_note requires path and content; expected_sha256 is supplied by the server.")
@@ -747,11 +729,20 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
             return False, "The document escaped the workspace.", ""
         try:
             with zipfile.ZipFile(target, "r") as archive:
-                valid = (
-                    archive.read("mimetype") == b"application/vnd.oasis.opendocument.text"
-                    and b"<office:document-content" in archive.read("content.xml")
-                    and archive.testzip() is None
-                )
+                if result.get("format") == "ODT":
+                    valid = (
+                        archive.read("mimetype") == b"application/vnd.oasis.opendocument.text"
+                        and b"<office:document-content" in archive.read("content.xml")
+                        and archive.testzip() is None
+                    )
+                elif result.get("format") == "DOCX":
+                    valid = (
+                        b"<w:document" in archive.read("word/document.xml")
+                        and b"word/document.xml" in archive.read("_rels/.rels")
+                        and archive.testzip() is None
+                    )
+                else:
+                    valid = False
         except (OSError, KeyError, zipfile.BadZipFile):
             valid = False
         passed = (
@@ -759,7 +750,7 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
             and hashlib.sha256(target.read_bytes()).hexdigest() == result.get("sha256")
             and result.get("created") is True
         )
-        return passed, "The ODT document package was read back and verified inside the active workspace.", relative
+        return passed, "The " + str(result.get("format", "office")) + " document package was read back and verified inside the active workspace.", relative
     if tool_name == "workspace.update_note":
         target = _existing_note(root, arguments["path"])
         backup = (root / result.get("backup_path", "")).resolve()
