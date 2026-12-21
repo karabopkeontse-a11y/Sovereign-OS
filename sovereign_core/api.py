@@ -59,6 +59,15 @@ def now():
 
 
 
+class WorkspaceCreateInput(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    purpose: str = Field(default="", max_length=1000)
+
+
+class WorkspaceLifecycleInput(BaseModel):
+    confirm_name: str = Field(min_length=1, max_length=120)
+
+
 class VoiceInput(BaseModel):
     text: str = Field(min_length=1, max_length=3000)
     rate: float = Field(default=1.14, ge=0.75, le=1.2)
@@ -1421,6 +1430,75 @@ def create_app(
     def list_workspaces():
         return {"workspaces": [{"id": w.id, "name": w.name, "purpose": w.purpose}
                                 for w in state.workspaces.list_workspaces()]}
+
+    @app.get("/api/v1/workspaces/archived", dependencies=[Depends(authorize)])
+    def list_archived_workspaces():
+        archived = state.workspaces.list_archived_workspaces()
+        return {
+            "workspaces": [
+                {
+                    "id": item.id,
+                    "name": item.name,
+                    "purpose": item.purpose,
+                    "status": "archived",
+                }
+                for item in archived
+            ],
+            "count": len(archived),
+        }
+
+    @app.post("/api/v1/workspaces", dependencies=[Depends(authorize)])
+    def create_workspace(payload: WorkspaceCreateInput):
+        try:
+            item = state.workspaces.create_workspace(payload.name, payload.purpose)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return {
+            "workspace": {"id": item.id, "name": item.name, "purpose": item.purpose},
+            "status": "active",
+        }
+
+    @app.post("/api/v1/workspaces/{workspace_id}/archive", dependencies=[Depends(authorize)])
+    def archive_workspace(workspace_id: str, payload: WorkspaceLifecycleInput):
+        try:
+            item = state.workspaces.get_workspace(workspace_id)
+            if payload.confirm_name.strip() != item.name:
+                raise HTTPException(409, "Type the exact workspace name to confirm archiving.")
+            archived = state.workspaces.archive_workspace(workspace_id)
+        except HTTPException:
+            raise
+        except ValueError as exc:
+            message = str(exc)
+            code = 409 if (
+                "Core workspaces" in message
+                or "active tasks" in message
+                or "not active" in message
+            ) else 404
+            raise HTTPException(code, message) from exc
+        return {
+            "workspace": {"id": archived.id, "name": archived.name},
+            "status": "archived",
+            "data_retained": True,
+            "recoverable": True,
+        }
+
+    @app.post("/api/v1/workspaces/{workspace_id}/restore", dependencies=[Depends(authorize)])
+    def restore_workspace(workspace_id: str, payload: WorkspaceLifecycleInput):
+        try:
+            item = state.workspaces.get_archived_workspace(workspace_id)
+            if payload.confirm_name.strip() != item.name:
+                raise HTTPException(409, "Type the exact workspace name to confirm restoration.")
+            restored = state.workspaces.restore_workspace(workspace_id)
+        except HTTPException:
+            raise
+        except ValueError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        return {
+            "workspace": {"id": restored.id, "name": restored.name, "purpose": restored.purpose},
+            "status": "active",
+            "data_retained": True,
+        }
+
 
     @app.post(
         "/api/v1/workspaces/{workspace_id}/images",
