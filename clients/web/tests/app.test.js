@@ -317,10 +317,16 @@ test("workspace lifecycle UI exposes create, archive and recovery controls",asyn
 test("free Qwen image generation UI requires remote-processing consent and durable high-risk approval",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
  assert.match(js,/capability_id==="image\.generate_cloud"/);
- assert.match(js,/Generate with free Qwen & request approval/);
+ assert.match(js,/Generate with free providers & local Paint fallback/);
  assert.match(js,/confirm_cloud_processing=true/);
- assert.match(js,/Send this prompt to the free hosted Qwen image service/);
- assert.match(js,/will not switch to a paid provider automatically/);
+ assert.match(js,/Use free hosted image services for this prompt/);
+ assert.match(js,/Pollinations' free Sana service as a second option/);
+ assert.match(js,/that shared service is rate-limited/);
+ assert.match(js,/Paid generation is never automatic/);
+ assert.match(js,/Optional local Paint fallback drawing plan in JSON/);
+ assert.match(js,/workspace\.draw_illustration/);
+ assert.match(js,/Request approval & draw locally/);
+ assert.match(js,/payload\.local_fallback=JSON\.parse\(fallbackRaw\)/);
  assert.match(js,/const endpoint=elevated\?"request-approval":"invoke"/);
  assert.match(js,/\["low","medium","high"\]\.includes\(cap\.risk_level\)/);
 });

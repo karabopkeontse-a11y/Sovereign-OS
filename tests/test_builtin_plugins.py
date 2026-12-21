@@ -681,6 +681,40 @@ class BuiltinPaintPluginTests(unittest.TestCase):
                         self.assertEqual(source.read_bytes(), content)
                         self.assertEqual((root / result["editable_copy_path"]).read_bytes(), content)
 
+    def test_paint_adapter_can_open_generated_image_in_ai_generated_subfolder(self):
+        from unittest.mock import patch
+        from sovereign_core.builtin_plugins import PaintOpenWorkspaceImageAdapter
+        from sovereign_core.plugin_runtime import PluginExecutionContext
+        from sovereign_core.agent_tools import workspace_root
+        import struct
+        context = PluginExecutionContext(
+            workspace_id=self.workspace.id, plugin_id=self.plugin_id,
+            capability_id="paint.open_workspace_image", actor="test",
+            request_id="test", version="1", execution_target="local",
+            risk_level="medium", contract={},
+        )
+        root = workspace_root(self.db_path, self.workspace.id)
+        folder = root / "paint" / "ai-generated"
+        folder.mkdir(parents=True, exist_ok=True)
+        source = folder / "concept.jpg"
+        image = (
+            bytes([0xFF, 0xD8, 0xFF, 0xC0]) + struct.pack(">H", 17)
+            + bytes([8]) + struct.pack(">HH", 3, 2)
+            + bytes([3, 1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0])
+            + bytes([0xFF, 0xD9])
+        )
+        source.write_bytes(image)
+        with patch("shutil.which", return_value="C:/Windows/System32/mspaint.exe"):
+            with patch("subprocess.Popen", return_value=type("Process", (), {"pid": 456})()):
+                result = PaintOpenWorkspaceImageAdapter(self.db_path).execute(
+                    context, {"path": "paint/ai-generated/concept.jpg"}
+                )
+        self.assertEqual(result["status"], "opened")
+        self.assertEqual(result["source_path"], "paint/ai-generated/concept.jpg")
+        self.assertTrue(result["original_preserved"])
+        self.assertEqual(source.read_bytes(), image)
+        self.assertEqual((root / result["editable_copy_path"]).read_bytes(), image)
+
     def test_paint_open_requires_workspace_grant_and_durable_approval(self):
         from sovereign_core.plugin_runtime import PluginApprovalRequired
         with self.assertRaisesRegex(ValueError, "not installed"):

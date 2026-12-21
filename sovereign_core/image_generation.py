@@ -1,6 +1,6 @@
-"""Workspace-scoped image generation using free hosted Qwen by default.
+"""Workspace-scoped Image Studio: free hosted providers, then approved local rendering.
 
-The Qwen endpoint is fixed in code. The optional paid OpenAI adapter is not
+Provider endpoints are fixed in code. The optional paid OpenAI adapter is not
 registered by the default plugin. No caller-controlled URL or filesystem path
 is accepted.
 """
@@ -20,6 +20,7 @@ import zlib
 from pathlib import Path
 
 from .agent_tools import workspace_root
+from .paint_canvas import render_workspace_illustration, validate_drawing_spec
 from .plugin_runtime import PluginAdapter, PluginExecutionContext
 
 
@@ -39,11 +40,14 @@ _ALLOWED_MODELS = frozenset({
 
 
 def validate_image_request(payload):
-    if not isinstance(payload, dict) or set(payload) != {
-        "filename", "prompt", "confirm_cloud_processing"
-    }:
+    if (
+        not isinstance(payload, dict)
+        or set(payload) - {"filename", "prompt", "confirm_cloud_processing", "local_fallback"}
+        or not {"filename", "prompt", "confirm_cloud_processing"}.issubset(payload)
+    ):
         raise ValueError(
-            "Image generation requires filename, prompt and confirm_cloud_processing."
+            "Image generation requires filename, prompt and confirm_cloud_processing; "
+            "local_fallback is optional."
         )
     filename = payload["filename"]
     prompt = payload["prompt"]
@@ -59,13 +63,19 @@ def validate_image_request(payload):
         raise ValueError("Image prompt must contain 1 to 4000 safe characters.")
     if confirmed is not True:
         raise PermissionError(
-            "Remote Qwen image generation requires explicit prompt-transmission confirmation."
+            "Hosted image generation requires explicit prompt-transmission confirmation."
         )
-    return {
+    result = {
         "filename": filename,
         "prompt": prompt.strip(),
         "confirm_cloud_processing": True,
     }
+    if "local_fallback" in payload:
+        fallback = validate_drawing_spec(payload["local_fallback"])
+        if not fallback["filename"].lower().endswith(".bmp"):
+            raise ValueError("The local Paint fallback must use a .bmp filename.")
+        result["local_fallback"] = fallback
+    return result
 
 
 def _validated_png(data: bytes) -> tuple[int, int]:
@@ -144,6 +154,46 @@ def _validated_png(data: bytes) -> tuple[int, int]:
     return width, height
 
 
+def _validated_jpeg(data: bytes) -> tuple[int, int]:
+    """Validate a bounded JPEG envelope and extract dimensions from a supported SOF marker."""
+    if not isinstance(data, bytes) or not 16 <= len(data) <= MAX_IMAGE_BYTES:
+        raise ValueError("Provider image is empty or exceeds the 25 MB image limit.")
+    if data[:2] != b"\xff\xd8" or data[-2:] != b"\xff\xd9":
+        raise ValueError("Provider did not return a complete JPEG image.")
+    cursor = 2
+    dimensions = None
+    sof_markers = {0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF}
+    while cursor < len(data) - 2:
+        if data[cursor] != 0xFF:
+            raise ValueError("Provider JPEG marker stream is malformed.")
+        while cursor < len(data) and data[cursor] == 0xFF:
+            cursor += 1
+        if cursor >= len(data):
+            break
+        marker = data[cursor]
+        cursor += 1
+        if marker in {0xD8, 0xD9, 0x01} or 0xD0 <= marker <= 0xD7:
+            continue
+        if cursor + 2 > len(data):
+            raise ValueError("Provider JPEG segment is truncated.")
+        length = struct.unpack_from(">H", data, cursor)[0]
+        if length < 2 or cursor + length > len(data):
+            raise ValueError("Provider JPEG segment is malformed.")
+        if marker in sof_markers:
+            if length < 8:
+                raise ValueError("Provider JPEG frame header is malformed.")
+            height, width = struct.unpack_from(">HH", data, cursor + 3)
+            if not width or not height or width > 8192 or height > 8192 or width * height > MAX_PIXELS:
+                raise ValueError("Provider image dimensions exceed the safe pixel limit.")
+            dimensions = (width, height)
+        if marker == 0xDA:
+            break
+        cursor += length
+    if dimensions is None:
+        raise ValueError("Provider JPEG has no supported frame header.")
+    return dimensions
+
+
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, request, fp, code, message, headers, new_url):
         # Never forward a bearer credential to a redirect destination.
@@ -151,11 +201,10 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
 
 
 class QwenImageGenerationAdapter(PluginAdapter):
-    """No-key Qwen-Image-2512 public Gradio Space adapter.
+    """Provider-independent Image Studio router with free Qwen and Pollinations routes.
 
-    The Space is a shared community/demo service: queueing and availability are
-    best-effort. Prompt enhancement is deliberately disabled because that
-    optional feature calls a separate paid DashScope API.
+    Both hosted services are shared best-effort endpoints. Prompt enhancement is
+    disabled because the Qwen demo's optional path calls a separate paid API.
     """
     execution_targets = frozenset({"cloud"})
     provider_name = "Qwen"
@@ -280,6 +329,169 @@ class QwenImageGenerationAdapter(PluginAdapter):
             raise ValueError("Qwen image exceeded the 25 MB image limit.")
         _validated_png(image)
         return image, "Qwen-Image-2512"
+
+    def _generate_pollinations(self, prompt: str) -> tuple[bytes, str]:
+        """Use Pollinations' no-key Classic Sana image route as the second hosted option."""
+        encoded = urllib.parse.quote(prompt, safe="")
+        url = "https://image.pollinations.ai/prompt/" + encoded + "?width=768&height=768"
+        request = urllib.request.Request(
+            url, headers={"Accept": "image/jpeg"}, method="GET"
+        )
+        try:
+            with self.opener(request, timeout=150) as response:
+                image = response.read(MAX_IMAGE_BYTES + 1)
+        except urllib.error.HTTPError as exc:
+            status = int(getattr(exc, "code", 0) or 0)
+            if status in {402, 429}:
+                raise RuntimeError(
+                    "Free Pollinations image capacity or rate limit was reached; "
+                    "no paid provider was contacted."
+                ) from None
+            raise RuntimeError(
+                f"Free Pollinations image service failed (HTTP {status or 'unknown'}); "
+                "no paid provider was contacted."
+            ) from None
+        except (TimeoutError, OSError):
+            raise RuntimeError(
+                "Free Pollinations image service could not be reached; no paid provider was contacted."
+            ) from None
+        if len(image) > MAX_IMAGE_BYTES:
+            raise ValueError("Pollinations image exceeded the 25 MB image limit.")
+        _validated_jpeg(image)
+        return image, "Sana (Pollinations Free API Classic)"
+
+
+    def execute(self, context: PluginExecutionContext, payload) -> dict:
+        """Route image generation through free hosted providers, then an approved local renderer."""
+        args = validate_image_request(dict(payload))
+        context.check_cancelled()
+        root = workspace_root(self.db_path, context.workspace_id)
+        paint_root = root / "paint"
+        if paint_root.is_symlink():
+            raise ValueError("Workspace Paint folder cannot be a symbolic link.")
+        paint_root.mkdir(parents=True, exist_ok=True)
+        output_folder = paint_root / "ai-generated"
+        if output_folder.is_symlink():
+            raise ValueError("AI image output folder cannot be a symbolic link.")
+        output_folder.mkdir(parents=True, exist_ok=True)
+        resolved_folder = output_folder.resolve()
+        try:
+            resolved_folder.relative_to(paint_root.resolve())
+        except ValueError as exc:
+            raise ValueError("AI image output folder escaped the active workspace.") from exc
+        target = resolved_folder / args["filename"]
+        if target.exists() or target.is_symlink():
+            raise FileExistsError("An image with that filename already exists in this workspace.")
+
+        provider = "Qwen"
+        runtime = "cloud"
+        image_format = "PNG"
+        output_target = target
+        fallback_reason = None
+        try:
+            image, model = self._generate(args["prompt"])
+            validator = _validated_png
+        except (RuntimeError, ValueError):
+            context.check_cancelled()
+            # The second hosted route is also no-key and free, but is independently
+            # rate-limited by the public service. It is never retried automatically.
+            output_target = resolved_folder / (Path(args["filename"]).stem + ".jpg")
+            image = None
+            pollinations_error = "Free Pollinations image generation was unavailable."
+            if output_target.exists() or output_target.is_symlink():
+                pollinations_error = "A same-name JPEG already exists in this workspace."
+            else:
+                try:
+                    image, model = self._generate_pollinations(args["prompt"])
+                    provider = "Pollinations"
+                    image_format = "JPEG"
+                    fallback_reason = "qwen_unavailable"
+                    validator = _validated_jpeg
+                except (RuntimeError, ValueError) as exc:
+                    pollinations_error = str(exc)
+                    image = None
+            if image is None:
+                fallback = args.get("local_fallback")
+                if fallback is None:
+                    raise RuntimeError(
+                        "Free Qwen and Pollinations generation were unavailable. "
+                        + pollinations_error
+                        + " no paid provider was contacted."
+                    ) from None
+                # This is a deterministic local renderer, not another hosted provider.
+                # Its exact drawing specification is part of the approval-bound payload.
+                local = render_workspace_illustration(root, fallback)
+                context.check_cancelled()
+                local_path = root / local["path"]
+                local_bytes = local_path.read_bytes()
+                if (
+                    len(local_bytes) != local["bytes"]
+                    or hashlib.sha256(local_bytes).hexdigest() != local["sha256"]
+                    or local_bytes[:2] != b"BM"
+                ):
+                    local_path.unlink(missing_ok=True)
+                    raise RuntimeError("Local Paint fallback failed workspace read-back verification.")
+                return {
+                    "status": "created",
+                    "provider": "SovereignOS Paint Renderer",
+                    "model": "deterministic-vector-bmp",
+                    "runtime": "local",
+                    "path": local["path"],
+                    "format": "BMP",
+                    "width": local["width"],
+                    "height": local["height"],
+                    "bytes": local["bytes"],
+                    "sha256": local["sha256"],
+                    "created": True,
+                    "read_back_verified": True,
+                    "workspace_scoped": True,
+                    "cloud_processing_confirmed": True,
+                    "fallback_reason": "free_hosted_providers_unavailable",
+                    "paid_provider_contacted": False,
+                    "next_manual_editors": ["Microsoft Paint", "GIMP", "Krita"],
+                }
+
+        context.check_cancelled()
+        width, height = validator(image)
+        digest = hashlib.sha256(image).hexdigest()
+        if output_target.exists() or output_target.is_symlink():
+            raise FileExistsError("An image with that filename already exists in this workspace.")
+        try:
+            descriptor = os.open(output_target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(descriptor, "wb") as handle:
+                handle.write(image)
+                handle.flush()
+                os.fsync(handle.fileno())
+        except FileExistsError:
+            raise FileExistsError(
+                "An image with that filename already exists in this workspace."
+            ) from None
+        except OSError:
+            output_target.unlink(missing_ok=True)
+            raise
+        read_back = output_target.read_bytes()
+        if hashlib.sha256(read_back).hexdigest() != digest or read_back != image:
+            output_target.unlink(missing_ok=True)
+            raise RuntimeError("Generated image failed workspace read-back verification.")
+        return {
+            "status": "created",
+            "provider": provider,
+            "model": model,
+            "runtime": runtime,
+            "path": output_target.relative_to(root).as_posix(),
+            "format": image_format,
+            "width": width,
+            "height": height,
+            "bytes": len(read_back),
+            "sha256": digest,
+            "created": True,
+            "read_back_verified": True,
+            "workspace_scoped": True,
+            "cloud_processing_confirmed": True,
+            "automatic_retry": False,
+            "paid_provider_contacted": False,
+            "fallback_reason": fallback_reason,
+        }
 
 
 class OpenAIImageGenerationAdapter(PluginAdapter):

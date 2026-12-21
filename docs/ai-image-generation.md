@@ -1,28 +1,53 @@
-# Workspace AI image generation
+# SovereignOS Image Studio
 
-SovereignOS uses the public Qwen-Image-2512 Hugging Face Space as its default hosted image generator. It requires no user API key, token, account setup, or per-image payment. The model is open-weight and the Space runs on shared ZeroGPU infrastructure.
+SovereignOS uses a provider-independent image workflow with a strict cost order:
 
-## Provider behaviour
+1. **Free hosted Qwen:** Qwen-Image-2512 is attempted first, without a user key or per-image payment.
+2. **Free hosted Pollinations:** if Qwen is unavailable, the no-key Pollinations Free API Classic Sana route is attempted. It is a shared, legacy/best-effort route with a published one-image-per-45-seconds-per-IP limit and a baked-in wordmark; it may be unavailable or change.
+3. **Local/offline generation fallback:** if both hosted services fail and the approved request includes a validated local drawing specification, SovereignOS renders a deterministic Paint-compatible BMP on the device.
+4. **Integrated desktop editing:** verified workspace images can be opened in Microsoft Paint, GIMP or Krita using a separate editable copy. These are editing tools, not falsely advertised as prompt-to-image AI models.
+5. **Paid generation:** never invoked automatically. It remains a separate, explicitly configured and explicitly selected option.
 
-- The default provider is Qwen-Image-2512 at the fixed public Gradio Space endpoint in application code.
+## Hosted Qwen behaviour
+
+- The default provider is Qwen-Image-2512 at a fixed public Gradio Space endpoint in application code.
 - Prompt enhancement is disabled. The demo's optional enhancement path calls DashScope and requires a separate API key; SovereignOS sends the user's prompt directly to image inference.
 - The public Space is a shared demo service, not a production SLA. It can queue, sleep, rate-limit, change its API, or become unavailable.
-- If Qwen is unavailable, the request fails with a clear free-provider message. SovereignOS does not silently switch to a paid provider.
-- The existing OpenAI adapter remains optional provider code but is not registered as the default and is never automatically invoked. Paid generation must be separately configured and explicitly selected in a future provider settings workflow.
+- If Qwen fails, SovereignOS tries Pollinations' no-key Free API Classic image route (Sana model). Official documentation describes a 768×768 maximum output area, no key/account/payment, and one image every 45 seconds per IP; the endpoint can be rate-limited and is not a production SLA.
+- If both hosted providers fail and a local drawing specification was included in the exact approval-bound request, SovereignOS uses the local renderer. If no local fallback was supplied, it returns a clear free-provider error.
+- Neither hosted-provider failure nor local-renderer failure can trigger a paid provider. The OpenAI adapter remains separate and is not registered as an automatic fallback.
+
+## Local fallback payload
+
+The optional `local_fallback` object is a bounded vector drawing plan with a simple BMP filename, canvas dimensions, background colour and a limited set of shapes (line, rectangle, circle and polygon). The plan is validated before any provider request. The renderer is deterministic, uses no model/API token, writes only inside the active workspace's `paint/` folder, refuses overwrites, and verifies the resulting file by reading it back and checking its SHA-256 digest.
+
+This local route is suitable for logos, diagrams, simple illustrations, icons and geometric artwork. It is not represented as a substitute for photorealistic diffusion-model generation.
+
+For offline-only work, install and enable the workspace's **Sovereign Workspace Operations** plugin and use its `workspace.draw_illustration` capability. That path does not contact Qwen, Pollinations or any other hosted service; it creates the validated BMP locally and still requires the workspace's normal approval.
+
+## Integrated desktop tools
+
+SovereignOS already registers workspace-scoped, approval-gated integrations for:
+
+- **Microsoft Paint** — open one verified workspace BMP, PNG or JPEG for manual editing.
+- **GIMP** — open a verified workspace image in a separate editable copy.
+- **Krita** — open a verified workspace image in a separate editable copy.
+
+The source image is preserved. The editor receives a separate copy; the integrations do not grant the application arbitrary workspace or host-filesystem access. These tools are post-generation editing routes, not hidden image-generation services.
 
 ## Workspace authorization and privacy
 
-For each workspace that should use the feature:
+For each workspace that should use hosted generation:
 
 1. Install Sovereign AI Image Generation from the workspace plugin registry.
-2. Grant the high-risk image generation capability and enable the plugin.
-3. Submit a filename, prompt, and `confirm_cloud_processing: true`.
+2. Grant the high-risk image-generation capability and enable the plugin.
+3. Submit a filename, prompt, and `confirm_cloud_processing: true`; include `local_fallback` when an offline fallback is desired.
 4. Review and approve the exact request in the Approval Centre.
 
-The confirmation means the prompt will be sent to a remote hosted service; it does not mean the user will be charged. The approval binds to the exact submitted payload. The prompt is sent to Hugging Face's hosted Qwen Space, not retained in SovereignOS receipts.
+The confirmation means the prompt may be sent to the hosted Qwen service and, if Qwen is unavailable, to Pollinations. It does not mean the user will be charged. The approval binds to the exact submitted payload. The prompt is not retained in SovereignOS receipts.
 
 ## Output and safety
 
-One PNG is written under `agent_workspace/<workspace-id>/paint/ai-generated/`. Existing files are never overwritten. The response is checked for PNG chunk integrity and safe dimensions, saved with restrictive file permissions where supported, then read back and SHA-256 verified. Receipts contain provider/model and file metadata, not the prompt or credentials.
+Qwen PNG and Pollinations JPEG output are written under `agent_workspace/<workspace-id>/paint/ai-generated/`. Local vector fallback output is written under `agent_workspace/<workspace-id>/paint/`. Existing files are never overwritten. PNG chunks, JPEG structure/dimensions, and local drawing specifications are validated. Files are workspace-confined, read back and SHA-256 verified. The Paint, GIMP and Krita integrations can open files from both Paint folders. Receipts contain provider/model and file metadata, not prompts or credentials.
 
-The provider endpoint is fixed in code; callers cannot select arbitrary URLs. Result URLs are restricted to the official Qwen Space host and Gradio file routes. No Hugging Face token, DashScope key, or OpenAI key is required for the default provider.
+The provider endpoint is fixed in code; callers cannot select arbitrary URLs. No Hugging Face token, Pollinations key, DashScope key, or OpenAI key is required for the Qwen default, Pollinations Free API Classic fallback, or local renderer.

@@ -23,6 +23,17 @@ def _chunk(kind, data):
     )
 
 
+def _jpeg(width=2, height=3):
+    sof_payload = (
+        bytes([8]) + struct.pack(">HHB", height, width, 3)
+        + bytes([1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0])
+    )
+    sof = bytes([0xFF, 0xC0]) + struct.pack(">H", len(sof_payload) + 2) + sof_payload
+    sos_payload = bytes([3, 1, 0, 2, 0, 3, 0, 0, 63, 0])
+    sos = bytes([0xFF, 0xDA]) + struct.pack(">H", len(sos_payload) + 2) + sos_payload
+    return bytes([0xFF, 0xD8]) + sof + sos + bytes([0, 1, 2, 3, 0xFF, 0xD9])
+
+
 def _png(width=2, height=3):
     header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
     return (
@@ -117,6 +128,112 @@ class ImageGenerationTests(unittest.TestCase):
         self.assertIn("/gradio_api/call/infer/event_12345678", calls[1].full_url)
         self.assertTrue(calls[2].full_url.startswith(adapter.SPACE_ORIGIN + "/gradio_api/file="))
         self.assertNotIn("Authorization", calls[0].headers)
+
+    def test_qwen_execute_saves_verified_png_in_workspace(self):
+        responses = [
+            _Response(json.dumps({"event_id": "event_12345678"}).encode()),
+            _Response(
+                b'event: complete\ndata: [{"url":"https://qwen-qwen-image-2512.hf.space/gradio_api/file=tmp/result.png","path":"/tmp/result.png"},42]\n\n'
+            ),
+            _Response(self.image),
+        ]
+        adapter = QwenImageGenerationAdapter(
+            self.db_path, opener=lambda request, timeout: responses.pop(0), environ={}
+        )
+        result = adapter.execute(_Context(), self.payload)
+        target = (
+            Path(self.temp.name) / "agent_workspace" / "workspace-a"
+            / "paint" / "ai-generated" / "concept.png"
+        )
+        self.assertTrue(target.is_file())
+        self.assertEqual(target.read_bytes(), self.image)
+        self.assertEqual(result["provider"], "Qwen")
+        self.assertEqual(result["runtime"], "cloud")
+        self.assertTrue(result["read_back_verified"])
+        self.assertFalse(result["paid_provider_contacted"])
+
+    def test_pollinations_no_key_is_second_hosted_provider_and_saves_jpeg(self):
+        image = _jpeg()
+        calls = []
+        def opener(request, timeout):
+            calls.append(request)
+            if "qwen-qwen-image-2512.hf.space" in request.full_url:
+                raise OSError("Qwen unavailable")
+            return _Response(image)
+        adapter = QwenImageGenerationAdapter(self.db_path, opener=opener, environ={})
+        result = adapter.execute(_Context(), self.payload)
+        target = (
+            Path(self.temp.name) / "agent_workspace" / "workspace-a"
+            / "paint" / "ai-generated" / "concept.jpg"
+        )
+        self.assertTrue(target.is_file())
+        self.assertEqual(target.read_bytes(), image)
+        self.assertEqual(result["provider"], "Pollinations")
+        self.assertEqual(result["model"], "Sana (Pollinations Free API Classic)")
+        self.assertEqual(result["format"], "JPEG")
+        self.assertEqual(result["path"], "paint/ai-generated/concept.jpg")
+        self.assertEqual(result["fallback_reason"], "qwen_unavailable")
+        self.assertTrue(result["read_back_verified"])
+        self.assertFalse(result["paid_provider_contacted"])
+        self.assertIn("image.pollinations.ai/prompt/", calls[1].full_url)
+        self.assertNotIn("Authorization", calls[1].headers)
+
+    def test_pollinations_jpeg_validator_rejects_bad_signature_and_dimensions(self):
+        image = bytearray(_jpeg())
+        image[0] = 0
+        with self.assertRaises(ValueError):
+            from sovereign_core.image_generation import _validated_jpeg
+            _validated_jpeg(bytes(image))
+        oversized = _jpeg(width=8192, height=8192)
+        with self.assertRaises(ValueError):
+            _validated_jpeg(oversized)
+
+    def test_both_free_hosted_providers_failing_uses_local_paint_renderer_before_paid_provider(self):
+        def unavailable(request, timeout):
+            raise OSError("network unavailable")
+        adapter = QwenImageGenerationAdapter(self.db_path, opener=unavailable, environ={})
+        payload = dict(self.payload, local_fallback={
+            "filename": "local-fallback.bmp",
+            "width": 320,
+            "height": 240,
+            "background": "#10243A",
+            "shapes": [
+                {"type": "circle", "cx": 240, "cy": 70, "radius": 28, "fill": "#F2C078"},
+                {"type": "polygon", "points": [[0, 239], [120, 90], [250, 239]], "fill": "#28617A"},
+            ],
+        })
+        result = adapter.execute(_Context(), payload)
+        target = Path(self.temp.name) / "agent_workspace" / "workspace-a" / "paint" / "local-fallback.bmp"
+        self.assertTrue(target.is_file())
+        self.assertEqual(target.read_bytes()[:2], b"BM")
+        self.assertEqual(result["provider"], "SovereignOS Paint Renderer")
+        self.assertEqual(result["runtime"], "local")
+        self.assertEqual(result["fallback_reason"], "free_hosted_providers_unavailable")
+        self.assertFalse(result["paid_provider_contacted"])
+        self.assertEqual(result["next_manual_editors"], ["Microsoft Paint", "GIMP", "Krita"])
+
+    def test_qwen_failure_without_local_fallback_fails_without_paid_generation(self):
+        def unavailable(request, timeout):
+            raise OSError("network unavailable")
+        adapter = QwenImageGenerationAdapter(self.db_path, opener=unavailable, environ={})
+        with self.assertRaisesRegex(RuntimeError, "no paid provider was contacted"):
+            adapter.execute(_Context(), self.payload)
+        root = Path(self.temp.name) / "agent_workspace" / "workspace-a"
+        self.assertFalse((root / "paint" / "ai-generated" / "concept.png").exists())
+
+    def test_local_fallback_drawing_spec_is_validated_before_provider_call(self):
+        calls = []
+        adapter = QwenImageGenerationAdapter(
+            self.db_path, opener=lambda request, timeout: calls.append(request), environ={}
+        )
+        with self.assertRaises(ValueError):
+            adapter.execute(_Context(), dict(self.payload, local_fallback={
+                "filename": "../escape.bmp", "width": 320, "height": 240,
+                "background": "#10243A", "shapes": [
+                    {"type": "circle", "cx": 100, "cy": 100, "radius": 20, "fill": "#FFFFFF"}
+                ],
+            }))
+        self.assertEqual(calls, [])
 
     def test_qwen_rejects_untrusted_result_host(self):
         responses = [
@@ -282,7 +399,7 @@ class ImageGenerationPluginRegistrationTests(unittest.TestCase):
             )
             self.assertEqual(approval["risk_level"], "high")
             self.assertEqual(approval["status"], "pending")
-            self.assertIn(
-                "public, no-key Qwen-Image-2512 hosted demo",
-                json.loads(approval["contract_json"])["description"],
-            )
+            description = json.loads(approval["contract_json"])["description"]
+            self.assertIn("public no-key Qwen first", description)
+            self.assertIn("local_fallback", description)
+            self.assertIn("Paid generation is never an automatic fallback", description)

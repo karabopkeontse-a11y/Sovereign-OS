@@ -841,13 +841,22 @@ def _verified_workspace_editor_image(db_path: str | Path, workspace_id: str, rel
     ):
         raise ValueError("Choose a valid workspace-relative image path.")
     relative = Path(relative_path)
+    allowed_workspace_image_path = (
+        len(relative.parts) == 2 and relative.parts[0] == "paint"
+    ) or (
+        len(relative.parts) == 3
+        and relative.parts[0] == "paint"
+        and relative.parts[1] == "ai-generated"
+    )
     if (
-        relative.is_absolute() or len(relative.parts) != 2
-        or relative.parts[0] != "paint"
+        relative.is_absolute() or not allowed_workspace_image_path
         or any(part in {"", ".", ".."} for part in relative.parts)
         or relative.suffix.casefold() not in {".bmp", ".png", ".jpg", ".jpeg"}
     ):
-        raise ValueError("Image editors can open only BMP, PNG or JPEG files in the active workspace paint folder.")
+        raise ValueError(
+            "Image editors can open BMP, PNG or JPEG files directly in the active workspace paint folder "
+            "or its ai-generated folder."
+        )
     root = workspace_root(db_path, workspace_id)
     folder = root / "paint"
     if folder.is_symlink() or not folder.is_dir():
@@ -1060,7 +1069,7 @@ def register_builtin_krita_plugin(lifecycle, runtime, db_path):
 
 
 def register_builtin_ai_image_generation_plugin(lifecycle, runtime, db_path):
-    """Register the explicit, cloud-only AI image generation capability."""
+    """Register the approval-gated free-hosted/local Image Studio capability."""
     from .image_generation import (
         CAPABILITY_ID, PLUGIN_ID, PLUGIN_NAME, PLUGIN_VERSION,
         QwenImageGenerationAdapter,
@@ -1075,13 +1084,15 @@ def register_builtin_ai_image_generation_plugin(lifecycle, runtime, db_path):
             "input": "object",
             "required": ["filename", "prompt", "confirm_cloud_processing"],
             "description": (
-                "Generate one PNG using the public, no-key Qwen-Image-2512 hosted demo. "
-                "The prompt is sent to the hosted Qwen service; this shared free service may queue or be unavailable. "
-                "No paid fallback is automatic. Requires explicit remote-processing confirmation, "
-                "workspace installation and permission, and human approval. "
-                "The image is saved only inside this workspace's Paint/AI Generated folder."
+                "Generate with public no-key Qwen first, then the free no-key Pollinations Sana route if Qwen is "
+                "unavailable. If both hosted routes fail and an approved local_fallback drawing specification "
+                "is supplied, create a deterministic Paint-compatible BMP inside the active workspace. Microsoft "
+                "Paint, GIMP and Krita are separately approval-gated manual editors for verified workspace images. "
+                "Paid generation is never an automatic fallback. "
+                "Requires explicit remote-processing confirmation, workspace installation and permission, and "
+                "human approval. The image is saved only inside this workspace's Paint folder."
             ),
-            "provider": "Qwen",
+            "provider": "Qwen, Pollinations",
             "paid_fallback": "disabled",
             "runtime": "cloud",
             "approval_required": True,
@@ -1101,8 +1112,8 @@ def register_builtin_ai_image_generation_plugin(lifecycle, runtime, db_path):
             manifest={
                 "publisher": "SovereignOS",
                 "trust": "first_party",
-                "execution": "approved_workspace_scoped_free_qwen_image_generation",
-                "provider": "Qwen",
+                "execution": "approved_workspace_scoped_free_image_studio",
+                "provider": "Qwen, Pollinations",
                 "paid_fallback": "disabled",
             },
         )
