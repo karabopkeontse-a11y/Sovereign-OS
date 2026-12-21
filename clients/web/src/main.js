@@ -1833,7 +1833,7 @@ async function approvals(){
    preview.textContent="Update this exact workspace file: "+(details.path||"unspecified")+"\n"+
     "Version lock: "+(details.expected_sha256?details.expected_sha256.slice(0,12):"missing")+"\n"+
     "The previous version is archived before replacement.\n\n"+(details.content||"");
-  }else if(a.tool_name==="workspace.delete_document"||a.tool_name==="workspace.delete_note"){
+  }else if(a.tool_name==="workspace.archive_document"||a.tool_name==="workspace.delete_note"){
    preview=document.createElement("pre");preview.className="approval-tool-preview";
    preview.textContent="Move this exact file to recoverable trash: "+(details.path||"unspecified")+"\n"+
     "Version lock: "+(details.expected_sha256?details.expected_sha256.slice(0,12):"missing")+"\n"+
