@@ -3036,49 +3036,49 @@ def create_app(
                         arguments = json.loads(raw_arguments)
                     except (TypeError, ValueError):
                         arguments = {}
-                    if item.get("tool_name") == "workspace.create_note":
+                    if item.get("tool_name") == "workspace.create_note" and workspace_id == item["workspace_id"]:
                         details = {"filename": arguments.get("filename", ""),
                                    "content": arguments.get("content", "")}
-                    elif item.get("tool_name") == "workspace.update_note":
+                    elif item.get("tool_name") == "workspace.update_note" and workspace_id == item["workspace_id"]:
                         details = {
                             "path": arguments.get("path", ""),
                             "content": arguments.get("content", ""),
                             "expected_sha256": arguments.get("expected_sha256", ""),
                         }
-                    elif item.get("tool_name") == "workspace.delete_note":
+                    elif item.get("tool_name") == "workspace.delete_note" and workspace_id == item["workspace_id"]:
                         details = {
                             "path": arguments.get("path", ""),
                             "expected_sha256": arguments.get("expected_sha256", ""),
                             "recovery": "Recoverable soft-delete; not permanently erased.",
                         }
-                    elif item.get("tool_name") == "workspace.restore_note":
+                    elif item.get("tool_name") == "workspace.restore_note" and workspace_id == item["workspace_id"]:
                         details = {
                             "trash_path": arguments.get("trash_path", ""),
                             "expected_sha256": arguments.get("expected_sha256", ""),
                         }
-                    elif item.get("tool_name") == "workspace.create_document":
+                    elif item.get("tool_name") == "workspace.create_document" and workspace_id == item["workspace_id"]:
                         details = {
                             "filename": arguments.get("filename", ""),
                             "content": arguments.get("content", ""),
                         }
-                    elif item.get("tool_name") == "workspace.update_document":
+                    elif item.get("tool_name") == "workspace.update_document" and workspace_id == item["workspace_id"]:
                         details = {
                             "path": arguments.get("path", ""),
                             "content": arguments.get("content", ""),
                             "expected_sha256": arguments.get("expected_sha256", ""),
                         }
-                    elif item.get("tool_name") == "workspace.archive_document":
+                    elif item.get("tool_name") == "workspace.archive_document" and workspace_id == item["workspace_id"]:
                         details = {
                             "path": arguments.get("path", ""),
                             "expected_sha256": arguments.get("expected_sha256", ""),
                             "recovery": "Recoverable soft-delete; not permanently erased.",
                         }
-                    elif item.get("tool_name") == "workspace.restore_document":
+                    elif item.get("tool_name") == "workspace.restore_document" and workspace_id == item["workspace_id"]:
                         details = {
                             "trash_path": arguments.get("trash_path", ""),
                             "expected_sha256": arguments.get("expected_sha256", ""),
                         }
-                    elif item.get("tool_name") == "workspace.read_file":
+                    elif item.get("tool_name") == "workspace.read_file" and workspace_id == item["workspace_id"]:
                         details = {"path": arguments.get("path", "")}
                     elif item.get("tool_name") == "image.generate_cloud" and workspace_id == item["workspace_id"]:
                         details = {
@@ -3101,11 +3101,8 @@ def create_app(
                     details = json.loads(request["payload_json"])
                 except (TypeError, ValueError):
                     details = {}
-                if (
-                    request["plugin_id"] == "sovereign.ai-image-generation-free"
-                    and workspace_id != request["workspace_id"]
-                ):
-                    details.pop("prompt", None)
+                if workspace_id != request["workspace_id"]:
+                    details = {}
                 items.append({
                     "approval_type": "plugin_runtime",
                     "approval_id": request["id"],
