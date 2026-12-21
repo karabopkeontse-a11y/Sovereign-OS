@@ -862,7 +862,7 @@ async function loadLocalTools(){
     workflowButton.addEventListener("click",()=>view(integration.view));
     card.append(workflowButton);
    }
-   if(item.trust_state==="unknown_unverified"){
+   if(!integration){
     const requestDetails=document.createElement("details");requestDetails.className="local-tool-request-form";
     const requestSummary=document.createElement("summary");requestSummary.textContent="Request integration";
     const workflowInput=document.createElement("textarea");workflowInput.rows=2;workflowInput.maxLength=1000;workflowInput.placeholder="What should SovereignOS be able to do with this application?";
