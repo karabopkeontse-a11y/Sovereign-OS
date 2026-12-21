@@ -120,10 +120,10 @@ This checklist groups the mission scheduler, authenticated inbox, Security Centr
 - Unknown or unsupported candidates remain disabled and should create an integration review request rather than launching arbitrary code.
 
 **GitHub self-development (initial implementation)**
-- `sovereign.github.developer` is registered as a trusted first-party plugin with repository inspection, CI check reading, isolated branch creation, bounded commits and draft pull-request creation.
+- `sovereign.github.developer` is registered as a trusted first-party plugin with repository inspection, bounded tree/source-file reading, CI check reading, isolated branch creation, bounded commits and draft pull-request creation.
 - The Security Centre connects a fine-grained GitHub token and an explicit repository allowlist per workspace. The token is stored only in an approved native OS vault; plugin metadata stores account/allowlist only.
 - Read operations are low risk. Branch creation and draft pull requests require durable approval; commits require high-risk approval. The plugin is installed disabled and receives no capability grant automatically.
-- Mutations are restricted to `sovereignos/*` branches, non-force updates and bounded text files. Default-branch commits, credential/database files, workflow/action paths, merge, deployment and repository administration are not supported.
+- Mutations are restricted to `sovereignos/*` branches, non-force updates and bounded text files (40 KB per file, 48 KB total). Default-branch commits, credential/database files, workflow/action paths, merge, deployment and repository administration are not supported.
 - Disconnect removes the local token, clears the allowlist, revokes workspace grants and disables the plugin.
 - Live fine-grained token permissions, native vault availability and target-account acceptance remain external release checks. CI tests do not prove a live GitHub connection.
 - See `docs/GITHUB_SELF_DEVELOPMENT.md` for setup, capability contracts and acceptance steps.
