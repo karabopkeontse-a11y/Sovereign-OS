@@ -290,14 +290,16 @@ def execute_registered_step(
         started_at = _timestamp()
         started_clock = time.perf_counter()
 
-        if spec["tool_name"].startswith(("mailbox.", "browser.", "github.", "developer.")):
+        if spec["tool_name"].startswith(("mailbox.", "browser.", "github.", "developer.", "media.")):
             if plugin_runtime is None:
                 raise RuntimeError("The authenticated workspace plugin runtime is unavailable.")
             plugin_id = (
                 "sovereign.mailbox" if spec["tool_name"].startswith("mailbox.")
                 else "sovereign.browser.reader" if spec["tool_name"].startswith("browser.")
                 else "sovereign.github.developer" if spec["tool_name"].startswith("github.")
-                else "sovereign.local.developer"
+                else "sovereign.local.developer" if spec["tool_name"].startswith("developer.")
+                else "sovereign.vlc" if spec["tool_name"] == "media.vlc.open_workspace_video"
+                else "sovereign.ffmpeg"
             )
             try:
                 approval_request_id = None
@@ -329,7 +331,9 @@ def execute_registered_step(
                     "Mailbox" if plugin_id == "sovereign.mailbox"
                     else "Public web reader" if plugin_id == "sovereign.browser.reader"
                     else "GitHub development" if plugin_id == "sovereign.github.developer"
-                    else "Local developer"
+                    else "Local developer" if plugin_id == "sovereign.local.developer"
+                    else "VLC media" if plugin_id == "sovereign.vlc"
+                    else "FFmpeg media"
                 )
                 raise PermissionError(
                     capability_label + " access was denied by the workspace plugin policy or approval state."
@@ -354,6 +358,10 @@ def execute_registered_step(
             if spec["tool_name"] == "developer.python.tests"
             else f"Node tests {'passed' if result.get('status') == 'passed' else 'failed'} for {result.get('project_path')}"
             if spec["tool_name"] == "developer.node.tests"
+            else f"Opened workspace video in VLC: {result.get('path')}"
+            if spec["tool_name"] == "media.vlc.open_workspace_video"
+            else f"Created verified FFmpeg output {result.get('output_path')}"
+            if spec["tool_name"] == "media.ffmpeg.convert_video"
             else f"Checked Node syntax for {result.get('path')}"
             if spec["tool_name"] == "developer.node.syntax_check"
             else f"Listed {len(result.get('entries', []))} GitHub repository paths"
