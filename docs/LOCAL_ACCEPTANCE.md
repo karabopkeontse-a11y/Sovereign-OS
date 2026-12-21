@@ -1,8 +1,10 @@
 # SovereignOS consolidated Windows acceptance checklist
 
-**Candidate branch:** `feature/live-agent-discussion-chat`  
-**Implementation revision reviewed while preparing this checklist:** `85fc56297a37ccf8695304ff0006631a10898079`  
+**Candidate branch:** `fix/production-preview-readiness`  
+**Implementation revision reviewed while preparing this checklist:** `2fb7c356fd2ecfd9412415b3a4ea4edf7cfd422e`  
 **Purpose:** One controlled SSD acceptance pass for the current cumulative product candidate. CI is necessary but does not replace this pass.
+
+**GitHub integration stack:** Draft PRs #65–#70 are maintained in dependency order. PR #69 was rebuilt on the current #68 revision, and PR #70 was rebuilt on the updated #69 revision. Verify the exact branch-tip Actions results before synchronizing; this branch is an integration candidate, not a claim of completed live acceptance.
 
 ## 0. Protect the SSD before synchronizing
 
@@ -19,7 +21,7 @@ Do not run `git clean`, `git reset --hard`, or delete backups, logs, generated f
 Check whether any currently untracked local file would be overwritten by the candidate branch:
 
 ```powershell
-$target = "origin/feature/live-agent-discussion-chat"
+$target = "origin/fix/production-preview-readiness"
 $targetFiles = @(git ls-tree -r --name-only $target)
 $untracked = @(git ls-files --others --exclude-standard)
 $collisions = @(
@@ -55,12 +57,12 @@ if ($LASTEXITCODE -ne 0) { throw "Staged changes exist; stop and preserve them."
 Switch only after the preflight succeeds:
 
 ```powershell
-if (git show-ref --verify --quiet refs/heads/feature/live-agent-discussion-chat) {
-  git switch feature/live-agent-discussion-chat
+if (git show-ref --verify --quiet refs/heads/fix/production-preview-readiness) {
+  git switch fix/production-preview-readiness
   if ($LASTEXITCODE -ne 0) { throw "Could not switch to the candidate branch." }
-  git pull --ff-only origin feature/live-agent-discussion-chat
+  git pull --ff-only origin fix/production-preview-readiness
 } else {
-  git switch --track -c feature/live-agent-discussion-chat origin/feature/live-agent-discussion-chat
+  git switch --track -c fix/production-preview-readiness origin/fix/production-preview-readiness
 }
 if ($LASTEXITCODE -ne 0) { throw "Candidate branch synchronization failed; do not force the update." }
 git rev-parse HEAD
@@ -70,7 +72,7 @@ Record the actual branch tip with `git rev-parse HEAD`. The implementation revis
 
 ## 1. Automated evidence already checked
 
-For implementation revision `85fc56297a37ccf8695304ff0006631a10898079`, the following GitHub Actions checks completed successfully on 14 December 2026:
+For implementation revision `2fb7c356fd2ecfd9412415b3a4ea4edf7cfd422e`, the following GitHub Actions checks completed successfully on 14 December 2026:
 
 - Offline SovereignOS suite: **280 tests passed**.
 - SovereignOS CI: Python and web jobs passed.

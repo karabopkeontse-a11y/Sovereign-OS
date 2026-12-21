@@ -44,5 +44,13 @@ class DesktopShellTests(unittest.TestCase):
         self.assertIn("window.sovereignDesktopClock", source)
 
 
+    def test_native_window_failure_falls_back_to_local_browser(self):
+        source = DESKTOP.read_text(encoding="utf-8")
+        entrypoint = source.split('if __name__ == "__main__":', 1)[1]
+        self.assertIn("webview.start(", entrypoint)
+        self.assertIn("except Exception as exc", entrypoint)
+        self.assertIn("Opening the local browser instead.", entrypoint)
+        self.assertIn('port=8080', entrypoint)
+
 if __name__ == "__main__":
     unittest.main()
