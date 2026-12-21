@@ -999,7 +999,8 @@ def _agent_tool_plugin_grant(tool_name: str) -> tuple[str, str] | None:
     if tool_name in {"workspace.list_files", "workspace.read_file"}:
         return "sovereign.workspace-files", tool_name
     if tool_name in {
-        "workspace.search_files", "workspace.create_note", "workspace.create_document",
+        "workspace.search_files", "workspace.list_recovery_items",
+        "workspace.create_note", "workspace.create_document",
         "workspace.update_note", "workspace.delete_note", "workspace.restore_note",
         "workspace.draw_illustration", "workspace.pencil_sketch",
     }:
@@ -2032,7 +2033,7 @@ def create_app(
                 "(arguments: {\"filename\":\"draft.md\",\"content\":\"draft text\"}), workspace.create_document "
                 "(arguments: {\"filename\":\"business-plan.odt\",\"content\":\"complete document text\"}), "
                 "workspace.update_note (arguments: {\"path\":\"draft.md\",\"content\":\"revised text\"}), "
-                "workspace.delete_note (arguments: {\"path\":\"obsolete.md\"}), workspace.restore_note "
+                "workspace.list_recovery_items (arguments: {}), workspace.delete_note (arguments: {\"path\":\"obsolete.md\"}), workspace.restore_note "
                 "(arguments: {\"trash_path\":\".trash/123456789-abcdef12-obsolete.md\"}), and workspace.draw_illustration "
                 "(arguments: {\"filename\":\"landscape.bmp\",\"width\":800,\"height\":600,\"background\":\"#0B172A\","
                 "\"shapes\":[{\"type\":\"circle\",\"cx\":400,\"cy\":150,\"radius\":60,\"fill\":\"#F4C078\"},"
@@ -2045,7 +2046,8 @@ def create_app(
                 "shapes; save the original BMP in the active workspace paint folder. Drawing requires human approval. "
                 "Update and delete only existing Markdown notes in this workspace, require human approval, and use a "
                 "server-captured file version so changed files are never overwritten. Delete moves notes to recoverable "
-                "trash. Restore only one selected note from workspace trash; restore requires separate human approval, "
+                "trash. Use workspace.list_recovery_items to discover recoverable notes without reading their contents. "
+                "Restore only one selected note from workspace trash; restore requires separate human approval, "
                 "a server-captured content hash, and never overwrites an existing file. Use list_files, search_files or "
                 "read_file only inside the selected workspace agent folder. "
                 "search_files matches filenames only and never reads file contents. Use create_note only to create a "
