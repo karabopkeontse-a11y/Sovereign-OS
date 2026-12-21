@@ -321,9 +321,42 @@ function renderMorningHero(report){
  [[pending,"DECISIONS"],[blocked,"ATTENTION"],[Number(summary.missions_total||0),"MISSIONS"]].forEach(([value,label])=>{const cell=document.createElement("div");const n=document.createElement("b");n.textContent=String(value);const t=document.createElement("small");t.textContent=label;cell.append(n,t);totals.append(cell);});
  side.append(dateNode,mark,totals);host.append(copy,side);
 }
+function renderBriefingWorkerHealth(data){
+ const host=el("briefing-workers");if(!host)return;host.replaceChildren();
+ const services=[
+  ["Scheduler",data.scheduler],
+  ["Mission worker",data.mission_worker],
+  ["Plugin worker",data.plugin_worker],
+ ];
+ services.forEach(([name,service])=>{
+  const card=document.createElement("article");card.className="briefing-worker-card";
+  const title=document.createElement("strong");title.textContent=name;
+  const state=document.createElement("span");const running=["running","healthy"].includes(service?.state);
+  state.className="status-tag "+(running?"status-safe":"status-idle");
+  state.textContent=(service?.state||"not_started").replaceAll("_"," ").toUpperCase();
+  const detail=document.createElement("small");detail.textContent=running?"Service is supervised by the active API runtime.":"Background service is not running; scheduled work will wait.";
+  card.append(title,state,detail);host.append(card);
+ });
+ const note=document.createElement("p");note.className="briefing-note";
+ note.textContent=data.background_execution_enabled
+  ?"Background execution is enabled. The scheduler promotes due missions; workers execute and record their outcomes."
+  :"Background execution is not enabled. Start the desktop runtime with background workers enabled before relying on scheduled execution.";
+ host.append(note);
+}
+async function loadBriefingWorkerHealth(){
+ const host=el("briefing-workers");if(!host||!active||!apiConnected)return;
+ try{
+  const data=await api("/api/v1/runtime/workers");
+  renderBriefingWorkerHealth(data);
+ }catch(error){
+  host.replaceChildren();const note=document.createElement("p");note.className="notice warning";
+  note.textContent="Background execution health is unavailable: "+error.message;host.append(note);
+ }
+}
 async function loadWorkspaceBriefing(){
- const targets=["briefing-hero","briefing-summary","briefing-attention","briefing-approvals","briefing-missions","briefing-activity","briefing-schedules","briefing-schedule-timeline"];
+ const targets=["briefing-hero","briefing-summary","briefing-attention","briefing-approvals","briefing-missions","briefing-activity","briefing-schedules","briefing-schedule-timeline","briefing-workers"];
  if(!active){targets.forEach(id=>{const host=el(id);if(host)host.textContent="Select a workspace to load its briefing.";});return;}
+ loadBriefingWorkerHealth();
  const button=el("refresh-briefing");setBusy(button,true,"Refreshing…");
  try{
   const [report,scheduleReport]=await Promise.all([api("/api/v1/workspaces/"+encodeURIComponent(active)+"/briefing?limit=8"),api("/api/v1/workspaces/"+encodeURIComponent(active)+"/mission-schedules?limit=20")]);
