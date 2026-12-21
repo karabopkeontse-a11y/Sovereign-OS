@@ -611,6 +611,34 @@ class SovereignAPITests(unittest.TestCase):
         self.assertIn("GIMP executable was not found", capability["adapter_health"]["reason"])
         self.assertFalse(capability["ready_for_execution"])
 
+    def test_workspace_capability_profile_blocks_unconnected_github_self_development(self):
+        from unittest.mock import patch
+        workspace_id = self._workspace_id("SovereignOS")
+        plugin_store = PluginLifecycleStore(Path(self.temp.name) / "api.sqlite3")
+        plugin_id = "sovereign.github.developer"
+        plugin_store.install(workspace_id, plugin_id)
+        capability_id = "github.repository.inspect"
+        plugin_store.set_permission(workspace_id, plugin_id, capability_id, True)
+        plugin_store.set_enabled(workspace_id, plugin_id, True)
+        with patch(
+            "sovereign_core.github_developer.GitHubDeveloperService.status",
+            return_value={
+                "connected": False, "vault_available": True,
+                "plugin_installed": True, "repositories": [], "account": None,
+            },
+        ):
+            response = self.client.get(
+                f"/api/v1/workspaces/{workspace_id}/capabilities",
+                headers=self.headers,
+            )
+        self.assertEqual(response.status_code, 200, response.text)
+        plugin = next(item for item in response.json()["installed_plugins"] if item["plugin_id"] == plugin_id)
+        capability = next(item for item in plugin["capabilities"] if item["capability_id"] == capability_id)
+        self.assertTrue(capability["adapter_registered"])
+        self.assertFalse(capability["adapter_health"]["available"])
+        self.assertIn("Connect GitHub", capability["adapter_health"]["reason"])
+        self.assertFalse(capability["ready_for_execution"])
+
     def test_workspace_capability_profile_rejects_unknown_workspace(self):
         response = self.client.get(
             "/api/v1/workspaces/not-a-real-workspace/capabilities",
