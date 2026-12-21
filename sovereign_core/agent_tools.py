@@ -170,7 +170,7 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
         _validate_relative_path(path)
         if Path(path).parent.as_posix() != "documents" or Path(path).suffix.casefold() not in {".odt", ".docx", ".xlsx", ".pptx"}:
             raise ValueError("Only supported office documents directly inside the workspace documents folder can be updated.")
-        if not isinstance(content, str) or not content.strip() or len(content.encode("utf-8")) > 50_000 or "\\x00" in content:
+        if not isinstance(content, str) or not content.strip() or len(content.encode("utf-8")) > 50_000 or "\x00" in content:
             raise ValueError("Replacement document content must be non-empty valid text no larger than 50 KB.")
         expected = arguments.get("expected_sha256")
         if expected is not None and (not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected)):
@@ -197,7 +197,7 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
         if set(arguments) - {"trash_path", "expected_sha256"} or "trash_path" not in arguments:
             raise ValueError("workspace.restore_document requires a trash_path.")
         trash_path = arguments["trash_path"]
-        if not isinstance(trash_path, str) or not re.fullmatch(r"\.trash/[0-9]{1,30}-[a-f0-9]{8}-[A-Za-z0-9][A-Za-z0-9._-]{0,79}\\.(?:odt|docx|xlsx|pptx)", trash_path, re.IGNORECASE):
+        if not isinstance(trash_path, str) or not re.fullmatch(r"\.trash/[0-9]{1,30}-[a-f0-9]{8}-[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.(?:odt|docx|xlsx|pptx)", trash_path, re.IGNORECASE):
             raise ValueError("Choose one office document from the active workspace recovery folder.")
         expected = arguments.get("expected_sha256")
         if expected is not None and (not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected)):
