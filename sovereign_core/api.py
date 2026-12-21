@@ -181,6 +181,11 @@ class PluginInvokeInput(BaseModel):
     capability_id: str = Field(min_length=1, max_length=120)
     payload: dict = Field(default_factory=dict)
 
+class WorkspaceDocumentHistoryRestoreInput(BaseModel):
+    path: str = Field(min_length=1, max_length=260)
+    history_path: str = Field(min_length=1, max_length=260)
+
+
 class MailboxConnectInput(BaseModel):
     provider: str = Field(min_length=1, max_length=32)
 
@@ -1603,6 +1608,109 @@ def create_app(
             raise HTTPException(404, str(exc))
         except (OSError, ValueError) as exc:
             raise HTTPException(400, "Workspace file could not be read: " + str(exc))
+
+    @app.get(
+        "/api/v1/workspaces/{workspace_id}/documents/history",
+        dependencies=[Depends(authorize)],
+    )
+    def list_workspace_document_history(workspace_id: str, relative_path: str):
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+            policy = state.plugins.authorize_capability(
+                workspace_id, WORKSPACE_OPERATIONS_PLUGIN_ID,
+                "workspace.list_document_versions",
+            )
+            if policy["risk_level"] != "low":
+                raise HTTPException(409, "Document history inventory must remain read-only.")
+            result = state.plugin_runtime.invoke(
+                workspace_id, WORKSPACE_OPERATIONS_PLUGIN_ID,
+                "workspace.list_document_versions", {"path": relative_path},
+                actor="authenticated_api_client",
+            )
+            return {
+                "workspace_id": workspace.id,
+                "path": result["path"],
+                "versions": result["versions"],
+                "count": result["count"],
+            }
+        except HTTPException:
+            raise
+        except FileNotFoundError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from exc
+        except PluginApprovalRequired as exc:
+            raise HTTPException(409, "Read-only history inventory unexpectedly requested approval.") from exc
+        except ValueError as exc:
+            status = 404 if "not installed" in str(exc).lower() or "workspace not found" in str(exc).lower() else 409
+            raise HTTPException(status, str(exc)) from exc
+        except (OSError, KeyError) as exc:
+            raise HTTPException(400, "Workspace document history could not be listed.") from exc
+
+    @app.post(
+        "/api/v1/workspaces/{workspace_id}/documents/history/restore",
+        status_code=202, dependencies=[Depends(authorize)],
+    )
+    def request_workspace_document_history_restore(
+        workspace_id: str, payload: WorkspaceDocumentHistoryRestoreInput,
+    ):
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+            policy = state.plugins.authorize_capability(
+                workspace_id, WORKSPACE_OPERATIONS_PLUGIN_ID,
+                "workspace.restore_document_version",
+            )
+            if policy["risk_level"] != "high":
+                raise HTTPException(409, "Historical document restoration must remain high-risk and approval-gated.")
+            if not state.plugin_runtime.has_adapter(
+                WORKSPACE_OPERATIONS_PLUGIN_ID, "workspace.restore_document_version"
+            ):
+                raise HTTPException(409, "No trusted historical document restore adapter is registered.")
+            arguments = validate_tool_input(
+                "workspace.list_document_versions", {"path": payload.path}
+            )
+            root = workspace_root(state.db_path, workspace.id)
+            inventory = execute_workspace_tool(
+                "workspace.list_document_versions", arguments, root
+            )
+            if not any(
+                item.get("history_path") == payload.history_path
+                for item in inventory.get("versions", [])
+            ):
+                raise HTTPException(404, "The selected historical version does not belong to this document in the active workspace.")
+            restore_arguments = validate_tool_input(
+                "workspace.restore_document_version",
+                {"history_path": payload.history_path},
+            )
+            restore_arguments["expected_sha256"] = capture_document_history_version(
+                root, restore_arguments["history_path"]
+            )
+            state.plugin_runtime.invoke(
+                workspace_id, WORKSPACE_OPERATIONS_PLUGIN_ID,
+                "workspace.restore_document_version", restore_arguments,
+                actor="authenticated_api_client",
+            )
+        except HTTPException:
+            raise
+        except FileNotFoundError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from exc
+        except PluginApprovalRequired as exc:
+            return {
+                "status": "awaiting_approval",
+                "approval_id": exc.approval_id,
+                "workspace_id": workspace_id,
+                "plugin_id": WORKSPACE_OPERATIONS_PLUGIN_ID,
+                "capability_id": "workspace.restore_document_version",
+                "note": "No document was changed. Review this exact historical restore in the Approval Centre.",
+            }
+        except ValueError as exc:
+            status = 404 if "not installed" in str(exc).lower() or "workspace not found" in str(exc).lower() else 409
+            raise HTTPException(status, str(exc)) from exc
+        except OSError as exc:
+            raise HTTPException(400, "The selected historical document version could not be prepared for approval.") from exc
+        raise HTTPException(500, "Historical document restoration did not enter the approval flow safely.")
 
     @app.get(
         "/api/v1/workspaces/{workspace_id}/documents/{relative_path:path}/download",
