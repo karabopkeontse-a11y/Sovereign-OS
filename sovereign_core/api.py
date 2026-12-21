@@ -3035,6 +3035,45 @@ def create_app(
                     if item.get("tool_name") == "workspace.create_note":
                         details = {"filename": arguments.get("filename", ""),
                                    "content": arguments.get("content", "")}
+                    elif item.get("tool_name") == "workspace.update_note":
+                        details = {
+                            "path": arguments.get("path", ""),
+                            "content": arguments.get("content", ""),
+                            "expected_sha256": arguments.get("expected_sha256", ""),
+                        }
+                    elif item.get("tool_name") == "workspace.delete_note":
+                        details = {
+                            "path": arguments.get("path", ""),
+                            "expected_sha256": arguments.get("expected_sha256", ""),
+                            "recovery": "Recoverable soft-delete; not permanently erased.",
+                        }
+                    elif item.get("tool_name") == "workspace.restore_note":
+                        details = {
+                            "trash_path": arguments.get("trash_path", ""),
+                            "expected_sha256": arguments.get("expected_sha256", ""),
+                        }
+                    elif item.get("tool_name") == "workspace.create_document":
+                        details = {
+                            "filename": arguments.get("filename", ""),
+                            "content": arguments.get("content", ""),
+                        }
+                    elif item.get("tool_name") == "workspace.update_document":
+                        details = {
+                            "path": arguments.get("path", ""),
+                            "content": arguments.get("content", ""),
+                            "expected_sha256": arguments.get("expected_sha256", ""),
+                        }
+                    elif item.get("tool_name") == "workspace.delete_document":
+                        details = {
+                            "path": arguments.get("path", ""),
+                            "expected_sha256": arguments.get("expected_sha256", ""),
+                            "recovery": "Recoverable soft-delete; not permanently erased.",
+                        }
+                    elif item.get("tool_name") == "workspace.restore_document":
+                        details = {
+                            "trash_path": arguments.get("trash_path", ""),
+                            "expected_sha256": arguments.get("expected_sha256", ""),
+                        }
                     elif item.get("tool_name") == "workspace.read_file":
                         details = {"path": arguments.get("path", "")}
                     elif item.get("tool_name") == "image.generate_cloud" and workspace_id == item["workspace_id"]:
