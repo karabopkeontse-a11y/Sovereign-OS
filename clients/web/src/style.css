@@ -991,6 +991,43 @@ body:has(#view-chat:not(.hidden)) header {
 }
 .agent-schedule-form small { line-height: 1.5; }
 .agent-schedule-form button { justify-self: start; }
+.agent-execution-recovery { border-color: #8a6940; }
+.agent-recovery-item {
+    display: grid;
+    gap: 8px;
+    margin-top: 14px;
+    padding: 14px;
+    border: 1px solid #52627a;
+    border-radius: 12px;
+    background: #0b1627;
+}
+.agent-recovery-item > small { color: #b9c7dc; overflow-wrap: anywhere; }
+.agent-recovery-form {
+    display: grid;
+    gap: 10px;
+    margin-top: 8px;
+}
+.agent-recovery-form label { display: grid; gap: 7px; color: #d7e9fa; }
+.agent-recovery-form input:not([type=checkbox]), .agent-recovery-form select,
+.agent-recovery-form textarea {
+    width: 100%;
+    min-height: 42px;
+    padding: 9px 11px;
+    border: 1px solid #48617f;
+    border-radius: 8px;
+    color: #f2f7ff;
+    background: #071221;
+}
+.agent-recovery-form textarea { resize: vertical; }
+.agent-recovery-form .agent-recovery-confirm {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    line-height: 1.5;
+}
+.agent-recovery-form .agent-recovery-confirm input { margin-top: 4px; }
+.agent-recovery-form button { justify-self: start; }
+.agent-recovery-form > small { line-height: 1.5; overflow-wrap: anywhere; }
 .approval-item > small {
     display: block;
     margin: 0 0 12px;
