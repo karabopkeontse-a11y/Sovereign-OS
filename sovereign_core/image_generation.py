@@ -323,6 +323,15 @@ def list_workspace_image_provenance(db_path, workspace_id: str) -> list[dict]:
         try:
             manifest_path.resolve().relative_to(paint_root.resolve())
             document = json.loads(manifest_path.read_text(encoding="utf-8"))
+            if (
+                not isinstance(document, dict)
+                or document.get("schema_version") != 1
+                or not isinstance(document.get("asset_id"), str)
+                or not document.get("asset_id")
+                or not isinstance(document.get("version_number"), int)
+                or document.get("version_number", 0) < 1
+            ):
+                continue
             relative = document.get("path")
             relative_path = PurePosixPath(relative) if isinstance(relative, str) else None
             if (
@@ -377,7 +386,7 @@ def list_workspace_image_provenance(db_path, workspace_id: str) -> list[dict]:
                 "created_at": document.get("created_at"),
                 "integrity_verified": True,
             })
-        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        except (OSError, ValueError, TypeError, AttributeError, json.JSONDecodeError):
             continue
     records.sort(key=lambda item: (str(item.get("asset_id")), int(item.get("version_number") or 0)))
     return records
