@@ -1103,6 +1103,36 @@ class BuiltinImageEditorPluginTests(unittest.TestCase):
             )
 
 
+    def test_image_editor_rejects_symlinked_ai_generated_folder(self):
+        from unittest.mock import patch
+        from sovereign_core.builtin_plugins import _verified_workspace_editor_image
+        from sovereign_core.agent_tools import workspace_root
+        import struct
+
+        root = workspace_root(self.db_path, self.workspace.id)
+        folder = root / "paint"
+        nested = folder / "ai-generated"
+        nested.mkdir(parents=True, exist_ok=True)
+        source = nested / "concept.bmp"
+        image = (
+            struct.pack("<2sIHHI", b"BM", 58, 0, 0, 54)
+            + struct.pack("<IiiHHIIiiII", 40, 1, 1, 1, 24, 0, 4, 2835, 2835, 0, 0)
+            + bytes(4)
+        )
+        source.write_bytes(image)
+
+        real_is_symlink = Path.is_symlink
+        def report_generated_folder_as_symlink(path):
+            if path == nested:
+                return True
+            return real_is_symlink(path)
+
+        with patch.object(Path, "is_symlink", report_generated_folder_as_symlink):
+            with self.assertRaisesRegex(ValueError, "Symbolic links are not accepted"):
+                _verified_workspace_editor_image(
+                    self.db_path, self.workspace.id, "paint/ai-generated/concept.bmp"
+                )
+
     def test_image_editor_requires_workspace_install_permission_and_action_approval(self):
         from sovereign_core.plugin_runtime import PluginApprovalRequired
         plugin_id = "sovereign.krita"
