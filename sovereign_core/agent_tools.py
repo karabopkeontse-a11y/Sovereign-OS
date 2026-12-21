@@ -197,7 +197,7 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
         if set(arguments) - {"trash_path", "expected_sha256"} or "trash_path" not in arguments:
             raise ValueError("workspace.restore_document requires a trash_path.")
         trash_path = arguments["trash_path"]
-        if not isinstance(trash_path, str) or not re.fullmatch(r"\\.trash/[0-9]{1,30}-[a-f0-9]{8}-[A-Za-z0-9][A-Za-z0-9._-]{0,79}\\.(?:odt|docx|xlsx|pptx)", trash_path, re.IGNORECASE):
+        if not isinstance(trash_path, str) or not re.fullmatch(r"\.trash/[0-9]{1,30}-[a-f0-9]{8}-[A-Za-z0-9][A-Za-z0-9._-]{0,79}\\.(?:odt|docx|xlsx|pptx)", trash_path, re.IGNORECASE):
             raise ValueError("Choose one office document from the active workspace recovery folder.")
         expected = arguments.get("expected_sha256")
         if expected is not None and (not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected)):
@@ -383,7 +383,7 @@ def capture_document_recovery_version(root: Path, trash_path: str) -> str:
         raise ValueError("Recovery metadata must be a regular file.")
     data = candidate.read_bytes()
     metadata = metadata_path.read_bytes() if metadata_path.is_file() else b""
-    return hashlib.sha256(data + b"\\0" + metadata).hexdigest()
+    return hashlib.sha256(data + b"\0" + metadata).hexdigest()
 
 
 def _inside_root(root: Path, relative_path: str) -> Path:
@@ -440,7 +440,7 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
                     candidate_path = metadata.get("original_path")
                     if isinstance(candidate_path, str):
                         _validate_relative_path(candidate_path)
-                        if Path(candidate_path).suffix.casefold() == ".md":
+                        if Path(candidate_path).suffix.casefold() in {".md", ".odt", ".docx", ".xlsx", ".pptx"}:
                             original_path = candidate_path
                 except (OSError, ValueError, TypeError):
                     pass
@@ -836,7 +836,7 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
         if metadata_path.is_symlink() or (metadata_path.exists() and not metadata_path.is_file()):
             raise ValueError("Recovery metadata must be a regular file.")
         metadata_data = metadata_path.read_bytes() if metadata_path.is_file() else b""
-        if not args.get("expected_sha256") or hashlib.sha256(current + b"\\0" + metadata_data).hexdigest() != args["expected_sha256"]:
+        if not args.get("expected_sha256") or hashlib.sha256(current + b"\0" + metadata_data).hexdigest() != args["expected_sha256"]:
             raise ValueError("The recovery document changed after approval; no changes were made.")
         try:
             metadata = json.loads(metadata_data.decode("utf-8"))
