@@ -20,7 +20,7 @@ from .specialists import specialist_for, specialist_prompt
 from .agent_tools import TOOLS as AGENT_TOOLS, capture_file_version, execute_workspace_tool, validate_tool_input, verify_workspace_tool, workspace_root
 from .plugin_lifecycle import PluginLifecycleStore, _reject_secret_fields
 from .plugin_runtime import PluginRuntime, PluginApprovalRequired
-from .builtin_plugins import register_builtin_workspace_plugin, register_builtin_local_tool_plugin, register_builtin_local_developer_plugin, register_builtin_browser_plugin, register_builtin_browser_reader_plugin, register_builtin_paint_plugin, register_builtin_documents_plugin, register_builtin_gimp_plugin, register_builtin_krita_plugin, register_builtin_inkscape_plugin, register_builtin_photoshop_plugin, register_builtin_email_plugin, _verified_workspace_editor_image, resolve_office_application, _wait_for_editor_document_window
+from .builtin_plugins import register_builtin_workspace_plugin, register_builtin_local_tool_plugin, register_builtin_local_developer_plugin, register_builtin_workspace_media_plugins, register_builtin_browser_plugin, register_builtin_browser_reader_plugin, register_builtin_paint_plugin, register_builtin_documents_plugin, register_builtin_gimp_plugin, register_builtin_krita_plugin, register_builtin_inkscape_plugin, register_builtin_photoshop_plugin, register_builtin_email_plugin, _verified_workspace_editor_image, resolve_office_application, _wait_for_editor_document_window
 from .local_tool_discovery import discover_local_tools
 from .local_tool_requests import LocalToolIntegrationRequests
 from .mailbox_security import MailboxConnectionManager, MailboxSecurityError, register_builtin_mailbox_plugin
@@ -273,6 +273,7 @@ class SovereignAPI:
         register_builtin_workspace_plugin(self.plugins, self.plugin_runtime, self.db_path)
         register_builtin_local_tool_plugin(self.plugins, self.plugin_runtime)
         register_builtin_local_developer_plugin(self.plugins, self.plugin_runtime, self.db_path)
+        register_builtin_workspace_media_plugins(self.plugins, self.plugin_runtime, self.db_path)
         register_builtin_browser_plugin(self.plugins, self.plugin_runtime)
         register_builtin_browser_reader_plugin(self.plugins, self.plugin_runtime)
         register_builtin_paint_plugin(self.plugins, self.plugin_runtime, self.db_path)
@@ -793,6 +794,8 @@ _AGENT_PLUGIN_TOOL_GRANTS = {
     "developer.python.tests": ("sovereign.local.developer", "developer.python.tests"),
     "developer.node.syntax_check": ("sovereign.local.developer", "developer.node.syntax_check"),
     "developer.node.tests": ("sovereign.local.developer", "developer.node.tests"),
+    "media.vlc.open_workspace_video": ("sovereign.vlc", "media.vlc.open_workspace_video"),
+    "media.ffmpeg.convert_video": ("sovereign.ffmpeg", "media.ffmpeg.convert_video"),
 }
 
 
@@ -2223,7 +2226,7 @@ def create_app(
                 "developer.git.init (same project_path; initializes local Git metadata and requires a separately approved mission step), "
                 "developer.python.syntax_check (same project_path), developer.python.tests (same project_path; runs the "
                 "fixed unittest discovery command and requires a separately approved mission step), and "
-                "developer.node.syntax_check (arguments: {\"project_path\":\"projects/my-project\",\"path\":\"src/app.js\"}), and developer.node.tests (same project_path; runs the fixed Node --test runner and requires a separately approved mission step). "
+                "developer.node.syntax_check (arguments: {\"project_path\":\"projects/my-project\",\"path\":\"src/app.js\"}), and developer.node.tests (same project_path; runs the fixed Node --test runner and requires a separately approved mission step). media.vlc.open_workspace_video (arguments: {"path":"media/clip.mp4"}; opens a workspace video in VLC and requires approval), and media.ffmpeg.convert_video (same path; creates a new fixed 720p MP4, no overwrite/network, requires approval). "
                 "These operate only in an existing project folder inside this workspace's agent_workspace directory. "
                 "Use project_path \".\" only when the project is placed at the workspace root. Git status, Python syntax "
                 "and Node syntax checks are read-only; Python tests execute project test code, run with a bounded timeout "
