@@ -85,23 +85,16 @@ class WorkspaceService:
             raise
 
     def archive_workspace(self, workspace_id: str) -> Workspace:
-        item = self.get_workspace(workspace_id)
-        metadata = self.tasks.get_workspace_metadata(item.id) or {}
-        if metadata.get("kind") == "core" or item.name in {"General", "SovereignOS"}:
-            raise ValueError("Core workspaces cannot be archived.")
-        if self.tasks.workspace_has_active_work(item.id):
-            raise ValueError("Finish or cancel active tasks and scheduled missions before archiving this workspace.")
-        self.tasks.set_workspace_status(item.id, "archived")
-        return item
+        """Atomically archive a workspace only after actionable work is closed."""
+        return self.tasks.archive_workspace_safely((workspace_id or "").strip())
 
     def delete_workspace(self, workspace_id: str) -> Workspace:
         """Soft-delete a workspace into the recoverable archive; never erase its data."""
         return self.archive_workspace(workspace_id)
 
     def restore_workspace(self, workspace_id: str) -> Workspace:
-        item = self.get_archived_workspace(workspace_id)
-        self.tasks.set_workspace_status(item.id, "active")
-        return item
+        """Atomically restore a workspace without changing its scoped data."""
+        return self.tasks.restore_archived_workspace((workspace_id or "").strip())
 
     def ensure_default_workspaces(self) -> list[Workspace]:
         # Archived workspaces still count as existing data. Never recreate defaults
