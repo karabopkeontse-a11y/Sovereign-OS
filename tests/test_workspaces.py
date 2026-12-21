@@ -34,6 +34,54 @@ class WorkspaceServiceTests(unittest.TestCase):
         self.assertEqual(len([w for w in self.service.list_workspaces()
                               if w.name.casefold() == "project x"]), 1)
 
+    def test_workspace_archive_is_recoverable_and_preserves_all_scoped_data(self):
+        workspace = self.service.create_workspace("Recoverable Project", "Keep this data")
+        saved = self.service.remember(workspace.id, "Important project memory")
+        self.service.tasks.create_problem(
+            workspace.id, "Completed task", "Keep task history"
+        )
+        self.service.tasks.set_problem_status(
+            self.service.tasks.list_problems(workspace.id)[0].id, "completed"
+        )
+
+        archived = self.service.delete_workspace(workspace.id)
+        self.assertEqual(archived.id, workspace.id)
+        self.assertNotIn(workspace.id, {item.id for item in self.service.list_workspaces()})
+        self.assertIn(workspace.id, {item.id for item in self.service.list_archived_workspaces()})
+        with self.assertRaisesRegex(ValueError, "restore it"):
+            self.service.get_workspace(workspace.id)
+
+        restored = self.service.restore_workspace(workspace.id)
+        self.assertEqual(restored.id, workspace.id)
+        self.assertIn(workspace.id, {item.id for item in self.service.list_workspaces()})
+        self.assertEqual(
+            [item.id for item in self.service.search(workspace.id, "Important project")],
+            [saved.id],
+        )
+        self.assertEqual(len(self.service.tasks.list_problems(workspace.id)), 1)
+
+    def test_core_workspaces_and_workspaces_with_active_work_cannot_be_archived(self):
+        self.service.ensure_default_workspaces()
+        core = next(item for item in self.service.list_workspaces() if item.name == "SovereignOS")
+        with self.assertRaisesRegex(ValueError, "Core workspaces"):
+            self.service.archive_workspace(core.id)
+
+        active = self.service.create_workspace("Active Project")
+        self.service.tasks.create_problem(
+            active.id, "Still running", "Do not archive active work"
+        )
+        with self.assertRaisesRegex(ValueError, "active tasks"):
+            self.service.archive_workspace(active.id)
+        self.assertEqual(self.service.tasks.get_workspace_metadata(active.id)["status"], "active")
+
+    def test_archived_workspace_name_cannot_be_reused_and_defaults_do_not_reappear(self):
+        workspace = self.service.create_workspace("Reusable Name")
+        self.service.archive_workspace(workspace.id)
+        with self.assertRaisesRegex(ValueError, "restore it"):
+            self.service.create_workspace("Reusable Name")
+        self.assertEqual(self.service.ensure_default_workspaces(), [])
+        self.assertEqual(len(self.service.list_archived_workspaces()), 1)
+
     def test_select_options_use_workspace_ids_as_values(self):
         workspaces = self.service.ensure_default_workspaces()
         options = self.service.select_options()
