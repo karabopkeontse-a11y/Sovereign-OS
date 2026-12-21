@@ -123,6 +123,11 @@ class CollaborationRecoveryStoreTests(unittest.TestCase):
             self.store.create_agent_collaboration_run(
                 workspace.id, discussion["id"], "Do not queue while archived",
             )
+        with self.assertRaisesRegex(ValueError, "archived"):
+            self.store.create_agent_collaboration_run_with_discussion(
+                workspace.id, leader["id"], "Do not start a discussion while archived",
+                request_key="archived-collaboration-request",
+            )
         self.assertFalse(self.store.claim_agent_collaboration_run(
             workspace.id, run["id"]
         ))
