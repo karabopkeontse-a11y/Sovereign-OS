@@ -462,6 +462,8 @@ class GitHubDeveloperService:
                     _validate_repository_file_path(path)
                 except ValueError:
                     continue
+                if len(path.encode("utf-8")) > 200:
+                    continue
                 entries.append({
                     "path": path, "size": item.get("size"),
                     "sha": item.get("sha"),
@@ -505,8 +507,8 @@ class GitHubDeveloperService:
                 raise ValueError("Provide a valid branch or commit reference.")
             data = self._request(token, "GET", encoded_repo + "/commits/" + urllib.parse.quote(ref, safe="") + "/check-runs?per_page=50")
             checks = [
-                {"name": item.get("name"), "status": item.get("status"),
-                 "conclusion": item.get("conclusion"), "html_url": item.get("html_url")}
+                {"name": (item.get("name") or "")[:160], "status": item.get("status"),
+                 "conclusion": item.get("conclusion"), "html_url": (item.get("html_url") or "")[:300]}
                 for item in data.get("check_runs", [])[:50]
             ]
             return {"verified": True, "repository": repository, "ref": ref,
