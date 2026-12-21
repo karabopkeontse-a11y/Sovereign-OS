@@ -1085,7 +1085,7 @@ def register_builtin_ai_image_generation_plugin(lifecycle, runtime, db_path):
                 "paid_fallback": "disabled",
             "runtime": "cloud",
             "approval_required": True,
-            "explicit_cloud_confirmation_required": True,
+            "explicit_remote_processing_confirmation_required": True,
             "workspace_confined": True,
             "no_automatic_retry": True,
         },
