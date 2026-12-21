@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import re
 import shutil
 import stat
@@ -38,7 +39,8 @@ ALLOWED_SUFFIXES = {
 ALLOWED_EXTENSIONLESS_NAMES = {
     "dockerfile", "makefile", "license", "notice", "procfile",
     "gemfile", "rakefile", "justfile", "readme", "changelog",
-    "copying", "authors", "contributors",
+    "copying", "authors", "contributors", ".gitignore", ".gitattributes",
+    ".dockerignore", ".editorconfig", ".npmignore", ".prettierrc",
 }
 
 
@@ -64,7 +66,7 @@ def import_workspace_project(db_path, workspace_id: str, project_name: str, arch
         raise FileExistsError("A project with that name already exists in this workspace.")
 
     try:
-        archive = zipfile.ZipFile(__import__("io").BytesIO(archive_bytes), "r")
+        archive = zipfile.ZipFile(io.BytesIO(archive_bytes), "r")
     except (OSError, zipfile.BadZipFile) as exc:
         raise ValueError("The selected file is not a valid ZIP project archive.") from exc
 
@@ -132,7 +134,7 @@ def import_workspace_project(db_path, workspace_id: str, project_name: str, arch
             key = relative.as_posix().casefold()
             if not relative.parts or key in seen:
                 raise ValueError("The project archive contains an empty or duplicate file path.")
-            if any(parent.as_posix().casefold() in seen for parent in relative.parents if parent.as_posix() != "."):
+            if any(parent.as_posix().casefold() in seen for parent in relative.parents if parent.as_posix() != ".") or any(existing.startswith(key + "/") for existing in seen):
                 raise ValueError("A project file path conflicts with a file used as a parent folder.")
             seen.add(key)
 
