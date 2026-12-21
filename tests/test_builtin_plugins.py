@@ -1037,6 +1037,26 @@ class BuiltinImageEditorPluginTests(unittest.TestCase):
 
 
 class LocalApplicationPreflightTests(unittest.TestCase):
+    def test_office_resolver_uses_matching_windows_app_when_libreoffice_is_absent(self):
+        from unittest.mock import patch
+        from sovereign_core.builtin_plugins import resolve_office_application
+
+        with tempfile.TemporaryDirectory() as directory:
+            word = Path(directory) / "WINWORD.EXE"
+            word.write_bytes(b"test executable")
+
+            def which(name):
+                return str(word) if name == "winword" else None
+
+            with patch("sovereign_core.builtin_plugins.shutil.which", side_effect=which):
+                application, executable = resolve_office_application(".docx", windows=True)
+                unsupported_application, unsupported_executable = resolve_office_application(".xlsx", windows=True)
+
+        self.assertEqual(application, "Microsoft Word")
+        self.assertEqual(executable, str(word))
+        self.assertIsNone(unsupported_application)
+        self.assertIsNone(unsupported_executable)
+
     def test_image_editor_preflight_distinguishes_missing_and_available_executable(self):
         from unittest.mock import patch
         from sovereign_core.builtin_plugins import WorkspaceImageEditorAdapter
