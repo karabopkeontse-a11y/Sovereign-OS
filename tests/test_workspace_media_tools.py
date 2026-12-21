@@ -5,6 +5,9 @@ from unittest.mock import patch
 
 from sovereign_core.workspace_media_tools import execute_workspace_media_tool
 from sovereign_core.agent_tools import verify_workspace_tool
+from sovereign_core.plugin_lifecycle import PluginLifecycleStore
+from sovereign_core.plugin_runtime import PluginRuntime
+from sovereign_core.builtin_plugins import register_builtin_workspace_media_plugins
 
 
 class WorkspaceMediaToolTests(unittest.TestCase):
@@ -17,6 +20,18 @@ class WorkspaceMediaToolTests(unittest.TestCase):
 
     def tearDown(self):
         self.temp.cleanup()
+
+    def test_vlc_and_ffmpeg_plugins_register_trusted_adapters(self):
+        db_path = self.root / "plugins.sqlite3"
+        lifecycle = PluginLifecycleStore(db_path)
+        runtime = PluginRuntime(lifecycle)
+        self.assertTrue(register_builtin_workspace_media_plugins(lifecycle, runtime, db_path))
+        self.assertTrue(runtime.has_adapter("sovereign.vlc", "media.vlc.open_workspace_video"))
+        self.assertTrue(runtime.has_adapter("sovereign.ffmpeg", "media.ffmpeg.convert_video"))
+        vlc = lifecycle.get_registry_plugin("sovereign.vlc")
+        ffmpeg = lifecycle.get_registry_plugin("sovereign.ffmpeg")
+        self.assertEqual(vlc["capabilities"][0]["risk_level"], "medium")
+        self.assertEqual(ffmpeg["capabilities"][0]["risk_level"], "high")
 
     def test_vlc_open_requires_verified_window(self):
         with patch("sovereign_core.workspace_media_tools.shutil.which", return_value="vlc"):
