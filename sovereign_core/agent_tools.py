@@ -446,10 +446,7 @@ def capture_document_history_version(root: Path, history_path: str) -> str:
     history_match = re.fullmatch(r"[0-9]{1,30}-[a-f0-9]{8}-(.+)", candidate.name)
     if not history_match or history_match.group(1) != Path(original_path).name:
         raise ValueError("Historical filename does not match its original workspace document.")
-    target_candidate = root / original_path
-    if target_candidate.is_symlink():
-        raise ValueError("Workspace documents cannot be symbolic links.")
-    target = _inside_root(root, original_path)
+    target = _inside_workspace_office_document(root, original_path)
     if not target.is_file() or target.stat().st_size > 50 * 1024 * 1024:
         raise FileNotFoundError("The current workspace document is unavailable or too large.")
     current = target.read_bytes()
@@ -477,6 +474,33 @@ def _inside_root(root: Path, relative_path: str) -> Path:
         target.relative_to(root)
     except ValueError as exc:
         raise ValueError("Requested file resolves outside this workspace.") from exc
+    return target
+
+
+def _inside_workspace_office_document(root: Path, relative_path: str) -> Path:
+    """Resolve one office document without following workspace-folder symlinks."""
+    _validate_relative_path(relative_path)
+    relative = Path(relative_path)
+    if (
+        relative.parent.as_posix() != "documents"
+        or relative.suffix.casefold() not in {".odt", ".docx", ".xlsx", ".pptx"}
+    ):
+        raise ValueError("Choose a supported office document directly inside the workspace documents folder.")
+    documents = root / "documents"
+    if documents.is_symlink():
+        raise ValueError("The workspace documents folder cannot be a symbolic link.")
+    if not documents.is_dir():
+        raise FileNotFoundError("The workspace documents folder is unavailable.")
+    candidate = documents / relative.name
+    if candidate.is_symlink():
+        raise ValueError("Workspace documents cannot be symbolic links.")
+    target = candidate.resolve()
+    try:
+        target.relative_to(root)
+    except ValueError as exc:
+        raise ValueError("Office document resolves outside the active workspace.") from exc
+    if target.parent != documents.resolve():
+        raise ValueError("Office document must remain directly inside the workspace documents folder.")
     return target
 
 
@@ -928,10 +952,7 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
         history_match = re.fullmatch(r"[0-9]{1,30}-[a-f0-9]{8}-(.+)", source.name)
         if not history_match or history_match.group(1) != Path(target_path_from_metadata).name:
             raise ValueError("Historical filename does not match its original workspace document.")
-        target_candidate = root / target_path_from_metadata
-        if target_candidate.is_symlink():
-            raise ValueError("Workspace documents cannot be symbolic links.")
-        target_for_approval = _inside_root(root, target_path_from_metadata)
+        target_for_approval = _inside_workspace_office_document(root, target_path_from_metadata)
         if not target_for_approval.is_file() or target_for_approval.stat().st_size > 50 * 1024 * 1024:
             raise FileNotFoundError("The current workspace document is unavailable or too large.")
         current_for_approval = target_for_approval.read_bytes()
@@ -958,10 +979,7 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
         suffix = Path(original_path).suffix.casefold()
         if Path(original_path).parent.as_posix() != "documents" or suffix not in {".odt", ".docx", ".xlsx", ".pptx"}:
             raise ValueError("Historical metadata does not identify a supported workspace document.")
-        target_candidate = root / original_path
-        if target_candidate.is_symlink():
-            raise ValueError("Workspace documents cannot be symbolic links.")
-        target = _inside_root(root, original_path)
+        target = _inside_workspace_office_document(root, original_path)
         if not target.is_file():
             raise FileNotFoundError("The current workspace document is unavailable.")
         current = current_for_approval
