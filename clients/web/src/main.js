@@ -849,7 +849,7 @@ async function loadLocalTools(){
    status.textContent=ready?"CONNECTED · READY":!integration?"DETECTED · NO TRUSTED ADAPTER":!installed?"DETECTED · PLUGIN NOT INSTALLED":installed.status!=="enabled"?"PLUGIN DISABLED":!capability?.runtime_available?"ADAPTER UNAVAILABLE":"PERMISSION NOT GRANTED";
    status.className="status-tag "+(ready?"status-success":"status-idle");
    const footer=document.createElement("small");footer.className="muted";
-   footer.textContent=!integration?"Inventory only · no trusted adapter is mapped":!installed?"Detected · install the matching trusted plugin in this workspace":installed.status!=="enabled"?"Plugin installed but disabled":!capability?.runtime_available?"No trusted runtime adapter available":!ready?"Plugin enabled · capability permission not granted":"Connected to trusted workspace adapter · individual approval still applies";
+   footer.textContent=!integration?"Inventory only · no trusted adapter is mapped":!installed?"Detected · install the matching trusted plugin in this workspace":installed.status!=="enabled"?"Plugin installed but disabled":!capability?.runtime_available?(capability?.adapter_health?.reason||"No trusted runtime adapter or required application is available"):!ready?"Plugin enabled · capability permission not granted":"Connected to trusted workspace adapter · individual approval still applies";
    card.append(heading,status,category,path,caps,footer);
    if(ready){
     const workflowButton=document.createElement("button");workflowButton.type="button";workflowButton.className="secondary";
