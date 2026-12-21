@@ -32,7 +32,7 @@ def _validate_document_text(content: str) -> None:
 
 def _inline_markup(value: str) -> str:
     """Escape all user text; recognise only bounded **bold** spans."""
-    parts = re.split(r"(\\*\\*[^*\\n]{1,500}\\*\\*)", value)
+    parts = re.split(r"(\*\*[^*\n]{1,500}\*\*)", value)
     rendered = []
     for part in parts:
         if part.startswith("**") and part.endswith("**") and len(part) > 4:
@@ -70,7 +70,7 @@ def _document_xml(content: str) -> bytes:
                 '<text:p text:style-name="Bullet">• '
                 + _inline_markup(line[2:]) + "</text:p>"
             )
-        elif re.match(r"^[0-9]{1,3}\\.\\s+", line):
+        elif re.match(r"^[0-9]{1,3}\.\s+", line):
             blocks.append(
                 '<text:p text:style-name="Numbered">'
                 + _inline_markup(line) + "</text:p>"
@@ -154,7 +154,7 @@ def create_verified_odt(root: Path, filename: str, content: str) -> dict:
     root = Path(root).resolve()
     if (
         not isinstance(filename, str)
-        or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\\.odt", filename)
+        or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.odt", filename)
     ):
         raise ValueError("Document filename must be a simple .odt filename.")
     _validate_document_text(content)
