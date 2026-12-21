@@ -324,8 +324,8 @@ def execute_registered_step(
                 "Workspace operation" if plugin_id.startswith("sovereign.workspace-")
                 else "Mailbox" if plugin_id == "sovereign.mailbox"
                 else "Image generation" if plugin_id == "sovereign.ai-image-generation-free"
-                else "Desktop editor" if plugin_id in {"sovereign.documents", "sovereign.paint", "sovereign.gimp", "sovereign.krita"}
-                else "Public web reader"
+                    else "Desktop editor" if plugin_id in {"sovereign.documents", "sovereign.paint", "sovereign.gimp", "sovereign.krita"}
+                    else "Public web reader"
             )
             raise AgentStepExecutionError(
                 403,
