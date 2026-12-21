@@ -56,6 +56,15 @@ test("completed Agent Council can hand its Leader synthesis to the approval-gate
  const bridge=js.slice(start,end);
  assert.doesNotMatch(bridge,/execute-next|run-safe|plugin_runtime/);
 });
+test("Mission Control renders safe execution receipts and verification evidence",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(js,/entry\.execution_history\|\|\[\]/);
+ assert.match(js,/Execution evidence/);
+ assert.match(js,/approved input SHA-256/);
+ assert.match(js,/record\.verifications/);
+ assert.match(js,/Verification failed/);
+ assert.match(js,/record\.tool_runs/);
+});
 test("Agent Collaboration renders real persisted multi-speaker discussion turns",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
  const css=await readFile(new URL("src/style.css",root),"utf8");
