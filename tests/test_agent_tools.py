@@ -203,7 +203,7 @@ class AgentWorkspaceToolTests(unittest.TestCase):
 
     def test_office_document_update_archive_and_restore_are_version_checked(self):
         from sovereign_core.agent_tools import (
-            capture_document_version, capture_document_recovery_version,
+            capture_document_version, capture_document_recovery_details,
             execute_workspace_tool, verify_workspace_tool,
         )
         created = execute_workspace_tool(
@@ -248,7 +248,7 @@ class AgentWorkspaceToolTests(unittest.TestCase):
             item["kind"] == "document" and item["trash_path"] == archived["trash_path"]
             for item in recovery["items"]
         ))
-        recovery_hash = capture_document_recovery_version(
+        recovery_details = capture_document_recovery_details(
             self.root, archived["trash_path"]
         )
 
@@ -260,21 +260,21 @@ class AgentWorkspaceToolTests(unittest.TestCase):
         with self.assertRaisesRegex(FileExistsError, "will not overwrite"):
             execute_workspace_tool(
                 "workspace.restore_document",
-                {"trash_path": archived["trash_path"], "expected_sha256": recovery_hash},
+                {"trash_path": archived["trash_path"], **recovery_details},
                 self.root,
             )
         (self.root / competing["path"]).unlink()
 
         restored = execute_workspace_tool(
             "workspace.restore_document",
-            {"trash_path": archived["trash_path"], "expected_sha256": recovery_hash},
+            {"trash_path": archived["trash_path"], **recovery_details},
             self.root,
         )
         self.assertTrue(restored["restored"])
         self.assertEqual(restored["path"], path)
         self.assertTrue(verify_workspace_tool(
             "workspace.restore_document",
-            {"trash_path": archived["trash_path"], "expected_sha256": recovery_hash},
+            {"trash_path": archived["trash_path"], **recovery_details},
             restored, self.root,
         )[0])
         self.assertTrue((self.root / path).is_file())
