@@ -3006,6 +3006,12 @@ def create_app(
                                    "content": arguments.get("content", "")}
                     elif item.get("tool_name") == "workspace.read_file":
                         details = {"path": arguments.get("path", "")}
+                    elif item.get("tool_name") == "image.generate_cloud":
+                        details = {
+                            key: arguments[key]
+                            for key in ("filename", "prompt", "confirm_cloud_processing", "version_of", "local_fallback")
+                            if key in arguments
+                        }
                 item["requested_details"] = details
                 items.append(item)
 
