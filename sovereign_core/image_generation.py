@@ -158,7 +158,7 @@ def _validated_jpeg(data: bytes) -> tuple[int, int]:
     """Validate a bounded JPEG envelope and extract dimensions from a supported SOF marker."""
     if not isinstance(data, bytes) or not 16 <= len(data) <= MAX_IMAGE_BYTES:
         raise ValueError("Provider image is empty or exceeds the 25 MB image limit.")
-    if data[:2] != b"\\xff\\xd8" or data[-2:] != b"\\xff\\xd9":
+    if data[:2] != b"\xff\xd8" or data[-2:] != b"\xff\xd9":
         raise ValueError("Provider did not return a complete JPEG image.")
     cursor = 2
     dimensions = None
