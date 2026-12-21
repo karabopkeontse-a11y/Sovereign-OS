@@ -424,6 +424,8 @@ class SovereignAPITests(unittest.TestCase):
         self.assertGreaterEqual(len(profile["actions"]), 4)
         self.assertGreaterEqual(len(profile["tool_families"]), 3)
         self.assertIn("assistant_directive", profile)
+        self.assertIn("installed_plugins", profile)
+        self.assertEqual(profile["installed_plugins"], [])
         self.assertIn("workspace grant", profile["tool_availability_note"])
         self.assertEqual(
             {action["mode"] for action in profile["actions"]},
