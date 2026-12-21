@@ -39,6 +39,11 @@ TOOLS = {
     "workspace.delete_document": "external_effect",
     "workspace.restore_document": "external_effect",
     "documents.open_workspace_odt": "external_effect",
+    "paint.open_workspace_image": "external_effect",
+    "gimp.open_workspace_image": "external_effect",
+    "krita.open_workspace_image": "external_effect",
+    "inkscape.open_workspace_image": "external_effect",
+    "photoshop.open_workspace_image": "external_effect",
     "workspace.update_note": "external_effect",
     "workspace.delete_note": "external_effect",
     "workspace.restore_note": "external_effect",
@@ -261,6 +266,26 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
         if "\x00" in content:
             raise ValueError("Document content contains an invalid null character.")
         return {"filename": filename, "content": content}
+    if tool_name in {
+        "paint.open_workspace_image", "gimp.open_workspace_image",
+        "krita.open_workspace_image", "inkscape.open_workspace_image",
+        "photoshop.open_workspace_image",
+    }:
+        if set(arguments) != {"path"}:
+            raise ValueError("An image editor handoff requires exactly one workspace-relative path.")
+        path = arguments["path"]
+        allowed_suffixes = {
+            ".avif", ".bmp", ".dib", ".gif", ".heic", ".heif", ".jfif",
+            ".jpe", ".jpeg", ".jpg", ".png", ".psd", ".tif", ".tiff", ".webp",
+        }
+        if (
+            not isinstance(path, str) or not path or len(path) > 240
+            or "\\x00" in path or "\\\\" in path or path.startswith("/")
+            or any(part in {"", ".", ".."} or ":" in part for part in path.split("/"))
+            or Path(path).suffix.casefold() not in allowed_suffixes
+        ):
+            raise ValueError("Choose one supported raster image inside the active workspace; absolute paths and traversal are not allowed.")
+        return {"path": path}
     if tool_name == "documents.open_workspace_odt":
         if set(arguments) != {"path"}:
             raise ValueError("documents.open_workspace_odt requires exactly one workspace-relative path.")
@@ -877,6 +902,41 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
             and result.get("format") == "ODT"
         )
         return passed, "The ODT document content, package and workspace location were read back and verified.", relative
+    if tool_name in {
+        "paint.open_workspace_image", "gimp.open_workspace_image",
+        "krita.open_workspace_image", "inkscape.open_workspace_image",
+        "photoshop.open_workspace_image",
+    }:
+        source_path = root / arguments["path"]
+        editable_relative = result.get("editable_copy_path")
+        if not isinstance(editable_relative, str) or not editable_relative or "\\\\" in editable_relative:
+            return False, "The image editor did not return a safe editable-copy path.", ""
+        editable_path = root / editable_relative
+        try:
+            for candidate in (source_path, editable_path):
+                candidate.resolve(strict=True).relative_to(root.resolve())
+                current = root
+                for part in candidate.relative_to(root).parts:
+                    current = current / part
+                    if current.is_symlink():
+                        raise ValueError("Symbolic links are not allowed in editor handoff paths.")
+            source_hash = hashlib.sha256(source_path.read_bytes()).hexdigest()
+            editable_hash = hashlib.sha256(editable_path.read_bytes()).hexdigest()
+        except (OSError, ValueError):
+            return False, "The source image or editable copy is missing or escaped the workspace.", ""
+        passed = (
+            result.get("status") == "opened"
+            and result.get("window_verified") is True
+            and result.get("source_path") == arguments["path"]
+            and result.get("source_sha256") == source_hash
+            and result.get("editable_copy_sha256") == editable_hash
+            and result.get("original_preserved") is True
+            and result.get("workspace_file_access_granted") is False
+            and isinstance(result.get("process_id"), int)
+            and bool(result.get("application"))
+            and result.get("scope") == "one verified raster image in the active workspace; original preserved"
+        )
+        return passed, "The approved image was opened in the selected local editor, the visible window was verified, and the original and editable copy were independently hashed.", editable_relative
     if tool_name == "documents.open_workspace_odt":
         relative = arguments.get("path")
         target = root / relative if isinstance(relative, str) else root / "__invalid__"
