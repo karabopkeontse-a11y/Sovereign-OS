@@ -298,6 +298,7 @@ test("Sovereign Security Centre displays inventory-only local tool discovery",as
  assert.match(js,/Open a workspace presentation in Microsoft PowerPoint/);
  assert.match(js,/availableFormats/);
  assert.match(js,/formatReady/);
+ assert.match(js,/availableFormats\[integration\.format\]===integration\.application/);
  assert.match(js,/The matching Microsoft Office application is not available for/);
  assert.match(js,/Detected · unverified/i);
  assert.match(js,/CONNECTED · READY/);
