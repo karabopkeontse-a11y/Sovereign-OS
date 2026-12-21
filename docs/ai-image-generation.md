@@ -21,7 +21,7 @@ SovereignOS uses a provider-independent image workflow with a strict cost order:
 
 The optional `local_fallback` object is a bounded vector drawing plan with a simple BMP filename, canvas dimensions, background colour and a limited set of shapes (line, rectangle, circle and polygon). The plan is validated before any provider request. The renderer is deterministic, uses no model/API token, writes only inside the active workspace's `paint/` folder, refuses overwrites, and verifies the resulting file by reading it back and checking its SHA-256 digest.
 
-This local route is suitable for logos, diagrams, simple illustrations, icons and geometric artwork. It is not represented as a substitute for photorealistic diffusion-model generation.
+This local route is suitable for logos, diagrams, simple illustrations, icons, geometric artwork and labelled layouts. It supports lines, rectangles, circles, polygons and short offline bitmap-font labels (letters, digits and basic punctuation), with strict canvas-bound checks. No font downloads or image libraries are needed. It is not represented as a substitute for photorealistic diffusion-model generation.
 
 For offline-only work, install and enable the workspace's **Sovereign Workspace Operations** plugin and use its `workspace.draw_illustration` capability. That path does not contact Qwen, Pollinations or any other hosted service; it creates the validated BMP locally and still requires the workspace's normal approval.
 
