@@ -2521,7 +2521,7 @@ def create_app(
                 if image_editor_granted:
                     planning_prompt += (
                         f" A detected, workspace-granted local image editor is available: {tool_name} "
-                        f"(arguments: {{\\"path\\":\\"images/approved-image.png\\"}}). "
+                        f"(arguments: {{\"path\":\"images/approved-image.png\"}}). "
                         f"It opens one verified raster image in {app_name}, creates a separate editable copy, "
                         "preserves the original, and verifies the visible editor window. Only a single "
                         "workspace-relative raster image may be opened; arbitrary desktop, keyboard, mouse, "
