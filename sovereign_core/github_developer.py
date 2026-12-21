@@ -118,9 +118,11 @@ class GitHubTokenVault:
     def delete(self, workspace_id: str) -> None:
         try:
             self.keyring.delete_password(_SERVICE, self._account(workspace_id))
-        except getattr(self.keyring, "errors", object()).PasswordDeleteError:
-            pass
         except Exception as exc:
+            errors = getattr(self.keyring, "errors", None)
+            missing = getattr(errors, "PasswordDeleteError", ())
+            if missing and isinstance(exc, missing):
+                return
             raise GitHubSecurityError("The operating-system credential vault could not delete the GitHub token.") from exc
 
 
@@ -318,6 +320,9 @@ class GitHubDeveloperService:
                 raise ValueError("Provide a commit message up to 200 characters.")
             if not isinstance(files, list) or not 1 <= len(files) <= 30:
                 raise ValueError("A commit must contain between one and thirty text files.")
+            repository_info = self._request(token, "GET", encoded_repo)
+            if branch_name == repository_info.get("default_branch"):
+                raise ValueError("Self-development commits cannot target the repository default branch.")
             branch = self._request(token, "GET", encoded_repo + "/git/ref/heads/" + urllib.parse.quote(branch_name, safe="/"))
             parent_sha = branch.get("object", {}).get("sha")
             parent = self._request(token, "GET", encoded_repo + "/git/commits/" + urllib.parse.quote(parent_sha, safe=""))
