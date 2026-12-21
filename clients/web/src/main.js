@@ -417,6 +417,8 @@ async function loadWorkspaceDocumentHistory(path){
  const panel=el("workspace-document-history"),list=el("workspace-document-history-list"),status=el("workspace-document-history-status");
  if(!panel||!list||!status)return;
  if(!active||!/\.(?:odt|docx|xlsx|pptx)$/i.test(path||"")){panel.hidden=true;return;}
+ const pathParts=String(path).split("/");
+ if(pathParts.length!==2||pathParts[0]!=="documents"){panel.hidden=true;return;}
  const workspaceId=active;
  panel.hidden=false;list.replaceChildren();status.textContent="Checking verified history for this document…";
  try{
