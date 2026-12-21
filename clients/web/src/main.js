@@ -284,6 +284,7 @@ async function loadWorkspaceFiles(focusPath=null,launchNative=false){
  el("open-workspace-file-libreoffice").disabled=true;el("open-workspace-file-paint").disabled=true;
  el("workspace-file-title").textContent="File preview";
  el("workspace-file-meta").textContent="Choose a text document to preview it here.";
+ const actionStatus=el("workspace-file-action-status");if(actionStatus)actionStatus.textContent="No desktop action requested.";
  el("workspace-file-preview").textContent="Workspace files are private to the selected workspace.";
  if(!active){host.textContent="Select a workspace to browse its files.";return;}
  try{
@@ -308,6 +309,7 @@ async function loadWorkspaceFiles(focusPath=null,launchNative=false){
 async function openWorkspaceFile(path,button){
  const preview=el("workspace-file-preview"),title=el("workspace-file-title"),meta=el("workspace-file-meta"),imagePreview=el("workspace-image-file-preview");
  clearWorkspaceImagePreview();preview.hidden=false;
+ const actionStatus=el("workspace-file-action-status");if(actionStatus)actionStatus.textContent="No desktop action requested for this file.";
  document.querySelectorAll(".workspace-file-entry").forEach(item=>item.classList.toggle("active",item===button));
  if(/\.(?:png|jpe?g|bmp)$/i.test(path)){
   title.textContent=path;meta.textContent="Verified image asset · private to the active workspace.";
