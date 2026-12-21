@@ -62,8 +62,8 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
         self.assertEqual(
             set(capabilities),
             {
-                "workspace.search_files", "workspace.create_note",
-                "workspace.create_document", "workspace.update_note",
+                "workspace.search_files", "workspace.list_recovery_items",
+                "workspace.create_note", "workspace.create_document", "workspace.update_note",
                 "workspace.delete_note", "workspace.restore_note",
                 "workspace.draw_illustration", "workspace.pencil_sketch",
             },
@@ -74,6 +74,39 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
         self.assertIsNone(
             self.lifecycle.get_workspace_plugin(self.workspace.id, WORKSPACE_OPERATIONS_PLUGIN_ID)
         )
+
+    def test_recovery_inventory_is_workspace_scoped_and_read_only(self):
+        from sovereign_core.agent_tools import execute_workspace_tool, workspace_root
+        from sovereign_core.builtin_plugins import WORKSPACE_OPERATIONS_PLUGIN_ID
+
+        plugin_id = WORKSPACE_OPERATIONS_PLUGIN_ID
+        self.lifecycle.install(self.workspace.id, plugin_id)
+        self.lifecycle.set_permission(
+            self.workspace.id, plugin_id, "workspace.list_recovery_items", True
+        )
+        self.lifecycle.set_enabled(self.workspace.id, plugin_id, True)
+        root = workspace_root(self.db_path, self.workspace.id)
+        note = root / "recoverable.md"
+        note.write_text("private body is not returned", encoding="utf-8")
+        import hashlib
+        digest = hashlib.sha256(note.read_bytes()).hexdigest()
+        execute_workspace_tool(
+            "workspace.delete_note",
+            {"path": "recoverable.md", "expected_sha256": digest},
+            root,
+        )
+        items = self.runtime.invoke(
+            self.workspace.id, plugin_id, "workspace.list_recovery_items", {},
+            actor="test",
+        )
+        self.assertEqual(items["count"], 1)
+        self.assertEqual(items["items"][0]["original_filename"], "recoverable.md")
+        self.assertNotIn("content", items["items"][0])
+        with self.assertRaises(PermissionError):
+            self.runtime.invoke(
+                self.other_workspace.id, plugin_id, "workspace.list_recovery_items", {},
+                actor="test",
+            )
 
     def test_restore_note_requires_exact_high_risk_approval_and_never_overwrites(self):
         import hashlib
