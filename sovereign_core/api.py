@@ -24,6 +24,7 @@ from .builtin_plugins import register_builtin_workspace_plugin, register_builtin
 from .local_tool_discovery import discover_local_tools
 from .local_tool_requests import LocalToolIntegrationRequests
 from .mailbox_security import MailboxConnectionManager, MailboxSecurityError, register_builtin_mailbox_plugin
+from .github_developer import GitHubDeveloperService, GitHubSecurityError, register_builtin_github_developer_plugin
 
 # Load local provider credentials from the project root without overriding
 # environment variables explicitly supplied by the launching process.
@@ -177,6 +178,10 @@ class PluginInvokeInput(BaseModel):
 class MailboxConnectInput(BaseModel):
     provider: str = Field(min_length=1, max_length=32)
 
+class GitHubConnectInput(BaseModel):
+    token: str = Field(min_length=40, max_length=300)
+    repositories: list[str] = Field(min_length=1, max_length=20)
+
 
 class MailboxEnableInput(BaseModel):
     confirmed: bool = False
@@ -271,6 +276,9 @@ class SovereignAPI:
         register_builtin_krita_plugin(self.plugins, self.plugin_runtime, self.db_path)
         register_builtin_email_plugin(self.plugins, self.plugin_runtime)
         register_builtin_mailbox_plugin(self.plugins, self.plugin_runtime, self.mailbox_manager)
+        self.github_manager = register_builtin_github_developer_plugin(
+            self.plugins, self.plugin_runtime
+        )
         self.router = router
         # Model clients are comparatively expensive to construct. Multiple
         # first-use requests (for example Model Health and Council roster)
@@ -1248,6 +1256,49 @@ def create_app(
                 "restored": True,
             }
         }
+
+    @app.get(
+        "/api/v1/workspaces/{workspace_id}/github/status",
+        dependencies=[Depends(authorize)],
+    )
+    def github_connection_status(workspace_id: str):
+        try:
+            state.workspaces.get_workspace(workspace_id)
+            return state.github_manager.status(workspace_id)
+        except ValueError as exc:
+            raise HTTPException(404, "Workspace not found") from exc
+        except GitHubSecurityError as exc:
+            raise HTTPException(503, str(exc)) from exc
+
+    @app.post(
+        "/api/v1/workspaces/{workspace_id}/github/connect",
+        dependencies=[Depends(authorize)],
+    )
+    def github_connect(workspace_id: str, payload: GitHubConnectInput):
+        try:
+            state.workspaces.get_workspace(workspace_id)
+            return state.github_manager.connect(
+                workspace_id, payload.token, payload.repositories
+            )
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from exc
+        except GitHubSecurityError as exc:
+            raise HTTPException(503, str(exc)) from exc
+
+    @app.delete(
+        "/api/v1/workspaces/{workspace_id}/github/disconnect",
+        dependencies=[Depends(authorize)],
+    )
+    def github_disconnect(workspace_id: str):
+        try:
+            state.workspaces.get_workspace(workspace_id)
+            return state.github_manager.disconnect(workspace_id)
+        except ValueError as exc:
+            raise HTTPException(404, "Workspace not found") from exc
+        except GitHubSecurityError as exc:
+            raise HTTPException(503, str(exc)) from exc
 
     @app.get(
         "/api/v1/workspaces/{workspace_id}/capabilities",
