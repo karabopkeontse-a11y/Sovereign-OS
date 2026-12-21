@@ -20,6 +20,36 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
         self.store = TaskStore(self.db_path)
         self.workspace = self.store.create_workspace("Workspace A", "Private test workspace")
         self.other_workspace = self.store.create_workspace("Workspace B", "Separate test workspace")
+        from sovereign_core.builtin_plugins import (
+            WORKSPACE_OPERATIONS_PLUGIN_ID, register_builtin_workspace_plugin,
+        )
+        self.workspace_operations_plugin_id = WORKSPACE_OPERATIONS_PLUGIN_ID
+        self.lifecycle = PluginLifecycleStore(self.db_path)
+        self.runtime = PluginRuntime(self.lifecycle, approval_store=self.store)
+        self.assertTrue(register_builtin_workspace_plugin(
+            self.lifecycle, self.runtime, self.db_path
+        ))
+        self.lifecycle.install(self.workspace.id, "sovereign.workspace-files")
+        for capability_id in ("workspace.list_files", "workspace.read_file"):
+            self.lifecycle.set_permission(
+                self.workspace.id, "sovereign.workspace-files", capability_id, True
+            )
+        self.lifecycle.set_enabled(self.workspace.id, "sovereign.workspace-files", True)
+        self.lifecycle.install(self.workspace.id, self.workspace_operations_plugin_id)
+        self.lifecycle.set_permission(
+            self.workspace.id, self.workspace_operations_plugin_id,
+            "workspace.search_files", True,
+        )
+        self.lifecycle.set_enabled(self.workspace.id, self.workspace_operations_plugin_id, True)
+
+    def run_step(self, *args, **kwargs):
+        kwargs.setdefault("plugin_runtime", self.runtime)
+        return execute_registered_step(*args, **kwargs)
+
+    def enable_workspace_operation(self, capability_id):
+        self.lifecycle.set_permission(
+            self.workspace.id, self.workspace_operations_plugin_id, capability_id, True
+        )
 
     def tearDown(self):
         self.temp.cleanup()
@@ -39,7 +69,7 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
 
     def test_read_only_tool_uses_shared_workspace_execution_and_verification(self):
         problem, step = self.create_task()
-        result = execute_registered_step(
+        result = self.run_step(
             self.store, self.db_path, self.workspace.id, problem.id, step.id
         )
         self.assertTrue(result["verified"])
@@ -57,7 +87,7 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
             tool="workspace.search_files",
             arguments={"query": "annual", "limit": 10},
         )
-        result = execute_registered_step(
+        result = self.run_step(
             self.store, self.db_path, self.workspace.id, problem.id, step.id
         )
         self.assertTrue(result["verified"])
@@ -76,16 +106,16 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
             arguments={"query": "annual", "limit": 5},
         )
         with patch(
-            "sovereign_core.agent_execution.execute_workspace_tool",
+            "sovereign_core.builtin_plugins.execute_workspace_tool",
             side_effect=SystemExit("simulated interruption before read-only search"),
         ):
             with self.assertRaises(SystemExit):
-                execute_registered_step(
+                self.run_step(
                     self.store, self.db_path, self.workspace.id, problem.id, step.id
                 )
         receipt = self.store.get_step_execution_receipt(self.workspace.id, step.id)
         self.assertEqual(receipt["status"], "executing")
-        recovered = execute_registered_step(
+        recovered = self.run_step(
             self.store, self.db_path, self.workspace.id, problem.id, step.id,
             recover_interrupted=True,
         )
@@ -115,7 +145,7 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
             arguments={"provider": "gmail", "query": "subject:invoice", "limit": 5},
         )
         with patch.object(manager, "search", return_value=expected) as search:
-            result = execute_registered_step(
+            result = self.run_step(
                 self.store, self.db_path, self.workspace.id, problem.id, step.id,
                 plugin_runtime=runtime,
             )
@@ -150,7 +180,7 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
             "sovereign_core.safe_web_reader.fetch_public_page_text",
             return_value=expected,
         ) as reader:
-            result = execute_registered_step(
+            result = self.run_step(
                 self.store, self.db_path, self.workspace.id, problem.id, step.id,
                 plugin_runtime=runtime,
             )
@@ -179,7 +209,7 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
         )
         with patch("sovereign_core.safe_web_reader.fetch_public_page_text") as reader:
             with self.assertRaises(AgentStepExecutionError) as denied:
-                execute_registered_step(
+                self.run_step(
                     self.store, self.db_path, self.workspace.id, problem.id, step.id,
                     plugin_runtime=runtime,
                 )
@@ -192,7 +222,7 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
     def test_cross_workspace_task_reference_is_rejected(self):
         problem, step = self.create_task(self.workspace)
         with self.assertRaises(AgentStepExecutionError) as caught:
-            execute_registered_step(
+            self.run_step(
                 self.store, self.db_path, self.other_workspace.id, problem.id, step.id
             )
         self.assertEqual(caught.exception.status_code, 404)
@@ -209,7 +239,7 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
         )
 
         with self.assertRaises(AgentStepExecutionError) as caught:
-            execute_registered_step(
+            self.run_step(
                 self.store, self.db_path, self.workspace.id, problem.id, second.id
             )
 
@@ -239,7 +269,7 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
         )
 
         with self.assertRaises(AgentStepExecutionError) as caught:
-            execute_registered_step(
+            self.run_step(
                 self.store, self.db_path, self.workspace.id, problem.id
             )
 
@@ -254,7 +284,7 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
             permission="external_effect",
         )
         with self.assertRaises(AgentStepExecutionError) as caught:
-            execute_registered_step(
+            self.run_step(
                 self.store, self.db_path, self.workspace.id, problem.id, step.id
             )
         self.assertEqual(caught.exception.status_code, 403)
@@ -271,7 +301,7 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
         target = Path(self.temp.name) / "agent_workspace" / self.workspace.id / "orphan-approval.md"
 
         with self.assertRaises(AgentStepExecutionError) as caught:
-            execute_registered_step(
+            self.run_step(
                 self.store, self.db_path, self.workspace.id, problem.id, step.id
             )
 
@@ -283,6 +313,7 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
         )
 
     def test_approved_note_is_created_and_readback_verified(self):
+        self.enable_workspace_operation("workspace.create_note")
         problem, step = self.create_task(
             tool="workspace.create_note",
             arguments={"filename": "approved.md", "content": "# Approved\nPersisted safely."},
@@ -292,7 +323,7 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
         self.store.record_approval_event(
             self.workspace.id, problem.id, step.id, "approved", "Owner approved the draft."
         )
-        result = execute_registered_step(
+        result = self.run_step(
             self.store, self.db_path, self.workspace.id, problem.id, step.id
         )
         self.assertTrue(result["verified"])
@@ -301,7 +332,7 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
         self.assertEqual(target.read_text(encoding="utf-8"), "# Approved\nPersisted safely.")
         receipt = self.store.get_step_execution_receipt(self.workspace.id, step.id)
         self.assertEqual(receipt["status"], "verified")
-        replay = execute_registered_step(
+        replay = self.run_step(
             self.store, self.db_path, self.workspace.id, problem.id, step.id
         )
         self.assertTrue(replay["replayed"])
@@ -309,7 +340,50 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
         approvals = self.store.list_approval_events(self.workspace.id, problem.id)
         self.assertEqual([event["decision"] for event in approvals], ["approved"])
 
+    def test_approved_document_generation_uses_plugin_runtime_and_is_verified(self):
+        import zipfile
+        self.enable_workspace_operation("workspace.create_document")
+        problem, step = self.create_task(
+            tool="workspace.create_document",
+            arguments={
+                "filename": "business-plan.odt",
+                "content": "# Business plan\\nA complete approved work product.",
+            },
+            permission="external_effect",
+        )
+        self.store.update_step_status(step.id, "approved")
+        self.store.record_approval_event(
+            self.workspace.id, problem.id, step.id,
+            "approved", "Owner approved the document deliverable.",
+        )
+        result = self.run_step(
+            self.store, self.db_path, self.workspace.id, problem.id, step.id,
+        )
+        self.assertTrue(result["verified"])
+        self.assertEqual(result["tool_result"]["path"], "documents/business-plan.odt")
+        target = (
+            Path(self.temp.name) / "agent_workspace" / self.workspace.id
+            / "documents" / "business-plan.odt"
+        )
+        with zipfile.ZipFile(target) as archive:
+            self.assertIn(b"Business plan", archive.read("content.xml"))
+        approvals = self.store.list_plugin_approval_requests(
+            self.workspace.id, status="consumed"
+        )
+        self.assertTrue(any(
+            item["capability_id"] == "workspace.create_document"
+            and item["status"] == "consumed"
+            for item in approvals
+        ))
+        self.assertTrue(any(
+            event["event_type"] == "execution_completed"
+            for event in self.lifecycle.audit(
+                self.workspace.id, self.workspace_operations_plugin_id
+            )
+        ))
+
     def test_task_deliverables_expose_only_verified_workspace_file_outputs(self):
+        self.enable_workspace_operation("workspace.create_note")
         problem, step = self.create_task(
             tool="workspace.create_note",
             arguments={"filename": "deliverable.md", "content": "Private body must not be returned."},
@@ -319,7 +393,7 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
         self.store.record_approval_event(
             self.workspace.id, problem.id, step.id, "approved", "Approved."
         )
-        execute_registered_step(
+        self.run_step(
             self.store, self.db_path, self.workspace.id, problem.id, step.id
         )
         outputs = self.store.list_task_deliverables(self.workspace.id, problem.id)
@@ -344,11 +418,11 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
             return {"tool": tool_name, "count": 0, "files": []}
 
         def execute():
-            return execute_registered_step(
+            return self.run_step(
                 self.store, self.db_path, self.workspace.id, problem.id, step.id
             )
 
-        with patch("sovereign_core.agent_execution.execute_workspace_tool", side_effect=blocking_tool):
+        with patch("sovereign_core.builtin_plugins.execute_workspace_tool", side_effect=blocking_tool):
             with ThreadPoolExecutor(max_workers=2) as pool:
                 first = pool.submit(execute)
                 self.assertTrue(entered_tool.wait(5), "first executor never entered the tool")
@@ -366,6 +440,7 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
         self.assertEqual(self.store.get_step(step.id).status, "verified")
 
     def test_crash_after_note_creation_is_reconciled_without_repeating_tool(self):
+        self.enable_workspace_operation("workspace.create_note")
         problem, step = self.create_task(
             tool="workspace.create_note",
             arguments={"filename": "recovered.md", "content": "# Recovered\\nCreated before crash."},
@@ -382,9 +457,9 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
             target.write_text(arguments["content"], encoding="utf-8")
             raise SystemExit("simulated process termination after side effect")
 
-        with patch("sovereign_core.agent_execution.execute_workspace_tool", side_effect=create_then_crash):
+        with patch("sovereign_core.builtin_plugins.execute_workspace_tool", side_effect=create_then_crash):
             with self.assertRaises(SystemExit):
-                execute_registered_step(
+                self.run_step(
                     self.store, self.db_path, self.workspace.id, problem.id, step.id
                 )
 
@@ -392,7 +467,7 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
         self.assertEqual(interrupted_receipt["status"], "executing")
         self.assertEqual(self.store.get_step(step.id).status, "running")
 
-        recovered = execute_registered_step(
+        recovered = self.run_step(
             self.store, self.db_path, self.workspace.id, problem.id,
             recover_interrupted=True,
         )
@@ -406,6 +481,7 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
         )
 
     def test_receipt_conflict_never_overwrites_existing_file(self):
+        self.enable_workspace_operation("workspace.create_note")
         problem, step = self.create_task(
             tool="workspace.create_note",
             arguments={"filename": "conflict.md", "content": "Approved original"},
@@ -420,15 +496,15 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
             target.write_text(arguments["content"], encoding="utf-8")
             raise SystemExit("simulated process termination")
 
-        with patch("sovereign_core.agent_execution.execute_workspace_tool", side_effect=create_then_crash):
+        with patch("sovereign_core.builtin_plugins.execute_workspace_tool", side_effect=create_then_crash):
             with self.assertRaises(SystemExit):
-                execute_registered_step(
+                self.run_step(
                     self.store, self.db_path, self.workspace.id, problem.id, step.id
                 )
         target.write_text("A different file was placed here.", encoding="utf-8")
 
         with self.assertRaises(AgentStepExecutionError) as caught:
-            execute_registered_step(
+            self.run_step(
                 self.store, self.db_path, self.workspace.id, problem.id, step.id,
                 recover_interrupted=True,
             )
@@ -447,12 +523,12 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
             side_effect=SystemExit("simulated crash before verification"),
         ):
             with self.assertRaises(SystemExit):
-                execute_registered_step(
+                self.run_step(
                     self.store, self.db_path, self.workspace.id, problem.id, step.id
                 )
         receipt = self.store.get_step_execution_receipt(self.workspace.id, step.id)
         self.assertEqual(receipt["status"], "effect_applied")
-        recovered = execute_registered_step(
+        recovered = self.run_step(
             self.store, self.db_path, self.workspace.id, problem.id, step.id,
             recover_interrupted=True,
         )
@@ -466,7 +542,7 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
     def test_unknown_registered_tool_is_rejected_without_execution(self):
         problem, step = self.create_task(tool="shell.execute", arguments={"command": "whoami"})
         with self.assertRaises(AgentStepExecutionError) as caught:
-            execute_registered_step(
+            self.run_step(
                 self.store, self.db_path, self.workspace.id, problem.id, step.id
             )
         self.assertEqual(caught.exception.status_code, 403)

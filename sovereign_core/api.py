@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field, field_validator
 from dotenv import load_dotenv
 from .workspaces import WorkspaceService
 from .specialists import specialist_for, specialist_prompt
-from .agent_tools import TOOLS as AGENT_TOOLS, capture_file_version, execute_workspace_tool, validate_tool_input, verify_workspace_tool, workspace_root
+from .agent_tools import TOOLS as AGENT_TOOLS, capture_file_version, capture_recovery_version, execute_workspace_tool, validate_tool_input, verify_workspace_tool, workspace_root
 from .plugin_lifecycle import PluginLifecycleStore, _reject_secret_fields
 from .plugin_runtime import PluginRuntime, PluginApprovalRequired
 from .builtin_plugins import register_builtin_workspace_plugin, register_builtin_local_tool_plugin, register_builtin_browser_plugin, register_builtin_browser_reader_plugin, register_builtin_paint_plugin, register_builtin_documents_plugin, register_builtin_gimp_plugin, register_builtin_krita_plugin, register_builtin_email_plugin, _verified_workspace_editor_image
@@ -57,6 +57,15 @@ _collaboration_active_runs = set()
 def now():
     return datetime.now(timezone.utc).isoformat()
 
+
+
+class WorkspaceCreateInput(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    purpose: str = Field(default="", max_length=1000)
+
+
+class WorkspaceLifecycleInput(BaseModel):
+    confirm_name: str = Field(min_length=1, max_length=120)
 
 
 class VoiceInput(BaseModel):
@@ -994,17 +1003,28 @@ def _execute_collaboration_run(state, workspace_id: str, run_id: str) -> None:
 
 
 
-_AGENT_PLUGIN_TOOL_GRANTS = {
-    "mailbox.search_inbox": ("sovereign.mailbox", "mailbox.search_inbox"),
-    "mailbox.read_message": ("sovereign.mailbox", "mailbox.read_message"),
-    "browser.read_public_page": ("sovereign.browser.reader", "browser.read_public_page"),
-}
+def _agent_tool_plugin_grant(tool_name: str) -> tuple[str, str] | None:
+    """Resolve every registered agent tool to its exact workspace capability."""
+    if tool_name in {"workspace.list_files", "workspace.read_file"}:
+        return "sovereign.workspace-files", tool_name
+    if tool_name in {
+        "workspace.search_files", "workspace.list_recovery_items",
+        "workspace.create_note", "workspace.create_document",
+        "workspace.update_note", "workspace.delete_note", "workspace.restore_note",
+        "workspace.draw_illustration", "workspace.pencil_sketch",
+    }:
+        return "sovereign.workspace-operations", tool_name
+    if tool_name in {"mailbox.search_inbox", "mailbox.read_message"}:
+        return "sovereign.mailbox", tool_name
+    if tool_name == "browser.read_public_page":
+        return "sovereign.browser.reader", tool_name
+    return None
 
 
 def _workspace_agent_tool_granted(plugin_store, workspace_id: str, tool_name: str) -> bool:
-    grant = _AGENT_PLUGIN_TOOL_GRANTS.get(tool_name)
+    grant = _agent_tool_plugin_grant(tool_name)
     if grant is None:
-        return True
+        return False
     plugin_id, capability_id = grant
     plugin = plugin_store.get_workspace_plugin(workspace_id, plugin_id)
     return bool(
@@ -1410,6 +1430,75 @@ def create_app(
     def list_workspaces():
         return {"workspaces": [{"id": w.id, "name": w.name, "purpose": w.purpose}
                                 for w in state.workspaces.list_workspaces()]}
+
+    @app.get("/api/v1/workspaces/archived", dependencies=[Depends(authorize)])
+    def list_archived_workspaces():
+        archived = state.workspaces.list_archived_workspaces()
+        return {
+            "workspaces": [
+                {
+                    "id": item.id,
+                    "name": item.name,
+                    "purpose": item.purpose,
+                    "status": "archived",
+                }
+                for item in archived
+            ],
+            "count": len(archived),
+        }
+
+    @app.post("/api/v1/workspaces", dependencies=[Depends(authorize)])
+    def create_workspace(payload: WorkspaceCreateInput):
+        try:
+            item = state.workspaces.create_workspace(payload.name, payload.purpose)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return {
+            "workspace": {"id": item.id, "name": item.name, "purpose": item.purpose},
+            "status": "active",
+        }
+
+    @app.post("/api/v1/workspaces/{workspace_id}/archive", dependencies=[Depends(authorize)])
+    def archive_workspace(workspace_id: str, payload: WorkspaceLifecycleInput):
+        try:
+            item = state.workspaces.get_workspace(workspace_id)
+            if payload.confirm_name.strip() != item.name:
+                raise HTTPException(409, "Type the exact workspace name to confirm archiving.")
+            archived = state.workspaces.archive_workspace(workspace_id)
+        except HTTPException:
+            raise
+        except ValueError as exc:
+            message = str(exc)
+            code = 409 if (
+                "Core workspaces" in message
+                or "active tasks" in message
+                or "not active" in message
+            ) else 404
+            raise HTTPException(code, message) from exc
+        return {
+            "workspace": {"id": archived.id, "name": archived.name},
+            "status": "archived",
+            "data_retained": True,
+            "recoverable": True,
+        }
+
+    @app.post("/api/v1/workspaces/{workspace_id}/restore", dependencies=[Depends(authorize)])
+    def restore_workspace(workspace_id: str, payload: WorkspaceLifecycleInput):
+        try:
+            item = state.workspaces.get_archived_workspace(workspace_id)
+            if payload.confirm_name.strip() != item.name:
+                raise HTTPException(409, "Type the exact workspace name to confirm restoration.")
+            restored = state.workspaces.restore_workspace(workspace_id)
+        except HTTPException:
+            raise
+        except ValueError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        return {
+            "workspace": {"id": restored.id, "name": restored.name, "purpose": restored.purpose},
+            "status": "active",
+            "data_retained": True,
+        }
+
 
     @app.post(
         "/api/v1/workspaces/{workspace_id}/images",
@@ -2016,13 +2105,14 @@ def create_app(
                 "time available when those details materially affect the recommendation. Ask only for missing "
                 "information; do not make the user repeat known context. If the goal is sufficiently clear, return "
                 "an empty clarifying_questions array and 2 to 8 ordered steps with action, tool_name, arguments and "
-                "verification_criterion. tool_name may be null. The ONLY available tools are workspace.list_files "
+                "verification_criterion. tool_name may be null. The registered workspace tool schemas include workspace.list_files "
                 "(arguments: {}), workspace.search_files (arguments: {\"query\":\"annual\",\"limit\":25}), "
                 "workspace.read_file (arguments: {\"path\":\"relative/path.md\"}), workspace.create_note "
                 "(arguments: {\"filename\":\"draft.md\",\"content\":\"draft text\"}), workspace.create_document "
                 "(arguments: {\"filename\":\"business-plan.odt\",\"content\":\"complete document text\"}), "
                 "workspace.update_note (arguments: {\"path\":\"draft.md\",\"content\":\"revised text\"}), "
-                "workspace.delete_note (arguments: {\"path\":\"obsolete.md\"}), and workspace.draw_illustration "
+                "workspace.list_recovery_items (arguments: {}), workspace.delete_note (arguments: {\"path\":\"obsolete.md\"}), workspace.restore_note "
+                "(arguments: {\"trash_path\":\".trash/123456789-abcdef12-obsolete.md\"}), and workspace.draw_illustration "
                 "(arguments: {\"filename\":\"landscape.bmp\",\"width\":800,\"height\":600,\"background\":\"#0B172A\","
                 "\"shapes\":[{\"type\":\"circle\",\"cx\":400,\"cy\":150,\"radius\":60,\"fill\":\"#F4C078\"},"
                 "{\"type\":\"polygon\",\"points\":[[0,600],[300,280],[600,600]],\"fill\":\"#24556F\"}]}). "
@@ -2034,12 +2124,27 @@ def create_app(
                 "shapes; save the original BMP in the active workspace paint folder. Drawing requires human approval. "
                 "Update and delete only existing Markdown notes in this workspace, require human approval, and use a "
                 "server-captured file version so changed files are never overwritten. Delete moves notes to recoverable "
-                "trash. Use list_files, search_files or read_file only inside the selected workspace agent folder. "
+                "trash. Use workspace.list_recovery_items to discover recoverable notes without reading their contents. "
+                "Restore only one selected note from workspace trash; restore requires separate human approval, "
+                "a server-captured content hash, and never overwrites an existing file. Use list_files, search_files or "
+                "read_file only inside the selected workspace agent folder. "
                 "search_files matches filenames only and never reads file contents. Use create_note only to create a "
                 "new Markdown draft in that folder; it requires approval and never overwrites. Set tool_name to null "
                 "when no listed tool fits. Never invent a path, shell command, code, script, network request, publishing "
                 "action, payment, transfer, permanent deletion or physical control. Include verification_criterion for "
                 "every tool step. The server assigns permissions independently."
+            )
+            available_workspace_tools = sorted(
+                tool_name for tool_name in AGENT_TOOLS
+                if tool_name.startswith("workspace.")
+                and _workspace_agent_tool_granted(state.plugins, workspace.id, tool_name)
+            )
+            planning_prompt += (
+                "\nWORKSPACE TOOL DISCOVERY (authoritative): The only workspace tools you may select "
+                "for this plan are the exact names in this JSON array: "
+                + json.dumps(available_workspace_tools)
+                + ". A registered schema above does not imply permission. If this array is empty, "
+                "do not select a workspace tool. The server independently validates every proposed tool."
             )
             mailbox_plugin = state.plugins.get_workspace_plugin(workspace.id, "sovereign.mailbox")
             connected_mailbox_providers = [
@@ -2179,6 +2284,11 @@ def create_app(
                             arguments["expected_sha256"] = capture_file_version(
                                 workspace_root(state.db_path, workspace.id),
                                 arguments["path"],
+                            )
+                        elif tool_name == "workspace.restore_note":
+                            arguments["expected_sha256"] = capture_recovery_version(
+                                workspace_root(state.db_path, workspace.id),
+                                arguments["trash_path"],
                             )
                         permission = AGENT_TOOLS[tool_name]
                         if not criterion.strip():

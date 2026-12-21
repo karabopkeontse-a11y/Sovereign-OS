@@ -7,6 +7,11 @@ from threading import Event
 from unittest.mock import patch
 
 from sovereign_core.agent_execution import registered_agent_step_executor
+from sovereign_core.builtin_plugins import (
+    WORKSPACE_OPERATIONS_PLUGIN_ID, register_builtin_workspace_plugin,
+)
+from sovereign_core.plugin_lifecycle import PluginLifecycleStore
+from sovereign_core.plugin_runtime import PluginRuntime
 from sovereign_core.store import TaskStore
 from sovereign_core.worker import MissionWorkerSupervisor
 
@@ -17,7 +22,24 @@ class RegisteredAgentWorkerTests(unittest.TestCase):
         self.db_path = Path(self.temp.name) / "worker.sqlite3"
         self.store = TaskStore(self.db_path)
         self.workspace = self.store.create_workspace("Agent Worker", "Integration")
-        self.executor = registered_agent_step_executor(self.store, self.db_path)
+        self.lifecycle = PluginLifecycleStore(self.db_path)
+        self.runtime = PluginRuntime(self.lifecycle, approval_store=self.store)
+        self.assertTrue(register_builtin_workspace_plugin(
+            self.lifecycle, self.runtime, self.db_path
+        ))
+        self.lifecycle.install(self.workspace.id, "sovereign.workspace-files")
+        self.lifecycle.set_permission(
+            self.workspace.id, "sovereign.workspace-files", "workspace.list_files", True
+        )
+        self.lifecycle.set_enabled(self.workspace.id, "sovereign.workspace-files", True)
+        self.lifecycle.install(self.workspace.id, WORKSPACE_OPERATIONS_PLUGIN_ID)
+        self.lifecycle.set_permission(
+            self.workspace.id, WORKSPACE_OPERATIONS_PLUGIN_ID, "workspace.create_note", True
+        )
+        self.lifecycle.set_enabled(self.workspace.id, WORKSPACE_OPERATIONS_PLUGIN_ID, True)
+        self.executor = registered_agent_step_executor(
+            self.store, self.db_path, self.runtime
+        )
 
     def tearDown(self):
         self.temp.cleanup()
@@ -36,6 +58,12 @@ class RegisteredAgentWorkerTests(unittest.TestCase):
             step.id, tool, json.dumps(arguments or {}),
             "The registered tool result is verified.",
         )
+        if tool not in {"workspace.list_files", "workspace.read_file"}:
+            plugin_id = WORKSPACE_OPERATIONS_PLUGIN_ID
+            if self.lifecycle.get_workspace_plugin(self.workspace.id, plugin_id) is None:
+                self.lifecycle.install(self.workspace.id, plugin_id)
+            self.lifecycle.set_permission(self.workspace.id, plugin_id, tool, True)
+            self.lifecycle.set_enabled(self.workspace.id, plugin_id, True)
         if approved:
             self.store.update_step_status(step.id, "approved")
             self.store.record_approval_event(
@@ -113,7 +141,7 @@ class RegisteredAgentWorkerTests(unittest.TestCase):
         job = self.create_job(problem, step)
         stop = Event()
         original = __import__(
-            "sovereign_core.agent_execution", fromlist=["execute_workspace_tool"]
+            "sovereign_core.builtin_plugins", fromlist=["execute_workspace_tool"]
         ).execute_workspace_tool
         calls = []
 
@@ -124,7 +152,7 @@ class RegisteredAgentWorkerTests(unittest.TestCase):
             return result
 
         with patch(
-            "sovereign_core.agent_execution.execute_workspace_tool",
+            "sovereign_core.builtin_plugins.execute_workspace_tool",
             side_effect=create_then_request_shutdown,
         ):
             self.worker(stop_event=stop).run_once()

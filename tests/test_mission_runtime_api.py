@@ -27,6 +27,14 @@ class MissionRuntimeAPITests(unittest.TestCase):
             if item.name == "SovereignOS"
         )
         self.headers = {"Authorization": "Bearer test-secret"}
+        with TestClient(self.app):
+            plugins = self.app.state.sovereign.plugins
+            plugin_id = "sovereign.workspace-files"
+            plugins.install(self.workspace.id, plugin_id)
+            plugins.set_permission(
+                self.workspace.id, plugin_id, "workspace.list_files", True
+            )
+            plugins.set_enabled(self.workspace.id, plugin_id, True)
 
     def tearDown(self):
         self.temp.cleanup()

@@ -6,6 +6,7 @@ No shell, process, network, or arbitrary host-filesystem tools are registered he
 from __future__ import annotations
 
 import hashlib
+import json
 from collections.abc import Mapping
 import os
 import re
@@ -23,11 +24,13 @@ ALLOWED_LIST_EXTENSIONS = ALLOWED_READ_EXTENSIONS | {".bmp", ".png", ".jpg", ".j
 TOOLS = {
     "workspace.list_files": "read_only",
     "workspace.search_files": "read_only",
+    "workspace.list_recovery_items": "read_only",
     "workspace.read_file": "read_only",
     "workspace.create_note": "external_effect",
     "workspace.create_document": "external_effect",
     "workspace.update_note": "external_effect",
     "workspace.delete_note": "external_effect",
+    "workspace.restore_note": "external_effect",
     "workspace.draw_illustration": "external_effect",
     "workspace.pencil_sketch": "external_effect",
     "mailbox.search_inbox": "read_only",
@@ -110,6 +113,10 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
         if arguments:
             raise ValueError("workspace.list_files takes no arguments.")
         return {}
+    if tool_name == "workspace.list_recovery_items":
+        if arguments:
+            raise ValueError("workspace.list_recovery_items takes no arguments.")
+        return {}
     if tool_name == "workspace.search_files":
         if set(arguments) - {"query", "limit"}:
             raise ValueError("workspace.search_files accepts query and optional limit only.")
@@ -124,6 +131,8 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
         if set(arguments) != {"path"} or not isinstance(arguments.get("path"), str):
             raise ValueError("workspace.read_file requires only a relative path.")
         _validate_relative_path(arguments["path"])
+        if any(part in {".trash", ".history"} for part in Path(arguments["path"]).parts):
+            raise ValueError("Internal recovery and history folders cannot be read directly.")
         return {"path": arguments["path"]}
     if tool_name == "workspace.create_note":
         if set(arguments) != {"filename", "content"}:
@@ -174,12 +183,32 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
         _validate_relative_path(path)
         if Path(path).suffix.casefold() != ".md":
             raise ValueError("Only Markdown notes can be moved to the workspace trash.")
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.md", Path(path).name):
+            raise ValueError("The note must have a portable filename before it can be moved to recovery.")
         expected = arguments.get("expected_sha256")
         if expected is not None and (
             not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected)
         ):
             raise ValueError("expected_sha256 must be a lowercase SHA-256 digest.")
         result = {"path": path}
+        if expected is not None:
+            result["expected_sha256"] = expected
+        return result
+    if tool_name == "workspace.restore_note":
+        if set(arguments) - {"trash_path", "expected_sha256"} or "trash_path" not in arguments:
+            raise ValueError("workspace.restore_note requires a trash_path; expected_sha256 is supplied by the server.")
+        trash_path = arguments["trash_path"]
+        if not isinstance(trash_path, str) or not re.fullmatch(
+            r"\.trash/[0-9]{1,30}-[a-f0-9]{8}-[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.md",
+            trash_path,
+        ):
+            raise ValueError("Choose one Markdown note from the active workspace recovery folder.")
+        expected = arguments.get("expected_sha256")
+        if expected is not None and (
+            not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected)
+        ):
+            raise ValueError("expected_sha256 must be a lowercase SHA-256 digest.")
+        result = {"trash_path": trash_path}
         if expected is not None:
             result["expected_sha256"] = expected
         return result
@@ -215,6 +244,8 @@ def _existing_note(root: Path, relative_path: str) -> Path:
     _validate_relative_path(relative_path)
     if Path(relative_path).suffix.casefold() != ".md":
         raise ValueError("Only Markdown notes can be updated or deleted.")
+    if any(part in {".trash", ".history"} for part in Path(relative_path).parts):
+        raise ValueError("Internal recovery and history folders cannot be edited or deleted directly.")
     candidate = Path(root) / relative_path
     current = Path(root)
     for part in Path(relative_path).parts:
@@ -253,6 +284,36 @@ def capture_file_version(root: Path, relative_path: str) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def capture_recovery_version(root: Path, trash_path: str) -> str:
+    """Capture one managed trashed note version before a restore approval."""
+    args = validate_tool_input("workspace.restore_note", {"trash_path": trash_path})
+    root = Path(root).resolve()
+    trash = _managed_folder(root, ".trash")
+    candidate = root / args["trash_path"]
+    if candidate.parent != trash or candidate.is_symlink():
+        raise ValueError("Recovery item must be a regular file directly inside workspace trash.")
+    target = candidate.resolve()
+    try:
+        target.relative_to(trash)
+    except ValueError as exc:
+        raise ValueError("Recovery item escaped the active workspace trash folder.") from exc
+    if target.parent != trash or not target.is_file():
+        raise FileNotFoundError("The selected recovery item is no longer available.")
+    data = target.read_bytes()
+    if len(data) > 50_000:
+        raise ValueError("The recovery item is larger than the 50 KB restore limit.")
+    metadata_path = target.with_name(target.name + ".meta.json")
+    if metadata_path.is_symlink() or (
+        metadata_path.exists() and not metadata_path.is_file()
+    ):
+        raise ValueError("Recovery metadata must be a regular, non-linked file.")
+    metadata_data = metadata_path.read_bytes() if metadata_path.is_file() else b""
+    return (
+        hashlib.sha256(data + b"\0" + metadata_data).hexdigest()
+        if metadata_data else hashlib.sha256(data).hexdigest()
+    )
+
+
 def _inside_root(root: Path, relative_path: str) -> Path:
     _validate_relative_path(relative_path)
     target = (root / relative_path).resolve()
@@ -285,6 +346,40 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
             if resolved.suffix.casefold() in ALLOWED_LIST_EXTENSIONS:
                 files.append(relative)
         return {"tool": tool_name, "files": sorted(files), "count": len(files)}
+    if tool_name == "workspace.list_recovery_items":
+        trash = _managed_folder(root, ".trash")
+        items = []
+        for item in sorted(trash.iterdir(), key=lambda entry: entry.name):
+            if len(items) >= 100:
+                break
+            if item.is_symlink() or not item.is_file():
+                continue
+            match = re.fullmatch(
+                r"([0-9]{1,30})-([a-f0-9]{8})-(.+\.md)", item.name
+            )
+            if not match:
+                continue
+            stat = item.stat()
+            original_path = match.group(3)
+            metadata_path = item.with_name(item.name + ".meta.json")
+            if metadata_path.is_file() and not metadata_path.is_symlink():
+                try:
+                    metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+                    candidate_path = metadata.get("original_path")
+                    if isinstance(candidate_path, str):
+                        _validate_relative_path(candidate_path)
+                        if Path(candidate_path).suffix.casefold() == ".md":
+                            original_path = candidate_path
+                except (OSError, ValueError, TypeError):
+                    pass
+            items.append({
+                "trash_path": ".trash/" + item.name,
+                "original_filename": Path(original_path).name,
+                "original_path": original_path,
+                "bytes": stat.st_size,
+                "deleted_at": stat.st_mtime,
+            })
+        return {"tool": tool_name, "items": items, "count": len(items)}
     if tool_name == "workspace.search_files":
         query = args["query"].casefold()
         matches = []
@@ -411,10 +506,99 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
             raise ValueError("The note changed after approval was prepared; no changes were made. Read it again and create a new approval.")
         trash = _managed_folder(root, ".trash")
         moved = trash / (str(time.time_ns()) + "-" + uuid4().hex[:8] + "-" + target.name)
-        target.replace(moved)
+        metadata_path = moved.with_name(moved.name + ".meta.json")
+        metadata = {
+            "original_path": args["path"],
+            "sha256": current_hash,
+            "format": "sovereign-workspace-recovery-v1",
+        }
+        with metadata_path.open("x", encoding="utf-8") as handle:
+            json.dump(metadata, handle, sort_keys=True)
+            handle.flush()
+            os.fsync(handle.fileno())
+        try:
+            target.replace(moved)
+        except OSError:
+            metadata_path.unlink(missing_ok=True)
+            raise
         return {"tool": tool_name, "path": args["path"],
                 "trash_path": moved.relative_to(root).as_posix(),
                 "sha256": current_hash, "deleted": True, "recoverable": True}
+    if tool_name == "workspace.restore_note":
+        trash = _managed_folder(root, ".trash")
+        source_candidate = root / args["trash_path"]
+        if source_candidate.parent != trash or source_candidate.is_symlink():
+            raise ValueError("Recovery item must be a regular file directly inside workspace trash.")
+        source = source_candidate.resolve()
+        try:
+            source.relative_to(trash)
+        except ValueError as exc:
+            raise ValueError("Recovery item escaped the active workspace trash folder.") from exc
+        if source.parent != trash or not source.is_file():
+            raise FileNotFoundError("The selected recovery item is no longer available.")
+        current = source.read_bytes()
+        current_hash = hashlib.sha256(current).hexdigest()
+        match = re.fullmatch(r"[0-9]{1,30}-[a-f0-9]{8}-(.+\.md)", source.name)
+        if not match:
+            raise ValueError("The recovery item has an invalid managed filename.")
+        filename = match.group(1)
+        metadata_path = source.with_name(source.name + ".meta.json")
+        if metadata_path.is_symlink() or (
+            metadata_path.exists() and not metadata_path.is_file()
+        ):
+            raise ValueError("Recovery metadata must be a regular, non-linked file.")
+        metadata_data = metadata_path.read_bytes() if metadata_path.is_file() else b""
+        approval_hash = (
+            hashlib.sha256(current + b"\0" + metadata_data).hexdigest()
+            if metadata_data else current_hash
+        )
+        if not args.get("expected_sha256") or approval_hash != args["expected_sha256"]:
+            raise ValueError("The recovery item or its original-path metadata changed after approval; no changes were made.")
+        if metadata_data:
+            try:
+                metadata = json.loads(metadata_data.decode("utf-8"))
+            except (UnicodeDecodeError, ValueError) as exc:
+                raise ValueError("Recovery metadata is invalid; the note was not restored.") from exc
+            original_path = metadata.get("original_path")
+            if (
+                metadata.get("format") != "sovereign-workspace-recovery-v1"
+                or metadata.get("sha256") != current_hash
+                or not isinstance(original_path, str)
+            ):
+                raise ValueError("Recovery metadata does not match the selected note.")
+            _validate_relative_path(original_path)
+            if (
+                Path(original_path).suffix.casefold() != ".md"
+                or any(part in {".trash", ".history"} for part in Path(original_path).parts)
+            ):
+                raise ValueError("Recovery metadata does not identify a user-owned Markdown note.")
+        else:
+            original_path = filename
+        target = root / original_path
+        current_parent = root
+        for part in Path(original_path).parts[:-1]:
+            current_parent = current_parent / part
+            if current_parent.is_symlink():
+                raise ValueError("A symbolic link blocks restoration to the original folder.")
+            current_parent.mkdir(exist_ok=True)
+        if target.exists() or target.is_symlink():
+            raise FileExistsError("A file with the original name already exists; nothing was restored.")
+        with target.open("xb") as handle:
+            handle.write(current)
+            handle.flush()
+            os.fsync(handle.fileno())
+        try:
+            source.unlink()
+        except OSError:
+            target.unlink(missing_ok=True)
+            raise
+        try:
+            metadata_path.unlink(missing_ok=True)
+        except OSError:
+            # The note is safely restored; an orphaned sidecar is ignored by recovery scans.
+            pass
+        return {"tool": tool_name, "path": original_path, "trash_path": args["trash_path"],
+                "sha256": current_hash, "restored": True, "recoverable": True}
     if tool_name == "workspace.draw_illustration":
         return render_workspace_illustration(root, args)
     if tool_name == "workspace.pencil_sketch":
@@ -462,6 +646,23 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
     if tool_name == "workspace.list_files":
         passed = isinstance(result.get("files"), list) and result.get("count") == len(result["files"])
         return passed, "A scoped file listing was returned.", "file-count:" + str(result.get("count", 0))
+    if tool_name == "workspace.list_recovery_items":
+        items = result.get("items")
+        passed = (
+            isinstance(items, list) and len(items) <= 100
+            and result.get("count") == len(items)
+            and all(
+                isinstance(item, dict)
+                and isinstance(item.get("trash_path"), str)
+                and item["trash_path"].startswith(".trash/")
+                and isinstance(item.get("original_filename"), str)
+                and item["original_filename"].endswith(".md")
+                and isinstance(item.get("bytes"), int)
+                and isinstance(item.get("deleted_at"), (int, float))
+                for item in items
+            )
+        )
+        return passed, "Listed recoverable Markdown notes in the active workspace without reading their contents.", "recovery-count:" + str(result.get("count", 0))
     if tool_name == "workspace.search_files":
         matches = result.get("matches")
         passed = (
@@ -531,6 +732,21 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
             and result.get("recoverable") is True
         )
         return passed, "The approved note was moved to the workspace recovery folder.", result.get("trash_path", "")
+    if tool_name == "workspace.restore_note":
+        target = root / arguments["path"] if arguments.get("path") else root / result.get("path", "")
+        source = root / arguments["trash_path"]
+        try:
+            target.resolve().relative_to(root)
+            source.resolve().relative_to((root / ".trash").resolve())
+        except ValueError:
+            return False, "The restored note or recovery source escaped the active workspace.", ""
+        passed = (
+            target.is_file() and not target.is_symlink()
+            and hashlib.sha256(target.read_bytes()).hexdigest() == result.get("sha256")
+            and result.get("restored") is True
+            and not source.exists()
+        )
+        return passed, "The approved note was restored and read back with its original content.", result.get("path", "")
     if tool_name == "workspace.pencil_sketch":
         target = root / result.get("path", "")
         source = root / arguments["path"]

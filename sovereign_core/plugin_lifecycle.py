@@ -184,6 +184,115 @@ class PluginLifecycleStore:
                 )
         return self.get_registry_plugin(plugin_id)
 
+    def upgrade_builtin_additive(
+        self, *, plugin_id: str, expected_version: str, version: str,
+        capabilities: list[dict], expected_capability_ids: set[str],
+        actor: str = "system",
+    ) -> dict:
+        """Apply an additive, code-owned built-in capability upgrade without granting it.
+
+        Existing capability contracts are immutable in this path. Workspace
+        permissions are preserved verbatim; newly introduced capabilities remain
+        ungranted until each workspace owner explicitly enables them.
+        """
+        if not _PLUGIN_ID.fullmatch(plugin_id or "") or not expected_version or not version:
+            raise ValueError("A valid built-in plugin and explicit versions are required.")
+        if not isinstance(expected_capability_ids, set) or not isinstance(capabilities, list):
+            raise ValueError("The additive upgrade contract is invalid.")
+        normalized = {}
+        for item in capabilities:
+            if not isinstance(item, dict):
+                raise ValueError("Each upgraded capability must be an object.")
+            capability_id = str(item.get("capability_id", "")).strip()
+            target = item.get("execution_target", "either")
+            risk = item.get("risk_level", "low")
+            contract = item.get("contract", {})
+            if (
+                not _CAPABILITY_ID.fullmatch(capability_id)
+                or capability_id in normalized
+                or target not in _TARGETS
+                or risk not in _RISKS
+                or not isinstance(contract, dict)
+            ):
+                raise ValueError("An upgraded capability declaration is invalid.")
+            _reject_secret_fields(contract, f"capabilities.{capability_id}.contract")
+            normalized[capability_id] = {
+                "version": str(item.get("version", "1"))[:32],
+                "contract": contract,
+                "execution_target": target,
+                "risk_level": risk,
+            }
+        if not expected_capability_ids.issubset(normalized):
+            raise ValueError("An additive upgrade cannot remove existing capabilities.")
+        stamp = _now()
+        with self._db() as db:
+            plugin = db.execute(
+                "SELECT version,source_type,manifest_json FROM plugins WHERE plugin_id=?",
+                (plugin_id,),
+            ).fetchone()
+            if not plugin or plugin["source_type"] != "builtin" or plugin["version"] != expected_version:
+                raise ValueError("The built-in plugin is not at the expected upgrade version.")
+            rows = db.execute(
+                """SELECT capability_id,version,contract_json,execution_target,risk_level
+                   FROM plugin_capabilities WHERE plugin_id=?""",
+                (plugin_id,),
+            ).fetchall()
+            existing = {row["capability_id"]: row for row in rows}
+            if set(existing) != expected_capability_ids:
+                raise ValueError("The installed built-in capability set does not match the safe upgrade baseline.")
+            for capability_id, row in existing.items():
+                expected = normalized[capability_id]
+                if (
+                    row["version"] != expected["version"]
+                    or row["execution_target"] != expected["execution_target"]
+                    or row["risk_level"] != expected["risk_level"]
+                    or json.loads(row["contract_json"] or "{}") != expected["contract"]
+                ):
+                    raise ValueError("Existing built-in capability contracts cannot be changed by an additive upgrade.")
+            for capability_id, capability in normalized.items():
+                if capability_id in existing:
+                    continue
+                db.execute(
+                    """INSERT INTO plugin_capabilities
+                       (plugin_id,capability_id,version,contract_json,execution_target,
+                        risk_level,enabled,created_at,updated_at)
+                       VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)""",
+                    (plugin_id, capability_id, capability["version"],
+                     json.dumps(capability["contract"], sort_keys=True),
+                     capability["execution_target"], capability["risk_level"], stamp, stamp),
+                )
+            try:
+                manifest = json.loads(plugin["manifest_json"] or "{}")
+            except (TypeError, ValueError):
+                manifest = {}
+            manifest["version"] = version
+            db.execute(
+                "UPDATE plugins SET version=?,manifest_json=?,updated_at=? WHERE plugin_id=?",
+                (version, json.dumps(manifest, sort_keys=True), stamp, plugin_id),
+            )
+            installations = db.execute(
+                "SELECT workspace_id FROM workspace_plugins WHERE plugin_id=?",
+                (plugin_id,),
+            ).fetchall()
+            for installation in installations:
+                db.execute(
+                    "UPDATE workspace_plugins SET installed_version=?,updated_at=? WHERE workspace_id=? AND plugin_id=?",
+                    (version, stamp, installation["workspace_id"], plugin_id),
+                )
+                self._audit(
+                    db, installation["workspace_id"], plugin_id, "plugin_upgraded",
+                    actor, {
+                        "from_version": expected_version,
+                        "to_version": version,
+                        "added_capabilities": sorted(set(normalized) - set(existing)),
+                        "permissions_preserved": True,
+                    },
+                )
+        result = self.get_registry_plugin(plugin_id)
+        if result is None:
+            raise RuntimeError("The upgraded built-in plugin could not be read back.")
+        return result
+
     def get_registry_plugin(self, plugin_id: str) -> dict | None:
         with self._db() as db:
             row = db.execute(

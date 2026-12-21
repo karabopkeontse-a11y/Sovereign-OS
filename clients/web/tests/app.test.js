@@ -298,3 +298,18 @@ test("Morning Intelligence inspects bounded schedule lifecycle history without e
  assert.match(inspect,/event\.event_type/);
  assert.doesNotMatch(inspect,/event\.detail|payload_json|payload\.payload/);
 });
+
+test("workspace lifecycle UI exposes create, archive and recovery controls",async()=>{
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ const css=await readFile(new URL("src/style.css",root),"utf8");
+ assert.match(html,/data-view="workspaces"/);
+ assert.match(html,/id="view-workspaces"/);
+ assert.match(html,/id="create-workspace"/);
+ assert.match(html,/id="workspace-management-archived"/);
+ assert.match(js,/api\("\/api\/v1\/workspaces\/archived"\)/);
+ assert.match(js,/\/archive/);
+ assert.match(js,/\/restore/);
+ assert.match(js,/Type the exact workspace name/);
+ assert.match(css,/\.workspace-management-grid/);
+});

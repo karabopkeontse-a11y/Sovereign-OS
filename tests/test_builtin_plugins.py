@@ -54,6 +54,264 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
             self.lifecycle.get_workspace_plugin(self.workspace.id, PLUGIN_ID)
         )
 
+    def test_workspace_operations_plugin_is_separate_and_not_auto_installed(self):
+        from sovereign_core.builtin_plugins import WORKSPACE_OPERATIONS_PLUGIN_ID
+        metadata = self.lifecycle.get_registry_plugin(WORKSPACE_OPERATIONS_PLUGIN_ID)
+        self.assertEqual(metadata["source_type"], "builtin")
+        capabilities = {item["capability_id"]: item for item in metadata["capabilities"]}
+        self.assertEqual(
+            set(capabilities),
+            {
+                "workspace.search_files", "workspace.list_recovery_items",
+                "workspace.create_note", "workspace.create_document", "workspace.update_note",
+                "workspace.delete_note", "workspace.restore_note",
+                "workspace.draw_illustration", "workspace.pencil_sketch",
+            },
+        )
+        self.assertEqual(capabilities["workspace.search_files"]["risk_level"], "low")
+        self.assertEqual(capabilities["workspace.create_document"]["risk_level"], "medium")
+        self.assertEqual(capabilities["workspace.delete_note"]["risk_level"], "high")
+        self.assertIsNone(
+            self.lifecycle.get_workspace_plugin(self.workspace.id, WORKSPACE_OPERATIONS_PLUGIN_ID)
+        )
+
+    def test_recovery_inventory_is_workspace_scoped_and_read_only(self):
+        from sovereign_core.agent_tools import execute_workspace_tool, workspace_root
+        from sovereign_core.builtin_plugins import WORKSPACE_OPERATIONS_PLUGIN_ID
+
+        plugin_id = WORKSPACE_OPERATIONS_PLUGIN_ID
+        self.lifecycle.install(self.workspace.id, plugin_id)
+        self.lifecycle.set_permission(
+            self.workspace.id, plugin_id, "workspace.list_recovery_items", True
+        )
+        self.lifecycle.set_enabled(self.workspace.id, plugin_id, True)
+        root = workspace_root(self.db_path, self.workspace.id)
+        note = root / "recoverable.md"
+        note.write_text("private body is not returned", encoding="utf-8")
+        import hashlib
+        digest = hashlib.sha256(note.read_bytes()).hexdigest()
+        execute_workspace_tool(
+            "workspace.delete_note",
+            {"path": "recoverable.md", "expected_sha256": digest},
+            root,
+        )
+        items = self.runtime.invoke(
+            self.workspace.id, plugin_id, "workspace.list_recovery_items", {},
+            actor="test",
+        )
+        self.assertEqual(items["count"], 1)
+        self.assertEqual(items["items"][0]["original_filename"], "recoverable.md")
+        self.assertEqual(items["items"][0]["original_path"], "recoverable.md")
+        self.assertNotIn("content", items["items"][0])
+        # An uninstalled plugin is rejected before capability dispatch; no
+        # workspace-local installation or permission is inferred from another
+        # workspace's grant.
+        with self.assertRaisesRegex(ValueError, "Plugin is not installed"):
+            self.runtime.invoke(
+                self.other_workspace.id, plugin_id, "workspace.list_recovery_items", {},
+                actor="test",
+            )
+
+    def test_restore_note_requires_exact_high_risk_approval_and_never_overwrites(self):
+        import hashlib
+        from sovereign_core.agent_tools import (
+            capture_recovery_version, execute_workspace_tool, workspace_root,
+        )
+        from sovereign_core.builtin_plugins import WORKSPACE_OPERATIONS_PLUGIN_ID
+        from sovereign_core.plugin_runtime import PluginApprovalRequired
+
+        plugin_id = WORKSPACE_OPERATIONS_PLUGIN_ID
+        self.lifecycle.install(self.workspace.id, plugin_id)
+        self.lifecycle.set_permission(
+            self.workspace.id, plugin_id, "workspace.restore_note", True
+        )
+        self.lifecycle.set_enabled(self.workspace.id, plugin_id, True)
+        root = workspace_root(self.db_path, self.workspace.id)
+        trash = root / ".trash"
+        trash.mkdir(exist_ok=True)
+        source = root / "Reports" / "recovered-brief.md"
+        source.parent.mkdir()
+        source.write_text("Original approved content", encoding="utf-8")
+        original_hash = hashlib.sha256(source.read_bytes()).hexdigest()
+        deleted = execute_workspace_tool(
+            "workspace.delete_note",
+            {"path": "Reports/recovered-brief.md", "expected_sha256": original_hash},
+            root,
+        )
+        payload = {
+            "trash_path": deleted["trash_path"],
+            "expected_sha256": capture_recovery_version(root, deleted["trash_path"]),
+        }
+        with self.assertRaises(PluginApprovalRequired) as pending:
+            self.runtime.invoke(
+                self.workspace.id, plugin_id, "workspace.restore_note",
+                payload, actor="test",
+            )
+        approval_id = pending.exception.approval_id
+        request = self.tasks.get_plugin_approval_request(self.workspace.id, approval_id)
+        self.assertEqual(request["risk_level"], "high")
+        self.tasks.decide_plugin_approval_request(
+            self.workspace.id, approval_id, "approved", decided_by="workspace_owner",
+            note="Approve recovery of this exact note.",
+        )
+        restored = self.runtime.invoke(
+            self.workspace.id, plugin_id, "workspace.restore_note",
+            payload, actor="test", approval_request_id=approval_id,
+        )
+        target = root / "Reports" / "recovered-brief.md"
+        self.assertTrue(restored["restored"])
+        self.assertEqual(restored["path"], "Reports/recovered-brief.md")
+        self.assertEqual(target.read_text(encoding="utf-8"), "Original approved content")
+        self.assertFalse((root / deleted["trash_path"]).exists())
+        self.assertEqual(self.tasks.get_plugin_approval_request(
+            self.workspace.id, approval_id
+        )["status"], "consumed")
+
+    def test_restore_note_rejects_changed_recovery_metadata_after_approval_capture(self):
+        import hashlib
+        import json
+        from sovereign_core.agent_tools import (
+            capture_recovery_version, execute_workspace_tool, workspace_root,
+        )
+
+        root = workspace_root(self.db_path, self.workspace.id)
+        source = root / "Reports" / "metadata-brief.md"
+        source.parent.mkdir()
+        source.write_text("approved bytes", encoding="utf-8")
+        digest = hashlib.sha256(source.read_bytes()).hexdigest()
+        deleted = execute_workspace_tool(
+            "workspace.delete_note",
+            {"path": "Reports/metadata-brief.md", "expected_sha256": digest},
+            root,
+        )
+        expected = capture_recovery_version(root, deleted["trash_path"])
+        trash_file = root / deleted["trash_path"]
+        metadata_file = trash_file.with_name(trash_file.name + ".meta.json")
+        metadata = json.loads(metadata_file.read_text(encoding="utf-8"))
+        metadata["original_path"] = "Other/redirected.md"
+        metadata_file.write_text(json.dumps(metadata, sort_keys=True), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "metadata changed after approval"):
+            execute_workspace_tool(
+                "workspace.restore_note",
+                {"trash_path": deleted["trash_path"], "expected_sha256": expected},
+                root,
+            )
+        self.assertFalse((root / "Other" / "redirected.md").exists())
+        self.assertTrue(trash_file.is_file())
+
+    def test_restore_note_refuses_to_overwrite_existing_file(self):
+        import hashlib
+        from sovereign_core.agent_tools import (
+            capture_recovery_version, execute_workspace_tool, workspace_root,
+        )
+
+        root = workspace_root(self.db_path, self.workspace.id)
+        source = root / "duplicate.md"
+        source.write_text("recover me", encoding="utf-8")
+        digest = hashlib.sha256(source.read_bytes()).hexdigest()
+        deleted = execute_workspace_tool(
+            "workspace.delete_note",
+            {"path": "duplicate.md", "expected_sha256": digest},
+            root,
+        )
+        (root / "duplicate.md").write_text("newer file", encoding="utf-8")
+        with self.assertRaises(FileExistsError):
+            execute_workspace_tool(
+                "workspace.restore_note",
+                {
+                    "trash_path": deleted["trash_path"],
+                    "expected_sha256": capture_recovery_version(root, deleted["trash_path"]),
+                },
+                root,
+            )
+        self.assertEqual((root / "duplicate.md").read_text(encoding="utf-8"), "newer file")
+        self.assertTrue((root / deleted["trash_path"]).is_file())
+
+    def test_existing_workspace_operations_plugin_upgrades_additively_without_new_grants(self):
+        from sovereign_core.builtin_plugins import (
+            WORKSPACE_OPERATIONS_CAPABILITIES, WORKSPACE_OPERATIONS_PLUGIN_ID,
+            register_builtin_workspace_plugin,
+        )
+
+        with tempfile.TemporaryDirectory() as temp:
+            db_path = Path(temp) / "legacy.sqlite3"
+            workspaces = WorkspaceService(db_path)
+            workspaces.ensure_default_workspaces()
+            lifecycle = PluginLifecycleStore(db_path)
+            tasks = TaskStore(db_path)
+            legacy_ids = {
+                "workspace.search_files", "workspace.create_note",
+                "workspace.create_document", "workspace.update_note",
+                "workspace.delete_note", "workspace.draw_illustration",
+                "workspace.pencil_sketch",
+            }
+            legacy_capabilities = [
+                item for item in WORKSPACE_OPERATIONS_CAPABILITIES
+                if item["capability_id"] in legacy_ids
+            ]
+            lifecycle.register(
+                plugin_id=WORKSPACE_OPERATIONS_PLUGIN_ID,
+                name="Sovereign Workspace Operations",
+                version="1.0.0",
+                source_type="builtin",
+                capabilities=legacy_capabilities,
+                manifest={"publisher": "SovereignOS", "trust": "first_party"},
+            )
+            workspace = next(
+                item for item in workspaces.list_workspaces()
+                if item.name == "Nikolai Creative Studio"
+            )
+            lifecycle.install(workspace.id, WORKSPACE_OPERATIONS_PLUGIN_ID)
+            lifecycle.set_permission(
+                workspace.id, WORKSPACE_OPERATIONS_PLUGIN_ID,
+                "workspace.create_note", True,
+            )
+            runtime = PluginRuntime(lifecycle, approval_store=tasks)
+            self.assertTrue(register_builtin_workspace_plugin(
+                lifecycle, runtime, db_path
+            ))
+            registry = lifecycle.get_registry_plugin(WORKSPACE_OPERATIONS_PLUGIN_ID)
+            installed = lifecycle.get_workspace_plugin(
+                workspace.id, WORKSPACE_OPERATIONS_PLUGIN_ID
+            )
+            self.assertEqual(registry["version"], "1.1.0")
+            self.assertEqual(installed["installed_version"], "1.1.0")
+            self.assertIs(installed["permissions"]["workspace.create_note"], True)
+            self.assertIsNone(installed["permissions"].get("workspace.restore_note"))
+            self.assertIsNone(installed["permissions"].get("workspace.list_recovery_items"))
+
+    def test_document_creation_requires_workspace_grant_and_exact_plugin_approval(self):
+        from sovereign_core.builtin_plugins import WORKSPACE_OPERATIONS_PLUGIN_ID
+        from sovereign_core.plugin_runtime import PluginApprovalRequired
+        plugin_id = WORKSPACE_OPERATIONS_PLUGIN_ID
+        self.lifecycle.install(self.workspace.id, plugin_id)
+        self.lifecycle.set_permission(
+            self.workspace.id, plugin_id, "workspace.create_document", True
+        )
+        self.lifecycle.set_enabled(self.workspace.id, plugin_id, True)
+        payload = {"filename": "brief.odt", "content": "Approved document body"}
+        with self.assertRaises(PluginApprovalRequired) as pending:
+            self.runtime.invoke(
+                self.workspace.id, plugin_id, "workspace.create_document", payload,
+                actor="test",
+            )
+        approval_id = pending.exception.approval_id
+        self.assertTrue(approval_id)
+        request = self.tasks.get_plugin_approval_request(self.workspace.id, approval_id)
+        self.assertEqual(request["status"], "pending")
+        self.tasks.decide_plugin_approval_request(
+            self.workspace.id, approval_id, "approved", decided_by="workspace_owner",
+            note="Approved this exact document output.",
+        )
+        result = self.runtime.invoke(
+            self.workspace.id, plugin_id, "workspace.create_document", payload,
+            actor="test", approval_request_id=approval_id,
+        )
+        self.assertEqual(result["path"], "documents/brief.odt")
+        target = Path(self.temp.name) / "agent_workspace" / self.workspace.id / "documents" / "brief.odt"
+        self.assertTrue(target.is_file())
+        self.assertEqual(self.tasks.get_plugin_approval_request(self.workspace.id, approval_id)["status"], "consumed")
+
     def test_workspace_file_listing_and_read_are_scoped_and_permissioned(self):
         from sovereign_core.agent_tools import workspace_root
 

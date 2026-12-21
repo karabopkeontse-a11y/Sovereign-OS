@@ -7,7 +7,10 @@ from pathlib import Path
 try:
     import httpx  # noqa: F401
     from fastapi.testclient import TestClient
-    from sovereign_core.api import create_app, open_workspace_document, open_latest_paint_image
+    from sovereign_core.api import (
+        create_app, open_workspace_document, open_latest_paint_image,
+        _agent_tool_plugin_grant, _workspace_agent_tool_granted,
+    )
 except ImportError:
     TestClient = None
     create_app = None
@@ -308,6 +311,66 @@ class SovereignAPITests(unittest.TestCase):
                                              router=FakeRouter(), token="test-secret"))
         self.client.__enter__()
         self.headers = {"Authorization":"Bearer test-secret"}
+    def test_agent_tool_discovery_requires_exact_workspace_plugin_grants(self):
+        class PluginStore:
+            def __init__(self, plugins):
+                self.plugins = plugins
+            def get_workspace_plugin(self, workspace_id, plugin_id):
+                return self.plugins.get((workspace_id, plugin_id))
+
+        store = PluginStore({
+            ("workspace-a", "sovereign.workspace-operations"): {
+                "status": "enabled",
+                "permissions": {"workspace.create_document": True},
+            },
+            ("workspace-a", "sovereign.workspace-files"): {
+                "status": "enabled",
+                "permissions": {"workspace.list_files": True},
+            },
+        })
+        self.assertEqual(
+            _agent_tool_plugin_grant("workspace.create_document"),
+            ("sovereign.workspace-operations", "workspace.create_document"),
+        )
+        self.assertEqual(
+            _agent_tool_plugin_grant("workspace.restore_note"),
+            ("sovereign.workspace-operations", "workspace.restore_note"),
+        )
+        self.assertEqual(
+            _agent_tool_plugin_grant("workspace.list_recovery_items"),
+            ("sovereign.workspace-operations", "workspace.list_recovery_items"),
+        )
+        self.assertTrue(_workspace_agent_tool_granted(
+            store, "workspace-a", "workspace.create_document"
+        ))
+        self.assertFalse(_workspace_agent_tool_granted(
+            store, "workspace-a", "workspace.delete_note"
+        ))
+        self.assertTrue(_workspace_agent_tool_granted(
+            store, "workspace-a", "workspace.list_files"
+        ))
+        self.assertFalse(_workspace_agent_tool_granted(
+            store, "workspace-b", "workspace.list_files"
+        ))
+        self.assertFalse(_workspace_agent_tool_granted(
+            store, "workspace-a", "workspace.unregistered"
+        ))
+
+    def grant_workspace_capability(self, client, workspace_id, capability_id):
+        if not hasattr(client.app.state, "sovereign"):
+            client.__enter__()
+            self._extra_clients.append(client)
+        plugins = client.app.state.sovereign.plugins
+        plugin_id = (
+            "sovereign.workspace-files"
+            if capability_id in {"workspace.list_files", "workspace.read_file"}
+            else "sovereign.workspace-operations"
+        )
+        if plugins.get_workspace_plugin(workspace_id, plugin_id) is None:
+            plugins.install(workspace_id, plugin_id)
+        plugins.set_permission(workspace_id, plugin_id, capability_id, True)
+        plugins.set_enabled(workspace_id, plugin_id, True)
+
     def tearDown(self):
         for client in self._extra_clients:
             client.close()
@@ -618,6 +681,77 @@ class SovereignAPITests(unittest.TestCase):
             open_latest_paint_image(
                 root, launch=False, relative_path="../outside.bmp"
             )
+
+    def test_workspace_api_create_archive_and_restore_preserves_data(self):
+        created = self.client.post(
+            "/api/v1/workspaces",
+            headers=self.headers,
+            json={"name": "Recoverable API Project", "purpose": "Keep its records"},
+        )
+        self.assertEqual(created.status_code, 200, created.text)
+        workspace = created.json()["workspace"]
+        workspace_id = workspace["id"]
+        archived = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/archive",
+            headers=self.headers,
+            json={"confirm_name": workspace["name"]},
+        )
+        self.assertEqual(archived.status_code, 200, archived.text)
+        self.assertTrue(archived.json()["recoverable"])
+        self.assertTrue(archived.json()["data_retained"])
+        active_ids = {
+            item["id"] for item in self.client.get(
+                "/api/v1/workspaces", headers=self.headers
+            ).json()["workspaces"]
+        }
+        self.assertNotIn(workspace_id, active_ids)
+        archived_ids = {
+            item["id"] for item in self.client.get(
+                "/api/v1/workspaces/archived", headers=self.headers
+            ).json()["workspaces"]
+        }
+        self.assertIn(workspace_id, archived_ids)
+
+        restored = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/restore",
+            headers=self.headers,
+            json={"confirm_name": workspace["name"]},
+        )
+        self.assertEqual(restored.status_code, 200, restored.text)
+        self.assertEqual(restored.json()["status"], "active")
+        active_ids = {
+            item["id"] for item in self.client.get(
+                "/api/v1/workspaces", headers=self.headers
+            ).json()["workspaces"]
+        }
+        self.assertIn(workspace_id, active_ids)
+
+    def test_workspace_archive_requires_exact_name_and_rejects_core_workspace(self):
+        workspace = next(
+            item for item in self.client.get(
+                "/api/v1/workspaces", headers=self.headers
+            ).json()["workspaces"] if item["name"] == "SovereignOS"
+        )
+        denied = self.client.post(
+            f"/api/v1/workspaces/{workspace['id']}/archive",
+            headers=self.headers,
+            json={"confirm_name": "not the workspace name"},
+        )
+        self.assertEqual(denied.status_code, 409)
+        core = self.client.post(
+            f"/api/v1/workspaces/{workspace['id']}/archive",
+            headers=self.headers,
+            json={"confirm_name": "SovereignOS"},
+        )
+        self.assertEqual(core.status_code, 409)
+        self.assertIn(
+            workspace["id"],
+            {
+                item["id"] for item in self.client.get(
+                    "/api/v1/workspaces", headers=self.headers
+                ).json()["workspaces"]
+            },
+        )
 
     def test_workspace_files_api_lists_reads_and_scopes_workspace_documents(self):
         workspaces = self.client.get(
@@ -1139,6 +1273,7 @@ class SovereignAPITests(unittest.TestCase):
             "/api/v1/workspaces", headers=self.headers
         ).json()["workspaces"]
         workspace = next(w for w in workspaces if w["name"] == "SovereignOS")
+        self.grant_workspace_capability(client, workspace["id"], "workspace.update_note")
         root = Path(db_path).parent / "agent_workspace" / workspace["id"]
         root.mkdir(parents=True, exist_ok=True)
         target = root / "brief.md"
@@ -1187,6 +1322,7 @@ class SovereignAPITests(unittest.TestCase):
             "/api/v1/workspaces", headers=self.headers
         ).json()["workspaces"]
         workspace = next(w for w in workspaces if w["name"] == "SovereignOS")
+        self.grant_workspace_capability(client, workspace["id"], "workspace.draw_illustration")
         created = client.post(
             "/api/v1/workspaces/"+workspace["id"]+"/agent/plan",
             headers=self.headers,
@@ -1226,6 +1362,8 @@ class SovereignAPITests(unittest.TestCase):
             "/api/v1/workspaces", headers=self.headers
         ).json()["workspaces"]
         workspace = next(w for w in workspaces if w["name"] == "SovereignOS")
+        self.grant_workspace_capability(client, workspace["id"], "workspace.pencil_sketch")
+        self.grant_workspace_capability(client, workspace["id"], "workspace.list_files")
         root = Path(db_path).parent / "agent_workspace" / workspace["id"]
         source = render_workspace_illustration(root, {
             "filename": "source.bmp", "width": 320, "height": 240,
@@ -1353,6 +1491,7 @@ class SovereignAPITests(unittest.TestCase):
         ))
         workspaces = client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
         workspace = next(w for w in workspaces if w["name"] == "Hustle Pack BW")
+        self.grant_workspace_capability(client, workspace["id"], "workspace.create_document")
         created = client.post(
             f"/api/v1/workspaces/{workspace['id']}/agent/plan",
             headers=self.headers,
@@ -1395,6 +1534,8 @@ class SovereignAPITests(unittest.TestCase):
                                        router=FakeToolPlanningRouter(), token="test-secret"))
         workspaces = client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
         workspace = next(w for w in workspaces if w["name"] == "SovereignOS")
+        self.grant_workspace_capability(client, workspace["id"], "workspace.list_files")
+        self.grant_workspace_capability(client, workspace["id"], "workspace.create_note")
         created = client.post("/api/v1/workspaces/"+workspace["id"]+"/agent/plan",
                               headers=self.headers,
                               json={"goal":"Create and verify a local Markdown draft in this workspace."})
@@ -1455,6 +1596,7 @@ class SovereignAPITests(unittest.TestCase):
                                        router=FakeSearchToolPlanningRouter(), token="test-secret"))
         workspaces = client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
         workspace = next(w for w in workspaces if w["name"] == "SovereignOS")
+        self.grant_workspace_capability(client, workspace["id"], "workspace.search_files")
         root = Path(self.temp.name) / "agent_workspace" / workspace["id"]
         (root / "Reports").mkdir(parents=True)
         (root / "Reports" / "Annual-Report.md").write_text(
@@ -1491,6 +1633,7 @@ class SovereignAPITests(unittest.TestCase):
                                        router=FakeSequencingRouter(), token="test-secret"))
         workspaces = client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
         workspace = next(w for w in workspaces if w["name"] == "SovereignOS")
+        self.grant_workspace_capability(client, workspace["id"], "workspace.list_files")
         created = client.post(
             "/api/v1/workspaces/"+workspace["id"]+"/agent/plan",
             headers=self.headers,
@@ -1544,6 +1687,8 @@ class SovereignAPITests(unittest.TestCase):
                                        router=FakeToolPlanningRouter(), token="test-secret"))
         workspaces = client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
         workspace = next(w for w in workspaces if w["name"] == "SovereignOS")
+        self.grant_workspace_capability(client, workspace["id"], "workspace.list_files")
+        self.grant_workspace_capability(client, workspace["id"], "workspace.create_note")
         created = client.post("/api/v1/workspaces/"+workspace["id"]+"/agent/plan",
                               headers=self.headers,
                               json={"goal":"Create and verify a local Markdown draft in this workspace."})
@@ -1755,6 +1900,8 @@ class SovereignAPITests(unittest.TestCase):
         ).json()["workspaces"]
         workspace_id = next(w["id"] for w in workspaces if w["name"] == "Nikolai Creative Studio")
         other_workspace_id = next(w["id"] for w in workspaces if w["name"] == "Yard Truths")
+        self.grant_workspace_capability(client, workspace_id, "workspace.list_files")
+        self.grant_workspace_capability(client, workspace_id, "workspace.create_note")
         planned = client.post(
             f"/api/v1/workspaces/{workspace_id}/agent/plan",
             headers=self.headers,
