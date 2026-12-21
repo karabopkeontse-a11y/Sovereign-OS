@@ -141,6 +141,7 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
             or any(part in {"", ".", ".."} for part in relative.parts)
             or len(relative.parts) < 2 or relative.parts[0].casefold() != "media"
             or "\\" in arguments["path"] or "\x00" in arguments["path"]
+            or any(":" in part or part != part.rstrip(" .") for part in relative.parts)
             or relative.suffix.casefold() not in {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v", ".ogv", ".mpeg", ".mpg"}
         ):
             raise ValueError("Media tools can access only supported video files inside the active workspace media folder.")
