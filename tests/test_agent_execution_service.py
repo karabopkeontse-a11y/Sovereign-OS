@@ -216,6 +216,8 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
             output["sha256"],
         )
         self.assertTrue((root / output["backup_path"]).is_file())
+        activity = self.store.list_task_activity(self.workspace.id, problem.id)
+        self.assertNotIn("Approved replacement", json.dumps(activity))
         approvals = self.store.list_plugin_approval_requests(
             self.workspace.id, status="consumed"
         )
