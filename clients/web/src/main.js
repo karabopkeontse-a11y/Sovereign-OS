@@ -858,7 +858,11 @@ function renderWorkspaceProfile(workspace,remoteProfile=null){
  (profile.capabilities||profile.items||fallback.items).forEach(item=>{const li=document.createElement("li");li.textContent=item;list.append(li);});
  outputs.append(title,list);
  const surfaces=document.createElement("p");surfaces.className="muted workspace-surfaces";surfaces.textContent="Workspace surfaces: "+(profile.surfaces||["Intelligence","Agent Collaboration","Workspace files","Morning Intelligence"]).join(" · ");
- outputs.append(surfaces);host.append(outputs);
+ outputs.append(surfaces);
+ const toolFamilies=document.createElement("p");toolFamilies.className="muted workspace-surfaces";toolFamilies.textContent="Relevant tool families: "+(profile.tool_families||[]).join(" · ");
+ outputs.append(toolFamilies);
+ const toolNote=document.createElement("small");toolNote.className="muted";toolNote.textContent=profile.tool_availability_note||"Tool access is checked against installed adapters and workspace grants when an action runs.";
+ outputs.append(toolNote);host.append(outputs);
  const actionPanel=document.createElement("article");actionPanel.className="panel workspace-action-panel";
  const actionHeading=document.createElement("div");actionHeading.className="panelhead";
  const actionTitle=document.createElement("h3");actionTitle.textContent="Start with an outcome";
