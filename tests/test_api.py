@@ -861,7 +861,11 @@ class SovereignAPITests(unittest.TestCase):
         request = self.client.post(
             f"/api/v1/workspaces/{workspace['id']}/documents/history/restore",
             headers=self.headers,
-            json={"path": "documents/history-brief.docx", "history_path": history_path},
+            json={
+                "path": "documents/history-brief.docx",
+                "history_path": history_path,
+                "sha256": history.json()["versions"][0]["sha256"],
+            },
         )
         self.assertEqual(request.status_code, 202, request.text)
         self.assertEqual(request.headers["cache-control"], "private, no-store")
