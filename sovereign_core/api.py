@@ -179,7 +179,7 @@ class MailboxConnectInput(BaseModel):
     provider: str = Field(min_length=1, max_length=32)
 
 class GitHubConnectInput(BaseModel):
-    token: str = Field(min_length=40, max_length=300)
+    token: str
     repositories: list[str] = Field(min_length=1, max_length=20)
 
 
