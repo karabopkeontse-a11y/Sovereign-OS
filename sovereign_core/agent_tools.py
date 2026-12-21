@@ -480,8 +480,8 @@ def capture_document_version(root: Path, relative_path: str) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def capture_document_recovery_version(root: Path, trash_path: str) -> str:
-    """Capture one managed trashed document and its metadata before restore approval."""
+def capture_document_recovery_details(root: Path, trash_path: str) -> dict:
+    """Capture the exact recovery version and its approved original path."""
     args = validate_tool_input("workspace.restore_document", {"trash_path": trash_path})
     root = Path(root).resolve()
     trash = _managed_folder(root, ".trash")
@@ -511,8 +511,17 @@ def capture_document_recovery_version(root: Path, trash_path: str) -> str:
         or metadata.get("sha256") != hashlib.sha256(data).hexdigest()
     ):
         raise ValueError("Recovery document metadata does not match the saved document.")
-    _document_target(root, metadata.get("original_path"), must_exist=False)
-    return hashlib.sha256(data + b"\\0" + metadata_data).hexdigest()
+    original_path = metadata.get("original_path")
+    _document_target(root, original_path, must_exist=False)
+    return {
+        "expected_sha256": hashlib.sha256(data + b"\\0" + metadata_data).hexdigest(),
+        "original_path": original_path,
+    }
+
+
+def capture_document_recovery_version(root: Path, trash_path: str) -> str:
+    """Capture the exact recovery version for compatibility with version-only callers."""
+    return capture_document_recovery_details(root, trash_path)["expected_sha256"]
 
 
 def _managed_folder(root: Path, name: str) -> Path:
