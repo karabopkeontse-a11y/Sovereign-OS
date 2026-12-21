@@ -14,6 +14,7 @@ import re
 import struct
 import urllib.error
 import urllib.request
+import urllib.parse
 import zlib
 from pathlib import Path
 
