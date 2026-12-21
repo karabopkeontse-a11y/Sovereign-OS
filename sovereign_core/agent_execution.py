@@ -290,35 +290,35 @@ def execute_registered_step(
         started_at = _timestamp()
         started_clock = time.perf_counter()
 
-        if spec["tool_name"].startswith(("mailbox.", "browser.", "github.")):
+        if spec["tool_name"].startswith(("mailbox.", "browser.", "github.", "developer.")):
             if plugin_runtime is None:
                 raise RuntimeError("The authenticated workspace plugin runtime is unavailable.")
             plugin_id = (
                 "sovereign.mailbox" if spec["tool_name"].startswith("mailbox.")
                 else "sovereign.browser.reader" if spec["tool_name"].startswith("browser.")
-                else "sovereign.github.developer"
+                else "sovereign.github.developer" if spec["tool_name"].startswith("github.")
+                else "sovereign.local.developer"
             )
             try:
                 approval_request_id = None
-                if spec["tool_name"].startswith("github."):
-                    policy = plugin_runtime.lifecycle.authorize_capability(
-                        workspace.id, plugin_id, spec["tool_name"]
+                policy = plugin_runtime.lifecycle.authorize_capability(
+                    workspace.id, plugin_id, spec["tool_name"]
+                )
+                if policy["risk_level"] != "low":
+                    if selected.permission_level == "read_only":
+                        raise PermissionError("This developer or external action requires an explicitly approved Agent Collaboration step.")
+                    approval = store.create_plugin_approval_request(
+                        workspace.id, plugin_id, spec["tool_name"],
+                        policy["plugin_version"], policy["execution_target"],
+                        policy["risk_level"], arguments, policy["contract"],
+                        "Agent-approved " + plugin_id.rsplit(".", 1)[-1] + " action",
                     )
-                    if policy["risk_level"] != "low":
-                        if selected.permission_level == "read_only":
-                            raise PermissionError("This GitHub change requires an explicitly approved Agent Collaboration step.")
-                        approval = store.create_plugin_approval_request(
-                            workspace.id, plugin_id, spec["tool_name"],
-                            policy["plugin_version"], policy["execution_target"],
-                            policy["risk_level"], arguments, policy["contract"],
-                            "Agent-approved GitHub action for " + str(arguments.get("repository", "")),
-                        )
-                        store.decide_plugin_approval_request(
-                            workspace.id, approval["id"], "approved",
-                            decided_by="agent_collaboration",
-                            note="Delegated from the user's persisted approval of Agent Collaboration step " + selected.id,
-                        )
-                        approval_request_id = approval["id"]
+                    store.decide_plugin_approval_request(
+                        workspace.id, approval["id"], "approved",
+                        decided_by="agent_collaboration",
+                        note="Delegated from the user's persisted approval of Agent Collaboration step " + selected.id,
+                    )
+                    approval_request_id = approval["id"]
                 result = plugin_runtime.invoke(
                     workspace.id, plugin_id, spec["tool_name"], arguments,
                     actor="agent_collaboration",
@@ -328,7 +328,8 @@ def execute_registered_step(
                 capability_label = (
                     "Mailbox" if plugin_id == "sovereign.mailbox"
                     else "Public web reader" if plugin_id == "sovereign.browser.reader"
-                    else "GitHub development"
+                    else "GitHub development" if plugin_id == "sovereign.github.developer"
+                    else "Local developer"
                 )
                 raise PermissionError(
                     capability_label + " access was denied by the workspace plugin policy or approval state."
@@ -343,7 +344,15 @@ def execute_registered_step(
         )
         store.update_step_status(selected.id, "verifying")
         output_summary = (
-            f"Listed {len(result.get('entries', []))} GitHub repository paths"
+            f"Inspected Git status for {result.get('project_path')}"
+            if spec["tool_name"] == "developer.git.status"
+            else f"Checked Python syntax in {result.get('files_checked', 0)} files"
+            if spec["tool_name"] == "developer.python.syntax_check"
+            else f"Python unittest run {'passed' if result.get('status') == 'passed' else 'failed'} for {result.get('project_path')}"
+            if spec["tool_name"] == "developer.python.tests"
+            else f"Checked Node syntax for {result.get('path')}"
+            if spec["tool_name"] == "developer.node.syntax_check"
+            else f"Listed {len(result.get('entries', []))} GitHub repository paths"
             if spec["tool_name"] == "github.repository.tree"
             else f"Read GitHub file {result.get('path')} ({result.get('size', 0)} bytes)"
             if spec["tool_name"] == "github.file.read"
