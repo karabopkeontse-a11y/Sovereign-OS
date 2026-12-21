@@ -231,7 +231,7 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
         archive_problem, archive_step = self.create_task(
             tool="workspace.archive_document",
             arguments={"path": created["path"], "expected_sha256": current_hash},
-            permission="high_impact",
+            permission="external_effect",
         )
         self.store.update_step_status(archive_step.id, "approved")
         self.store.record_approval_event(
@@ -256,7 +256,7 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
                 "trash_path": archived["tool_result"]["trash_path"],
                 "expected_sha256": recovery_hash,
             },
-            permission="high_impact",
+            permission="external_effect",
         )
         self.store.update_step_status(restore_step.id, "approved")
         self.store.record_approval_event(
