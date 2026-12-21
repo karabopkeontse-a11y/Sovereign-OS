@@ -245,7 +245,9 @@ class FakeDocumentUpdatePlanningRouter(FakeRouter):
                 '"steps":[{"action":"Update the approved ODT document",'
                 '"tool_name":"workspace.update_document",'
                 '"arguments":{"path":"documents/brief.odt","content":"# Revised\\nApproved revised document content."},'
-                '"verification_criterion":"The updated ODT is valid and its previous version is preserved."}]}'
+                '"verification_criterion":"The updated ODT is valid and its previous version is preserved."},'
+                '{"action":"Confirm the updated document is available in the workspace",'
+                '"verification_criterion":"The updated ODT and its recovery copy are present in the active workspace."}]}'
             )
         class Info:
             provider = "Test"
