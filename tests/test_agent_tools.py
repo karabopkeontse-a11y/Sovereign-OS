@@ -220,6 +220,35 @@ class AgentWorkspaceToolTests(unittest.TestCase):
             "workspace.create_document", args, result, self.root
         )[0])
 
+    def test_create_document_renders_headings_lists_and_bold_spans(self):
+        import xml.etree.ElementTree as ET
+        import zipfile
+
+        content = (
+            "# Quarterly Report **Draft**\\n"
+            "## Executive Summary\\n"
+            "A concise **important** update.\\n"
+            "- First priority\\n"
+            "* Second priority\\n"
+            "1. First action\\n"
+            "2. Second action"
+        )
+        args = {"filename": "quarterly-report.odt", "content": content}
+        result = execute_workspace_tool("workspace.create_document", args, self.root)
+        with zipfile.ZipFile(self.root / result["path"], "r") as archive:
+            document = ET.fromstring(archive.read("content.xml"))
+        headings = [node for node in document.iter() if node.tag.endswith("}h")]
+        paragraphs = [node for node in document.iter() if node.tag.endswith("}p")]
+        self.assertEqual(len(headings), 2)
+        self.assertEqual(headings[0].attrib.get("{urn:oasis:names:tc:opendocument:xmlns:text:1.0}outline-level"), "1")
+        self.assertEqual("".join(headings[0].itertext()), "Quarterly Report Draft")
+        paragraph_text = ["".join(node.itertext()) for node in paragraphs]
+        self.assertIn("• First priority", paragraph_text)
+        self.assertIn("• Second priority", paragraph_text)
+        self.assertIn("1. First action", paragraph_text)
+        self.assertIn("2. Second action", paragraph_text)
+        self.assertTrue(any(node.tag.endswith("}span") for node in document.iter()))
+
     def test_create_document_rejects_invalid_xml_characters_without_artifacts(self):
         args = {"filename": "invalid-xml.odt", "content": "invalid\x01control"}
         with self.assertRaisesRegex(ValueError, "XML 1.0"):
