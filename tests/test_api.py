@@ -1513,6 +1513,13 @@ class SovereignAPITests(unittest.TestCase):
             )
             self.assertEqual(unconsented.status_code, 403)
             self.assertIn("cloud planning consent does not grant", unconsented.json()["detail"])
+            self.assertEqual(
+                client.get(
+                    f"/api/v1/workspaces/{workspace['id']}/agent/tasks",
+                    headers=self.headers,
+                ).json()["tasks"],
+                [],
+            )
             allowed = client.post(
                 f"/api/v1/workspaces/{workspace['id']}/agent/plan",
                 headers=self.headers,
