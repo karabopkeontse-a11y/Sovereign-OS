@@ -19,7 +19,13 @@ from .github_developer import validate_github_tool_input
 
 
 MAX_TEXT_BYTES = 1_000_000
-ALLOWED_READ_EXTENSIONS = {".md", ".txt", ".json", ".csv"}
+ALLOWED_READ_EXTENSIONS = {
+    ".md", ".txt", ".json", ".csv", ".py", ".js", ".mjs", ".cjs",
+    ".ts", ".tsx", ".jsx", ".html", ".css", ".scss", ".toml", ".ini",
+    ".yaml", ".yml", ".sql", ".xml", ".sh", ".ps1", ".bat", ".cmd",
+    ".go", ".rs", ".java", ".kt", ".c", ".h", ".cpp", ".hpp", ".cs",
+    ".php", ".rb", ".swift", ".dart", ".vue", ".svelte",
+}
 ALLOWED_LIST_EXTENSIONS = ALLOWED_READ_EXTENSIONS | {".bmp", ".png", ".jpg", ".jpeg", ".odt", ".docx", ".xlsx", ".pptx"}
 TOOLS = {
     "workspace.list_files": "read_only",
