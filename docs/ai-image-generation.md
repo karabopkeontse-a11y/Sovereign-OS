@@ -25,6 +25,10 @@ The web capability also offers a guided local Paint Studio: choose an artwork ti
 
 For offline-only work, install and enable the workspace's **Sovereign Workspace Operations** plugin and use its `workspace.draw_illustration` capability. That path does not contact Qwen, Pollinations or any other hosted service; it creates the validated BMP locally and still requires the workspace's normal approval.
 
+## Council source provenance in Mission Control
+
+When a completed Agent Council mission is handed to the workspace planner, the saved task records the original collaboration run ID as a durable workspace-scoped activity event. Mission Control exposes an **Open source Council mission** action that reopens the saved Leader report. The API rejects missing or cross-workspace source runs and refuses to create a linked plan from a mission that has not completed. This provenance link is retained independently of the copied synthesis text.
+
 ## Agent execution evidence in Mission Control
 
 Workspace task APIs expose a per-step execution history for the owning workspace: receipt state, the SHA-256 fingerprint of the exact tool input used for execution, bounded tool-run summaries, and every recorded verification criterion, method, result and evidence reference. The history deliberately excludes raw tool arguments and result payloads. Mission Control renders this audit trail beside task progress and verified file outputs. Cross-workspace task lookups remain not-found.
