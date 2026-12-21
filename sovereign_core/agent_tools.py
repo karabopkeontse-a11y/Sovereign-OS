@@ -323,6 +323,67 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
         return result
     if tool_name == "workspace.draw_illustration":
         return validate_drawing_spec(arguments)
+    if tool_name == "workspace.update_document":
+        try:
+            target = _existing_document(root, arguments["path"])
+            backup = root / result.get("backup_path", "")
+            history = root / ".history"
+            backup.resolve().relative_to(history.resolve())
+            passed = (
+                not history.is_symlink() and not backup.is_symlink()
+                and backup.parent == history and backup.is_file()
+                and hashlib.sha256(target.read_bytes()).hexdigest() == result.get("sha256")
+                and hashlib.sha256(backup.read_bytes()).hexdigest() == arguments.get("expected_sha256")
+                and result.get("previous_sha256") == arguments.get("expected_sha256")
+                and result.get("updated") is True
+                and result.get("workspace_scoped") is True
+                and result.get("workspace_file_access_granted") is False
+            )
+        except (OSError, ValueError, TypeError, KeyError):
+            passed = False
+        return passed, "The approved office document was updated and read back; the previous version is preserved in workspace history.", str(arguments.get("path", ""))
+    if tool_name == "workspace.archive_document":
+        try:
+            original = _document_target(root, arguments["path"], must_exist=False)
+            moved = root / result.get("trash_path", "")
+            trash = root / ".trash"
+            moved.resolve().relative_to(trash.resolve())
+            metadata_path = moved.with_name(moved.name + ".meta.json")
+            metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+            digest = hashlib.sha256(moved.read_bytes()).hexdigest()
+            passed = (
+                not trash.is_symlink() and not moved.is_symlink()
+                and not metadata_path.is_symlink()
+                and moved.parent == trash and moved.is_file()
+                and not original.exists()
+                and digest == arguments.get("expected_sha256")
+                and metadata.get("format") == "sovereign-workspace-document-recovery-v1"
+                and metadata.get("original_path") == arguments.get("path")
+                and metadata.get("sha256") == digest
+                and result.get("deleted") is True
+                and result.get("recoverable") is True
+                and result.get("workspace_scoped") is True
+                and result.get("workspace_file_access_granted") is False
+            )
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
+            passed = False
+        return passed, "The office document was moved to workspace recovery storage with matching metadata; it was not permanently erased.", str(result.get("trash_path", ""))
+    if tool_name == "workspace.restore_document":
+        try:
+            target = _existing_document(root, result.get("path", ""))
+            source = root / arguments["trash_path"]
+            source.resolve().relative_to((root / ".trash").resolve())
+            passed = (
+                not source.exists()
+                and target.is_file() and not target.is_symlink()
+                and hashlib.sha256(target.read_bytes()).hexdigest() == result.get("sha256")
+                and result.get("restored") is True
+                and result.get("workspace_scoped") is True
+                and result.get("workspace_file_access_granted") is False
+            )
+        except (OSError, ValueError, TypeError, KeyError):
+            passed = False
+        return passed, "The office document was restored to its original workspace path without overwriting another file.", str(result.get("path", ""))
     if tool_name == "workspace.pencil_sketch":
         if not isinstance(arguments, dict) or set(arguments) != {"path", "filename"}:
             raise ValueError("workspace.pencil_sketch requires path and filename.")
