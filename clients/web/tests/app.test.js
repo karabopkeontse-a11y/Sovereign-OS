@@ -351,6 +351,7 @@ test("workspace office file panel lists verified history and requests explicit r
  assert.match(js,/async function loadWorkspaceDocumentHistory/);
  assert.match(js,/documents\/history\?relative_path=/);
  assert.match(js,/documents\/history\/restore/);
+ assert.match(js,/sha256:version\.sha256/);
  assert.match(js,/status!=="awaiting_approval"/);
  assert.match(js,/current document has not been changed/);
  assert.match(css,/\.workspace-document-version/);
