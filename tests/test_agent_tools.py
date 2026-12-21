@@ -4,7 +4,8 @@ import unittest
 from pathlib import Path
 
 from sovereign_core.agent_tools import (
-    capture_file_version, capture_trash_file_version, execute_workspace_tool, validate_tool_input,
+    capture_file_version, capture_trash_file_version, capture_document_version,
+    capture_trash_document_version, execute_workspace_tool, validate_tool_input,
     verify_workspace_tool, workspace_root,
 )
 
@@ -432,6 +433,97 @@ class AgentWorkspaceToolTests(unittest.TestCase):
                 self.root,
             )
         self.assertEqual(outside.read_text(encoding="utf-8"), "outside")
+
+    def test_update_document_is_version_checked_and_preserves_a_recovery_copy(self):
+        created = execute_workspace_tool("workspace.create_document", {
+            "filename": "editable.odt", "content": "# Original\\nOriginal document text",
+        }, self.root)
+        expected = capture_document_version(self.root, created["path"])
+        args = {
+            "path": created["path"],
+            "content": "# Revised\\nRevised document text",
+            "expected_sha256": expected,
+        }
+        result = execute_workspace_tool("workspace.update_document", args, self.root)
+        self.assertTrue(result["updated"])
+        self.assertTrue(verify_workspace_tool("workspace.update_document", args, result, self.root)[0])
+        self.assertNotEqual(result["sha256"], expected)
+        backup = self.root / result["backup_path"]
+        self.assertTrue(backup.is_file())
+        self.assertEqual(__import__("hashlib").sha256(backup.read_bytes()).hexdigest(), expected)
+
+    def test_update_document_refuses_a_stale_approval(self):
+        created = execute_workspace_tool("workspace.create_document", {
+            "filename": "stale.odt", "content": "Original",
+        }, self.root)
+        expected = capture_document_version(self.root, created["path"])
+        execute_workspace_tool("workspace.update_document", {
+            "path": created["path"], "content": "Changed by user",
+            "expected_sha256": expected,
+        }, self.root)
+        current = capture_document_version(self.root, created["path"])
+        with self.assertRaisesRegex(ValueError, "changed after approval"):
+            execute_workspace_tool("workspace.update_document", {
+                "path": created["path"], "content": "Stale replacement",
+                "expected_sha256": expected,
+            }, self.root)
+        self.assertEqual(capture_document_version(self.root, created["path"]), current)
+
+    def test_delete_and_restore_document_are_recoverable_and_verified(self):
+        created = execute_workspace_tool("workspace.create_document", {
+            "filename": "recoverable.odt", "content": "# Recovery\\nKeep this report",
+        }, self.root)
+        expected = capture_document_version(self.root, created["path"])
+        deleted = execute_workspace_tool("workspace.delete_document", {
+            "path": created["path"], "expected_sha256": expected,
+        }, self.root)
+        self.assertTrue(deleted["recoverable"])
+        self.assertFalse((self.root / created["path"]).exists())
+        self.assertTrue(verify_workspace_tool(
+            "workspace.delete_document",
+            {"path": created["path"], "expected_sha256": expected},
+            deleted, self.root,
+        )[0])
+        restore_args = {
+            "path": created["path"], "trash_path": deleted["trash_path"],
+            "expected_sha256": capture_trash_document_version(self.root, deleted["trash_path"]),
+        }
+        restored = execute_workspace_tool("workspace.restore_document", restore_args, self.root)
+        self.assertTrue(restored["restored"])
+        self.assertTrue(verify_workspace_tool(
+            "workspace.restore_document", restore_args, restored, self.root,
+        )[0])
+        self.assertEqual(capture_document_version(self.root, created["path"]), expected)
+
+    def test_document_restore_never_overwrites_an_existing_file(self):
+        created = execute_workspace_tool("workspace.create_document", {
+            "filename": "collision.odt", "content": "Original",
+        }, self.root)
+        expected = capture_document_version(self.root, created["path"])
+        deleted = execute_workspace_tool("workspace.delete_document", {
+            "path": created["path"], "expected_sha256": expected,
+        }, self.root)
+        restore_args = {
+            "path": created["path"], "trash_path": deleted["trash_path"],
+            "expected_sha256": capture_trash_document_version(self.root, deleted["trash_path"]),
+        }
+        replacement = execute_workspace_tool("workspace.create_document", {
+            "filename": "collision.odt", "content": "New user document",
+        }, self.root)
+        with self.assertRaisesRegex(FileExistsError, "will not overwrite"):
+            execute_workspace_tool("workspace.restore_document", restore_args, self.root)
+        self.assertEqual(capture_document_version(self.root, created["path"]), replacement["sha256"])
+
+    def test_document_crud_rejects_paths_outside_documents_folder(self):
+        for tool, args in (
+            ("workspace.update_document", {"path": "../outside.odt", "content": "x"}),
+            ("workspace.delete_document", {"path": "reports/other.odt"}),
+            ("workspace.restore_document", {
+                "path": "../outside.odt", "trash_path": ".trash/123456789-abcdef12-other.odt",
+            }),
+        ):
+            with self.subTest(tool=tool), self.assertRaises(ValueError):
+                validate_tool_input(tool, args)
 
     def test_draw_illustration_creates_a_verified_bmp_in_workspace_paint_folder(self):
         spec = {
