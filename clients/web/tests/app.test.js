@@ -575,6 +575,7 @@ test("workspace file browser imports bounded project ZIPs into the active worksp
  assert.match(js,/X-Project-Name/);
  assert.match(js,/No code was executed/);
  assert.match(api,/import_workspace_project_archive/);
+ assert.match(api,/developer.node.tests/);
  assert.match(api,/12 \* 1024 \* 1024/);
  assert.match(importer,/MAX_PROJECT_BYTES = 20 \* 1024 \* 1024/);
  assert.match(importer,/credentials_imported/);
