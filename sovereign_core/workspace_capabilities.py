@@ -130,13 +130,13 @@ _ASSISTANT_DIRECTIVES = {
 
 _TOOL_FAMILIES = {
     "General": ["workspace.list_files", "workspace.search_files", "workspace.read_file", "workspace.create_note", "workspace.create_document"],
-    "Nikolai Creative Studio": ["workspace files and documents", "paint and image-editor handoff", "GIMP/Krita handoff where installed and granted", "creative brief and campaign mission templates"],
-    "Yard Truths": ["workspace files and documents", "approved public-page research", "source and fact-check mission templates", "editorial draft and review workflows"],
+    "Nikolai Creative Studio": ["workspace files and documents", "paint and image-editor handoff", "GIMP/Krita handoff where installed and granted", "WordPress/Blogger and Facebook Page publishing when connected and granted", "creative brief, campaign and publishing-calendar mission templates"],
+    "Yard Truths": ["workspace files and documents", "approved public-page research", "WordPress/Blogger and Facebook Page publishing when connected and granted", "source and fact-check mission templates", "editorial draft, right-of-reply and publishing review workflows"],
     "SmartFlow BW": ["workspace files and documents", "Thothi customer-support workflows", "read-only mailbox tools where connected and granted", "escalation and follow-up mission templates"],
     "Opportunity Finder": ["approved public-page research", "workspace evidence files", "opportunity evaluation and comparison mission templates"],
     "Social Lead Hunter": ["approved public-page research", "workspace prospect records", "lead qualification and outreach-draft mission templates"],
     "Hustle Pack BW": ["workspace files and documents", "business planning and validation mission templates", "campaign and launch document workflows"],
-    "SovereignOS": ["Agent Collaboration and durable missions", "plugin registry and permission controls", "GitHub repository engineering through a workspace allowlist and Approval Centre", "local Git status, Python syntax and approval-gated unittest execution, Node syntax checks", "local tool inventory", "model health and routing", "Security Centre and audit"],
+    "SovereignOS": ["Agent Collaboration and durable missions", "plugin registry and permission controls", "extensible adapter SDK and workspace-isolated Python/npm dependency environments", "GitHub repository engineering through a workspace allowlist and Approval Centre", "local Git status, Python syntax and approval-gated unittest execution, Node syntax checks", "local tool inventory and integration requests", "model health and routing", "background scheduler and durable mission/plugin workers", "Security Centre and audit"],
 }
 
 
