@@ -1035,6 +1035,14 @@ def _agent_tool_plugin_grant(tool_name: str) -> tuple[str, str] | None:
         return "sovereign.workspace-operations", tool_name
     if tool_name in {"mailbox.search_inbox", "mailbox.read_message"}:
         return "sovereign.mailbox", tool_name
+    desktop_plugins = {
+        "documents.open_workspace_odt": "sovereign.documents",
+        "paint.open_workspace_image": "sovereign.paint",
+        "gimp.open_workspace_image": "sovereign.gimp",
+        "krita.open_workspace_image": "sovereign.krita",
+    }
+    if tool_name in desktop_plugins:
+        return desktop_plugins[tool_name], tool_name
     if tool_name == "image.generate_cloud":
         return "sovereign.ai-image-generation-free", tool_name
     if tool_name == "browser.read_public_page":
@@ -2179,6 +2187,9 @@ def create_app(
                 "{\"type\":\"polygon\",\"points\":[[0,600],[300,280],[600,600]],\"fill\":\"#24556F\"}]}). "
                 "and workspace.pencil_sketch (arguments: {\"path\":\"paint/source.bmp\",\"filename\":\"source-sketch.bmp\"}). "
                 "image.generate_cloud (arguments: {\"filename\":\"concept.png\",\"prompt\":\"complete visual brief\",\"confirm_cloud_processing\":true,\"version_of\":\"paint/ai-generated/prior.png\"}). "
+                "documents.open_workspace_odt (arguments: {\"path\":\"documents/brief.odt\"}), "
+                "paint.open_workspace_image (arguments: {\"path\":\"paint/ai-generated/concept.png\"}), "
+                "gimp.open_workspace_image and krita.open_workspace_image (arguments: {\"path\":\"paint/ai-generated/concept.png\"}). "
                 "Pencil sketch accepts only a bounded, uncompressed 24-bit BMP in the active workspace paint folder; "
                 "it creates a separate monochrome edge-sketch BMP, verifies its checksum and never overwrites the source. "
                 "Create documents as complete, copy-ready ODT work products in the active workspace documents folder; "
@@ -2196,12 +2207,17 @@ def create_app(
                 "action, payment, transfer, permanent deletion or physical control. "
                 "For image.generate_cloud, only select this high-risk capability when the request includes the separate server-verified allow_image_prompt_cloud_processing consent flag. This flag is distinct from consent to use a cloud planning model. A general request to create an image is not hosted image-prompt consent. If the flag is false, do not select image.generate_cloud; ask one concise clarification question and return no steps. The selected workspace must have Sovereign AI Image Generation (Free) installed, enabled and granted. The user must approve the exact image step before execution. Never include API keys or credentials. "
                 "The image tool tries free Qwen, then free Pollinations, then only an explicitly supplied local drawing fallback; paid generation is never an automatic fallback. A local fallback still follows a confirmed hosted attempt, so cloud prompt consent remains required. Use version_of only for a previously generated image path with verified provenance, and always choose a new output filename. Verify the generated image and provenance sidecar. "
+                "Desktop editor handoffs are local, fixed-application actions only. Use documents.open_workspace_odt only to open an existing verified ODT, DOCX, XLSX or PPTX in LibreOffice; use paint.open_workspace_image, gimp.open_workspace_image or krita.open_workspace_image only for an existing verified image inside this workspace's Paint folder. The user must explicitly request the desktop handoff and approve the exact path. Image editors receive a separate editable copy; the original is preserved. These tools do not grant broad desktop, shell, process, keyboard, screen or filesystem access. Never invent paths or launch arbitrary applications. "
                 "Include verification_criterion for every tool step. The server assigns permissions independently."
             )
             available_workspace_tools = sorted(
                 tool_name for tool_name in AGENT_TOOLS
                 if (
-                    tool_name.startswith("workspace.") or tool_name == "image.generate_cloud"
+                    tool_name.startswith("workspace.") or tool_name in {
+                    "image.generate_cloud", "documents.open_workspace_odt",
+                    "paint.open_workspace_image", "gimp.open_workspace_image",
+                    "krita.open_workspace_image",
+                }
                 )
                 and _workspace_agent_tool_granted(state.plugins, workspace.id, tool_name)
             )
@@ -3032,6 +3048,11 @@ def create_app(
                             for key in ("filename", "prompt", "confirm_cloud_processing", "version_of", "local_fallback")
                             if key in arguments
                         }
+                    elif item.get("tool_name") in {
+                        "documents.open_workspace_odt", "paint.open_workspace_image",
+                        "gimp.open_workspace_image", "krita.open_workspace_image",
+                    } and workspace_id == item["workspace_id"]:
+                        details = {"path": arguments.get("path", "")}
                 item["requested_details"] = details
                 items.append(item)
 

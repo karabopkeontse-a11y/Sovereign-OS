@@ -426,3 +426,14 @@ test("Agent Collaboration approval review shows the exact hosted image prompt an
  assert.match(js,/Paid provider fallback: never automatic/);
  assert.match(js,/Version parent:/);
 });
+
+test("Agent Collaboration desktop approvals disclose exact file scope and preserve originals",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(js,/documents\.open_workspace_odt/);
+ assert.match(js,/paint\.open_workspace_image/);
+ assert.match(js,/gimp\.open_workspace_image/);
+ assert.match(js,/krita\.open_workspace_image/);
+ assert.match(js,/Local desktop handoff/);
+ assert.match(js,/A separate editable copy will be opened; the original image remains unchanged/);
+ assert.match(js,/not the wider desktop or filesystem/);
+});

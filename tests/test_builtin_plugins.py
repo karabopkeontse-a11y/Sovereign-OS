@@ -883,6 +883,7 @@ class BuiltinDocumentsPluginTests(unittest.TestCase):
         ))
 
     def test_document_adapter_uses_workspace_confined_integrity_checked_helper(self):
+        import hashlib
         from unittest.mock import patch
         from sovereign_core.builtin_plugins import OpenWorkspaceOdtAdapter
         from sovereign_core.plugin_runtime import PluginExecutionContext
@@ -892,22 +893,31 @@ class BuiltinDocumentsPluginTests(unittest.TestCase):
             request_id="test", version="1", execution_target="local",
             risk_level="medium", contract={},
         )
+        from sovereign_core.agent_tools import workspace_root
+        root = workspace_root(self.db_path, self.workspace.id)
+        documents = root / "documents"
+        documents.mkdir(parents=True, exist_ok=True)
+        source = documents / "brief.odt"
+        source.write_bytes(b"verified office fixture")
         expected = {"opened": True, "file_name": "brief.odt",
-                    "path": "agent_workspace/brief.odt", "process_id": 123}
+                    "path": "documents/brief.odt", "process_id": 123}
         with patch("sovereign_core.api.open_workspace_document",
                    return_value=expected) as opener:
             result = OpenWorkspaceOdtAdapter(self.db_path).execute(
-                context, {"path": "agent_workspace/brief.odt"}
+                context, {"path": "documents/brief.odt"}
             )
         self.assertEqual(result["status"], "opened")
         self.assertEqual(result["application"], "LibreOffice Writer")
         self.assertFalse(result["workspace_file_access_granted"])
+        self.assertEqual(
+            result["source_sha256"], hashlib.sha256(source.read_bytes()).hexdigest()
+        )
         opener.assert_called_once()
-        self.assertEqual(opener.call_args.args[1], "agent_workspace/brief.odt")
+        self.assertEqual(opener.call_args.args[1], "documents/brief.odt")
         for payload in (
             {"path": "../outside.odt"},
-            {"path": "agent_workspace/secret.docx"},
-            {"path": "agent_workspace/brief.odt", "extra": True},
+            {"path": "documents/secret.docx"},
+            {"path": "documents/brief.odt", "extra": True},
         ):
             with self.subTest(payload=payload):
                 with patch("sovereign_core.api.open_workspace_document",
@@ -1092,6 +1102,36 @@ class BuiltinImageEditorPluginTests(unittest.TestCase):
                 self.db_path, self.workspace.id, "paint/oversized.png"
             )
 
+
+    def test_image_editor_rejects_symlinked_ai_generated_folder(self):
+        from unittest.mock import patch
+        from sovereign_core.builtin_plugins import _verified_workspace_editor_image
+        from sovereign_core.agent_tools import workspace_root
+        import struct
+
+        root = workspace_root(self.db_path, self.workspace.id)
+        folder = root / "paint"
+        nested = folder / "ai-generated"
+        nested.mkdir(parents=True, exist_ok=True)
+        source = nested / "concept.bmp"
+        image = (
+            struct.pack("<2sIHHI", b"BM", 58, 0, 0, 54)
+            + struct.pack("<IiiHHIIiiII", 40, 1, 1, 1, 24, 0, 4, 2835, 2835, 0, 0)
+            + bytes(4)
+        )
+        source.write_bytes(image)
+
+        real_is_symlink = Path.is_symlink
+        def report_generated_folder_as_symlink(path):
+            if path == nested:
+                return True
+            return real_is_symlink(path)
+
+        with patch.object(Path, "is_symlink", report_generated_folder_as_symlink):
+            with self.assertRaisesRegex(ValueError, "Symbolic links are not accepted"):
+                _verified_workspace_editor_image(
+                    self.db_path, self.workspace.id, "paint/ai-generated/concept.bmp"
+                )
 
     def test_image_editor_requires_workspace_install_permission_and_action_approval(self):
         from sovereign_core.plugin_runtime import PluginApprovalRequired

@@ -39,10 +39,20 @@ WORKSPACE_PLUGIN_TOOLS = frozenset({
     "workspace.delete_note", "workspace.restore_note",
     "workspace.draw_illustration", "workspace.pencil_sketch",
     "image.generate_cloud",
+    "documents.open_workspace_odt", "paint.open_workspace_image",
+    "gimp.open_workspace_image", "krita.open_workspace_image",
 })
 
 
 def _plugin_id_for_tool(tool_name: str) -> str | None:
+    desktop_plugins = {
+        "documents.open_workspace_odt": "sovereign.documents",
+        "paint.open_workspace_image": "sovereign.paint",
+        "gimp.open_workspace_image": "sovereign.gimp",
+        "krita.open_workspace_image": "sovereign.krita",
+    }
+    if tool_name in desktop_plugins:
+        return desktop_plugins[tool_name]
     if tool_name == "image.generate_cloud":
         return "sovereign.ai-image-generation-free"
     if tool_name in WORKSPACE_PLUGIN_TOOLS:
@@ -93,6 +103,14 @@ def _tool_output_summary(tool_name: str, result: dict) -> str:
         return (
             f"Generated {result.get('format')} image {result.get('path')} "
             f"with {result.get('provider')} · version {result.get('version_number')}"
+        )
+    if tool_name in {
+        "documents.open_workspace_odt", "paint.open_workspace_image",
+        "gimp.open_workspace_image", "krita.open_workspace_image",
+    }:
+        return (
+            f"Opened {result.get('path') or result.get('source_path')} in "
+            f"{result.get('application')} using an approved workspace-scoped desktop handoff"
         )
     return "Completed registered workspace operation"
 
@@ -305,7 +323,9 @@ def execute_registered_step(
             capability_label = (
                 "Workspace operation" if plugin_id.startswith("sovereign.workspace-")
                 else "Mailbox" if plugin_id == "sovereign.mailbox"
-                else "Image generation" if plugin_id == "sovereign.ai-image-generation-free" else "Public web reader"
+                else "Image generation" if plugin_id == "sovereign.ai-image-generation-free"
+                else "Desktop editor" if plugin_id in {"sovereign.documents", "sovereign.paint", "sovereign.gimp", "sovereign.krita"}
+                else "Public web reader"
             )
             raise AgentStepExecutionError(
                 403,
@@ -386,7 +406,9 @@ def execute_registered_step(
                 capability_label = (
                     "Workspace operation" if plugin_id.startswith("sovereign.workspace-")
                     else "Mailbox" if plugin_id == "sovereign.mailbox"
-                    else "Image generation" if plugin_id == "sovereign.ai-image-generation-free" else "Public web reader"
+                    else "Image generation" if plugin_id == "sovereign.ai-image-generation-free"
+                    else "Desktop editor" if plugin_id in {"sovereign.documents", "sovereign.paint", "sovereign.gimp", "sovereign.krita"}
+                    else "Public web reader"
                 )
                 raise PermissionError(
                     capability_label + " access was denied by workspace plugin policy or approval state."

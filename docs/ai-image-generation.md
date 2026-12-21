@@ -25,6 +25,18 @@ The web capability also offers a guided local Paint Studio: choose an artwork ti
 
 For offline-only work, install and enable the workspace's **Sovereign Workspace Operations** plugin and use its `workspace.draw_illustration` capability. That path does not contact Qwen, Pollinations or any other hosted service; it creates the validated BMP locally and still requires the workspace's normal approval.
 
+## Approved desktop editor handoffs
+
+Agent Collaboration can also open an existing workspace document or image in a fixed, installed desktop editor when the active workspace has the corresponding plugin installed, enabled and granted:
+
+- `documents.open_workspace_odt` opens one existing workspace ODT, DOCX, XLSX or PPTX in LibreOffice.
+- `paint.open_workspace_image` opens a separate editable copy in Microsoft Paint.
+- `gimp.open_workspace_image` and `krita.open_workspace_image` open a separate editable copy in GIMP or Krita.
+
+These are local, file-scoped handoffs, not general computer control. The plan must identify an exact workspace-relative path, and the owner must approve that exact step. The Approval Centre shows the path and fixed application. Image-editor adapters preserve the source image, create a separate copy, and return source/copy hashes; the verifier checks both files before the step can pass. Office-document handoffs verify the source document hash and the approved application launch result.
+
+The tools do not grant arbitrary shell access, broad filesystem access, screen capture, keyboard/mouse control, or permission to launch an arbitrary application. If the chosen editor is not installed or the launch is not accepted, the step fails visibly rather than claiming that the file was opened. The application process ID confirms launch acceptance; it is not a guarantee that a human has finished editing the file.
+
 ## Agent Collaboration and Command Centre
 
 The free Image Studio capability is also available to Agent Collaboration plans as `image.generate_cloud`, but only when the active workspace has the **Sovereign AI Image Generation (Free)** plugin installed, enabled and granted. The planner's authoritative tool list includes this capability only after that workspace grant is present.
