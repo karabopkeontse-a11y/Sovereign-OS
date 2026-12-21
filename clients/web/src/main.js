@@ -440,11 +440,12 @@ async function loadWorkspaceDocumentHistory(path){
      const result=await api("/api/v1/workspaces/"+encodeURIComponent(workspaceId)+"/documents/history/restore",{
       method:"POST",body:JSON.stringify({path,history_path:version.history_path,sha256:version.sha256})
      });
+     if(active!==workspaceId||selectedWorkspaceFile?.path!==path)return;
      if(result.status!=="awaiting_approval")throw Error("The restore did not enter the approval flow.");
      status.textContent="Restore approval requested. The current document has not been changed.";
      notice(result.note||"Review this exact document restore in the Approval Centre.");
      view("approvals");await approvals();
-    }catch(error){notice("Could not request document restore: "+error.message,"error");}
+    }catch(error){if(active===workspaceId&&selectedWorkspaceFile?.path===path)notice("Could not request document restore: "+error.message,"error");}
     finally{setBusy(restore,false);}
    };
    row.append(details,restore);list.append(row);
