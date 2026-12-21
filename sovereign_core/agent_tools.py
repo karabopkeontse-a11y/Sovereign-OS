@@ -11,7 +11,7 @@ from collections.abc import Mapping
 import os
 import re
 import time
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from uuid import uuid4
 from urllib.parse import urlsplit
 
