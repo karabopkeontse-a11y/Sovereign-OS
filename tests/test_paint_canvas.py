@@ -89,6 +89,19 @@ class PaintCanvasRendererTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             create_pencil_sketch(self.root, args)
 
+    def test_renderer_refuses_existing_dangling_symlink_without_following_it(self):
+        link = self.root / "paint" / self.spec["filename"]
+        link.parent.mkdir()
+        outside = Path(self.temp.name) / "outside.bmp"
+        try:
+            link.symlink_to(outside)
+        except (OSError, NotImplementedError):
+            self.skipTest("File symlinks are unavailable in this environment")
+        with self.assertRaises(FileExistsError):
+            render_workspace_illustration(self.root, self.spec)
+        self.assertFalse(outside.exists())
+        self.assertTrue(link.is_symlink())
+
     def test_paint_folder_symlink_cannot_escape_workspace(self):
         outside = Path(self.temp.name) / "outside"
         outside.mkdir()
