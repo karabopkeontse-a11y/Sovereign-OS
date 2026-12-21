@@ -7,7 +7,10 @@ from pathlib import Path
 try:
     import httpx  # noqa: F401
     from fastapi.testclient import TestClient
-    from sovereign_core.api import (\n    create_app, open_workspace_document, open_latest_paint_image,\n    _agent_tool_plugin_grant, _workspace_agent_tool_granted,\n)
+    from sovereign_core.api import (
+        create_app, open_workspace_document, open_latest_paint_image,
+        _agent_tool_plugin_grant, _workspace_agent_tool_granted,
+    )
 except ImportError:
     TestClient = None
     create_app = None
