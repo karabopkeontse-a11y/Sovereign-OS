@@ -11,6 +11,7 @@ from collections.abc import Mapping
 import os
 import re
 import time
+import tempfile
 from pathlib import Path
 from uuid import uuid4
 from urllib.parse import urlsplit
@@ -31,6 +32,9 @@ TOOLS = {
     "workspace.update_note": "external_effect",
     "workspace.delete_note": "external_effect",
     "workspace.restore_note": "external_effect",
+    "workspace.update_document": "external_effect",
+    "workspace.delete_document": "external_effect",
+    "workspace.restore_document": "external_effect",
     "workspace.draw_illustration": "external_effect",
     "workspace.pencil_sketch": "external_effect",
     "mailbox.search_inbox": "read_only",
@@ -159,6 +163,49 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
         if "\x00" in content:
             raise ValueError("Document content contains an invalid null character.")
         return {"filename": filename, "content": content}
+    if tool_name == "workspace.update_document":
+        if set(arguments) - {"path", "content", "expected_sha256"} or not {"path", "content"}.issubset(arguments):
+            raise ValueError("workspace.update_document requires path and replacement content.")
+        path, content = arguments["path"], arguments["content"]
+        _validate_relative_path(path)
+        if Path(path).parent.as_posix() != "documents" or Path(path).suffix.casefold() not in {".odt", ".docx", ".xlsx", ".pptx"}:
+            raise ValueError("Only supported office documents directly inside the workspace documents folder can be updated.")
+        if not isinstance(content, str) or not content.strip() or len(content.encode("utf-8")) > 50_000 or "\\x00" in content:
+            raise ValueError("Replacement document content must be non-empty valid text no larger than 50 KB.")
+        expected = arguments.get("expected_sha256")
+        if expected is not None and (not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected)):
+            raise ValueError("expected_sha256 must be a lowercase SHA-256 digest.")
+        result = {"path": path, "content": content}
+        if expected is not None:
+            result["expected_sha256"] = expected
+        return result
+    if tool_name == "workspace.delete_document":
+        if set(arguments) - {"path", "expected_sha256"} or "path" not in arguments:
+            raise ValueError("workspace.delete_document requires a path.")
+        path = arguments["path"]
+        _validate_relative_path(path)
+        if Path(path).parent.as_posix() != "documents" or Path(path).suffix.casefold() not in {".odt", ".docx", ".xlsx", ".pptx"}:
+            raise ValueError("Only supported office documents directly inside the workspace documents folder can be moved to recovery.")
+        expected = arguments.get("expected_sha256")
+        if expected is not None and (not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected)):
+            raise ValueError("expected_sha256 must be a lowercase SHA-256 digest.")
+        result = {"path": path}
+        if expected is not None:
+            result["expected_sha256"] = expected
+        return result
+    if tool_name == "workspace.restore_document":
+        if set(arguments) - {"trash_path", "expected_sha256"} or "trash_path" not in arguments:
+            raise ValueError("workspace.restore_document requires a trash_path.")
+        trash_path = arguments["trash_path"]
+        if not isinstance(trash_path, str) or not re.fullmatch(r"\\.trash/[0-9]{1,30}-[a-f0-9]{8}-[A-Za-z0-9][A-Za-z0-9._-]{0,79}\\.(?:odt|docx|xlsx|pptx)", trash_path, re.IGNORECASE):
+            raise ValueError("Choose one office document from the active workspace recovery folder.")
+        expected = arguments.get("expected_sha256")
+        if expected is not None and (not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected)):
+            raise ValueError("expected_sha256 must be a lowercase SHA-256 digest.")
+        result = {"trash_path": trash_path}
+        if expected is not None:
+            result["expected_sha256"] = expected
+        return result
     if tool_name == "workspace.update_note":
         if set(arguments) - {"path", "content", "expected_sha256"} or not {"path", "content"}.issubset(arguments):
             raise ValueError("workspace.update_note requires path and content; expected_sha256 is supplied by the server.")
@@ -313,6 +360,30 @@ def capture_recovery_version(root: Path, trash_path: str) -> str:
         hashlib.sha256(data + b"\0" + metadata_data).hexdigest()
         if metadata_data else hashlib.sha256(data).hexdigest()
     )
+
+
+def capture_document_version(root: Path, relative_path: str) -> str:
+    args = validate_tool_input("workspace.delete_document", {"path": relative_path})
+    target = _inside_root(Path(root).resolve(), args["path"])
+    if target.is_symlink() or not target.is_file():
+        raise FileNotFoundError("The selected workspace document is unavailable.")
+    if target.stat().st_size > 50 * 1024 * 1024:
+        raise ValueError("Workspace documents larger than 50 MB cannot be changed.")
+    return hashlib.sha256(target.read_bytes()).hexdigest()
+
+
+def capture_document_recovery_version(root: Path, trash_path: str) -> str:
+    args = validate_tool_input("workspace.restore_document", {"trash_path": trash_path})
+    trash = _managed_folder(Path(root).resolve(), ".trash")
+    candidate = Path(root).resolve() / args["trash_path"]
+    if candidate.parent != trash or candidate.is_symlink() or not candidate.is_file():
+        raise FileNotFoundError("The selected recovery document is unavailable.")
+    metadata_path = candidate.with_name(candidate.name + ".meta.json")
+    if metadata_path.is_symlink() or (metadata_path.exists() and not metadata_path.is_file()):
+        raise ValueError("Recovery metadata must be a regular file.")
+    data = candidate.read_bytes()
+    metadata = metadata_path.read_bytes() if metadata_path.is_file() else b""
+    return hashlib.sha256(data + b"\\0" + metadata).hexdigest()
 
 
 def _inside_root(root: Path, relative_path: str) -> Path:
@@ -690,6 +761,109 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
             "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest(),
             "created": True, "format": document_format,
         }
+    if tool_name == "workspace.update_document":
+        target = _inside_root(root, args["path"])
+        if target.is_symlink() or not target.is_file():
+            raise FileNotFoundError("The selected office document does not exist.")
+        current = target.read_bytes()
+        current_hash = hashlib.sha256(current).hexdigest()
+        if not args.get("expected_sha256") or current_hash != args["expected_sha256"]:
+            raise ValueError("The document changed after approval was prepared; no changes were made.")
+        if len(current) > 50 * 1024 * 1024:
+            raise ValueError("Workspace documents larger than 50 MB cannot be updated.")
+        with tempfile.TemporaryDirectory(prefix=".document-update-", dir=root) as staging:
+            stage_root = Path(staging)
+            generated = execute_workspace_tool("workspace.create_document",
+                {"filename": target.name, "content": args["content"]}, stage_root)
+            replacement = stage_root / "documents" / target.name
+            history = _managed_folder(root, ".history")
+            backup = history / (str(time.time_ns()) + "-" + uuid4().hex[:8] + "-" + target.name)
+            backup_meta = backup.with_name(backup.name + ".meta.json")
+            metadata = {"original_path": args["path"], "sha256": current_hash,
+                        "format": "sovereign-workspace-document-history-v1"}
+            with backup_meta.open("x", encoding="utf-8") as handle:
+                json.dump(metadata, handle, sort_keys=True)
+                handle.flush()
+                os.fsync(handle.fileno())
+            try:
+                target.replace(backup)
+                try:
+                    replacement.replace(target)
+                except OSError:
+                    backup.replace(target)
+                    backup_meta.unlink(missing_ok=True)
+                    raise
+            except OSError:
+                backup_meta.unlink(missing_ok=True)
+                raise
+        return {"tool": tool_name, "path": args["path"],
+                "sha256": hashlib.sha256(target.read_bytes()).hexdigest(),
+                "previous_sha256": current_hash, "backup_path": backup.relative_to(root).as_posix(),
+                "updated": True, "previous_version_preserved": True, "format": generated.get("format")}
+    if tool_name == "workspace.delete_document":
+        target = _inside_root(root, args["path"])
+        if target.is_symlink() or not target.is_file():
+            raise FileNotFoundError("The selected office document does not exist.")
+        current = target.read_bytes()
+        current_hash = hashlib.sha256(current).hexdigest()
+        if not args.get("expected_sha256") or current_hash != args["expected_sha256"]:
+            raise ValueError("The document changed after approval was prepared; no changes were made.")
+        if len(current) > 50 * 1024 * 1024:
+            raise ValueError("Workspace documents larger than 50 MB cannot be moved to recovery.")
+        trash = _managed_folder(root, ".trash")
+        moved = trash / (str(time.time_ns()) + "-" + uuid4().hex[:8] + "-" + target.name)
+        metadata_path = moved.with_name(moved.name + ".meta.json")
+        with metadata_path.open("x", encoding="utf-8") as handle:
+            json.dump({"original_path": args["path"], "sha256": current_hash,
+                       "format": "sovereign-workspace-document-recovery-v1"}, handle, sort_keys=True)
+            handle.flush()
+            os.fsync(handle.fileno())
+        try:
+            target.replace(moved)
+        except OSError:
+            metadata_path.unlink(missing_ok=True)
+            raise
+        return {"tool": tool_name, "path": args["path"], "trash_path": moved.relative_to(root).as_posix(),
+                "sha256": current_hash, "deleted": True, "recoverable": True}
+    if tool_name == "workspace.restore_document":
+        trash = _managed_folder(root, ".trash")
+        source = root / args["trash_path"]
+        if source.parent != trash or source.is_symlink() or not source.is_file():
+            raise FileNotFoundError("The selected recovery document is unavailable.")
+        current = source.read_bytes()
+        current_hash = hashlib.sha256(current).hexdigest()
+        metadata_path = source.with_name(source.name + ".meta.json")
+        if metadata_path.is_symlink() or (metadata_path.exists() and not metadata_path.is_file()):
+            raise ValueError("Recovery metadata must be a regular file.")
+        metadata_data = metadata_path.read_bytes() if metadata_path.is_file() else b""
+        if not args.get("expected_sha256") or hashlib.sha256(current + b"\\0" + metadata_data).hexdigest() != args["expected_sha256"]:
+            raise ValueError("The recovery document changed after approval; no changes were made.")
+        try:
+            metadata = json.loads(metadata_data.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError) as exc:
+            raise ValueError("Recovery document metadata is invalid.") from exc
+        original_path = metadata.get("original_path")
+        if metadata.get("format") != "sovereign-workspace-document-recovery-v1" or metadata.get("sha256") != current_hash or not isinstance(original_path, str):
+            raise ValueError("Recovery metadata does not match the selected document.")
+        _validate_relative_path(original_path)
+        if Path(original_path).parent.as_posix() != "documents" or Path(original_path).suffix.casefold() not in {".odt", ".docx", ".xlsx", ".pptx"}:
+            raise ValueError("Recovery metadata does not identify a supported workspace document.")
+        target = _inside_root(root, original_path)
+        if target.exists() or target.is_symlink():
+            raise FileExistsError("A document with the original name already exists; nothing was restored.")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with target.open("xb") as handle:
+            handle.write(current)
+            handle.flush()
+            os.fsync(handle.fileno())
+        try:
+            source.unlink()
+            metadata_path.unlink(missing_ok=True)
+        except OSError:
+            target.unlink(missing_ok=True)
+            raise
+        return {"tool": tool_name, "path": original_path, "trash_path": args["trash_path"],
+                "sha256": current_hash, "restored": True, "recoverable": True}
     if tool_name == "workspace.update_note":
         target = _existing_note(root, args["path"])
         current = target.read_bytes()
