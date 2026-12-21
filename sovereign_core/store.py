@@ -2351,6 +2351,12 @@ class TaskStore:
         with self._connection() as db:
             db.execute("INSERT INTO workspaces VALUES (?, ?, ?, ?)",
                        (item.id, item.name, item.purpose, item.created_at))
+            db.execute(
+                """INSERT INTO workspace_metadata
+                   (workspace_id, kind, status, created_at, updated_at)
+                   VALUES (?, 'user', 'active', ?, ?)""",
+                (item.id, item.created_at, item.created_at),
+            )
         return item
 
     def get_workspace(self, workspace_id: str) -> Workspace | None:
