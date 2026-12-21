@@ -883,6 +883,7 @@ class BuiltinDocumentsPluginTests(unittest.TestCase):
         ))
 
     def test_document_adapter_uses_workspace_confined_integrity_checked_helper(self):
+        import hashlib
         from unittest.mock import patch
         from sovereign_core.builtin_plugins import OpenWorkspaceOdtAdapter
         from sovereign_core.plugin_runtime import PluginExecutionContext
