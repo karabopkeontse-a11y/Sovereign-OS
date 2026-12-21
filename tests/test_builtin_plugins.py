@@ -383,7 +383,7 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
         self.assertEqual(
             validate_tool_input("workspace.create_document", payload), payload
         )
-        with self.assertRaisesRegex(ValueError, "odt or .docx"):
+        with self.assertRaisesRegex(ValueError, r"odt, .docx, .xlsx or .pptx"):
             validate_tool_input(
                 "workspace.create_document",
                 {"filename": "unsafe.docm", "content": "not macro-enabled"},
