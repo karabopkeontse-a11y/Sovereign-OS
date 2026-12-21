@@ -863,6 +863,32 @@ function renderWorkspaceProfile(workspace,remoteProfile=null){
  outputs.append(toolFamilies);
  const toolNote=document.createElement("small");toolNote.className="muted";toolNote.textContent=profile.tool_availability_note||"Tool access is checked against installed adapters and workspace grants when an action runs.";
  outputs.append(toolNote);host.append(outputs);
+ const installedPanel=document.createElement("article");installedPanel.className="panel workspace-installed-tools";
+ const installedHeading=document.createElement("h3");installedHeading.textContent="Installed tools in this workspace";
+ installedPanel.append(installedHeading);
+ const installedPlugins=remoteProfile?.installed_plugins||[];
+ if(!installedPlugins.length){
+  const empty=document.createElement("p");empty.className="muted";empty.textContent="No optional plugins are installed in this workspace yet. Install trusted plugins and grant only the capabilities this workspace needs.";
+  installedPanel.append(empty);
+ }else{
+  installedPlugins.forEach(plugin=>{
+   const item=document.createElement("div");item.className="workspace-plugin-item";
+   const top=document.createElement("div");top.className="workspace-plugin-top";
+   const name=document.createElement("strong");name.textContent=plugin.name||plugin.plugin_id;
+   const status=document.createElement("small");status.className="pill";status.textContent=String(plugin.status||"unknown").toUpperCase();
+   top.append(name,status);item.append(top);
+   (plugin.capabilities||[]).forEach(capability=>{
+    const line=document.createElement("p");line.className="workspace-plugin-capability";
+    const ready=plugin.status==="enabled"&&capability.permission_granted&&capability.adapter_registered;
+    const reason=!capability.adapter_registered?"Trusted adapter unavailable":!capability.permission_granted?"Workspace permission not granted":plugin.status!=="enabled"?"Plugin disabled":"Ready for policy checks";
+    line.textContent=capability.capability_id+" · "+(ready?"READY":reason);
+    item.append(line);
+   });
+   installedPanel.append(item);
+  });
+ }
+ const pluginRefresh=document.createElement("button");pluginRefresh.type="button";pluginRefresh.className="secondary";pluginRefresh.textContent="Manage workspace tools ↗";pluginRefresh.addEventListener("click",()=>view("plugins"));
+ installedPanel.append(pluginRefresh);host.append(installedPanel);
  const actionPanel=document.createElement("article");actionPanel.className="panel workspace-action-panel";
  const actionHeading=document.createElement("div");actionHeading.className="panelhead";
  const actionTitle=document.createElement("h3");actionTitle.textContent="Start with an outcome";
