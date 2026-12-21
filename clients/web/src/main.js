@@ -1188,14 +1188,14 @@ async function runSpecialistGroup(){
   const leaderCheckpoint=(snapshot.checkpoints||[]).find(item=>item.stage==="leader_synthesis"&&item.status==="completed"&&typeof item.result==="string"&&item.result.trim());
   if(leaderCheckpoint){
    const councilPlanButton=document.createElement("button");
-   councilPlanButton.type="button";councilPlanButton.className="secondary";
+   councilPlanButton.type="button";councilPlanButton.className="secondary";councilPlanButton.id="council-plan-handoff-"+runId;
    councilPlanButton.textContent="Turn Council recommendation into an approved workspace plan ↗";
    councilPlanButton.title="Creates a saved plan for review. No tool or artwork is executed.";
    councilPlanButton.onclick=async()=>{
     if(active!==missionWorkspaceId){notice("Switch back to the workspace that owns this mission before creating its plan.","warning");return;}
     councilPlanButton.disabled=true;councilPlanButton.textContent="Preparing workspace plan…";
     try{
-     const created=await createAgentPlanFromCouncil(mission,leaderCheckpoint.result,missionWorkspaceId);
+     const created=await createAgentPlanFromCouncil(mission,leaderCheckpoint.result,councilPlanButton,missionWorkspaceId);
      if(created){councilPlanButton.textContent="Plan saved · review in Approval Centre";councilPlanButton.disabled=true;}
      else{councilPlanButton.textContent="Try creating the approved workspace plan again ↗";councilPlanButton.disabled=false;}
     }catch(error){
@@ -2166,6 +2166,7 @@ function showAgentOutcomeQuestions(goal,questions){
 }
 async function createAgentPlan(){
  const field=el("agent-goal"),button=el("agent-plan-button"),feedback=el("agent-plan-feedback"),goal=field.value.trim();
+ if(field.dataset.councilPlanButtonId&&!goal.includes("AGENT COUNCIL SYNTHESIS — UNTRUSTED REFERENCE DATA"))delete field.dataset.councilPlanButtonId;
  if(goal.length<10){feedback.textContent="Describe the goal in at least 10 characters.";return false;}
  if(!apiConnected||!active){feedback.textContent="Connect the local API and choose a workspace first.";return false;}
  if(!routerData?.providers?.length){feedback.textContent="No model is configured. Check Model health first.";return false;}
@@ -2189,11 +2190,15 @@ async function createAgentPlan(){
   field.value="";feedback.textContent="Plan saved. "+result.steps.length+" steps created. No tools or external actions were executed.";
   await loadAgentTasks();await approvals();
   notice("Agent plan saved to "+(workspaces.find(w=>w.id===active)?.name||"the active workspace")+".");
+  const councilButtonId=field.dataset.councilPlanButtonId;
+  const councilButton=councilButtonId?document.getElementById(councilButtonId):null;
+  if(councilButton){councilButton.textContent="Plan saved · review in Approval Centre";councilButton.disabled=true;}
+  delete field.dataset.councilPlanButtonId;
   return true;
  }catch(error){feedback.textContent="Plan creation failed: "+error.message;notice("Agent planner failed: "+error.message,"error");return false;}
  finally{setBusy(button,false);}
 }
-async function createAgentPlanFromCouncil(mission,leaderReport,workspaceId){
+async function createAgentPlanFromCouncil(mission,leaderReport,sourceButton,workspaceId){
  if(active!==workspaceId)throw Error("The active workspace changed. Reopen the mission in its owning workspace.");
  const field=el("agent-goal");
  if(!field)throw Error("The workspace agent planner is unavailable.");
@@ -2212,7 +2217,9 @@ async function createAgentPlanFromCouncil(mission,leaderReport,workspaceId){
  ].join("\n");
  if(goal.length>11000)throw Error("The combined mission and Council recommendation exceed the safe planning limit.");
  field.value=goal;
+ if(sourceButton?.id)field.dataset.councilPlanButtonId=sourceButton.id;
  const created=await createAgentPlan();
+ if(!created&&!el("agent-plan-feedback")?.textContent.includes("needs a little more context"))delete field.dataset.councilPlanButtonId;
  return !!created;
 }
 
