@@ -678,7 +678,6 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
             document_format = "ODT"
         elif target.suffix.casefold() == ".xlsx":
             import csv
-            import io
             rows = list(csv.reader(io.StringIO(args["content"], newline="")))
             if not rows or len(rows) > 2000 or any(len(row) > 50 for row in rows):
                 raise ValueError("Spreadsheet CSV must contain 1 to 2,000 rows and no more than 50 columns.")
