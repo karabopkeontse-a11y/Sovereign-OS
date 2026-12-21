@@ -15,6 +15,7 @@ from fastapi.responses import Response, StreamingResponse, HTMLResponse, Redirec
 from pydantic import BaseModel, Field, field_validator
 from dotenv import load_dotenv
 from .workspaces import WorkspaceService
+from .workspace_capabilities import get_workspace_capabilities
 from .specialists import specialist_for, specialist_prompt
 from .agent_tools import TOOLS as AGENT_TOOLS, capture_file_version, execute_workspace_tool, validate_tool_input, verify_workspace_tool, workspace_root
 from .plugin_lifecycle import PluginLifecycleStore, _reject_secret_fields
@@ -206,6 +207,19 @@ class AgentDecisionInput(BaseModel):
     note: str = Field(default="", max_length=1000)
 
 
+class WorkspaceCreateInput(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    purpose: str = Field(default="", max_length=500)
+
+    @field_validator("name")
+    @classmethod
+    def validate_workspace_name(cls, value):
+        value = value.strip()
+        if not value or any(ord(char) < 32 for char in value):
+            raise ValueError("Workspace name must contain visible characters only.")
+        return value
+
+
 class AgentIdentityInput(BaseModel):
     role: str = Field(min_length=1, max_length=80)
     name: str = Field(min_length=1, max_length=120)
@@ -347,8 +361,11 @@ class SovereignAPI:
         memories = self.workspaces.search(workspace.id, payload.message, limit=2 if payload.voice_mode else 5)
         memory_context = "\n".join("- " + item.content for item in memories)
         assistant_name = "Thothi, the customer-facing SmartFlow BW assistant powered by SovereignOS" if workspace.name == "SmartFlow BW" else "SovereignOS"
+        workspace_profile = get_workspace_capabilities(workspace.name, workspace.purpose)
+        workspace_directive = workspace_profile["assistant_directive"]
+        workspace_tool_families = ", ".join(workspace_profile["tool_families"])
         system = ("You are " + assistant_name + " in the " + workspace.name + " workspace. Purpose: "
-                  + workspace.purpose + ". Use only this workspace context. Never claim to execute "
+                  + workspace.purpose + ". Workspace operating directive: " + workspace_directive + ". Relevant tool families: " + workspace_tool_families + ". " + get_workspace_capabilities(workspace.name, workspace.purpose)["tool_availability_note"] + " Use only this workspace context. Never claim to execute "
                   "external actions. Financial, publishing, destructive and physical-device actions "
                   "require human approval. Relevant memories:\n" + (memory_context or "(none)"))
         if payload.voice_mode:
@@ -468,9 +485,12 @@ class SovereignAPI:
                     "Thothi, the customer-facing SmartFlow BW assistant powered by SovereignOS"
                     if workspace.name == "SmartFlow BW" else "SovereignOS"
                 )
+                workspace_profile = get_workspace_capabilities(workspace.name, workspace.purpose)
+                workspace_directive = workspace_profile["assistant_directive"]
+                workspace_tool_families = ", ".join(workspace_profile["tool_families"])
                 system = (
                     "You are " + assistant_name + " in the " + workspace.name + " workspace. Purpose: "
-                    + workspace.purpose + ". Use only this workspace context. Never claim to execute "
+                    + workspace.purpose + ". Workspace operating directive: " + workspace_directive + ". Relevant tool families: " + workspace_tool_families + ". " + get_workspace_capabilities(workspace.name, workspace.purpose)["tool_availability_note"] + " Use only this workspace context. Never claim to execute "
                     "external actions. Financial, publishing, destructive and physical-device actions "
                     "require human approval. Relevant memories:\n" + (memory_context or "(none)")
                 )
@@ -1167,6 +1187,57 @@ def create_app(
     def list_workspaces():
         return {"workspaces": [{"id": w.id, "name": w.name, "purpose": w.purpose}
                                 for w in state.workspaces.list_workspaces()]}
+
+    @app.post("/api/v1/workspaces", dependencies=[Depends(authorize)])
+    def create_workspace(payload: WorkspaceCreateInput):
+        """Create a user-owned workspace without importing another workspace's data."""
+        try:
+            workspace = state.workspaces.create_workspace(payload.name, payload.purpose)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        return {
+            "workspace": {
+                "id": workspace.id,
+                "name": workspace.name,
+                "purpose": workspace.purpose,
+            }
+        }
+
+    @app.get(
+        "/api/v1/workspaces/{workspace_id}/capabilities",
+        dependencies=[Depends(authorize)],
+    )
+    def get_workspace_capability_profile(workspace_id: str):
+        """Return the selected workspace's specialist action centre."""
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+        except ValueError as exc:
+            raise HTTPException(404, "Workspace not found") from exc
+        profile = get_workspace_capabilities(workspace.name, workspace.purpose)
+        installed = state.plugins.list_workspace_plugins(workspace.id)
+        profile["installed_plugins"] = [
+            {
+                "plugin_id": plugin["plugin_id"],
+                "name": plugin["name"],
+                "status": plugin["status"],
+                "capabilities": [
+                    {
+                        "capability_id": capability["capability_id"],
+                        "execution_target": capability["execution_target"],
+                        "risk_level": capability["risk_level"],
+                        "permission_granted": plugin.get("permissions", {}).get(
+                            capability["capability_id"]
+                        ) is True,
+                        "adapter_registered": state.plugin_runtime.has_adapter(
+                            plugin["plugin_id"], capability["capability_id"]
+                        ),
+                    }
+                    for capability in plugin.get("capabilities", [])
+                ],
+            }
+            for plugin in installed
+        ]
+        return profile
 
     @app.post(
         "/api/v1/workspaces/{workspace_id}/images",
@@ -1988,6 +2059,21 @@ def create_app(
                 "when no listed tool fits. Never invent a path, shell command, code, script, network request, publishing "
                 "action, payment, transfer, permanent deletion or physical control. Include verification_criterion for "
                 "every tool step. The server assigns permissions independently."
+            )
+            workspace_profile = get_workspace_capabilities(workspace.name, workspace.purpose)
+            planning_prompt += (
+                "\nWorkspace-specific operating directive: "
+                + workspace_profile["assistant_directive"]
+                + " Workspace-relevant tool families: "
+                + ", ".join(workspace_profile["tool_families"])
+                + ". Tool availability note: "
+                + workspace_profile["tool_availability_note"]
+                + " The requested outcome must produce a tangible result. Prefer creating a complete "
+                + "workspace document or note when the deliverable is a brief, report, plan, research "
+                + "dossier or other reusable artifact. Use only the exact workspace tools listed above; "
+                + "require approval and verify every file write. If a tool or grant is unavailable, "
+                + "mark that step blocked and provide the draft without claiming it was saved. "
+                + "Never invent evidence, contacts, revenue, market data or external execution."
             )
             mailbox_plugin = state.plugins.get_workspace_plugin(workspace.id, "sovereign.mailbox")
             connected_mailbox_providers = [

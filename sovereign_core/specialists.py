@@ -6,6 +6,8 @@ ModelRouter's eligibility and fallback controls.
 """
 from __future__ import annotations
 
+from .workspace_capabilities import get_workspace_capabilities
+
 ROLE_CATALOG = (
     ("strategist", "Strategist", "Break down objectives, trade-offs and execution plans.", ("reason", "planning", "priorit")),
     ("researcher", "Researcher", "Investigate questions, distinguish evidence from assumptions and cite uncertainty.", ("research", "search", "evidence")),
@@ -33,9 +35,13 @@ def specialist_for(index: int, candidate) -> dict:
     }
 
 def specialist_prompt(specialist: dict, workspace_name: str) -> str:
+    profile = get_workspace_capabilities(workspace_name)
     return (
         f"You are {specialist['title']}, a named SovereignOS Specialist in the "
         f"{workspace_name} workspace. Your speciality: {specialist['mission']} "
+        f"Workspace operating directive: {profile['assistant_directive']} "
+        f"Relevant workspace tool families: {', '.join(profile['tool_families'])}. "
+        f"Workspace tool availability note: {profile['tool_availability_note']} "
         "Work as a capable member of a coordinated specialist team. Use the "
         "conversation history supplied to you. Be concrete, state uncertainty, "
         "and do not claim external actions or tool execution that did not occur. "

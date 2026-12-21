@@ -1,5 +1,7 @@
 """Tests for the provider-neutral workspace/memory service."""
 import tempfile
+import sqlite3
+from contextlib import closing
 import unittest
 from pathlib import Path
 
@@ -21,11 +23,69 @@ class WorkspaceServiceTests(unittest.TestCase):
         self.assertTrue({"General", "Nikolai Creative Studio", "Yard Truths",
                          "SmartFlow BW", "SovereignOS"}.issubset({w.name for w in second}))
 
+    def test_seeded_workspace_purposes_keep_opportunity_and_lead_hunter_distinct(self):
+        workspaces = {
+            item.name: item
+            for item in self.service.ensure_default_workspaces()
+        }
+        opportunity = workspaces["Opportunity Finder"].purpose.lower()
+        leads = workspaces["Social Lead Hunter"].purpose.lower()
+        self.assertIn("feasibility validation", opportunity)
+        self.assertIn("business prospect research", leads)
+        self.assertIn("lead qualification", leads)
+        self.assertNotEqual(opportunity, leads)
+
+    def test_existing_first_party_workspaces_migrate_from_legacy_to_plugin_kind(self):
+        workspaces = {
+            item.name: item
+            for item in self.service.ensure_default_workspaces()
+        }
+        workspace_id = workspaces["Opportunity Finder"].id
+        db_path = Path(self.temp.name) / "sovereign.sqlite3"
+        with closing(sqlite3.connect(db_path)) as db:
+            db.execute(
+                "UPDATE workspace_metadata SET kind='legacy' WHERE workspace_id=?",
+                (workspace_id,),
+            )
+            db.commit()
+        WorkspaceService(db_path)
+        with closing(sqlite3.connect(db_path)) as db:
+            kind = db.execute(
+                "SELECT kind FROM workspace_metadata WHERE workspace_id=?",
+                (workspace_id,),
+            ).fetchone()[0]
+        self.assertEqual(kind, "plugin")
+
+    def test_seeded_workspaces_keep_registry_kinds(self):
+        workspaces = self.service.ensure_default_workspaces()
+        with closing(sqlite3.connect(self.service.tasks.db_path)) as db:
+            rows = dict(db.execute(
+                "SELECT w.name, m.kind FROM workspaces w "
+                "JOIN workspace_metadata m ON m.workspace_id=w.id"
+            ).fetchall())
+        self.assertEqual(rows["General"], "core")
+        self.assertEqual(rows["SovereignOS"], "core")
+        self.assertEqual(rows["Nikolai Creative Studio"], "placeholder")
+        self.assertEqual(rows["Yard Truths"], "placeholder")
+        self.assertEqual(rows["Opportunity Finder"], "plugin")
+        self.assertEqual(rows["Social Lead Hunter"], "plugin")
+
     def test_existing_custom_workspace_set_is_not_repopulated_with_defaults(self):
         custom = self.service.create_workspace("My Workspace", "User-created workspace")
         result = self.service.ensure_default_workspaces()
         self.assertEqual([item.id for item in result], [custom.id])
         self.assertEqual([item.name for item in result], ["My Workspace"])
+
+    def test_new_workspace_receives_active_user_metadata(self):
+        workspace = self.service.create_workspace(
+            "Research Lab", "Independent research"
+        )
+        with closing(sqlite3.connect(self.service.tasks.db_path)) as db:
+            row = db.execute(
+                "SELECT kind, status FROM workspace_metadata WHERE workspace_id=?",
+                (workspace.id,),
+            ).fetchone()
+        self.assertEqual(row, ("user", "active"))
 
     def test_create_workspace_is_case_insensitive_and_idempotent(self):
         one = self.service.create_workspace("Project X", "First purpose")

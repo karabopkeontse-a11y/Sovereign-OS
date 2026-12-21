@@ -12,6 +12,7 @@ try:
     import httpx  # noqa: F401
     from fastapi.testclient import TestClient
     from sovereign_core.api import SovereignAPI, create_app, open_workspace_document, open_latest_paint_image
+    from sovereign_core.plugin_lifecycle import PluginLifecycleStore
 except ImportError:
     TestClient = None
     create_app = None
@@ -377,6 +378,118 @@ class SovereignAPITests(unittest.TestCase):
             origin,
         )
 
+
+    def test_workspace_can_be_created_and_duplicate_names_reuse_the_same_record(self):
+        payload = {"name": "Research Lab", "purpose": "Independent research and validation"}
+        first = self.client.post(
+            "/api/v1/workspaces", json=payload, headers=self.headers
+        )
+        self.assertEqual(first.status_code, 200, first.text)
+        workspace = first.json()["workspace"]
+        self.assertEqual(workspace["name"], payload["name"])
+        self.assertEqual(workspace["purpose"], payload["purpose"])
+
+        second = self.client.post(
+            "/api/v1/workspaces",
+            json={"name": " research lab ", "purpose": "Ignored duplicate purpose"},
+            headers=self.headers,
+        )
+        self.assertEqual(second.status_code, 200, second.text)
+        self.assertEqual(second.json()["workspace"]["id"], workspace["id"])
+
+        profile = self.client.get(
+            f"/api/v1/workspaces/{workspace['id']}/capabilities",
+            headers=self.headers,
+        )
+        self.assertEqual(profile.status_code, 200, profile.text)
+        self.assertEqual(profile.json()["workspace_name"], "Research Lab")
+
+    def test_workspace_creation_rejects_blank_or_invalid_names(self):
+        response = self.client.post(
+            "/api/v1/workspaces",
+            json={"name": "   ", "purpose": ""},
+            headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 422)
+
+    def test_workspace_capability_profiles_are_specialist_and_workspace_scoped(self):
+        workspace_id = self._workspace_id("Opportunity Finder")
+        response = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/capabilities",
+            headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        profile = response.json()
+        self.assertEqual(profile["workspace_name"], "Opportunity Finder")
+        self.assertIn("evidence", profile["summary"].lower())
+        self.assertGreaterEqual(len(profile["actions"]), 4)
+        self.assertGreaterEqual(len(profile["tool_families"]), 3)
+        self.assertIn("assistant_directive", profile)
+        self.assertIn("installed_plugins", profile)
+        self.assertEqual(profile["installed_plugins"], [])
+        self.assertIn("workspace grant", profile["tool_availability_note"])
+        self.assertEqual(
+            {action["mode"] for action in profile["actions"]},
+            {"chat", "mission"},
+        )
+        self.assertEqual(
+            profile["execution_contract"]["external_side_effects"],
+            "approval_required",
+        )
+        self.assertTrue(all(action["prompt"].strip() for action in profile["actions"]))
+
+        yard_id = self._workspace_id("Yard Truths")
+        yard = self.client.get(
+            f"/api/v1/workspaces/{yard_id}/capabilities",
+            headers=self.headers,
+        )
+        self.assertEqual(yard.status_code, 200, yard.text)
+        self.assertNotEqual(profile["actions"][0]["id"], yard.json()["actions"][0]["id"])
+        self.assertIn("allegations", " ".join(
+            action["prompt"] for action in yard.json()["actions"]
+        ).lower())
+
+    def test_workspace_capability_profile_reports_real_plugin_permission_and_adapter_state(self):
+        workspace_id = self._workspace_id("Opportunity Finder")
+        plugin_store = PluginLifecycleStore(
+            Path(self.temp.name) / "api.sqlite3"
+        )
+        plugin_store.install(workspace_id, "sovereign.browser.reader")
+        capability_id = "browser.read_public_page"
+
+        response = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/capabilities",
+            headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        plugin = response.json()["installed_plugins"][0]
+        self.assertEqual(plugin["plugin_id"], "sovereign.browser.reader")
+        capability = plugin["capabilities"][0]
+        self.assertTrue(capability["adapter_registered"])
+        self.assertFalse(capability["permission_granted"])
+
+        plugin_store.set_permission(
+            workspace_id, "sovereign.browser.reader", capability_id, True
+        )
+        plugin_store.set_enabled(
+            workspace_id, "sovereign.browser.reader", True
+        )
+        response = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/capabilities",
+            headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        plugin = response.json()["installed_plugins"][0]
+        self.assertEqual(plugin["status"], "enabled")
+        self.assertTrue(plugin["capabilities"][0]["permission_granted"])
+        self.assertTrue(plugin["capabilities"][0]["adapter_registered"])
+
+    def test_workspace_capability_profile_rejects_unknown_workspace(self):
+        response = self.client.get(
+            "/api/v1/workspaces/not-a-real-workspace/capabilities",
+            headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 404)
 
     def test_workspace_image_preview_supports_native_tiff_and_normalized_webp(self):
         from PIL import Image

@@ -15,13 +15,13 @@ class WorkspaceService:
     """A small application service shared by Windows, web and mobile adapters."""
 
     DEFAULT_WORKSPACES = (
-        ("General", "Personal assistant context and cross-project preferences."),
-        ("Nikolai Creative Studio", "NCS publishing, design, marketing and business work."),
-        ("Yard Truths", "Yard Truths editorial, brand and publishing work."),
-        ("SmartFlow BW", "SmartFlow BW product development and Thothi assistant work."),
-        ("Opportunity Finder", "Public-web opportunity discovery, lead research and evidence verification."),
-        ("Social Lead Hunter", "General-purpose public-internet lead discovery, research and pipeline management."),
-        ("Hustle Pack BW", "Business tools, startup packs, document creation and marketing resources."),
+        ("General", "Project-neutral personal assistant context and everyday work."),
+        ("Nikolai Creative Studio", "Creative briefs, brand systems, campaign strategy and production."),
+        ("Yard Truths", "Public-interest editorial investigations, source verification and publishing."),
+        ("SmartFlow BW", "Thothi customer experience, support triage and business workflow intelligence."),
+        ("Opportunity Finder", "Business opportunity discovery, feasibility validation and evidence-backed decisions."),
+        ("Social Lead Hunter", "Public business prospect research, lead qualification and human-reviewed outreach."),
+        ("Hustle Pack BW", "Business validation, offers, launch operations and marketing resources."),
         ("SovereignOS", "SovereignOS core platform, architecture and engineering."),
     )
 

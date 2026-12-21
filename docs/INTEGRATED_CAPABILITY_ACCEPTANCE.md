@@ -92,3 +92,26 @@ This checklist groups the mission scheduler, authenticated inbox, Security Centr
 - Before release, retain the workflow run links, test summaries, target-machine smoke results and provider sign-in results alongside the commit SHA.
 - Do not mark MAIL-001/MAIL-002, TOOL-001/TOOL-002 or SEC-001 as released until their documented real-world acceptance gates pass.
 - Do not claim that a detected application is integrated merely because it appears in inventory.
+
+
+## 9. Workspace-specific action centres
+
+- [ ] Confirm General remains project-neutral and provides personal research, planning, notes and document workflows.
+- [ ] Confirm Nikolai Creative Studio exposes creative briefs, campaigns, brand content and production packages.
+- [ ] Confirm Yard Truths exposes story pitches, source-led fact checks, editorial drafts and research dossiers.
+- [ ] Confirm SmartFlow BW runs Thothi customer response, workflow design, triage and service-improvement workflows.
+- [ ] Confirm Opportunity Finder supports opportunity discovery, validation, comparison and evidence-backed decision briefs.
+- [ ] Confirm Social Lead Hunter supports ICP definition, public prospect research, qualification and human-reviewed outreach drafts.
+- [ ] Confirm Hustle Pack BW supports business planning, offer creation, launch kits and low-cost validation.
+- [ ] Confirm SovereignOS exposes engineering diagnosis, capability planning, integration review and release readiness.
+- [ ] Confirm each workspace has distinct assistant operating rules, tool-family guidance and at least four quick actions.
+- [ ] Create a user workspace from the command centre; confirm trimmed/case-insensitive duplicate handling, active user metadata and separate workspace context.
+- [ ] Test a chat action end-to-end and a mission action through plan-first Agent Collaboration.
+- [ ] Confirm document-oriented missions save artifacts only through approved workspace tools and verify the saved file.
+- [ ] Confirm optional tool families are not presented as connected unless their trusted adapter and workspace grant are active.
+- [ ] Confirm the workspace action centre reports installed plugin state, capability permission and adapter readiness without exposing configuration secrets.
+- [ ] Switch workspaces while a profile request is in flight; confirm a late response cannot overwrite the newly selected workspace.
+- [ ] Confirm unknown workspace IDs return 404 and cross-workspace memory/files/plugin grants remain inaccessible.
+- [ ] Confirm no action card sends messages, publishes content, spends money, deletes data or actuates physical devices without the existing approval policy.
+
+See `docs/WORKSPACE_ACTION_CENTRES.md` for the full capability and acceptance contract.
