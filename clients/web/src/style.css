@@ -1580,3 +1580,21 @@ video.workspace-media-full{width:100%;height:100%}
 .publishing-security-panel .security-panel-head{
  align-items:flex-start;
 }
+
+
+.briefing-worker-grid{
+ display:grid;
+ grid-template-columns:repeat(auto-fit,minmax(180px,1fr));
+ gap:10px;
+}
+.briefing-worker-card{
+ display:grid;
+ gap:8px;
+ padding:14px;
+ border:1px solid var(--line,rgba(255,255,255,.12));
+ border-radius:12px;
+ background:rgba(8,18,34,.38);
+}
+.briefing-worker-card strong{font-size:.92rem}
+.briefing-worker-card small{color:var(--muted,#9baec5);line-height:1.45}
+.briefing-worker-grid .briefing-note{grid-column:1/-1}
