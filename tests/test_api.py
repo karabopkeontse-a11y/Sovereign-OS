@@ -631,6 +631,22 @@ class SovereignAPITests(unittest.TestCase):
         self.assertTrue(plugin["capabilities"][0]["adapter_registered"])
         self.assertTrue(plugin["capabilities"][0]["ready_for_execution"])
 
+    def test_mailbox_capability_is_not_ready_until_workspace_account_is_connected(self):
+        workspace_id = self._workspace_id("General")
+        plugin_store = PluginLifecycleStore(Path(self.temp.name) / "api.sqlite3")
+        plugin_store.install(workspace_id, "sovereign.mailbox")
+        response = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/capabilities",
+            headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        capability = response.json()["installed_plugins"][0]["capabilities"][0]
+        self.assertTrue(capability["adapter_registered"])
+        self.assertTrue(capability["adapter_health"]["checked"])
+        self.assertFalse(capability["adapter_health"]["available"])
+        self.assertFalse(capability["ready_for_execution"])
+        self.assertIn("Connect a mailbox", capability["adapter_health"]["reason"])
+
     def test_workspace_capability_profile_blocks_missing_local_application(self):
         from unittest.mock import patch
         workspace_id = self._workspace_id("Nikolai Creative Studio")
