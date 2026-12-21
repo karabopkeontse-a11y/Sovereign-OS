@@ -266,8 +266,10 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
         path, content = arguments["path"], arguments["content"]
         if not isinstance(path, str) or not re.fullmatch(r"documents/[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.odt", path):
             raise ValueError("Only a simple ODT document inside this workspace documents folder can be updated.")
-        if not isinstance(content, str) or not content.strip() or len(content.encode("utf-8")) > 50_000 or "\x00" in content:
+        if not isinstance(content, str) or not content.strip() or len(content.encode("utf-8")) > 50_000:
             raise ValueError("Updated document content must be non-empty text no larger than 50 KB.")
+        from .document_generation import _validate_document_text
+        _validate_document_text(content)
         expected = arguments.get("expected_sha256")
         if expected is not None and (not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected)):
             raise ValueError("expected_sha256 must be a lowercase SHA-256 digest.")
