@@ -35,7 +35,8 @@ def _timestamp() -> str:
 WORKSPACE_PLUGIN_TOOLS = frozenset({
     "workspace.list_files", "workspace.read_file", "workspace.search_files",
     "workspace.create_note", "workspace.create_document", "workspace.update_note",
-    "workspace.delete_note", "workspace.draw_illustration", "workspace.pencil_sketch",
+    "workspace.delete_note", "workspace.restore_note",
+    "workspace.draw_illustration", "workspace.pencil_sketch",
 })
 
 
@@ -76,6 +77,8 @@ def _tool_output_summary(tool_name: str, result: dict) -> str:
         return f"Updated {result.get('path')} ({result.get('bytes')} bytes)"
     if tool_name == "workspace.delete_note":
         return f"Moved {result.get('path')} to recoverable workspace trash"
+    if tool_name == "workspace.restore_note":
+        return f"Restored {result.get('path')} from workspace trash"
     if tool_name == "workspace.draw_illustration":
         return f"Created workspace illustration {result.get('path')}"
     if tool_name == "workspace.pencil_sketch":
