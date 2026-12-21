@@ -120,7 +120,7 @@ This checklist groups the mission scheduler, authenticated inbox, Security Centr
 **Current local application inventory**
 - Discovery is inventory-only. A detected executable is not an installed integration and receives no permission from discovery.
 - Reviewed adapters currently cover workspace files/documents, Paint, GIMP, Krita, Inkscape and Photoshop image handoff, browser URL opening, public-page reading, email drafts and authenticated read-only mailbox access.
-- Microsoft Word, Excel and PowerPoint, Outlook/Thunderbird, WhatsApp/Telegram, Git, Python, Node, Docker, OBS, FFmpeg and VLC may be detected on a host, but detection alone does not make them callable tools. Photoshop and Inkscape have image-handoff adapters, not full native project-format automation. Each needs a reviewed adapter, workspace grant and runtime verification.
+- Microsoft Word, Excel and PowerPoint can open validated workspace-owned DOCX, XLSX and PPTX files through the Office document adapter when the matching application executable is available; LibreOffice supports all four validated formats. Outlook/Thunderbird, WhatsApp/Telegram, Git, Python, Node, Docker, OBS, FFmpeg and VLC may be detected, but detection alone does not make them callable tools. Photoshop and Inkscape have raster image-handoff adapters, not full native project-format automation. Each optional capability still needs a reviewed adapter, workspace grant and runtime verification.
 - Unknown or unsupported candidates remain disabled and should create an integration review request rather than launching arbitrary code.
 
 **GitHub self-development (initial implementation)**
