@@ -185,6 +185,39 @@ class ProblemEngineTests(unittest.TestCase):
         self.assertEqual(result["task_status"], "failed")
         self.assertEqual(self.store.get_mission_job(self.ncs.id, mission["id"])["status"], "failed")
 
+    def test_cancelled_task_with_unresolved_effect_can_be_reconciled_without_reopening(self):
+        problem = self.engine.intake(
+            self.ncs.id, "Cancelled interrupted action", "Resolve the external outcome"
+        )
+        self.store.set_problem_status(problem.id, "diagnosing")
+        self.store.set_problem_status(problem.id, "planned")
+        step = self.store.add_plan_step(problem.id, 1, "Inspect interrupted publication")
+        self.store.claim_step_execution(
+            self.ncs.id, problem.id, step.id, "social.publish",
+            '{"message":"private"}', "planned",
+        )
+        self.store.set_problem_status(problem.id, "running")
+        self.store.update_step_execution_receipt(self.ncs.id, step.id, "executing")
+        self.store.set_problem_status(problem.id, "cancelled")
+
+        result = self.store.reconcile_execution_receipt(
+            self.ncs.id, problem.id, step.id, "verified",
+            "The publication exists exactly once",
+            "Inspect the external publication and confirm its identifier",
+            "evidence://audit/cancelled-publication-456",
+        )
+
+        self.assertEqual(result["receipt"]["status"], "verified")
+        self.assertEqual(result["step_status"], "verified")
+        self.assertEqual(result["task_status"], "cancelled")
+        self.assertEqual(self.store.get_problem(problem.id).status, "cancelled")
+        self.assertEqual(self.store.get_step(step.id).status, "verified")
+        self.assertEqual(
+            self.store.get_step_execution_receipt(self.ncs.id, step.id)["status"],
+            "verified",
+        )
+        self.assertFalse(result["tool_invoked"])
+
     def test_startup_reconciles_legacy_approvals_on_terminal_tasks(self):
         problem = self.engine.intake(self.ncs.id, "Legacy task", "Repair old pending approval")
         self.store.set_problem_status(problem.id, "diagnosing")
