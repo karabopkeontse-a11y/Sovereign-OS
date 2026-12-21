@@ -2139,7 +2139,7 @@ def create_app(
                 "time available when those details materially affect the recommendation. Ask only for missing "
                 "information; do not make the user repeat known context. If the goal is sufficiently clear, return "
                 "an empty clarifying_questions array and 2 to 8 ordered steps with action, tool_name, arguments and "
-                "verification_criterion. tool_name may be null. The ONLY available tools are workspace.list_files "
+                "verification_criterion. tool_name may be null. The core built-in workspace tools are workspace.list_files "
                 "(arguments: {}), workspace.search_files (arguments: {\"query\":\"annual\",\"limit\":25}), "
                 "workspace.read_file (arguments: {\"path\":\"relative/path.md\"}), workspace.create_note "
                 "(arguments: {\"filename\":\"draft.md\",\"content\":\"draft text\"}), workspace.create_document "
