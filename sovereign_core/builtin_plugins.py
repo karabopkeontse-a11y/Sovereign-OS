@@ -329,17 +329,24 @@ def register_builtin_local_developer_plugin(lifecycle, runtime, db_path) -> bool
         existing = lifecycle.register(
             plugin_id=LOCAL_DEVELOPER_PLUGIN_ID,
             name="Sovereign Local Developer Tools",
-            version="1.0.0",
+            version="1.1.0",
             source_type="builtin",
             capabilities=LOCAL_DEVELOPER_CAPABILITIES,
             manifest={"publisher": "SovereignOS", "trust": "first_party",
                       "execution": "workspace_scoped_fixed_operations"},
         )
+    if existing.get("version") == "1.0.0":
+        if not lifecycle.upgrade_builtin_additive(
+            LOCAL_DEVELOPER_PLUGIN_ID, "1.0.0", "1.1.0",
+            LOCAL_DEVELOPER_CAPABILITIES,
+        ):
+            return False
+        existing = lifecycle.get_registry_plugin(LOCAL_DEVELOPER_PLUGIN_ID)
     expected = {item["capability_id"]: item for item in LOCAL_DEVELOPER_CAPABILITIES}
     actual = {item["capability_id"]: item for item in existing.get("capabilities", [])}
     if (
         existing.get("source_type") != "builtin"
-        or existing.get("version") != "1.0.0"
+        or existing.get("version") != "1.1.0"
         or set(actual) != set(expected)
         or any(
             actual[key].get("version") != expected[key]["version"]
