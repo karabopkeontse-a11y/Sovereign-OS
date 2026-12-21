@@ -92,7 +92,45 @@ This checklist groups the mission scheduler, authenticated inbox, Security Centr
 - Before release, retain the workflow run links, test summaries, target-machine smoke results and provider sign-in results alongside the commit SHA.
 - Do not mark MAIL-001/MAIL-002, TOOL-001/TOOL-002 or SEC-001 as released until their documented real-world acceptance gates pass.
 - Do not claim that a detected application is integrated merely because it appears in inventory.
+- The local-tool inventory status badge must distinguish `CONNECTED · READY`, `DETECTED · NO TRUSTED ADAPTER`, `DETECTED · PLUGIN NOT INSTALLED`, `PLUGIN DISABLED`, `ADAPTER UNAVAILABLE` and `PERMISSION NOT GRANTED`. A ready action is shown only when the exact workspace plugin is enabled, its adapter is registered and its capability grant is present.
 
+
+## 8. Workspace archive and recovery
+
+**Implemented**
+- Workspace deletion is a soft archive. The workspace is removed from active listings and normal API access, but its workspace ID and data remain retained.
+- The Recovery Vault lists archived workspaces and restores the same identity, conversations, files, memory, agent history and plugin grants.
+- Core workspaces and the last active workspace cannot be archived.
+- Archived names remain reserved so a duplicate cannot silently shadow a recoverable workspace.
+
+**Release checks**
+- Create a user workspace, add a note, memory record, agent task and plugin grant, then archive it.
+- Confirm the workspace disappears from the active selector and its normal API endpoints return 404.
+- Confirm the Recovery Vault lists only metadata and does not expose archived private contents.
+- Restore the workspace and confirm the original ID, files, memory, conversations and plugin grants remain intact.
+- Confirm General and SovereignOS cannot be archived and the final active workspace is protected.
+- Confirm an archived workspace cannot invoke plugins, create missions or receive new plugin installations until restored.
+- Confirm queued/scheduled missions and collaboration runs are not claimed while archived and resume eligibility after restore.
+- Confirm archive is refused while a mission, collaboration run, agent step or elevated plugin invocation is actively executing.
+- Confirm unclaimed plugin approvals cannot be approved or claimed while archived; executing approvals block archive.
+- Confirm repeated archive/restore requests fail safely and do not duplicate workspace records.
+
+## 10. Tool integration truth and self-development
+
+**Current local application inventory**
+- Discovery is inventory-only. A detected executable is not an installed integration and receives no permission from discovery.
+- Reviewed adapters currently cover workspace files/documents, Paint, GIMP, Krita, Inkscape and Photoshop image handoff, browser URL opening, public-page reading, email drafts and authenticated read-only mailbox access.
+- Microsoft Word, Excel and PowerPoint can open validated workspace-owned DOCX, XLSX and PPTX files through the Office document adapter when the matching application executable is available; LibreOffice supports all four validated formats. Outlook/Thunderbird, WhatsApp/Telegram, Docker, OBS, FFmpeg and VLC may be detected, but detection alone does not make them callable tools. Git status, Python syntax/tests and Node syntax now have a separate workspace-scoped developer plugin; they are callable only after installation, capability grants and runtime preflight. Photoshop and Inkscape have raster image-handoff adapters, not full native project-format automation. Each optional capability still needs a reviewed adapter, workspace grant and runtime verification.
+- Unknown or unsupported candidates remain disabled and should create an integration review request rather than launching arbitrary code.
+
+**GitHub self-development (initial implementation)**
+- `sovereign.github.developer` is registered as a trusted first-party plugin with repository inspection, bounded tree/source-file reading, CI check reading, isolated branch creation, bounded commits and draft pull-request creation.
+- The Security Centre connects a fine-grained GitHub token and an explicit repository allowlist per workspace. The token is stored only in an approved native OS vault; plugin metadata stores account/allowlist only.
+- Read operations are low risk. Branch creation and draft pull requests require durable approval; commits require high-risk approval. The plugin is installed disabled and receives no capability grant automatically.
+- Mutations are restricted to `sovereignos/*` branches, non-force updates and bounded text files (40 KB per file, 48 KB total). Default-branch commits, credential/database files, workflow/action paths, merge, deployment and repository administration are not supported.
+- Disconnect removes the local token, clears the allowlist, revokes workspace grants and disables the plugin.
+- Live fine-grained token permissions, native vault availability and target-account acceptance remain external release checks. CI tests do not prove a live GitHub connection.
+- See `docs/GITHUB_SELF_DEVELOPMENT.md` for setup, capability contracts and acceptance steps.
 
 ## 9. Workspace-specific action centres
 
@@ -110,8 +148,43 @@ This checklist groups the mission scheduler, authenticated inbox, Security Centr
 - [ ] Confirm document-oriented missions save artifacts only through approved workspace tools and verify the saved file.
 - [ ] Confirm optional tool families are not presented as connected unless their trusted adapter and workspace grant are active.
 - [ ] Confirm the workspace action centre reports installed plugin state, capability permission and adapter readiness without exposing configuration secrets.
+- [ ] Confirm local Paint, LibreOffice, GIMP, Krita, Inkscape and Photoshop adapters report executable availability accurately; missing applications are blocked before an action is offered as ready.
+- [ ] Confirm Paint, image editors and Office document launches report `opened` only after a visible window owned by the launched process contains the selected document name; otherwise report `launch_pending` and never claim the file is open.
 - [ ] Switch workspaces while a profile request is in flight; confirm a late response cannot overwrite the newly selected workspace.
 - [ ] Confirm unknown workspace IDs return 404 and cross-workspace memory/files/plugin grants remain inaccessible.
 - [ ] Confirm no action card sends messages, publishes content, spends money, deletes data or actuates physical devices without the existing approval policy.
 
 See `docs/WORKSPACE_ACTION_CENTRES.md` for the full capability and acceptance contract.
+
+
+## 10. Workspace-local developer toolchain
+
+- [ ] Confirm `sovereign.local.developer` v1.2.0 is registered as a first-party plugin with real adapters for Git status/init, Python syntax/unittest and Node syntax/tests.
+- [ ] Confirm Git status is read-only, disables prompts/config hooks and rejects linked Git worktrees.
+- [ ] Confirm Python syntax checks parse bounded source files without executing project code.
+- [ ] Confirm Node syntax checks use only `node --check` on one workspace-relative JS/MJS/CJS file.
+- [ ] Confirm Git initialization, Python unittest and Node test execution are high risk, create persisted Approval Centre requests and do not start before approval.
+- [ ] Confirm Git initialization creates only local .git metadata; it does not add a remote, commit, push or access the network.
+- [ ] Confirm Python and Node test execution use fixed runners, a reduced environment without inherited provider credentials, cancellation, a 180-second timeout and a 2 MB output ceiling. At least one test must be discovered; zero-test runs fail. Network isolation is not guaranteed and must be disclosed.
+- [ ] Confirm all project paths resolve under the active workspace agent folder; absolute paths, traversal, symlinks and out-of-workspace paths are rejected.
+- [ ] Confirm results are verified before a mission step is marked complete and failed checks remain failed rather than being reported as successful.
+- [ ] Confirm Git/Python/Node detection alone does not grant capability; each workspace needs its own plugin installation, enablement and capability permissions.
+- [ ] Confirm workspace `ready_for_execution` requires an adapter to be registered, preflight to be checked and `available=true`; unknown preflight is shown as pending, not ready.
+- [ ] Confirm workspace-specific health checks cover workspace file storage, local inventory, browser/public reader, email handler-on-use, mailbox credential-vault connection, GitHub credential connection and local developer executables.
+- [ ] Import a bounded project ZIP from Workspace Files; verify files land under the active workspace's `projects/<name>` folder and no code/dependencies are executed or installed.
+- [ ] Confirm project import rejects traversal, symlinks, credentials/secrets, unsupported binaries, duplicate paths and oversized archives; skips .git, virtual environments, node_modules and build caches.
+- [ ] Confirm Git status is only available for a normal in-workspace Git repository; ZIP import intentionally does not import .git metadata. Approved local Git initialization is available; remote clone/push is not.
+- [ ] Confirm package installation and arbitrary Node build scripts remain future adapters. Docker, OBS and VS Code remain integration-request-only; FFmpeg and VLC are supported through the workspace media plugin.
+
+See `docs/LOCAL_DEVELOPER_TOOLCHAIN.md` for exact operation schemas and acceptance steps.
+
+
+## 11. Workspace media tools
+
+- [ ] Confirm detected VLC and FFmpeg applications route to the active workspace's media missions only when their adapters, grants and preflight are ready.
+- [ ] Confirm VLC accepts only a workspace-relative video under `media/`, disables network metadata lookups, and reports success only after its visible window is verified.
+- [ ] Confirm FFmpeg requires persisted high-risk approval, uses the fixed 720p H.264/AAC profile, allows only local-file protocol, preserves the source, never overwrites an existing output, and verifies the published MP4.
+- [ ] Confirm media input/output limits are enforced (100 MB source, 512 MB output, 10-minute duration, 180-second timeout and bounded diagnostics).
+- [ ] Confirm video files are visible in Workspace Files but are not exposed as text-readable files.
+- [ ] Confirm missing VLC/FFmpeg executables produce unavailable preflight and cannot be reported as ready.
+- [ ] Confirm Docker, OBS and VS Code remain unready until trusted adapters are implemented; their detection only opens an integration request.

@@ -25,6 +25,19 @@ Opportunity Finder and Social Lead Hunter are deliberately separate. Opportunity
 
 The command centre provides an authenticated create-workspace flow. Names are trimmed and matched case-insensitively; duplicate names reuse the existing workspace rather than creating ambiguous duplicates. New workspaces receive active user-owned metadata and begin with the project-neutral General operating profile until a dedicated profile is defined. Their workspace ID remains the isolation boundary for conversations, memory, files, plugins and mission records.
 
+## Workspace deletion and recovery
+
+- The workspace "delete" action is a recoverable archive, not immediate data destruction.
+- Archiving removes the workspace from the active selector and blocks normal workspace API access, new tasks and plugin installation.
+- Running missions, collaboration runs, agent steps and elevated plugin invocations must finish or stop before archive; the archive operation refuses to race active execution.
+- Queued/scheduled missions and collaboration runs remain retained but workers cannot claim them while the workspace is archived. They become eligible again after restore.
+- Unclaimed plugin approvals remain retained but cannot be approved or executed while archived. Executing approvals block archive.
+- Workspace ID, conversations, files, memory, agent tasks, discussions, plugin grants and audit history remain retained.
+- The Recovery Vault lists archived workspaces and restores the original workspace ID and retained state.
+- Core workspaces (General and SovereignOS) cannot be archived, and the final active workspace cannot be archived.
+- A workspace name remains reserved while archived; restore the existing workspace rather than creating a second workspace with the same name.
+- Permanent erasure is intentionally not part of this flow. It requires a separate, explicitly designed retention and confirmation policy.
+
 ## How quick actions work
 
 - Chat actions submit a workspace-specific prompt to the authenticated workspace chat.
@@ -36,6 +49,8 @@ The command centre provides an authenticated create-workspace flow. Names are tr
 ## Tool availability and trust
 
 The API also returns an `installed_plugins` inventory for the selected workspace, including plugin state, capability IDs, explicit permission state and trusted-adapter registration. The command centre shows whether each capability is actually ready for runtime policy checks, needs a workspace grant, is disabled, or has no adapter. Configuration values and secrets are never returned.
+
+Local application adapters expose a non-invasive executable preflight where supported. Missing Paint, LibreOffice, GIMP, Krita, Inkscape or Photoshop executables are reported as unavailable instead of being labelled ready. Adapters without a preflight are identified as registered and checked at invocation.
 
 The profile's `tool_families` are workspace-relevant capability groups, not proof that every optional integration is connected. The plugin registry, workspace-specific grant and trusted adapter remain authoritative at execution. A profile cannot grant permissions, load arbitrary code or bypass the runtime.
 

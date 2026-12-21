@@ -49,6 +49,9 @@ class WorkspaceCapabilityProfileTests(unittest.TestCase):
                     profile["execution_contract"]["external_side_effects"],
                     "approval_required",
                 )
+        sovereign = profiles["SovereignOS"]
+        self.assertTrue(any("Python syntax" in item for item in sovereign["capabilities"]))
+        self.assertTrue(any("unittest execution" in item for item in sovereign["tool_families"]))
         directives = {item["assistant_directive"] for item in profiles.values()}
         self.assertEqual(len(directives), len(self.WORKSPACES))
         tool_maps = {tuple(item["tool_families"]) for item in profiles.values()}

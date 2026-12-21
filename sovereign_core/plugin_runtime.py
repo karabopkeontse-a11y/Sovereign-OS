@@ -107,6 +107,32 @@ def _safe_execution_failure_detail(plugin_id: str, capability_id: str, exc: Exce
             "diagnostic_code": "paint_execution_failed",
             "user_message": "SovereignOS could not complete the Paint handoff. Your original image was not intentionally modified; check that Paint is installed and retry.",
         }
+    if plugin_id in {"sovereign.vlc", "sovereign.ffmpeg"}:
+        if isinstance(exc, FileNotFoundError):
+            return {
+                "diagnostic_code": "workspace_media_or_application_unavailable",
+                "user_message": "The selected workspace video or required media application is unavailable. Check the media file and confirm VLC or FFmpeg is installed.",
+            }
+        if isinstance(exc, FileExistsError):
+            return {
+                "diagnostic_code": "workspace_media_output_exists",
+                "user_message": "The converted media output already exists. The original and existing output were left untouched.",
+            }
+        if isinstance(exc, TimeoutError):
+            return {
+                "diagnostic_code": "workspace_media_timeout",
+                "user_message": "The media operation exceeded its time limit. The original file was preserved and incomplete output was cleaned up.",
+            }
+        if isinstance(exc, ValueError):
+            return {
+                "diagnostic_code": "workspace_media_path_rejected",
+                "user_message": "The selected media path or format is not allowed. Choose a supported video inside this workspace's media folder.",
+            }
+        if isinstance(exc, (RuntimeError, OSError)):
+            return {
+                "diagnostic_code": "workspace_media_operation_failed",
+                "user_message": "The media operation could not be completed or verified. The original file was preserved.",
+            }
     return {}
 
 
@@ -148,6 +174,26 @@ class PluginRuntime:
         """Report whether trusted application code is registered for this capability."""
         return (plugin_id, capability_id) in self._adapters
 
+    def inspect_adapter(self, plugin_id: str, capability_id: str, workspace_id: str | None = None) -> dict[str, Any]:
+        """Return a non-invasive adapter and optional local-application preflight."""
+        adapter = self._adapters.get((plugin_id, capability_id))
+        if adapter is None:
+            return {"registered": False, "checked": True, "available": False,
+                    "reason": "No trusted adapter is registered."}
+        checker = getattr(adapter, "health_check", None)
+        if not callable(checker):
+            return {"registered": True, "checked": False, "available": None,
+                    "reason": "Adapter is registered; availability is verified when invoked."}
+        try:
+            result = checker(workspace_id)
+            if not isinstance(result, Mapping) or not isinstance(result.get("available"), bool):
+                return {"registered": True, "checked": True, "available": False,
+                        "reason": "Adapter preflight returned an invalid health result."}
+            return {"registered": True, "checked": True, **dict(result)}
+        except Exception as exc:
+            return {"registered": True, "checked": True, "available": False,
+                    "reason": "Adapter preflight failed: " + type(exc).__name__}
+
     @staticmethod
     def _context(policy: dict, actor: str, request_id: str,
                  cancellation_check: Callable[[], None] | None = None,
@@ -175,7 +221,7 @@ class PluginRuntime:
             raise ValueError("Plugin invocation payload must be an object.")
         safe_payload = dict(payload)
         _reject_secret_fields(safe_payload, "invocation payload")
-        encoded = json.dumps(safe_payload, sort_keys=True, allow_nan=False)
+        encoded = json.dumps(safe_payload, sort_keys=True, allow_nan=False, ensure_ascii=False)
         if len(encoded.encode("utf-8")) > 65536:
             raise ValueError("Plugin invocation payload exceeds 64 KB.")
         payload_hash = hashlib.sha256(
@@ -324,7 +370,7 @@ class PluginRuntime:
             if not isinstance(result, dict):
                 raise TypeError("Adapter result must be an object.")
             _reject_secret_fields(result, "adapter output")
-            result_json = json.dumps(result, sort_keys=True, allow_nan=False)
+            result_json = json.dumps(result, sort_keys=True, allow_nan=False, ensure_ascii=False)
             if len(result_json.encode("utf-8")) > 65536:
                 raise ValueError("Adapter output exceeds 64 KB.")
         except Exception as exc:

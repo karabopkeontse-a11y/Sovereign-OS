@@ -25,6 +25,45 @@ class AgentWorkspaceToolTests(unittest.TestCase):
             {"url": "https://example.com/report"},
         )
 
+    def test_github_agent_tools_are_registered_and_reject_untrusted_paths_or_oversized_changes(self):
+        self.assertEqual(
+            validate_tool_input("github.repository.inspect", {"repository": "example/project"}),
+            {"repository": "example/project"},
+        )
+        self.assertEqual(
+            validate_tool_input("github.repository.tree", {
+                "repository": "example/project", "ref": "main",
+            })["ref"],
+            "main",
+        )
+        self.assertEqual(
+            validate_tool_input("github.file.read", {
+                "repository": "example/project", "path": "sovereign_core/api.py", "ref": "main",
+            })["path"],
+            "sovereign_core/api.py",
+        )
+        for path in (".env", ".env.production.local", ".github/workflows/ci.yml", "../outside.py", "secrets/token.txt", "id_rsa", ".npmrc"):
+            with self.assertRaises(ValueError):
+                validate_tool_input("github.file.read", {
+                    "repository": "example/project", "path": path, "ref": "main",
+                })
+        with self.assertRaises(ValueError):
+            validate_tool_input("github.commit.create", {
+                "repository": "example/project", "branch": "sovereignos/task",
+                "message": "update", "files": [{"path": "module.py", "content": "x" * 40_001}],
+            })
+        with self.assertRaises(ValueError):
+            validate_tool_input("github.branch.create", {
+                "repository": "example/project", "branch": "main", "base_ref": "main",
+            })
+        with self.assertRaises(ValueError):
+            validate_tool_input("github.commit.create", {
+                "repository": "example/project", "branch": "sovereignos/task",
+                "message": "reject credential", "files": [{
+                    "path": "README.md", "content": "github_pat_" + "A" * 40,
+                }],
+            })
+
     def test_workspace_roots_are_isolated(self):
         other = workspace_root(self.database, "workspace-b")
         self.assertNotEqual(self.root, other)
@@ -96,6 +135,39 @@ class AgentWorkspaceToolTests(unittest.TestCase):
             validate_tool_input("workspace.read_file", {"path": "../outside.md"})
         with self.assertRaises(ValueError):
             validate_tool_input("workspace.read_file", {"path": "..\\outside.md"})
+
+    def test_source_files_are_readable_but_credentials_and_generated_paths_are_hidden(self):
+        (self.root / "module.py").write_text("answer = 42\\n", encoding="utf-8")
+        (self.root / ".gitignore").write_text("node_modules/\\n", encoding="utf-8")
+        (self.root / "credentials.json").write_text('{"token":"never-read"}', encoding="utf-8")
+        (self.root / ".env").write_text("API_KEY=never-read", encoding="utf-8")
+        generated = self.root / "node_modules"
+        generated.mkdir()
+        (generated / "package.json").write_text("{}", encoding="utf-8")
+        result = execute_workspace_tool("workspace.read_file", {"path": "module.py"}, self.root)
+        self.assertEqual(result["content"], "answer = 42\\n")
+        metadata = execute_workspace_tool("workspace.read_file", {"path": ".gitignore"}, self.root)
+        self.assertEqual(metadata["content"], "node_modules/\\n")
+        for path in ("credentials.json", ".env", "node_modules/package.json"):
+            with self.assertRaises(ValueError):
+                validate_tool_input("workspace.read_file", {"path": path})
+        listing = execute_workspace_tool("workspace.list_files", {}, self.root)
+        self.assertEqual(listing["files"], [".gitignore", "module.py"])
+
+    def test_workspace_media_files_are_listed_but_not_read_as_text(self):
+        media = self.root / "media"
+        media.mkdir()
+        (media / "clip.mp4").write_bytes(b"video")
+        listing = execute_workspace_tool("workspace.list_files", {}, self.root)
+        self.assertIn("media/clip.mp4", listing["files"])
+        with self.assertRaises(ValueError):
+            validate_tool_input("workspace.read_file", {"path": "media/clip.mp4"})
+        self.assertEqual(
+            validate_tool_input("media.vlc.open_workspace_video", {"path": "media/clip.mp4"}),
+            {"path": "media/clip.mp4"},
+        )
+        with self.assertRaises(ValueError):
+            validate_tool_input("media.vlc.open_workspace_video", {"path": "media/../outside.mp4"})
 
     def test_create_note_is_new_only_and_readback_verified(self):
         args = {"filename": "approved-draft.md", "content": "# Approved draft\nLocal only."}

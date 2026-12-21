@@ -15,6 +15,55 @@ import time
 # Keep the concrete process class stable when tests or integrations mock Popen.
 _PopenProcess = subprocess.Popen
 
+
+def resolve_office_application(extension: str, *, windows: bool | None = None) -> tuple[str | None, str | None]:
+    """Resolve LibreOffice or the matching Microsoft Office app for a safe document format."""
+    import os
+
+    windows = os.name == "nt" if windows is None else bool(windows)
+    roots = [
+        Path(os.environ.get("PROGRAMFILES", r"C:\Program Files")),
+        Path(os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)")),
+        Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData/Local"))),
+    ] if windows else []
+    libreoffice_candidates = [shutil.which("soffice"), shutil.which("libreoffice")]
+    for root in roots:
+        libreoffice_candidates.extend([
+            str(root / "LibreOffice" / "program" / "soffice.exe"),
+            str(root / "Programs" / "LibreOffice" / "program" / "soffice.exe"),
+        ])
+    libreoffice = next(
+        (item for item in libreoffice_candidates if item and Path(item).is_file()),
+        None,
+    )
+    if libreoffice:
+        labels = {
+            ".odt": "LibreOffice Writer", ".docx": "LibreOffice Writer",
+            ".xlsx": "LibreOffice Calc", ".pptx": "LibreOffice Impress",
+        }
+        return labels.get(extension, "LibreOffice"), libreoffice
+    if not windows:
+        return None, None
+    office = {
+        ".odt": ("Microsoft Word", "winword.exe", "winword"),
+        ".docx": ("Microsoft Word", "winword.exe", "winword"),
+        ".xlsx": ("Microsoft Excel", "excel.exe", "excel"),
+        ".pptx": ("Microsoft PowerPoint", "powerpnt.exe", "powerpnt"),
+    }.get(extension)
+    if not office:
+        return None, None
+    label, executable_name, command_name = office
+    candidates = [shutil.which(command_name), shutil.which(executable_name)]
+    for root in roots:
+        for version in ("16", "15", "14"):
+            candidates.extend([
+                str(root / "Microsoft Office" / "root" / ("Office" + version) / executable_name),
+                str(root / "Microsoft Office" / ("Office" + version) / executable_name),
+            ])
+        candidates.append(str(root / "Microsoft" / "WindowsApps" / executable_name))
+    executable = next((item for item in candidates if item and Path(item).is_file()), None)
+    return (label, executable) if executable else (None, None)
+
 from .agent_tools import execute_workspace_tool, validate_tool_input, workspace_root
 from .plugin_lifecycle import PluginLifecycleStore
 from .plugin_runtime import PluginAdapter, PluginExecutionContext, PluginRuntime
@@ -59,6 +108,15 @@ class WorkspaceFilesAdapter(PluginAdapter):
     def __init__(self, db_path: str | Path, tool_name: str):
         self.db_path = Path(db_path)
         self.tool_name = tool_name
+
+    def health_check(self, workspace_id: str | None = None) -> dict:
+        if not workspace_id:
+            return {"available": False, "reason": "A workspace identity is required for file access."}
+        try:
+            root = workspace_root(self.db_path, workspace_id)
+            return {"available": root.is_dir() and not root.is_symlink(), "workspace_root_available": True}
+        except (OSError, ValueError) as exc:
+            return {"available": False, "reason": str(exc)[:240]}
 
     def execute(
         self, context: PluginExecutionContext, payload
@@ -142,6 +200,10 @@ class LocalToolDiscoveryAdapter(PluginAdapter):
 
     execution_targets = frozenset({"local"})
 
+    def health_check(self, workspace_id: str | None = None) -> dict:
+        from .local_tool_discovery import discover_local_tools
+        return {"available": callable(discover_local_tools), "inventory_only": True}
+
     def execute(self, context: PluginExecutionContext, payload) -> dict:
         if dict(payload):
             raise ValueError("local_tools.inventory accepts an empty object only.")
@@ -184,6 +246,132 @@ def register_builtin_local_tool_plugin(
     return True
 
 
+LOCAL_DEVELOPER_PLUGIN_ID = "sovereign.local.developer"
+LOCAL_DEVELOPER_CAPABILITIES = [
+    {
+        "capability_id": "developer.git.status", "version": "1",
+        "execution_target": "local", "risk_level": "low",
+        "contract": {"input": "object", "required": ["project_path"],
+                     "description": "Read Git branch and tracked-file status inside one selected workspace project. No network or mutations."},
+    },
+    {
+        "capability_id": "developer.git.init", "version": "1",
+        "execution_target": "local", "risk_level": "high",
+        "contract": {"input": "object", "required": ["project_path"],
+                     "description": "Initialize local Git metadata in one selected workspace project. Does not add remotes, commit, push or access the network.",
+                     "human_approval_required": True},
+    },
+    {
+        "capability_id": "developer.python.syntax_check", "version": "1",
+        "execution_target": "local", "risk_level": "low",
+        "contract": {"input": "object", "required": ["project_path"],
+                     "description": "Parse bounded Python source files in one workspace project without executing project code."},
+    },
+    {
+        "capability_id": "developer.python.tests", "version": "1",
+        "execution_target": "local", "risk_level": "high",
+        "contract": {"input": "object", "required": ["project_path"],
+                     "description": "Run the fixed Python unittest discovery command in one workspace project. Executes project test code and requires persisted human approval.",
+                     "human_approval_required": True, "timeout_seconds": 180,
+                     "network_isolation": "not_guaranteed"},
+    },
+    {
+        "capability_id": "developer.node.tests", "version": "1",
+        "execution_target": "local", "risk_level": "high",
+        "contract": {"input": "object", "required": ["project_path"],
+                     "description": "Run the fixed Node built-in --test runner in one selected workspace project. Executes project test code and requires persisted human approval.",
+                     "human_approval_required": True, "timeout_seconds": 180,
+                     "network_isolation": "not_guaranteed"},
+    },
+    {
+        "capability_id": "developer.node.syntax_check", "version": "1",
+        "execution_target": "local", "risk_level": "low",
+        "contract": {"input": "object", "required": ["project_path", "path"],
+                     "description": "Run Node.js syntax-only validation on one JavaScript source file. Does not execute the file."},
+    },
+]
+
+
+class LocalDeveloperAdapter(PluginAdapter):
+    """Expose fixed, workspace-confined development operations."""
+
+    execution_targets = frozenset({"local"})
+
+    def __init__(self, capability_id: str, db_path: str | Path):
+        self.capability_id = capability_id
+        self.db_path = Path(db_path)
+
+    def health_check(self, workspace_id: str | None = None) -> dict:
+        from .local_developer import developer_tool_health
+        health = developer_tool_health()
+        tool = {
+            "developer.git.status": "git",
+            "developer.git.init": "git",
+            "developer.python.syntax_check": "python",
+            "developer.python.tests": "python",
+            "developer.node.syntax_check": "node",
+            "developer.node.tests": "node",
+        }[self.capability_id]
+        selected = health["tools"][tool]
+        return {
+            "available": bool(selected["available"]),
+            "application": tool.title(),
+            "executable": selected["executable"],
+            "reason": "" if selected["available"] else tool.title() + " executable was not found.",
+        }
+
+    def execute(self, context: PluginExecutionContext, payload) -> dict:
+        from .local_developer import execute_local_developer_tool
+        from .agent_tools import validate_tool_input, workspace_root
+        arguments = validate_tool_input(self.capability_id, dict(payload))
+        context.check_cancelled()
+        root = workspace_root(self.db_path, context.workspace_id)
+        return execute_local_developer_tool(
+            self.capability_id, arguments, root, context.check_cancelled
+        )
+
+
+def register_builtin_local_developer_plugin(lifecycle, runtime, db_path) -> bool:
+    """Register local developer operations; test execution remains approval-gated."""
+    existing = lifecycle.get_registry_plugin(LOCAL_DEVELOPER_PLUGIN_ID)
+    if existing is None:
+        existing = lifecycle.register(
+            plugin_id=LOCAL_DEVELOPER_PLUGIN_ID,
+            name="Sovereign Local Developer Tools",
+            version="1.2.0",
+            source_type="builtin",
+            capabilities=LOCAL_DEVELOPER_CAPABILITIES,
+            manifest={"publisher": "SovereignOS", "trust": "first_party",
+                      "execution": "workspace_scoped_fixed_operations"},
+        )
+    if existing.get("version") in {"1.0.0", "1.1.0"}:
+        previous_version = existing["version"]
+        if not lifecycle.upgrade_builtin_additive(
+            LOCAL_DEVELOPER_PLUGIN_ID, previous_version, "1.2.0",
+            LOCAL_DEVELOPER_CAPABILITIES,
+        ):
+            return False
+        existing = lifecycle.get_registry_plugin(LOCAL_DEVELOPER_PLUGIN_ID)
+    expected = {item["capability_id"]: item for item in LOCAL_DEVELOPER_CAPABILITIES}
+    actual = {item["capability_id"]: item for item in existing.get("capabilities", [])}
+    if (
+        existing.get("source_type") != "builtin"
+        or existing.get("version") != "1.2.0"
+        or set(actual) != set(expected)
+        or any(
+            actual[key].get("version") != expected[key]["version"]
+            or actual[key].get("execution_target") != "local"
+            or actual[key].get("risk_level") != expected[key]["risk_level"]
+            for key in expected
+        )
+    ):
+        return False
+    for capability_id in expected:
+        adapter = LocalDeveloperAdapter(capability_id, db_path)
+        runtime.register_builtin(LOCAL_DEVELOPER_PLUGIN_ID, capability_id, adapter)
+    return True
+
+
 BROWSER_PLUGIN_ID = "sovereign.browser"
 BROWSER_CAPABILITIES = [{
     "capability_id": "browser.open_url",
@@ -204,6 +392,14 @@ class BrowserOpenUrlAdapter(PluginAdapter):
     """Open an approved URL or safely retrieve read-only public page text."""
 
     execution_targets = frozenset({"local"})
+
+    def health_check(self, workspace_id: str | None = None) -> dict:
+        import webbrowser
+        return {
+            "available": callable(webbrowser.open_new_tab),
+            "handler_verified_on_invocation": True,
+            "reason": "The URL adapter is loaded; the operating-system browser handler is verified only when the approved URL is opened.",
+        }
 
     def execute(self, context: PluginExecutionContext, payload) -> dict:
         import webbrowser
@@ -283,6 +479,14 @@ class EmailComposeDraftAdapter(PluginAdapter):
     """Compose a draft in the default mail application; never sends it."""
 
     execution_targets = frozenset({"local"})
+
+    def health_check(self, workspace_id: str | None = None) -> dict:
+        import webbrowser
+        return {
+            "available": callable(webbrowser.open),
+            "handler_verified_on_invocation": True,
+            "reason": "The draft adapter is loaded; the operating-system mailto handler is verified only when a draft is opened. No message is sent.",
+        }
 
     def execute(self, context: PluginExecutionContext, payload) -> dict:
         import webbrowser
@@ -420,6 +624,50 @@ def _wait_for_paint_image_window(process_id: int, image_stem: str, timeout_secon
     return None
 
 
+def _wait_for_editor_document_window(
+    process_id: int, document_stem: str, timeout_seconds: float = 8.0
+) -> str | None:
+    """Verify a visible Windows window owned by the launched editor contains the document name."""
+    import os
+
+    if os.name != "nt":
+        return None
+
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.windll.user32
+    found_title: list[str] = []
+    enum_callback_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    def inspect_window(hwnd, _lparam):
+        if not user32.IsWindowVisible(hwnd):
+            return True
+        owner_pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner_pid))
+        if owner_pid.value != int(process_id):
+            return True
+        length = user32.GetWindowTextLengthW(hwnd)
+        if length <= 0:
+            return True
+        buffer = ctypes.create_unicode_buffer(length + 1)
+        user32.GetWindowTextW(hwnd, buffer, length + 1)
+        title = buffer.value.strip()
+        if document_stem.casefold() in title.casefold():
+            found_title.append(title)
+            return False
+        return True
+
+    callback = enum_callback_type(inspect_window)
+    deadline = time.monotonic() + max(0.0, timeout_seconds)
+    while time.monotonic() <= deadline:
+        user32.EnumWindows(callback, 0)
+        if found_title:
+            return found_title[0]
+        time.sleep(0.2)
+    return None
+
+
 class PaintOpenWorkspaceImageAdapter(PluginAdapter):
     """Launch Microsoft Paint with one integrity-checked workspace image copy."""
 
@@ -427,6 +675,17 @@ class PaintOpenWorkspaceImageAdapter(PluginAdapter):
 
     def __init__(self, db_path: str | Path):
         self.db_path = Path(db_path)
+
+    def health_check(self, workspace_id: str | None = None) -> dict:
+        import os
+        candidates = [
+            shutil.which("mspaint.exe"), shutil.which("mspaint"),
+            str(Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "WindowsApps" / "mspaint.exe"),
+            str(Path(os.environ.get("WINDIR", r"C:\Windows")) / "System32" / "mspaint.exe"),
+        ]
+        executable = next((item for item in candidates if item and Path(item).is_file()), None)
+        return {"available": bool(executable), "application": "Microsoft Paint",
+                "executable": executable, "reason": "" if executable else "Microsoft Paint executable was not found."}
 
     def execute(self, context: PluginExecutionContext, payload) -> dict:
         if not isinstance(payload, Mapping) or set(payload) != {"path"}:
@@ -560,6 +819,14 @@ class BrowserReadPublicPageAdapter(PluginAdapter):
 
     execution_targets = frozenset({"local"})
 
+    def health_check(self, workspace_id: str | None = None) -> dict:
+        from .safe_web_reader import fetch_public_page_text
+        return {
+            "available": callable(fetch_public_page_text),
+            "public_network_checked_per_request": True,
+            "reason": "The safe reader is loaded; public connectivity is verified for each requested URL.",
+        }
+
     def execute(self, context: PluginExecutionContext, payload) -> dict:
         payload = validate_tool_input("browser.read_public_page", dict(payload))
         context.check_cancelled()
@@ -655,7 +922,7 @@ DOCUMENTS_CAPABILITIES = [{
     "contract": {
         "input": "object",
         "required": ["path"],
-        "description": "Open one integrity-checked ODT, DOCX, XLSX or PPTX document inside the active workspace in LibreOffice. Macro-enabled and legacy formats are rejected.",
+        "description": "Open one integrity-checked ODT, DOCX, XLSX or PPTX document in LibreOffice or the matching Microsoft Office app. Macro-enabled and legacy formats are rejected.",
         "human_approval_required": True,
         "workspace_confined": True,
     },
@@ -670,6 +937,19 @@ class OpenWorkspaceOdtAdapter(PluginAdapter):
     def __init__(self, db_path: str | Path):
         self.db_path = Path(db_path)
 
+    def health_check(self, workspace_id: str | None = None) -> dict:
+        supported = {}
+        for extension in (".odt", ".docx", ".xlsx", ".pptx"):
+            application, executable = resolve_office_application(extension)
+            if executable:
+                supported[extension.lstrip(".").upper()] = application
+        return {
+            "available": bool(supported),
+            "application": "Office document editors",
+            "available_formats": supported,
+            "reason": "" if supported else "LibreOffice or a matching Microsoft Office application was not found.",
+        }
+
     def execute(self, context: PluginExecutionContext, payload) -> dict:
         if not isinstance(payload, Mapping) or set(payload) != {"path"}:
             raise ValueError("documents.open_workspace_odt requires exactly one path field.")
@@ -682,8 +962,8 @@ class OpenWorkspaceOdtAdapter(PluginAdapter):
         result = open_workspace_document(root, relative_path, launch=True)
         return {
             **result,
-            "status": "opened",
-            "application": {".odt": "LibreOffice Writer", ".docx": "LibreOffice Writer", ".xlsx": "LibreOffice Calc", ".pptx": "LibreOffice Impress"}[Path(relative_path).suffix.casefold()],
+            "status": "opened" if result.get("opened") else "launch_pending",
+            "application": result.get("application", "Office document editor"),
             "scope": "one integrity-checked office document in the active workspace",
             "workspace_file_access_granted": False,
         }
@@ -746,6 +1026,30 @@ IMAGE_EDITOR_SPECS = {
         "relative_paths": (
             "Krita (x64)/bin/krita.exe",
             "Krita/bin/krita.exe",
+        ),
+    },
+    "inkscape": {
+        "plugin_id": "sovereign.inkscape",
+        "plugin_name": "Sovereign Inkscape",
+        "capability_id": "inkscape.open_workspace_image",
+        "application": "Inkscape",
+        "executables": ("inkscape", "inkscape.exe"),
+        "relative_paths": ("Inkscape/bin/inkscape.exe", "Inkscape/inkscape.exe"),
+    },
+    "photoshop": {
+        "plugin_id": "sovereign.photoshop",
+        "plugin_name": "Sovereign Photoshop",
+        "capability_id": "photoshop.open_workspace_image",
+        "application": "Adobe Photoshop",
+        "executables": ("photoshop", "photoshop.exe", "Photoshop.exe"),
+        "relative_paths": (
+            "Adobe/Adobe Photoshop 2026/Photoshop.exe",
+            "Adobe/Adobe Photoshop 2025/Photoshop.exe",
+            "Adobe/Adobe Photoshop 2024/Photoshop.exe",
+            "Adobe/Adobe Photoshop 2023/Photoshop.exe",
+            "Adobe/Adobe Photoshop 2022/Photoshop.exe",
+            "Adobe/Adobe Photoshop 2021/Photoshop.exe",
+            "Adobe/Adobe Photoshop 2020/Photoshop.exe",
         ),
     },
 }
@@ -920,6 +1224,15 @@ class WorkspaceImageEditorAdapter(PluginAdapter):
             "could not be resolved. Add its executable to PATH or install it in a supported location."
         )
 
+    def health_check(self, workspace_id: str | None = None) -> dict:
+        try:
+            executable = self._executable()
+            return {"available": True, "application": self.spec["application"],
+                    "executable": executable, "reason": ""}
+        except FileNotFoundError as exc:
+            return {"available": False, "application": self.spec["application"],
+                    "executable": None, "reason": str(exc)}
+
     def execute(self, context: PluginExecutionContext, payload) -> dict:
         if not isinstance(payload, Mapping) or set(payload) != {"path"}:
             raise ValueError(f"{self.spec['capability_id']} requires exactly one path field.")
@@ -946,8 +1259,13 @@ class WorkspaceImageEditorAdapter(PluginAdapter):
             shell=False,
             close_fds=False,
         )
+        window_title = _wait_for_editor_document_window(process.pid, editable_path.stem)
+        verified_open = bool(window_title)
         return {
-            "status": "opened",
+            "status": "opened" if verified_open else "launch_pending",
+            "launch_status": "process_started",
+            "window_verified": verified_open,
+            "window_title": window_title,
             "application": self.spec["application"],
             "source_path": source["path"],
             "editable_copy_path": editable_path.relative_to(root).as_posix(),
@@ -1014,3 +1332,102 @@ def register_builtin_gimp_plugin(lifecycle, runtime, db_path):
 
 def register_builtin_krita_plugin(lifecycle, runtime, db_path):
     return _register_image_editor_plugin(lifecycle, runtime, db_path, "krita")
+
+
+def register_builtin_inkscape_plugin(lifecycle, runtime, db_path):
+    return _register_image_editor_plugin(lifecycle, runtime, db_path, "inkscape")
+
+
+def register_builtin_photoshop_plugin(lifecycle, runtime, db_path):
+    return _register_image_editor_plugin(lifecycle, runtime, db_path, "photoshop")
+
+
+VLC_PLUGIN_ID = "sovereign.vlc"
+FFMPEG_PLUGIN_ID = "sovereign.ffmpeg"
+WORKSPACE_MEDIA_CAPABILITIES = {
+    VLC_PLUGIN_ID: [{
+        "capability_id": "media.vlc.open_workspace_video", "version": "1",
+        "execution_target": "local", "risk_level": "medium",
+        "contract": {"input": "object", "required": ["path"],
+                     "description": "Open one video from the active workspace media folder in VLC and verify the launched VLC window. No playlist, remote URL or arbitrary arguments.",
+                     "human_approval_required": True},
+    }],
+    FFMPEG_PLUGIN_ID: [{
+        "capability_id": "media.ffmpeg.convert_video", "version": "1",
+        "execution_target": "local", "risk_level": "high",
+        "contract": {"input": "object", "required": ["path"],
+                     "description": "Create a new 720p H.264/AAC MP4 in the active workspace media folder using fixed local-file-only FFmpeg arguments. Preserves the original, never overwrites, caps input at 100 MB, output at 512 MB and duration at 10 minutes.",
+                     "human_approval_required": True, "timeout_seconds": 180,
+                     "network_access": False},
+    }],
+}
+
+
+class WorkspaceMediaAdapter(PluginAdapter):
+    """Fixed, workspace-confined VLC/FFmpeg operations."""
+
+    execution_targets = frozenset({"local"})
+
+    def __init__(self, db_path, tool_name: str):
+        self.db_path = Path(db_path)
+        self.tool_name = tool_name
+
+    def health_check(self, workspace_id: str | None = None) -> dict:
+        import shutil
+        executable_name = "vlc" if self.tool_name == "media.vlc.open_workspace_video" else "ffmpeg"
+        executable = shutil.which(executable_name) or shutil.which(executable_name + ".exe")
+        return {
+            "available": bool(executable),
+            "executable_found": bool(executable),
+            "reason": "" if executable else executable_name.upper() + " is not installed or is not available on PATH.",
+        }
+
+    def execute(self, context: PluginExecutionContext, payload) -> dict:
+        from .workspace_media_tools import execute_workspace_media_tool
+        arguments = validate_tool_input(self.tool_name, dict(payload))
+        root = workspace_root(self.db_path, context.workspace_id)
+        return execute_workspace_media_tool(
+            self.tool_name, arguments, root, context.check_cancelled,
+        )
+
+
+def register_builtin_workspace_media_plugins(
+    lifecycle: PluginLifecycleStore, runtime: PluginRuntime, db_path,
+) -> bool:
+    definitions = {
+        VLC_PLUGIN_ID: ("Sovereign VLC Media Player", "Verified workspace video playback"),
+        FFMPEG_PLUGIN_ID: ("Sovereign FFmpeg Media Tools", "Bounded, approved workspace video conversion"),
+    }
+    for plugin_id, (name, description) in definitions.items():
+        capabilities = WORKSPACE_MEDIA_CAPABILITIES[plugin_id]
+        existing = lifecycle.get_registry_plugin(plugin_id)
+        if existing is None:
+            lifecycle.register(
+                plugin_id=plugin_id, name=name, version="1.0.0",
+                source_type="builtin", capabilities=capabilities,
+                manifest={"publisher": "SovereignOS", "trust": "first_party",
+                          "description": description, "execution_target": "local"},
+            )
+            existing = lifecycle.get_registry_plugin(plugin_id)
+        expected = {item["capability_id"]: item for item in capabilities}
+        actual = {item["capability_id"]: item for item in existing.get("capabilities", [])}
+        if (
+            existing.get("source_type") != "builtin"
+            or existing.get("version") != "1.0.0"
+            or set(actual) != set(expected)
+        ):
+            return False
+        for capability_id, definition in expected.items():
+            registered = actual[capability_id]
+            if (
+                registered.get("version") != definition["version"]
+                or registered.get("execution_target") != definition["execution_target"]
+                or registered.get("risk_level") != definition["risk_level"]
+            ):
+                return False
+        runtime.register_builtin(
+            plugin_id, "1.0.0",
+            {capability_id: WorkspaceMediaAdapter(db_path, capability_id)
+             for capability_id in expected},
+        )
+    return True

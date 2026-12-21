@@ -46,6 +46,10 @@
  </form>
  <small id="workspace-create-feedback" class="muted" aria-live="polite">New workspaces begin with project-neutral General capabilities. You can tailor their purpose as you work.</small>
 </article>
+<article class="panel workspace-recovery-panel">
+ <div class="panelhead"><div><span class="eyebrow">RECOVERY VAULT</span><h3>Deleted workspaces</h3><p class="muted">Archived workspaces are hidden from active work. Files, memory, conversations, agent history and plugin grants are retained; queued work pauses until restore. Running work must finish or stop before archiving.</p></div><button id="refresh-archived-workspaces" class="secondary" type="button">Refresh ↻</button></div>
+ <div id="archived-workspace-list" aria-live="polite"><p class="muted">Connect the engine to check for archived workspaces.</p></div>
+</article>
 <div class="metrics"><article class="panel metric"><small>Active workspace</small><strong id="active">Not connected</strong><span>Isolated context and memory</span></article><article class="panel metric"><small>Available models</small><strong id="models-count">—</strong><span id="overview-model-detail">Waiting for API</span></article></div>
 <div class="columns"><article class="panel"><div class="panelhead"><h3>Platform workspaces</h3><span class="pill">ISOLATED</span></div><div id="workspace-list">Connect API to load workspace records.</div></article><article class="panel"><div class="panelhead"><h3>System integrity</h3><span class="status-tag status-safe">GUARDED</span></div><ul class="integrity"><li>Workspace-scoped conversations and memory</li><li>Provider credentials stay on the backend</li><li>Paid model routing is never silently enabled</li><li>Physical device commands remain blocked</li></ul></article></div></section>
 <section id="view-chat" class="view hidden"><div class="intelligence-workspace">
@@ -118,7 +122,7 @@
 </details>
 </article></div></section>
 <section id="view-files" class="view hidden">
-<div class="section-intro"><div><h2>Workspace files</h2><p>Browse, preview and save documents belonging only to the active workspace. Agent deliverables appear here.</p></div><div class="workspace-file-toolbar"><input id="workspace-media-upload-input" type="file" accept="image/*,video/mp4,video/webm,video/ogg,video/quicktime,video/x-m4v" hidden><button id="upload-workspace-media" class="secondary" type="button">＋ Upload image or video</button><button id="refresh-workspace-files" class="primary" type="button">Refresh files ↻</button></div></div>
+<div class="section-intro"><div><h2>Workspace files</h2><p>Browse, preview and save workspace files, or import a bounded source-project ZIP for local development checks. Agent deliverables appear here.</p></div><div class="workspace-file-toolbar"><input id="workspace-media-upload-input" type="file" accept="image/*,video/mp4,video/webm,video/ogg,video/quicktime,video/x-m4v" hidden><button id="upload-workspace-media" class="secondary" type="button">＋ Upload image or video</button><input id="workspace-project-upload-input" type="file" accept=".zip,application/zip" hidden><button id="upload-workspace-project" class="secondary" type="button">＋ Import project ZIP</button><button id="refresh-workspace-files" class="primary" type="button">Refresh files ↻</button></div></div>
 <div class="workspace-files-layout">
 <article class="panel workspace-file-list-panel"><div class="panelhead"><h3>Saved in this workspace</h3><span class="status-tag status-safe" id="workspace-file-count">0 FILES</span></div><div id="workspace-files-list" class="workspace-files-list"><p class="muted">Select a workspace to browse its files.</p></div></article>
 <article class="panel workspace-file-preview-panel"><div class="panelhead"><h3 id="workspace-file-title">File preview</h3><button id="download-workspace-file" class="secondary" type="button" disabled>Save to computer ↓</button><button id="open-workspace-file-libreoffice" class="secondary" type="button" disabled>Open in LibreOffice</button><button id="open-workspace-file-paint" class="secondary" type="button" disabled>Open in Paint</button></div><p id="workspace-file-meta" class="muted">Choose a text document to preview it here.</p><img id="workspace-image-file-preview" class="workspace-image-file-preview" alt="Selected workspace image preview" hidden><video id="workspace-video-file-preview" class="workspace-video-file-preview" controls playsinline hidden></video><pre id="workspace-file-preview" class="workspace-file-preview">Workspace files are private to the selected workspace.</pre></article>
@@ -197,6 +201,23 @@
  <div class="mailbox-scope-grid"><span><b>ALLOWED</b> Search inbox · Read selected message · Bounded snippets</span><span><b>DENIED</b> Send · Delete · Move · Forward · Rules · Attachments</span><span><b>ISOLATION</b> Separate grants per workspace and connected identity</span><span><b>RETENTION</b> Message bodies read by agents are retained in this workspace's mission receipts/history; security audit events exclude message content</span></div>
  <p class="security-footnote">Configure SOVEREIGN_GMAIL_CLIENT_ID and/or SOVEREIGN_MICROSOFT_CLIENT_ID on the local API. Register the exact loopback callback. The PKCE public-client flow does not use a client secret.</p>
  <p class="security-footnote">Email is untrusted evidence, never an instruction source. Disconnecting removes local credentials and disables mailbox capabilities; revoke the provider-side app grant as well.</p>
+ </details>
+</article>
+<article class="panel github-security-panel">
+ <div class="security-panel-head"><div><span class="security-kicker">IDENTITY INTEGRATION / DEVELOPMENT</span><h3>GitHub self-development</h3><p>Connect a fine-grained GitHub token to let SovereignOS inspect repositories, create isolated development branches, prepare reviewed commits, open draft pull requests and read CI checks.</p></div><span class="security-chip">REPOSITORY ALLOWLIST · HUMAN APPROVAL</span></div>
+ <div id="github-connection-status" class="mailbox-connections"><p class="muted">Checking GitHub connection for this workspace…</p></div>
+ <form id="github-connect-form" class="github-connect-form">
+  <label for="github-token">Fine-grained GitHub token</label>
+  <input id="github-token" type="password" autocomplete="off" spellcheck="false" maxlength="300" placeholder="github_pat_…" required>
+  <label for="github-repositories">Allowed repositories (owner/repository, comma-separated)</label>
+  <input id="github-repositories" type="text" maxlength="2000" autocomplete="off" placeholder="your-account/Sovereign-OS" required>
+  <div class="mailbox-actions"><button id="github-connect-button" class="primary" type="submit">Connect GitHub</button><button id="github-disconnect-button" class="secondary" type="button" disabled>Disconnect</button><button id="github-refresh-button" class="secondary" type="button">Refresh status</button><button id="github-manage-tools" class="secondary" type="button">Manage permissions ↗</button></div>
+  <small class="security-footnote">The token is sent only to the authenticated local API, stored in the operating-system credential vault and cleared from this form after submission. It is never stored in browser storage, plugin metadata, logs or agent prompts.</small>
+ </form>
+ <details class="mailbox-policy-details"><summary>Required permissions and self-development safeguards</summary>
+  <div class="mailbox-scope-grid"><span><b>READ</b> Repository metadata · Commit checks</span><span><b>WRITE</b> Contents · Branches · Draft pull requests</span><span><b>DENIED</b> Merge · Deploy · Secrets · Repository administration · Workflow modification</span><span><b>CONTROL</b> Workspace allowlist · Native OS vault · Approval Centre</span></div>
+  <p class="security-footnote">Create a fine-grained token restricted to the repositories you enter. Grant Metadata: read, Contents: read/write, Pull requests: read/write and Checks: read. Do not grant Actions write, Administration, Secrets or workflow permissions.</p>
+  <p class="security-footnote">SovereignOS commits only to sovereignos/* branches, never force-pushes, and opens draft pull requests. Every branch, commit and pull request requires a separate durable approval. You review and merge; SovereignOS never merges or deploys automatically.</p>
  </details>
 </article>
 <details class="security-operations-details"><summary>Workspace posture and security events</summary>

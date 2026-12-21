@@ -1,7 +1,8 @@
 """Least-privilege local tools for the SovereignOS agent runtime.
 
-All filesystem access is confined to one workspace's dedicated agent_workspace folder.
-No shell, process, network, or arbitrary host-filesystem tools are registered here.
+Workspace file operations are confined to one workspace's dedicated agent_workspace folder.
+No arbitrary shell, process, network, or host-filesystem tool is registered here; fixed local developer
+operations are dispatched through separately permissioned first-party plugin adapters.
 """
 from __future__ import annotations
 
@@ -15,11 +16,19 @@ from uuid import uuid4
 from urllib.parse import urlsplit
 
 from .paint_canvas import create_pencil_sketch, render_workspace_illustration, validate_drawing_spec
+from .github_developer import validate_github_tool_input
 
 
 MAX_TEXT_BYTES = 1_000_000
-ALLOWED_READ_EXTENSIONS = {".md", ".txt", ".json", ".csv"}
-ALLOWED_LIST_EXTENSIONS = ALLOWED_READ_EXTENSIONS | {".bmp", ".png", ".jpg", ".jpeg", ".odt", ".docx", ".xlsx", ".pptx"}
+ALLOWED_READ_EXTENSIONS = {
+    ".md", ".txt", ".json", ".csv", ".py", ".js", ".mjs", ".cjs",
+    ".ts", ".tsx", ".jsx", ".html", ".css", ".scss", ".toml", ".ini",
+    ".yaml", ".yml", ".sql", ".xml", ".sh", ".ps1", ".bat", ".cmd",
+    ".go", ".rs", ".java", ".kt", ".c", ".h", ".cpp", ".hpp", ".cs",
+    ".php", ".rb", ".swift", ".dart", ".vue", ".svelte",
+}
+ALLOWED_SPECIAL_FILENAMES = {".gitignore", ".gitattributes", ".dockerignore", ".editorconfig", ".npmignore", ".prettierrc"}
+ALLOWED_LIST_EXTENSIONS = ALLOWED_READ_EXTENSIONS | ALLOWED_SPECIAL_FILENAMES | {".bmp", ".png", ".jpg", ".jpeg", ".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v", ".ogv", ".mpeg", ".mpg", ".odt", ".docx", ".xlsx", ".pptx"}
 TOOLS = {
     "workspace.list_files": "read_only",
     "workspace.search_files": "read_only",
@@ -33,6 +42,21 @@ TOOLS = {
     "mailbox.search_inbox": "read_only",
     "mailbox.read_message": "read_only",
     "browser.read_public_page": "read_only",
+    "github.repository.inspect": "read_only",
+    "github.repository.tree": "read_only",
+    "github.file.read": "read_only",
+    "github.checks.read": "read_only",
+    "github.branch.create": "external_effect",
+    "github.commit.create": "external_effect",
+    "github.pull_request.create": "external_effect",
+    "developer.git.status": "read_only",
+    "developer.git.init": "external_effect",
+    "developer.python.syntax_check": "read_only",
+    "developer.python.tests": "external_effect",
+    "developer.node.syntax_check": "read_only",
+    "developer.node.tests": "external_effect",
+    "media.vlc.open_workspace_video": "external_effect",
+    "media.ffmpeg.convert_video": "external_effect",
 }
 
 
@@ -61,6 +85,8 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
     if not isinstance(arguments, Mapping):
         raise ValueError("Tool arguments must be an object.")
     arguments = dict(arguments)
+    if tool_name.startswith("github."):
+        return validate_github_tool_input(tool_name, arguments)
     if tool_name == "browser.read_public_page":
         if set(arguments) != {"url"}:
             raise ValueError("browser.read_public_page requires a single public URL.")
@@ -106,6 +132,52 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
         if not isinstance(message_id, str) or not re.fullmatch(r"[A-Za-z0-9_+=/-]{1,512}", message_id):
             raise ValueError("Mailbox message ID is invalid.")
         return {"provider": provider, "message_id": message_id}
+    if tool_name in {"media.vlc.open_workspace_video", "media.ffmpeg.convert_video"}:
+        if set(arguments) != {"path"} or not isinstance(arguments.get("path"), str):
+            raise ValueError("Workspace media tools require exactly one workspace-relative media path.")
+        relative = PurePosixPath(arguments["path"])
+        if (
+            len(arguments["path"]) > 1024 or relative.is_absolute()
+            or any(part in {"", ".", ".."} for part in relative.parts)
+            or len(relative.parts) < 2 or relative.parts[0].casefold() != "media"
+            or "\\" in arguments["path"] or "\x00" in arguments["path"]
+            or any(":" in part or part != part.rstrip(" .") for part in relative.parts)
+            or relative.suffix.casefold() not in {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v", ".ogv", ".mpeg", ".mpg"}
+        ):
+            raise ValueError("Media tools can access only supported video files inside the active workspace media folder.")
+        return {"path": arguments["path"]}
+    if tool_name.startswith("developer."):
+        allowed = {
+            "developer.git.status", "developer.git.init", "developer.python.syntax_check",
+            "developer.python.tests", "developer.node.syntax_check", "developer.node.tests",
+        }
+        if tool_name not in allowed:
+            raise ValueError("Local developer operation is not registered.")
+        expected = {"project_path", "path"} if tool_name == "developer.node.syntax_check" else {"project_path"}
+        if set(arguments) != expected:
+            raise ValueError("Developer tool arguments do not match the registered contract.")
+        project_path = arguments.get("project_path")
+        if (
+            not isinstance(project_path, str) or not project_path or len(project_path) > 240
+            or "\\" in project_path or "\x00" in project_path
+            or project_path.startswith("/")
+            or any(part in {"", ".."} for part in project_path.split("/"))
+        ):
+            raise ValueError("Project path must be a safe workspace-relative folder (use . for the workspace root).")
+        if project_path != "." and any(part == "." for part in project_path.split("/")):
+            raise ValueError("Project path cannot contain dot segments.")
+        result = {"project_path": project_path}
+        if tool_name == "developer.node.syntax_check":
+            path = arguments.get("path")
+            if (
+                not isinstance(path, str) or not path or len(path) > 240
+                or "\\" in path or "\x00" in path or path.startswith("/")
+                or any(part in {"", ".", ".."} for part in path.split("/"))
+                or Path(path).suffix.casefold() not in {".js", ".mjs", ".cjs"}
+            ):
+                raise ValueError("Node source path must be a safe relative .js, .mjs or .cjs file.")
+            result["path"] = path
+        return result
     if tool_name == "workspace.list_files":
         if arguments:
             raise ValueError("workspace.list_files takes no arguments.")
@@ -201,14 +273,32 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
     raise ValueError("This agent tool is not registered.")
 
 
+def _sensitive_workspace_path(relative_path: str | Path) -> bool:
+    parts = [part.casefold() for part in Path(relative_path).parts]
+    if any(part in {".git", ".ssh", ".aws", ".azure", ".venv", "venv", "node_modules", "__pycache__", ".trash", ".history"} for part in parts):
+        return True
+    basename = parts[-1] if parts else ""
+    if (
+        basename in {".env", ".npmrc", ".pypirc", ".netrc", "credentials.json",
+                     "secrets.json", "id_rsa", "id_ed25519"}
+        or basename.startswith(".env.")
+        or any(word in basename for word in ("secret", "token", "credential"))
+        or Path(basename).suffix in {".pem", ".key", ".p12", ".pfx", ".keystore", ".jks"}
+    ):
+        return True
+    return False
+
+
 def _validate_relative_path(relative_path: str) -> None:
     if not relative_path or "\x00" in relative_path or "\\" in relative_path:
         raise ValueError("Use a non-empty relative path with forward slashes.")
     candidate = Path(relative_path)
     if candidate.is_absolute() or any(part in {"", ".", ".."} for part in candidate.parts):
         raise ValueError("Absolute paths and parent-directory traversal are not allowed.")
-    if candidate.suffix.casefold() not in ALLOWED_READ_EXTENSIONS:
-        raise ValueError("Only Markdown, text, JSON and CSV files can be read.")
+    if _sensitive_workspace_path(candidate):
+        raise ValueError("Sensitive or generated workspace paths are not available to agent file tools.")
+    if candidate.suffix.casefold() not in ALLOWED_READ_EXTENSIONS and candidate.name.casefold() not in ALLOWED_SPECIAL_FILENAMES:
+        raise ValueError("This workspace file type is not available to agent file tools.")
 
 
 def _existing_note(root: Path, relative_path: str) -> Path:
@@ -268,6 +358,9 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
     root = Path(root).resolve()
     if tool_name in {"mailbox.search_inbox", "mailbox.read_message"}:
         raise ValueError("Mailbox tools must execute through the authenticated Sovereign Mailbox plugin runtime.")
+    if tool_name.startswith("developer."):
+        from .local_developer import execute_local_developer_tool
+        return execute_local_developer_tool(tool_name, args, root, lambda: None)
     if tool_name == "workspace.list_files":
         files = []
         for item in root.rglob("*"):
@@ -275,14 +368,14 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
                 break
             if not item.is_file():
                 continue
-            if any(part in {".trash", ".history"} for part in item.relative_to(root).parts):
+            if _sensitive_workspace_path(item.relative_to(root)):
                 continue
             resolved = item.resolve()
             try:
                 relative = resolved.relative_to(root).as_posix()
             except ValueError:
                 continue
-            if resolved.suffix.casefold() in ALLOWED_LIST_EXTENSIONS:
+            if resolved.suffix.casefold() in ALLOWED_LIST_EXTENSIONS or item.name.casefold() in ALLOWED_SPECIAL_FILENAMES:
                 files.append(relative)
         return {"tool": tool_name, "files": sorted(files), "count": len(files)}
     if tool_name == "workspace.search_files":
@@ -295,14 +388,14 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
                 break
             if not item.is_file():
                 continue
-            if any(part in {".trash", ".history"} for part in item.relative_to(root).parts):
+            if _sensitive_workspace_path(item.relative_to(root)):
                 continue
             resolved = item.resolve()
             try:
                 relative = resolved.relative_to(root).as_posix()
             except ValueError:
                 continue
-            if resolved.suffix.casefold() in ALLOWED_LIST_EXTENSIONS and query in item.name.casefold():
+            if (resolved.suffix.casefold() in ALLOWED_LIST_EXTENSIONS or item.name.casefold() in ALLOWED_SPECIAL_FILENAMES) and query in item.name.casefold():
                 matches.append(relative)
         matches = sorted(set(matches))
         limit = args["limit"]
@@ -565,4 +658,139 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
             and result.get("created") is True
         )
         return passed, "The original BMP illustration was saved and verified inside the active workspace.", result.get("path", "")
+    if tool_name == "developer.git.init":
+        project = (root / arguments["project_path"]).resolve()
+        try:
+            project.relative_to(root.resolve())
+        except ValueError:
+            return False, "The Git project escaped the active workspace.", ""
+        metadata = project / ".git"
+        passed = result.get("status") == "initialized" and result.get("exit_code") == 0 and result.get("git_metadata_created") is True and metadata.is_dir() and not metadata.is_symlink() and result.get("network_access") is False
+        return passed, "A local Git repository was initialized inside the selected workspace project without network access.", "git-init:" + str(result.get("project_path", ""))
+    if tool_name == "developer.git.status":
+        passed = result.get("status") == "ok" and result.get("exit_code") == 0 and result.get("read_only") is True and result.get("network_access") is False and isinstance(result.get("git_status"), str)
+        return passed, "The selected workspace Git working tree was inspected without changing it or accessing the network.", "git-status:" + str(result.get("exit_code"))
+    if tool_name == "developer.python.syntax_check":
+        passed = result.get("status") == "passed" and result.get("read_only") is True and result.get("code_executed") is False and isinstance(result.get("files_checked"), int) and result.get("error_count") == 0 and result.get("error_count") == len(result.get("errors", []))
+        return passed, "Python source files were parsed without executing project code.", "python-syntax:" + str(result.get("files_checked"))
+    if tool_name == "developer.python.tests":
+        passed = result.get("status") == "passed" and result.get("exit_code") == 0 and result.get("project_code_executed") is True and isinstance(result.get("tests_discovered"), int) and result.get("tests_discovered") > 0 and isinstance(result.get("output_tail"), str) and len(result.get("output_tail", "")) <= 12000
+        return passed, "The approved Python unittest suite discovered and passed tests within the selected workspace project.", "python-tests:" + str(result.get("exit_code"))
+    if tool_name == "media.vlc.open_workspace_video":
+        passed = (
+            result.get("status") == "opened"
+            and result.get("window_verified") is True
+            and result.get("path") == arguments.get("path")
+            and result.get("network_access") is False
+            and isinstance(result.get("process_id"), int)
+        )
+        return passed, "VLC opened the selected workspace media file and its visible window was verified.", "vlc-window:" + str(result.get("process_id"))
+    if tool_name == "media.ffmpeg.convert_video":
+        output_path = result.get("output_path", "")
+        output_file = (root / output_path).resolve() if isinstance(output_path, str) else root / "__invalid__"
+        try:
+            output_file.relative_to((root / "media").resolve())
+            output_exists = output_file.is_file() and not (root / output_path).is_symlink()
+        except ValueError:
+            output_exists = False
+        passed = (
+            output_exists
+            and result.get("status") == "converted"
+            and result.get("output_verified") is True
+            and result.get("path") == arguments.get("path")
+            and isinstance(output_path, str) and output_path.startswith("media/")
+            and result.get("network_access") is False
+            and isinstance(result.get("output_bytes"), int)
+            and 16 <= result.get("output_bytes", 0) <= 512 * 1024 * 1024
+            and isinstance(result.get("output_sha256"), str)
+            and re.fullmatch(r"[a-f0-9]{64}", result.get("output_sha256", "")) is not None
+        )
+        return passed, "FFmpeg created and verified a new bounded MP4 inside the active workspace without network access or overwriting the source.", "ffmpeg-output:" + str(output_path)
+    if tool_name == "developer.node.tests":
+        passed = result.get("status") == "passed" and result.get("exit_code") == 0 and result.get("project_code_executed") is True and isinstance(result.get("tests_discovered"), int) and result.get("tests_discovered") > 0 and isinstance(result.get("output_tail"), str) and len(result.get("output_tail", "")) <= 12000
+        return passed, "The approved Node built-in test runner discovered and passed tests within the selected workspace project.", "node-tests:" + str(result.get("exit_code"))
+    if tool_name == "developer.node.syntax_check":
+        passed = result.get("status") == "passed" and result.get("exit_code") == 0 and result.get("read_only") is True and result.get("code_executed") is False and result.get("path") == arguments.get("path")
+        return passed, "The selected JavaScript source file passed through Node's syntax-only check.", "node-syntax:" + str(result.get("exit_code"))
+    if tool_name == "github.repository.inspect":
+        passed = (
+            result.get("verified") is True
+            and result.get("repository") == arguments.get("repository")
+            and isinstance(result.get("default_branch"), str)
+            and bool(result.get("default_branch"))
+            and isinstance(result.get("html_url"), str)
+            and result["html_url"].startswith("https://github.com/")
+        )
+        return passed, "GitHub repository metadata was read from the workspace allowlist.", "github-repository:" + str(result.get("repository", ""))
+    if tool_name == "github.repository.tree":
+        entries = result.get("entries")
+        passed = (
+            result.get("verified") is True
+            and result.get("repository") == arguments.get("repository")
+            and result.get("ref") == arguments.get("ref")
+            and isinstance(entries, list) and len(entries) <= 150
+            and all(isinstance(item, dict) and isinstance(item.get("path"), str)
+                    and not item["path"].startswith("/") and ".." not in item["path"].split("/")
+                    for item in entries)
+            and result.get("total_count", 0) >= len(entries)
+        )
+        return passed, "A bounded repository file tree was read without exposing secret paths.", "github-tree:" + str(result.get("repository", "")) + ":" + str(result.get("ref", ""))
+    if tool_name == "github.file.read":
+        content = result.get("content")
+        passed = (
+            result.get("verified") is True
+            and result.get("repository") == arguments.get("repository")
+            and result.get("ref") == arguments.get("ref")
+            and result.get("path") == arguments.get("path")
+            and isinstance(content, str) and len(content.encode("utf-8")) <= 40_000
+            and result.get("size") == len(content.encode("utf-8"))
+            and isinstance(result.get("sha"), str) and len(result["sha"]) >= 20
+        )
+        return passed, "The selected GitHub source file was read as bounded UTF-8 text.", "github-file:" + str(result.get("repository", "")) + ":" + str(result.get("path", ""))
+    if tool_name == "github.checks.read":
+        checks = result.get("checks")
+        passed = (
+            result.get("verified") is True
+            and result.get("repository") == arguments.get("repository")
+            and result.get("ref") == arguments.get("ref")
+            and isinstance(checks, list) and len(checks) <= 50
+            and result.get("total_count", 0) >= len(checks)
+        )
+        return passed, "GitHub check-run summaries were read from the workspace allowlist.", "github-checks:" + str(result.get("repository", "")) + ":" + str(result.get("ref", ""))
+    if tool_name == "github.branch.create":
+        branch = result.get("branch")
+        passed = (
+            result.get("verified") is True
+            and result.get("repository") == arguments.get("repository")
+            and branch == arguments.get("branch")
+            and isinstance(result.get("commit_sha"), str)
+            and len(result["commit_sha"]) >= 20
+            and branch.startswith("sovereignos/")
+        )
+        return passed, "The isolated GitHub development branch was read back and matched its approved base.", "github-branch:" + str(branch or "")
+    if tool_name == "github.commit.create":
+        files = result.get("files")
+        passed = (
+            result.get("verified") is True
+            and result.get("repository") == arguments.get("repository")
+            and result.get("branch") == arguments.get("branch")
+            and result.get("file_count") == len(arguments.get("files", []))
+            and isinstance(files, list) and len(files) == result.get("file_count")
+            and set(files) == {item.get("path") for item in arguments.get("files", []) if isinstance(item, dict)}
+            and isinstance(result.get("commit_sha"), str)
+            and len(result["commit_sha"]) >= 20
+        )
+        return passed, "The GitHub branch head was read back and matched the approved commit.", "github-commit:" + str(result.get("commit_sha", ""))
+    if tool_name == "github.pull_request.create":
+        url = result.get("url")
+        passed = (
+            result.get("verified") is True
+            and result.get("repository") == arguments.get("repository")
+            and result.get("head") == arguments.get("head")
+            and result.get("base") == arguments.get("base")
+            and result.get("draft") is True
+            and isinstance(result.get("number"), int)
+            and isinstance(url, str) and url.startswith("https://github.com/")
+        )
+        return passed, "GitHub confirmed creation of the requested draft pull request.", "github-pull-request:" + str(result.get("number", ""))
     return False, "No verification rule is registered for this tool.", ""

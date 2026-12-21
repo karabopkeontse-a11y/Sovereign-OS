@@ -11,6 +11,21 @@ from sovereign_core.store import TaskStore
 from sovereign_core.mailbox_security import MAILBOX_PLUGIN_ID, MailboxConnectionManager, register_builtin_mailbox_plugin
 from sovereign_core.plugin_lifecycle import PluginLifecycleStore
 from sovereign_core.plugin_runtime import PluginRuntime
+from sovereign_core.github_developer import GitHubDeveloperService, register_builtin_github_developer_plugin
+
+
+class MemoryGitHubVault:
+    def __init__(self):
+        self.tokens = {}
+
+    def put(self, workspace_id, token):
+        self.tokens[workspace_id] = token
+
+    def get(self, workspace_id):
+        return self.tokens.get(workspace_id)
+
+    def delete(self, workspace_id):
+        self.tokens.pop(workspace_id, None)
 
 
 class RegisteredAgentExecutionServiceTests(unittest.TestCase):
@@ -95,6 +110,95 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
             self.store.get_step_execution_receipt(self.workspace.id, step.id)["status"],
             "verified",
         )
+
+    def test_github_read_only_repository_inspection_runs_through_workspace_plugin_grants(self):
+        lifecycle = PluginLifecycleStore(self.db_path)
+        runtime = PluginRuntime(lifecycle, approval_store=self.store)
+        service = GitHubDeveloperService(lifecycle, MemoryGitHubVault())
+        register_builtin_github_developer_plugin(lifecycle, runtime, service)
+        responses = {
+            ("GET", "/user"): {"login": "sovereign-builder"},
+            ("GET", "/repos/example/project"): {
+                "default_branch": "main", "private": True,
+                "description": "Test repository", "html_url": "https://github.com/example/project",
+            },
+        }
+        with patch.object(
+            GitHubDeveloperService, "_request",
+            side_effect=lambda token, method, path, payload=None: responses[(method, path)],
+        ):
+            service.connect(self.workspace.id, "github_pat_" + "a" * 40, ["example/project"])
+            lifecycle.set_permission(
+                self.workspace.id, "sovereign.github.developer",
+                "github.repository.inspect", True,
+            )
+            lifecycle.set_enabled(self.workspace.id, "sovereign.github.developer", True)
+            problem, step = self.create_task(
+                tool="github.repository.inspect",
+                arguments={"repository": "example/project"},
+            )
+            result = execute_registered_step(
+                self.store, self.db_path, self.workspace.id, problem.id, step.id,
+                plugin_runtime=runtime,
+            )
+        self.assertTrue(result["verified"])
+        self.assertEqual(result["tool_result"]["default_branch"], "main")
+        self.assertEqual(self.store.get_step_execution_receipt(self.workspace.id, step.id)["status"], "verified")
+
+    def test_agent_approved_github_branch_creation_uses_a_durable_plugin_approval(self):
+        lifecycle = PluginLifecycleStore(self.db_path)
+        runtime = PluginRuntime(lifecycle, approval_store=self.store)
+        service = GitHubDeveloperService(lifecycle, MemoryGitHubVault())
+        register_builtin_github_developer_plugin(lifecycle, runtime, service)
+        responses = {
+            ("GET", "/user"): {"login": "sovereign-builder"},
+            ("GET", "/repos/example/project"): {
+                "default_branch": "main", "private": True,
+                "description": "Test repository", "html_url": "https://github.com/example/project",
+            },
+            ("GET", "/repos/example/project/commits/main"): {"sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+            ("POST", "/repos/example/project/git/refs"): {"object": {"sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}},
+            ("GET", "/repos/example/project/git/ref/heads/sovereignos/task-1"): {
+                "object": {"sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+            },
+        }
+        with patch.object(
+            GitHubDeveloperService, "_request",
+            side_effect=lambda token, method, path, payload=None: responses[(method, path)],
+        ):
+            service.connect(self.workspace.id, "github_pat_" + "b" * 40, ["example/project"])
+            lifecycle.set_permission(
+                self.workspace.id, "sovereign.github.developer",
+                "github.branch.create", True,
+            )
+            lifecycle.set_enabled(self.workspace.id, "sovereign.github.developer", True)
+            problem, step = self.create_task(
+                tool="github.branch.create",
+                arguments={
+                    "repository": "example/project",
+                    "branch": "sovereignos/task-1",
+                    "base_ref": "main",
+                },
+                permission="external_effect",
+            )
+            self.store.update_step_status(step.id, "approved")
+            self.store.record_approval_event(
+                self.workspace.id, problem.id, step.id,
+                "approved", "Owner approved this GitHub branch creation.",
+            )
+            result = execute_registered_step(
+                self.store, self.db_path, self.workspace.id, problem.id, step.id,
+                plugin_runtime=runtime,
+            )
+        self.assertTrue(result["verified"])
+        self.assertEqual(result["tool_result"]["branch"], "sovereignos/task-1")
+        receipt = self.store.get_step_execution_receipt(self.workspace.id, step.id)
+        self.assertEqual(receipt["status"], "verified")
+        requests = self.store.list_plugin_approval_requests(
+            self.workspace.id, status="consumed"
+        )
+        self.assertEqual(len(requests), 1)
+        self.assertEqual(requests[0]["capability_id"], "github.branch.create")
 
     def test_mailbox_agent_step_dispatches_through_workspace_plugin_grants(self):
         lifecycle = PluginLifecycleStore(self.db_path)

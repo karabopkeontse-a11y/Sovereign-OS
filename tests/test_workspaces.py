@@ -100,6 +100,67 @@ class WorkspaceServiceTests(unittest.TestCase):
         self.assertEqual(set(options), {workspace.id for workspace in workspaces})
         self.assertEqual(options[next(w.id for w in workspaces if w.name == "SovereignOS")], "SovereignOS")
 
+    def test_workspace_archive_hides_but_preserves_data_and_restore_recovers_identity(self):
+        self.service.ensure_default_workspaces()
+        workspace = self.service.create_workspace("Recoverable Project", "Keep this work safe")
+        saved = self.service.remember(workspace.id, "A private project decision")
+        archived = self.service.archive_workspace(workspace.id)
+        self.assertEqual(archived.id, workspace.id)
+        self.assertNotIn(workspace.id, {item.id for item in self.service.list_workspaces()})
+        self.assertEqual(self.service.list_archived_workspaces()[0].id, workspace.id)
+        with self.assertRaises(ValueError):
+            self.service.get_workspace(workspace.id)
+        restored = self.service.restore_workspace(workspace.id)
+        self.assertEqual(restored.id, workspace.id)
+        self.assertEqual(self.service.get_workspace(workspace.id).name, "Recoverable Project")
+        self.assertEqual(self.service.search(workspace.id, "private")[0].id, saved.id)
+
+    def test_core_workspace_cannot_be_archived_and_last_active_workspace_is_protected(self):
+        self.service.ensure_default_workspaces()
+        general = next(item for item in self.service.list_workspaces() if item.name == "General")
+        with self.assertRaisesRegex(ValueError, "Core workspaces"):
+            self.service.archive_workspace(general.id)
+
+    def test_archived_workspace_pauses_queued_missions_until_restored(self):
+        self.service.ensure_default_workspaces()
+        workspace = self.service.create_workspace("Paused Mission Workspace")
+        mission = self.service.tasks.create_mission_job(
+            workspace.id, "Queued development task", {"kind": "agent_task"}
+        )
+        self.service.archive_workspace(workspace.id)
+        self.assertIsNone(self.service.tasks.claim_mission_job(workspace.id, "worker-paused"))
+        self.service.restore_workspace(workspace.id)
+        claimed = self.service.tasks.claim_mission_job(workspace.id, "worker-restored")
+        self.assertEqual(claimed["id"], mission["id"])
+
+    def test_workspace_with_running_mission_cannot_be_archived(self):
+        self.service.ensure_default_workspaces()
+        workspace = self.service.create_workspace("Running Mission Workspace")
+        mission = self.service.tasks.create_mission_job(
+            workspace.id, "Active task", {"kind": "agent_task"}
+        )
+        claimed = self.service.tasks.claim_mission_job(workspace.id, "worker-active")
+        self.assertEqual(claimed["id"], mission["id"])
+        with self.assertRaisesRegex(ValueError, "active execution"):
+            self.service.archive_workspace(workspace.id)
+        self.assertEqual(self.service.get_workspace(workspace.id).id, workspace.id)
+
+    def test_last_active_workspace_cannot_be_archived(self):
+        isolated = WorkspaceService(Path(self.temp.name) / "single.sqlite3")
+        only = isolated.create_workspace("Only Workspace")
+        with self.assertRaisesRegex(ValueError, "last active workspace"):
+            isolated.archive_workspace(only.id)
+        self.assertEqual([item.id for item in isolated.list_workspaces()], [only.id])
+
+    def test_archived_workspace_name_cannot_be_recreated_until_restored(self):
+        self.service.ensure_default_workspaces()
+        workspace = self.service.create_workspace("Archived Name")
+        self.service.archive_workspace(workspace.id)
+        with self.assertRaisesRegex(ValueError, "in recovery"):
+            self.service.create_workspace("Archived Name")
+        restored = self.service.restore_workspace(workspace.id)
+        self.assertEqual(restored.id, workspace.id)
+
     def test_memory_is_scoped_to_workspace(self):
         a = self.service.create_workspace("Alpha")
         b = self.service.create_workspace("Beta")

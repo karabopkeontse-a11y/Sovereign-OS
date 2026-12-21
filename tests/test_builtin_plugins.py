@@ -776,7 +776,8 @@ class BuiltinDocumentsPluginTests(unittest.TestCase):
             risk_level="medium", contract={},
         )
         expected = {"opened": True, "file_name": "brief.odt",
-                    "path": "agent_workspace/brief.odt", "process_id": 123}
+                    "path": "agent_workspace/brief.odt", "process_id": 123,
+                    "application": "LibreOffice Writer", "window_verified": True}
         with patch("sovereign_core.api.open_workspace_document",
                    return_value=expected) as opener:
             result = OpenWorkspaceOdtAdapter(self.db_path).execute(
@@ -829,6 +830,7 @@ class BuiltinImageEditorPluginTests(unittest.TestCase):
     def setUp(self):
         from sovereign_core.builtin_plugins import (
             register_builtin_gimp_plugin, register_builtin_krita_plugin,
+            register_builtin_inkscape_plugin, register_builtin_photoshop_plugin,
         )
         self.temp = tempfile.TemporaryDirectory()
         self.db_path = Path(self.temp.name) / "image-editors.sqlite3"
@@ -845,6 +847,12 @@ class BuiltinImageEditorPluginTests(unittest.TestCase):
         self.assertTrue(register_builtin_krita_plugin(
             self.lifecycle, self.runtime, self.db_path
         ))
+        self.assertTrue(register_builtin_inkscape_plugin(
+            self.lifecycle, self.runtime, self.db_path
+        ))
+        self.assertTrue(register_builtin_photoshop_plugin(
+            self.lifecycle, self.runtime, self.db_path
+        ))
 
     def tearDown(self):
         self.temp.cleanup()
@@ -853,6 +861,8 @@ class BuiltinImageEditorPluginTests(unittest.TestCase):
         for plugin_id, capability_id in (
             ("sovereign.gimp", "gimp.open_workspace_image"),
             ("sovereign.krita", "krita.open_workspace_image"),
+            ("sovereign.inkscape", "inkscape.open_workspace_image"),
+            ("sovereign.photoshop", "photoshop.open_workspace_image"),
         ):
             with self.subTest(plugin_id=plugin_id):
                 metadata = self.lifecycle.get_registry_plugin(plugin_id)
@@ -862,6 +872,47 @@ class BuiltinImageEditorPluginTests(unittest.TestCase):
                 self.assertIsNone(self.lifecycle.get_workspace_plugin(
                     self.workspace.id, plugin_id
                 ))
+
+    def test_inkscape_and_photoshop_adapters_open_verified_workspace_copies(self):
+        import struct
+        from unittest.mock import patch
+        from sovereign_core.builtin_plugins import WorkspaceImageEditorAdapter
+        from sovereign_core.plugin_runtime import PluginExecutionContext
+        from sovereign_core.agent_tools import workspace_root
+        root = workspace_root(self.db_path, self.workspace.id)
+        folder = root / "paint"
+        folder.mkdir(parents=True, exist_ok=True)
+        original = folder / "sample.bmp"
+        bmp_header = struct.pack("<2sIHHI", b"BM", 58, 0, 0, 54)
+        dib_header = struct.pack("<IiiHHIIiiII", 40, 1, 1, 1, 24, 0, 4, 2835, 2835, 0, 0)
+        original_bytes = bmp_header + dib_header + bytes(4)
+        original.write_bytes(original_bytes)
+        for editor_id, plugin_id, capability_id, executable in (
+            ("inkscape", "sovereign.inkscape", "inkscape.open_workspace_image", "C:/Program Files/Inkscape/bin/inkscape.exe"),
+            ("photoshop", "sovereign.photoshop", "photoshop.open_workspace_image", "C:/Program Files/Adobe/Photoshop.exe"),
+        ):
+            with self.subTest(editor_id=editor_id):
+                context = PluginExecutionContext(
+                    workspace_id=self.workspace.id, plugin_id=plugin_id,
+                    capability_id=capability_id, actor="test", request_id="test",
+                    version="1", execution_target="local", risk_level="medium", contract={},
+                )
+                fake_process = type("Process", (), {"pid": 321})()
+                with patch.object(WorkspaceImageEditorAdapter, "_executable", return_value=executable), patch(
+                    "subprocess.Popen", return_value=fake_process
+                ) as launch, patch(
+                    "sovereign_core.builtin_plugins._wait_for_editor_document_window",
+                    return_value="sample.bmp - " + editor_id,
+                ):
+                    result = WorkspaceImageEditorAdapter(self.db_path, editor_id).execute(
+                        context, {"path": "paint/sample.bmp"}
+                    )
+                self.assertEqual(result["status"], "opened")
+                self.assertTrue(result["window_verified"])
+                self.assertTrue(result["original_preserved"])
+                self.assertEqual(original.read_bytes(), original_bytes)
+                self.assertTrue((root / result["editable_copy_path"]).is_file())
+                self.assertFalse(launch.call_args.kwargs["shell"])
 
     def test_gimp_adapter_opens_only_verified_workspace_copy_and_preserves_original(self):
         from unittest.mock import patch
@@ -887,12 +938,17 @@ class BuiltinImageEditorPluginTests(unittest.TestCase):
         original.write_bytes(original_bytes)
         fake_process = type("Process", (), {"pid": 321})()
         with patch.object(WorkspaceImageEditorAdapter, "_executable",
-                          return_value="C:/Program Files/GIMP/bin/gimp.exe"):
-            with patch("subprocess.Popen", return_value=fake_process) as launch:
-                result = WorkspaceImageEditorAdapter(
-                    self.db_path, "gimp"
-                ).execute(context, {"path": "paint/sample.bmp"})
+                          return_value="C:/Program Files/GIMP/bin/gimp.exe"), patch(
+            "subprocess.Popen", return_value=fake_process
+        ) as launch, patch(
+            "sovereign_core.builtin_plugins._wait_for_editor_document_window",
+            return_value="sample.bmp - GIMP",
+        ):
+            result = WorkspaceImageEditorAdapter(
+                self.db_path, "gimp"
+            ).execute(context, {"path": "paint/sample.bmp"})
         self.assertEqual(result["status"], "opened")
+        self.assertTrue(result["window_verified"])
         self.assertEqual(result["application"], "GIMP")
         self.assertTrue(result["original_preserved"])
         self.assertEqual(original.read_bytes(), original_bytes)
@@ -989,3 +1045,52 @@ class BuiltinImageEditorPluginTests(unittest.TestCase):
                 self.workspace.id, plugin_id, capability_id,
                 {"path": "paint/example.bmp"},
             )
+
+
+class LocalApplicationPreflightTests(unittest.TestCase):
+    def test_office_resolver_uses_matching_windows_app_when_libreoffice_is_absent(self):
+        from unittest.mock import patch
+        from sovereign_core.builtin_plugins import resolve_office_application
+
+        with tempfile.TemporaryDirectory() as directory:
+            word = Path(directory) / "WINWORD.EXE"
+            word.write_bytes(b"test executable")
+
+            def which(name):
+                return str(word) if name == "winword" else None
+
+            with patch.dict("os.environ", {
+                "PROGRAMFILES": directory,
+                "PROGRAMFILES(X86)": directory,
+                "LOCALAPPDATA": directory,
+            }), patch("sovereign_core.builtin_plugins.shutil.which", side_effect=which):
+                application, executable = resolve_office_application(".docx", windows=True)
+                unsupported_application, unsupported_executable = resolve_office_application(".xlsx", windows=True)
+                libreoffice = Path(directory) / "LibreOffice" / "program" / "soffice.exe"
+                libreoffice.parent.mkdir(parents=True)
+                libreoffice.write_bytes(b"test executable")
+                libreoffice_application, libreoffice_executable = resolve_office_application(".xlsx", windows=True)
+
+        self.assertEqual(application, "Microsoft Word")
+        self.assertEqual(executable, str(word))
+        self.assertIsNone(unsupported_application)
+        self.assertIsNone(unsupported_executable)
+        self.assertEqual(libreoffice_application, "LibreOffice Calc")
+        self.assertEqual(libreoffice_executable, str(libreoffice))
+
+    def test_image_editor_preflight_distinguishes_missing_and_available_executable(self):
+        from unittest.mock import patch
+        from sovereign_core.builtin_plugins import WorkspaceImageEditorAdapter
+
+        adapter = WorkspaceImageEditorAdapter(Path("unused.sqlite3"), "inkscape")
+        with patch.object(adapter, "_executable", side_effect=FileNotFoundError("Inkscape was not found")):
+            missing = adapter.health_check()
+        self.assertFalse(missing["available"])
+        self.assertEqual(missing["application"], "Inkscape")
+        self.assertIn("not found", missing["reason"])
+
+        with patch.object(adapter, "_executable", return_value="/usr/bin/inkscape"):
+            available = adapter.health_check()
+        self.assertTrue(available["available"])
+        self.assertEqual(available["executable"], "/usr/bin/inkscape")
+        self.assertEqual(available["reason"], "")

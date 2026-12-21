@@ -533,6 +533,28 @@ el("workspace-media-upload-input")?.addEventListener("change",async event=>{
  }catch(error){notice("Workspace media upload failed: "+error.message,"error");}
  finally{setBusy(button,false);}
 });
+el("upload-workspace-project")?.addEventListener("click",()=>el("workspace-project-upload-input")?.click());
+el("workspace-project-upload-input")?.addEventListener("change",async event=>{
+ const file=event.target.files?.[0];event.target.value="";
+ if(!file)return;
+ if(!active||!apiConnected){notice("Connect the API and select a workspace first.","warning");return;}
+ if(!/\.zip$/i.test(file.name)||file.size<1||file.size>12*1024*1024){notice("Choose a valid project ZIP no larger than 12 MB.","warning");return;}
+ const projectName=file.name.replace(/\.zip$/i,"").replace(/[^A-Za-z0-9._-]+/g,"-").replace(/^[._-]+/,"").slice(0,80)||"project";
+ const workspaceAtStart=active,button=el("upload-workspace-project");
+ setBusy(button,true,"Importing…");
+ try{
+  const response=await fetch(base.replace(/\/$/,"")+"/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/projects/import",{
+   method:"POST",headers:{"Authorization":"Bearer "+token,"Content-Type":"application/zip","X-Project-Name":projectName},
+   body:file,signal:AbortSignal.timeout(90000)
+  });
+  const result=await response.json().catch(()=>({detail:"Invalid project import response"}));
+  if(!response.ok)throw Error(result.detail||("HTTP "+response.status));
+  if(active!==workspaceAtStart)throw Error("Workspace changed during import. The project was saved only to its original workspace.");
+  notice("Imported "+result.file_count+" project files to "+result.project_path+". No code was executed. Enable Sovereign Local Developer Tools in this workspace before running checks.");
+  await loadWorkspaceFiles();
+ }catch(error){notice("Project import failed: "+error.message,"error");}
+ finally{setBusy(button,false);}
+});
 el("download-workspace-file")?.addEventListener("click",()=>{
  if(!selectedWorkspaceFile)return;
  const blob=new Blob([selectedWorkspaceFile.content],{type:"text/plain;charset=utf-8"});
@@ -736,6 +758,69 @@ el("connect-gmail")?.addEventListener("click",()=>connectMailboxProvider("gmail"
 el("connect-microsoft")?.addEventListener("click",()=>connectMailboxProvider("microsoft","connect-microsoft"));
 el("refresh-mailbox-connections")?.addEventListener("click",()=>{loadMailboxConnections();loadSecurityOverview();});
 el("enable-mailbox-agent-access")?.addEventListener("click",()=>el("enable-mailbox-agent-access")?.dataset.enabled==="true"?disableMailboxAgentAccess():enableMailboxAgentAccess());
+async function loadGitHubConnection(){
+ const host=el("github-connection-status"),disconnect=el("github-disconnect-button");
+ if(!host||!active||!apiConnected)return;
+ host.replaceChildren();
+ try{
+  const status=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/github/status");
+  const card=document.createElement("article");card.className="mailbox-identity";
+  const icon=document.createElement("span");icon.className="mailbox-provider-icon";icon.textContent="GH";
+  const details=document.createElement("div");details.className="mailbox-identity-details";
+  const title=document.createElement("b");title.textContent=status.connected?"Connected · "+(status.account||"GitHub account"):"GitHub not connected";
+  const description=document.createElement("small");description.textContent=status.connected?(status.repositories||[]).join(" · "):status.vault_available===false?"Native credential vault unavailable":"Connect a fine-grained token and allowlist repositories.";
+  const badge=document.createElement("span");badge.className="status-tag "+(status.connected?"status-safe":"status-idle");badge.textContent=status.connected?"AUTHENTICATED":"DISCONNECTED";
+  details.append(title,description);card.append(icon,details,badge);host.append(card);
+  const state=document.createElement("small");state.className="muted";
+  state.textContent=status.connected?"Plugin "+(status.plugin_status||"installed")+" · grant each capability in Plugins before using it.": "Token storage: native OS credential vault · no browser persistence.";
+  host.append(state);
+  if(disconnect)disconnect.disabled=!status.connected;
+ }catch(error){
+  const message=document.createElement("p");message.className="notice warning";message.textContent="GitHub connection status unavailable: "+error.message;host.append(message);
+  if(disconnect)disconnect.disabled=true;
+ }
+}
+async function connectGitHub(event){
+ event.preventDefault();
+ if(!active||!apiConnected){notice("Connect the local SovereignOS engine and select a workspace first.","warning");return;}
+ const tokenField=el("github-token"),repositoriesField=el("github-repositories"),button=el("github-connect-button");
+ const token=tokenField?.value||"";
+ const repositories=(repositoriesField?.value||"").split(",").map(value=>value.trim()).filter(Boolean);
+ if(!token||!repositories.length){notice("Provide a fine-grained token and at least one repository allowlist entry.","warning");return;}
+ if(repositories.length>20||new Set(repositories).size!==repositories.length){notice("Use up to 20 unique owner/repository entries.","warning");return;}
+ setBusy(button,true,"Verifying GitHub access…");
+ try{
+  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/github/connect",{
+   method:"POST",body:JSON.stringify({token,repositories})
+  });
+  if(tokenField)tokenField.value="";
+  if(repositoriesField)repositoriesField.value=(result.repositories||[]).join(", ");
+  notice("GitHub connected for "+result.account+". The plugin remains disabled until you grant its capabilities.");
+  await loadGitHubConnection();await loadSecurityOverview();
+ }catch(error){notice("GitHub connection failed: "+error.message,"error");}
+ finally{if(tokenField)tokenField.value="";setBusy(button,false);}
+}
+async function disconnectGitHub(){
+ if(!active)return;
+ const approved=await inAppConfirm({
+  title:"Disconnect GitHub from this workspace?",
+  message:"This removes the workspace's GitHub token from the operating-system vault, clears its repository allowlist, revokes all GitHub capability grants and disables the plugin. Existing repository branches and pull requests are not deleted.",
+  confirmLabel:"Disconnect GitHub"
+ });
+ if(!approved)return;
+ const button=el("github-disconnect-button");setBusy(button,true,"Disconnecting…");
+ try{
+  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/github/disconnect",{method:"DELETE"});
+  if(result.credential_deleted===false)notice(result.warning||"GitHub was disabled and permissions revoked, but the vault could not confirm token deletion.","warning");
+  else notice("GitHub disconnected. Workspace permissions were revoked; remote branches and pull requests were left unchanged.");
+  await loadGitHubConnection();await loadSecurityOverview();
+ }catch(error){notice("GitHub disconnect failed: "+error.message,"error");}
+ finally{setBusy(button,false);}
+}
+el("github-connect-form")?.addEventListener("submit",connectGitHub);
+el("github-disconnect-button")?.addEventListener("click",disconnectGitHub);
+el("github-refresh-button")?.addEventListener("click",loadGitHubConnection);
+el("github-manage-tools")?.addEventListener("click",()=>view("plugins"));
 async function loadTrustedLocalAdapters(){
  const host=el("trusted-local-adapters");if(!host||!active)return;
  host.replaceChildren();
@@ -777,20 +862,38 @@ async function loadLocalTools(){
    const integration=identity.includes("paint")||identity.includes("mspaint")?{plugin:"sovereign.paint",cap:"paint.open_workspace_image",view:"image-studio",label:"Use Paint on a workspace image"}:
     identity.includes("gimp")?{plugin:"sovereign.gimp",cap:"gimp.open_workspace_image",view:"image-studio",label:"Use GIMP on a workspace image"}:
     identity.includes("krita")?{plugin:"sovereign.krita",cap:"krita.open_workspace_image",view:"image-studio",label:"Use Krita on a workspace image"}:
-    item.category==="productivity"?{plugin:"sovereign.documents",cap:"documents.open_workspace_odt",view:"files",label:"Open a workspace document"}:null;
+    identity.includes("inkscape")?{plugin:"sovereign.inkscape",cap:"inkscape.open_workspace_image",view:"image-studio",label:"Use Inkscape on a workspace image"}:
+    identity.includes("photoshop")?{plugin:"sovereign.photoshop",cap:"photoshop.open_workspace_image",view:"image-studio",label:"Use Photoshop on a workspace image"}:
+    item.category==="productivity"&&/libreoffice|soffice/.test(identity)?{plugin:"sovereign.documents",cap:"documents.open_workspace_odt",view:"files",label:"Open a workspace document in LibreOffice"}:
+    item.category==="productivity"&&/winword|microsoft word|\bword\b/.test(identity)?{plugin:"sovereign.documents",cap:"documents.open_workspace_odt",view:"files",label:"Open a workspace document in Microsoft Word",format:"DOCX",application:"Microsoft Word"}:
+    item.category==="productivity"&&/microsoft excel|\bexcel\b/.test(identity)?{plugin:"sovereign.documents",cap:"documents.open_workspace_odt",view:"files",label:"Open a workspace spreadsheet in Microsoft Excel",format:"XLSX",application:"Microsoft Excel"}:
+    item.category==="productivity"&&/powerpnt|powerpoint/.test(identity)?{plugin:"sovereign.documents",cap:"documents.open_workspace_odt",view:"files",label:"Open a workspace presentation in Microsoft PowerPoint",format:"PPTX",application:"Microsoft PowerPoint"}:
+    item.category==="development"&&/\bgit\b/.test(identity)?{plugin:"sovereign.local.developer",cap:"developer.git.status",view:"agent",label:"Inspect Git status in a workspace project",prompt:"Inspect the Git status of the imported project in this workspace. Use developer.git.status with its exact projects/<name> path. If it is not yet a Git repository, explain that local Git initialization requires a separately approved mission step; do not add a remote or commit."}:
+    item.category==="development"&&/\bpython(?:3)?\b/.test(identity)?{plugin:"sovereign.local.developer",cap:"developer.python.syntax_check",view:"agent",label:"Check Python source in a workspace project",prompt:"Run developer.python.syntax_check against the imported Python project in this workspace. Use its exact projects/<name> path. Do not run tests unless I separately approve the test mission."}:
+    item.category==="development"&&/\bnode(?:js)?\b/.test(identity)?{plugin:"sovereign.local.developer",cap:"developer.node.syntax_check",view:"agent",label:"Check JavaScript source in a workspace project",prompt:"Check JavaScript syntax in the imported project in this workspace using developer.node.syntax_check. Use the exact projects/<name> path and one identified .js, .mjs or .cjs file; ask me for the file path if it cannot be determined."}:
+    item.category==="media"&&/\bvlc\b/.test(identity)?{plugin:"sovereign.vlc",cap:"media.vlc.open_workspace_video",view:"agent",label:"Play a workspace video in VLC",prompt:"Open the selected video from this workspace's media folder in VLC using media.vlc.open_workspace_video. Use its exact media/<filename> path. Only report success if the visible VLC window is verified."}:
+    item.category==="media"&&/\bffmpeg\b/.test(identity)?{plugin:"sovereign.ffmpeg",cap:"media.ffmpeg.convert_video",view:"agent",label:"Create a 720p workspace video",prompt:"Create a new 720p H.264/AAC MP4 from the selected workspace video using media.ffmpeg.convert_video and its exact media/<filename> path. Preserve the original, do not overwrite anything, do not use network sources, and require approval before conversion."}:null;
    const installed=integration&&installedPlugins.find(value=>value.plugin_id===integration.plugin);
    const capability=installed?.capabilities?.find(value=>value.capability_id===integration.cap);
-   const ready=!!installed&&installed.status==="enabled"&&capability?.runtime_available===true&&installed.permissions?.[integration.cap]===true;
+   const availableFormats=capability?.adapter_health?.available_formats;
+   const formatReady=!integration?.format||!availableFormats||(Object.prototype.hasOwnProperty.call(availableFormats,integration.format)&&(!integration.application||availableFormats[integration.format]===integration.application));
+   const ready=!!installed&&installed.status==="enabled"&&capability?.runtime_available===true&&installed.permissions?.[integration.cap]===true&&formatReady;
+   const preflightUnknown=!!capability?.adapter_registered&&capability?.adapter_health?.checked===false;
+   status.textContent=ready?"CONNECTED · READY":!integration?"DETECTED · NO TRUSTED ADAPTER":!installed?"DETECTED · PLUGIN NOT INSTALLED":installed.status!=="enabled"?"PLUGIN DISABLED":preflightUnknown?"ADAPTER REGISTERED · PREFLIGHT PENDING":!capability?.runtime_available||!formatReady?"ADAPTER UNAVAILABLE":"PERMISSION NOT GRANTED";
+   status.className="status-tag "+(ready?"status-success":"status-idle");
    const footer=document.createElement("small");footer.className="muted";
-   footer.textContent=!integration?"Inventory only · no trusted adapter is mapped":!installed?"Detected · install the matching trusted plugin in this workspace":installed.status!=="enabled"?"Plugin installed but disabled":!capability?.runtime_available?"No trusted runtime adapter available":!ready?"Plugin enabled · capability permission not granted":"Connected to trusted workspace adapter · individual approval still applies";
+   footer.textContent=!integration?"Inventory only · no trusted adapter is mapped":!installed?"Detected · install the matching trusted plugin in this workspace":installed.status!=="enabled"?"Plugin installed but disabled":preflightUnknown?"Adapter is registered; non-invasive availability is checked when invoked":!capability?.runtime_available?(capability?.adapter_health?.reason||"No trusted runtime adapter or required application is available"):!formatReady?"The matching Microsoft Office application is not available for "+integration.format :!ready?"Plugin enabled · capability permission not granted":"Connected to trusted workspace adapter · individual approval still applies";
    card.append(heading,status,category,path,caps,footer);
    if(ready){
     const workflowButton=document.createElement("button");workflowButton.type="button";workflowButton.className="secondary";
     workflowButton.textContent=integration.label;
-    workflowButton.addEventListener("click",()=>view(integration.view));
+    workflowButton.addEventListener("click",()=>{
+     view(integration.view);
+     if(integration.prompt){const goal=el("agent-goal");if(goal)goal.value=integration.prompt;}
+    });
     card.append(workflowButton);
    }
-   if(item.trust_state==="unknown_unverified"){
+   if(!integration){
     const requestDetails=document.createElement("details");requestDetails.className="local-tool-request-form";
     const requestSummary=document.createElement("summary");requestSummary.textContent="Request integration";
     const workflowInput=document.createElement("textarea");workflowInput.rows=2;workflowInput.maxLength=1000;workflowInput.placeholder="What should SovereignOS be able to do with this application?";
@@ -816,7 +919,7 @@ async function loadLocalTools(){
  await loadTrustedLocalAdapters();
 }
 el("refresh-local-tools")?.addEventListener("click",()=>loadLocalTools());
-function view(name){document.querySelectorAll(".view").forEach(x=>x.classList.add("hidden"));el("view-"+name).classList.remove("hidden");document.querySelectorAll(".nav").forEach(x=>x.classList.toggle("active",x.dataset.view===name));el("title").textContent=titles[name][0];el("header-sub").textContent=titles[name][1];if(name==="call")updateCallSupport();if(name==="files"){const focusPath=requestedWorkspaceFile,launch=launchRequestedWorkspaceFile;requestedWorkspaceFile=null;launchRequestedWorkspaceFile=false;loadWorkspaceFiles(focusPath,launch);}if(name==="agent"){loadAgentTasks();loadCollaborationHistory();loadAgentCouncil();if(!el("specialist-list").querySelector("input"))loadSpecialists();}if(name==="briefing")loadWorkspaceBriefing();if(name==="plugins"){delete workspaceCapabilitiesCache[active];loadPlugins().catch(error=>notice("Plugin catalogue unavailable: "+error.message,"error"));}if(name==="overview"&&active&&apiConnected){const selected=workspaces.find(item=>item.id===active);if(selected)loadWorkspaceCapabilities(selected);}if(name==="security"){loadMailboxConnections();loadSecurityOverview();}if(name==="tools")loadLocalTools();if(name==="image-studio"){refreshSavedWorkspaceImages().catch(error=>notice(error.message,"error"));refreshWorkspaceImageEditors().catch(error=>notice(error.message,"error"));}if(name==="approvals")approvals().catch(error=>notice(error.message,"error"));if(name==="iot")devices().catch(error=>notice("IoT telemetry unavailable: "+error.message,"error"));if(name==="settings")bindPreferences();}
+function view(name){document.querySelectorAll(".view").forEach(x=>x.classList.add("hidden"));el("view-"+name).classList.remove("hidden");document.querySelectorAll(".nav").forEach(x=>x.classList.toggle("active",x.dataset.view===name));el("title").textContent=titles[name][0];el("header-sub").textContent=titles[name][1];if(name==="call")updateCallSupport();if(name==="files"){const focusPath=requestedWorkspaceFile,launch=launchRequestedWorkspaceFile;requestedWorkspaceFile=null;launchRequestedWorkspaceFile=false;loadWorkspaceFiles(focusPath,launch);}if(name==="agent"){loadAgentTasks();loadCollaborationHistory();loadAgentCouncil();if(!el("specialist-list").querySelector("input"))loadSpecialists();}if(name==="briefing")loadWorkspaceBriefing();if(name==="plugins"){delete workspaceCapabilitiesCache[active];loadPlugins().catch(error=>notice("Plugin catalogue unavailable: "+error.message,"error"));}if(name==="overview"&&active&&apiConnected){const selected=workspaces.find(item=>item.id===active);if(selected)loadWorkspaceCapabilities(selected);}if(name==="security"){loadMailboxConnections();loadGitHubConnection();loadSecurityOverview();}if(name==="tools")loadLocalTools();if(name==="image-studio"){refreshSavedWorkspaceImages().catch(error=>notice(error.message,"error"));refreshWorkspaceImageEditors().catch(error=>notice(error.message,"error"));}if(name==="approvals")approvals().catch(error=>notice(error.message,"error"));if(name==="iot")devices().catch(error=>notice("IoT telemetry unavailable: "+error.message,"error"));if(name==="settings")bindPreferences();}
 document.querySelectorAll(".nav").forEach(b=>b.onclick=()=>view(b.dataset.view));
 document.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>view(b.dataset.go));
 const workspaceProfiles={
@@ -858,7 +961,11 @@ function renderWorkspaceProfile(workspace,remoteProfile=null){
  const summary=document.createElement("p");summary.textContent=profile.summary||fallback.summary;
  intro.append(heading,summary);
  const status=document.createElement("small");status.className="muted";status.textContent=remoteProfile?"Specialist action centre · workspace isolated":"Loading this workspace's specialist action centre…";
- intro.append(status);host.append(intro);
+ intro.append(status);
+ if(workspace&&!["General","SovereignOS"].includes(workspace.name)){
+  const archive=document.createElement("button");archive.type="button";archive.className="secondary workspace-archive-button";archive.textContent="Move workspace to recovery";
+  archive.addEventListener("click",()=>archiveWorkspace(workspace,archive));intro.append(archive);
+ }
  const outputs=document.createElement("article");outputs.className="panel";
  const title=document.createElement("h3");title.textContent="Specialist capabilities & deliverables";
  const list=document.createElement("ul");list.className="settings-list";
@@ -886,9 +993,11 @@ function renderWorkspaceProfile(workspace,remoteProfile=null){
    top.append(name,status);item.append(top);
    (plugin.capabilities||[]).forEach(capability=>{
     const line=document.createElement("p");line.className="workspace-plugin-capability";
-    const ready=plugin.status==="enabled"&&capability.permission_granted&&capability.adapter_registered;
-    const reason=!capability.adapter_registered?"Trusted adapter unavailable":!capability.permission_granted?"Workspace permission not granted":plugin.status!=="enabled"?"Plugin disabled":"Ready for policy checks";
-    line.textContent=capability.capability_id+" · "+(ready?"READY":reason);
+    const health=capability.adapter_health||{};
+    const ready=plugin.status==="enabled"&&capability.permission_granted&&capability.adapter_registered&&capability.ready_for_execution===true;
+    const reason=!capability.adapter_registered?"Trusted adapter unavailable":health.checked===false?"Adapter registered; no non-invasive preflight is available":health.available!==true?(health.reason||"Required local application or account connection unavailable"):!capability.permission_granted?"Workspace permission not granted":plugin.status!=="enabled"?"Plugin disabled":"Adapter preflight passed";
+    const readyLabel=health.handler_verified_on_invocation?"ADAPTER READY · HANDLER VERIFIED ON USE":health.public_network_checked_per_request?"READY · SAFE PUBLIC READER LOADED":health.workspace_root_available?"READY · WORKSPACE STORAGE AVAILABLE":health.inventory_only?"READY · INVENTORY SCANNER LOADED":health.available_formats?"READY · "+Object.keys(health.available_formats).join(" / "):health.available===true?"READY · APPLICATION AVAILABLE":health.checked===false?"PREFLIGHT NOT AVAILABLE":"READY";
+    line.textContent=capability.capability_id+" · "+(ready?readyLabel:reason);
     item.append(line);
    });
    installedPanel.append(item);
@@ -937,7 +1046,7 @@ async function loadWorkspaceCapabilities(workspace){
   host?.append(note);
  }
 }
-function renderWorkspaces(){const s=el("workspace");s.replaceChildren();workspaces.forEach(w=>{const o=document.createElement("option");o.value=w.id;o.textContent=w.name;s.append(o)});s.value=active;const w=workspaces.find(x=>x.id===active);activeWorkspaceCapabilities=null;renderWorkspaceProfile(w);if(w&&apiConnected)loadWorkspaceCapabilities(w);el("active").textContent=w?.name||"Not connected";el("chat-title").textContent=w?.name==="SmartFlow BW"?"Thothi · SmartFlow BW":"SovereignOS · "+(w?.name||"Workspace");if(el("intel-presence"))el("intel-presence").textContent=w?w.purpose:"No active workspace selected";el("workspace-list").replaceChildren(...workspaces.map(w=>{const d=document.createElement("div");d.className="workspace-row";const b=document.createElement("b");b.textContent=w.name;const p=document.createElement("small");p.textContent=w.purpose;d.append(b,p);return d;}));}
+function renderWorkspaces(){const s=el("workspace");s.replaceChildren();workspaces.forEach(w=>{const o=document.createElement("option");o.value=w.id;o.textContent=w.name;s.append(o)});s.value=active;const w=workspaces.find(x=>x.id===active);activeWorkspaceCapabilities=null;renderWorkspaceProfile(w);if(w&&apiConnected)loadWorkspaceCapabilities(w);el("active").textContent=w?.name||"Not connected";el("chat-title").textContent=w?.name==="SmartFlow BW"?"Thothi · SmartFlow BW":"SovereignOS · "+(w?.name||"Workspace");if(el("intel-presence"))el("intel-presence").textContent=w?w.purpose:"No active workspace selected";el("workspace-list").replaceChildren(...workspaces.map(w=>{const d=document.createElement("div");d.className="workspace-row";const b=document.createElement("b");b.textContent=w.name;const p=document.createElement("small");p.textContent=w.purpose;d.append(b,p);return d;}));if(apiConnected)loadArchivedWorkspaces();}
 async function createWorkspace(event){
  event.preventDefault();
  const form=el("workspace-create-form"),name=el("workspace-create-name"),purpose=el("workspace-create-purpose");
@@ -964,6 +1073,53 @@ async function createWorkspace(event){
   if(feedback)feedback.textContent="Workspace creation failed: "+error.message;
   notice("Workspace creation failed: "+error.message,"error");
  }finally{setBusy(button,false);}
+}
+async function loadArchivedWorkspaces(){
+ const host=el("archived-workspace-list");if(!host||!apiConnected)return;
+ host.replaceChildren();
+ try{
+  const result=await api("/api/v1/workspaces/archived");
+  const items=result.workspaces||[];
+  if(!items.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="Recovery vault is empty. Archived workspaces will appear here.";host.append(empty);return;}
+  items.forEach(workspace=>{
+   const row=document.createElement("div");row.className="workspace-recovery-row";
+   const details=document.createElement("div");const name=document.createElement("strong");name.textContent=workspace.name;
+   const purpose=document.createElement("small");purpose.textContent=workspace.purpose||"No purpose description";details.append(name,purpose);
+   const restore=document.createElement("button");restore.type="button";restore.className="primary";restore.textContent="Restore workspace";
+   restore.addEventListener("click",()=>restoreWorkspace(workspace.id,restore));
+   row.append(details,restore);host.append(row);
+  });
+ }catch(error){const message=document.createElement("p");message.className="notice warning";message.textContent="Recovery vault could not be loaded: "+error.message;host.append(message);}
+}
+async function archiveWorkspace(workspace,button){
+ if(!workspace||!apiConnected)return;
+ const confirmed=await inAppConfirm({title:"Move workspace to recovery?",message:"“"+workspace.name+"” will disappear from active workspaces, but its conversations, files, memory, agent records and plugin permissions will be retained. You can restore it later. Nothing is permanently erased.",confirmLabel:"Move to recovery"});
+ if(!confirmed)return;
+ setBusy(button,true,"Archiving…");
+ try{
+  await api("/api/v1/workspaces/"+encodeURIComponent(workspace.id),{method:"DELETE"});
+  delete workspaceCapabilitiesCache[workspace.id];
+  const listing=await api("/api/v1/workspaces");workspaces=listing.workspaces||[];
+  active=workspaces[0]?.id||"";
+  restoreConversationContexts();renderWorkspaces();updateCallSupport();
+  await loadArchivedWorkspaces();
+  notice("Workspace moved to recovery. Its data has been retained.");
+ }catch(error){notice("Workspace could not be archived: "+error.message,"error");}
+ finally{setBusy(button,false);}
+}
+async function restoreWorkspace(workspaceId,button){
+ if(!apiConnected)return;
+ setBusy(button,true,"Restoring…");
+ try{
+  const result=await api("/api/v1/workspaces/"+encodeURIComponent(workspaceId)+"/restore",{method:"POST"});
+  const listing=await api("/api/v1/workspaces");workspaces=listing.workspaces||[];
+  active=result.workspace.id;delete workspaceCapabilitiesCache[active];
+  restoreConversationContexts();renderWorkspaces();updateCallSupport();
+  await loadArchivedWorkspaces();
+  notice("Workspace restored with its original identity and retained data.");
+  await Promise.allSettled([conversations(),approvals(),loadAgentTasks(),loadCollaborationHistory(),loadAgentCouncil(),loadSpecialists()]);
+ }catch(error){notice("Workspace recovery failed: "+error.message,"error");}
+ finally{setBusy(button,false);}
 }
 async function autoConnectLocal(){
  const feedback=el("settings-feedback");
@@ -1464,7 +1620,7 @@ function renderPluginCapabilities(container,plugin,installed,allowRun=true){
   const row=pluginElement("div","plugin-capability-row");
   const copy=pluginElement("div","plugin-capability-copy");
   const name=pluginElement("strong","",cap.capability_id);
-  const detail=pluginElement("small","",cap.risk_level.toUpperCase()+" · "+cap.execution_target.toUpperCase()+(cap.enabled===false?" · DISABLED IN REGISTRY":"")+(cap.runtime_available?" · TRUSTED ADAPTER READY":" · NO TRUSTED ADAPTER"));
+  const detail=pluginElement("small","",cap.risk_level.toUpperCase()+" · "+cap.execution_target.toUpperCase()+(cap.enabled===false?" · DISABLED IN REGISTRY":"")+(cap.runtime_available?" · PREFLIGHT PASSED":cap.adapter_registered?" · ADAPTER REGISTERED · PREFLIGHT PENDING":" · NO TRUSTED ADAPTER"));
   copy.append(name,detail);row.append(copy);
   if(installed){
    const granted=installed.permissions?.[cap.capability_id]===true;
@@ -1473,7 +1629,8 @@ function renderPluginCapabilities(container,plugin,installed,allowRun=true){
     ()=>api("/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins/"+encodeURIComponent(plugin.plugin_id)+"/permissions/"+encodeURIComponent(cap.capability_id),{method:"PUT",body:JSON.stringify({granted:!granted,note:"Changed by workspace owner in SovereignOS Plugins."})}),
     cap.capability_id+(granted?" permission revoked.":" permission granted.")
    ),{className:granted?"plugin-permission granted":"plugin-permission",disabled:!granted&&cap.enabled===false}));
-   const runnable=installed.status==="enabled"&&granted&&cap.enabled!==false&&cap.runtime_available&&["low","medium"].includes(cap.risk_level);
+   const preflightAllowsAttempt=cap.runtime_available||(cap.adapter_registered&&cap.adapter_health?.checked===false);
+   const runnable=installed.status==="enabled"&&granted&&cap.enabled!==false&&preflightAllowsAttempt&&["low","medium"].includes(cap.risk_level);
    if(runnable&&allowRun){
     let pathInput=null;
     if(cap.capability_id==="workspace.read_file"){
@@ -1666,7 +1823,7 @@ function renderPluginRegistry(registry,installed){
   card.append(pluginElement("h4","",plugin.name));
   card.append(pluginElement("small","plugin-meta",plugin.plugin_id+" · v"+plugin.version+" · "+plugin.source_type));
   card.append(pluginElement("span","status-tag "+(current?(current.status==="enabled"?"status-safe":"status-warn"):"status-idle"),current?"INSTALLED · "+current.status.toUpperCase():plugin.status.toUpperCase()));
-  card.append(pluginElement("span","status-tag "+(plugin.runtime_available?"status-safe":"status-idle"),plugin.runtime_available?"TRUSTED ADAPTER READY":"METADATA ONLY · NO ADAPTER"));
+  card.append(pluginElement("span","status-tag "+(plugin.runtime_available?"status-safe":"status-idle"),plugin.runtime_available?"WORKSPACE PREFLIGHT PASSED":plugin.adapter_registered?"TRUSTED ADAPTER REGISTERED":"METADATA ONLY · NO ADAPTER"));
   renderPluginCapabilities(card,plugin,current,false);
   if(!current)card.append(pluginAction("Install in active workspace",button=>pluginMutation(
    button,
@@ -1685,7 +1842,7 @@ function renderInstalledPlugins(installed,missions=[]){
   card.append(pluginElement("h4","",plugin.name||plugin.plugin_id));
   card.append(pluginElement("small","plugin-meta",plugin.plugin_id+" · installed v"+plugin.installed_version+" · current v"+plugin.version));
   card.append(pluginElement("span","status-tag "+(plugin.status==="enabled"?"status-safe":"status-warn"),plugin.status.toUpperCase()));
-  card.append(pluginElement("small","plugin-meta",plugin.runtime_available?"A trusted in-process adapter is registered for at least one declared capability.":"No trusted adapter is registered. Permissions can be staged, but this plugin cannot execute yet."));
+  card.append(pluginElement("small","plugin-meta",plugin.runtime_available?"At least one trusted capability passed workspace-specific preflight.":plugin.adapter_registered?"Trusted adapter is registered; connect required accounts or complete capability preflight before execution.":"No trusted adapter is registered. Permissions can be staged, but this plugin cannot execute yet."));
   renderPluginCapabilities(card,plugin,plugin);
   const recentMissions=missions.filter(job=>job.payload?.kind==="plugin_runtime_invocation"&&job.payload?.plugin_id===plugin.plugin_id).slice(-5).reverse();
   if(recentMissions.length){
@@ -1702,7 +1859,7 @@ function renderInstalledPlugins(installed,missions=[]){
   }
   const actions=pluginElement("div","plugin-action-row");
   const hasGrant=(plugin.capabilities||[]).some(cap=>cap.enabled!==false&&plugin.permissions?.[cap.capability_id]===true);
-  const canEnable=!!plugin.runtime_available&&hasGrant;
+  const canEnable=!!plugin.adapter_registered&&hasGrant;
   actions.append(pluginAction(plugin.status==="enabled"?"Disable":"Enable",button=>pluginMutation(
    button,
    ()=>api("/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins/"+encodeURIComponent(plugin.plugin_id)+"/"+(plugin.status==="enabled"?"disable":"enable"),{method:"POST"}),
@@ -1809,7 +1966,9 @@ async function refreshWorkspaceImageEditors(){
   const editors=[
    {id:"sovereign.paint",name:"Microsoft Paint",match:/microsoft paint|mspaint|paint\.exe/,cap:"paint.open_workspace_image"},
    {id:"sovereign.gimp",name:"GIMP",match:/gimp/,cap:"gimp.open_workspace_image"},
-   {id:"sovereign.krita",name:"Krita",match:/krita/,cap:"krita.open_workspace_image"}
+   {id:"sovereign.krita",name:"Krita",match:/krita/,cap:"krita.open_workspace_image"},
+   {id:"sovereign.inkscape",name:"Inkscape",match:/inkscape/,cap:"inkscape.open_workspace_image"},
+   {id:"sovereign.photoshop",name:"Adobe Photoshop",match:/photoshop/,cap:"photoshop.open_workspace_image"}
   ];
   let readyCount=0;
   for(const editor of editors){
@@ -2850,7 +3009,8 @@ async function sendMessage(msg,{voice=false,voiceSession=callSession,images=[],o
  }finally{if(voice&&voiceStreamController===streamController)voiceStreamController=null;}
 }
 el("workspace-create-form")?.addEventListener("submit",createWorkspace);
-el("workspace").onchange=async e=>{active=e.target.value;clearWorkspaceImagePreview();clearWorkspaceImageEditor();restoreConversationContexts();renderWorkspaces();updateCallSupport();try{await Promise.all([conversations(),approvals(),loadAgentTasks(),loadCollaborationHistory(),loadAgentCouncil(),loadSpecialists(),el("view-plugins").classList.contains("hidden")?Promise.resolve():loadPlugins(),el("view-briefing").classList.contains("hidden")?Promise.resolve():loadWorkspaceBriefing(),el("view-files").classList.contains("hidden")?Promise.resolve():loadWorkspaceFiles()]);}catch(err){notice(err.message,"error");}};
+el("refresh-archived-workspaces")?.addEventListener("click",loadArchivedWorkspaces);
+el("workspace").onchange=async e=>{active=e.target.value;if(el("github-token"))el("github-token").value="";clearWorkspaceImagePreview();clearWorkspaceImageEditor();restoreConversationContexts();renderWorkspaces();updateCallSupport();try{await Promise.all([conversations(),approvals(),loadAgentTasks(),loadCollaborationHistory(),loadAgentCouncil(),loadSpecialists(),el("view-plugins").classList.contains("hidden")?Promise.resolve():loadPlugins(),el("view-briefing").classList.contains("hidden")?Promise.resolve():loadWorkspaceBriefing(),el("view-files").classList.contains("hidden")?Promise.resolve():loadWorkspaceFiles(),el("view-security").classList.contains("hidden")?Promise.resolve():Promise.all([loadMailboxConnections(),loadGitHubConnection(),loadSecurityOverview()])]);}catch(err){notice(err.message,"error");}};
 el("connect").onclick=()=>{if(base&&token)connect();else view("settings");};
 el("save").onclick=autoConnectLocal;
 function populateVoiceOptions(){const select=el("voice-choice");if(!select||!window.speechSynthesis)return;const current=prefs.voiceName;select.replaceChildren();const automatic=document.createElement("option");automatic.value="";automatic.textContent="Automatic · recommended";select.append(automatic);window.speechSynthesis.getVoices().forEach(v=>{const o=document.createElement("option");o.value=v.name;o.textContent=v.name+" · "+v.lang;select.append(o);});select.value=current;}

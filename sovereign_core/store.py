@@ -520,6 +520,12 @@ class TaskStore:
         now, run_id = _now(), str(uuid4())
         selected_json = json.dumps(specialist_ids or [])
         with self._connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if not db.execute(
+                "SELECT 1 FROM workspace_metadata WHERE workspace_id=? AND status='active'",
+                (workspace_id,),
+            ).fetchone():
+                raise ValueError("Workspace does not exist or is archived")
             if request_key:
                 existing = db.execute("""
                     SELECT * FROM agent_collaboration_runs
@@ -596,6 +602,11 @@ class TaskStore:
         selected_json = json.dumps(specialist_ids or [])
         with self._connection() as db:
             db.execute("BEGIN IMMEDIATE")
+            if not db.execute(
+                "SELECT 1 FROM workspace_metadata WHERE workspace_id=? AND status='active'",
+                (workspace_id,),
+            ).fetchone():
+                raise ValueError("Workspace does not exist or is archived")
             if mission_task_id:
                 linked_task = db.execute(
                     "SELECT id FROM problems WHERE id=? AND workspace_id=?",
@@ -662,6 +673,11 @@ class TaskStore:
                 SET status='running', updated_at=?
                 WHERE id=? AND workspace_id=?
                   AND status IN ('queued', 'retryable')
+                  AND EXISTS (
+                      SELECT 1 FROM workspace_metadata m
+                      WHERE m.workspace_id=agent_collaboration_runs.workspace_id
+                        AND m.status='active'
+                  )
             """, (_now(), run_id, workspace_id))
             return cursor.rowcount == 1
 
@@ -1418,9 +1434,11 @@ class TaskStore:
         with self._connection() as db:
             db.execute("BEGIN IMMEDIATE")
             if not db.execute(
-                "SELECT 1 FROM workspaces WHERE id=?", (workspace_id,)
+                """SELECT 1 FROM workspaces w JOIN workspace_metadata m ON m.workspace_id=w.id
+                   WHERE w.id=? AND m.status='active'""",
+                (workspace_id,),
             ).fetchone():
-                raise ValueError("Workspace does not exist")
+                raise ValueError("Workspace does not exist or is archived")
             existing = db.execute("""
                 SELECT * FROM mission_schedules
                 WHERE workspace_id=? AND idempotency_key=?
@@ -1501,6 +1519,11 @@ class TaskStore:
         promoted = []
         with self._connection() as db:
             db.execute("BEGIN IMMEDIATE")
+            if not db.execute(
+                "SELECT 1 FROM workspace_metadata WHERE workspace_id=? AND status='active'",
+                (workspace_id,),
+            ).fetchone():
+                return []
             schedules = db.execute("""
                 SELECT * FROM mission_schedules
                 WHERE workspace_id=? AND status='scheduled' AND run_at_utc<=?
@@ -1738,8 +1761,12 @@ class TaskStore:
         next_utc = first.astimezone(timezone.utc).isoformat()
         with self._connection() as db:
             db.execute("BEGIN IMMEDIATE")
-            if not db.execute("SELECT 1 FROM workspaces WHERE id=?", (workspace_id,)).fetchone():
-                raise ValueError("Workspace does not exist")
+            if not db.execute(
+                """SELECT 1 FROM workspaces w JOIN workspace_metadata m ON m.workspace_id=w.id
+                   WHERE w.id=? AND m.status='active'""",
+                (workspace_id,),
+            ).fetchone():
+                raise ValueError("Workspace does not exist or is archived")
             existing = db.execute("""
                 SELECT * FROM mission_recurring_schedules
                 WHERE workspace_id=? AND idempotency_key=?
@@ -1877,6 +1904,11 @@ class TaskStore:
         max_items = max(1, min(int(limit), 200))
         with self._connection() as db:
             db.execute("BEGIN IMMEDIATE")
+            if not db.execute(
+                "SELECT 1 FROM workspace_metadata WHERE workspace_id=? AND status='active'",
+                (workspace_id,),
+            ).fetchone():
+                return []
             schedules = db.execute("""
                 SELECT * FROM mission_recurring_schedules
                 WHERE workspace_id=? AND status='enabled' AND next_run_utc<=?
@@ -2042,9 +2074,11 @@ class TaskStore:
         with self._connection() as db:
             db.execute("BEGIN IMMEDIATE")
             if not db.execute(
-                "SELECT 1 FROM workspaces WHERE id=?", (workspace_id,)
+                """SELECT 1 FROM workspaces w JOIN workspace_metadata m ON m.workspace_id=w.id
+                   WHERE w.id=? AND m.status='active'""",
+                (workspace_id,),
             ).fetchone():
-                raise ValueError("Workspace does not exist")
+                raise ValueError("Workspace does not exist or is archived")
             if key:
                 existing = db.execute("""
                     SELECT * FROM mission_jobs
@@ -2178,6 +2212,11 @@ class TaskStore:
             sql = """
                 SELECT * FROM mission_jobs
                 WHERE workspace_id=? AND attempts < max_attempts
+                  AND EXISTS (
+                      SELECT 1 FROM workspace_metadata m
+                      WHERE m.workspace_id=mission_jobs.workspace_id
+                        AND m.status='active'
+                  )
                   AND (
                     (status IN ('queued','retryable') AND scheduled_at <= ?)
                     OR (status='scheduled' AND scheduled_at <= ?)
@@ -2383,14 +2422,117 @@ class TaskStore:
         return item
 
     def get_workspace(self, workspace_id: str) -> Workspace | None:
+        """Return an active workspace only; archived workspaces cannot execute work."""
         with self._connection() as db:
-            row = db.execute("SELECT * FROM workspaces WHERE id=?", (workspace_id,)).fetchone()
+            row = db.execute(
+                """SELECT w.* FROM workspaces w
+                   JOIN workspace_metadata m ON m.workspace_id=w.id
+                   WHERE w.id=? AND m.status='active'""",
+                (workspace_id,),
+            ).fetchone()
         return Workspace(**dict(row)) if row else None
 
-    def list_workspaces(self) -> list[Workspace]:
+    def get_archived_workspace(self, workspace_id: str) -> Workspace | None:
         with self._connection() as db:
-            rows = db.execute("SELECT * FROM workspaces ORDER BY name").fetchall()
+            row = db.execute(
+                """SELECT w.* FROM workspaces w
+                   JOIN workspace_metadata m ON m.workspace_id=w.id
+                   WHERE w.id=? AND m.status='archived'""",
+                (workspace_id,),
+            ).fetchone()
+        return Workspace(**dict(row)) if row else None
+
+    def is_workspace_archived(self, workspace_id: str) -> bool:
+        with self._connection() as db:
+            row = db.execute(
+                "SELECT status FROM workspace_metadata WHERE workspace_id=?",
+                (workspace_id,),
+            ).fetchone()
+        return bool(row and row["status"] == "archived")
+
+    def list_workspaces(self, *, include_archived: bool = False) -> list[Workspace]:
+        query = """SELECT w.* FROM workspaces w
+                   JOIN workspace_metadata m ON m.workspace_id=w.id"""
+        if not include_archived:
+            query += " WHERE m.status='active'"
+        query += " ORDER BY w.name"
+        with self._connection() as db:
+            rows = db.execute(query).fetchall()
         return [Workspace(**dict(row)) for row in rows]
+
+    def list_archived_workspaces(self) -> list[Workspace]:
+        with self._connection() as db:
+            rows = db.execute(
+                """SELECT w.* FROM workspaces w
+                   JOIN workspace_metadata m ON m.workspace_id=w.id
+                   WHERE m.status='archived' ORDER BY m.updated_at DESC, w.name"""
+            ).fetchall()
+        return [Workspace(**dict(row)) for row in rows]
+
+    def archive_workspace(self, workspace_id: str) -> Workspace:
+        """Soft-delete a workspace while retaining every record for recovery."""
+        with self._connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                """SELECT w.id, w.name, m.kind, m.status
+                   FROM workspaces w JOIN workspace_metadata m ON m.workspace_id=w.id
+                   WHERE w.id=?""",
+                (workspace_id,),
+            ).fetchone()
+            if not row or row["status"] != "active":
+                raise ValueError("Workspace does not exist or is not active.")
+            if row["kind"] == "core":
+                raise ValueError("Core workspaces cannot be archived.")
+            active_count = db.execute(
+                "SELECT COUNT(*) FROM workspace_metadata WHERE status='active'"
+            ).fetchone()[0]
+            if active_count <= 1:
+                raise ValueError("The last active workspace cannot be archived.")
+            active_jobs = db.execute(
+                "SELECT COUNT(*) FROM mission_jobs WHERE workspace_id=? AND status='running'",
+                (workspace_id,),
+            ).fetchone()[0]
+            active_collaboration = db.execute(
+                "SELECT COUNT(*) FROM agent_collaboration_runs WHERE workspace_id=? AND status='running'",
+                (workspace_id,),
+            ).fetchone()[0]
+            active_steps = db.execute(
+                """SELECT COUNT(*) FROM plan_steps s
+                   JOIN problems p ON p.id=s.problem_id
+                   WHERE p.workspace_id=? AND s.status IN ('running','verifying')""",
+                (workspace_id,),
+            ).fetchone()[0]
+            active_plugin_calls = db.execute(
+                "SELECT COUNT(*) FROM plugin_approval_requests WHERE workspace_id=? AND status='executing'",
+                (workspace_id,),
+            ).fetchone()[0]
+            if active_jobs or active_collaboration or active_steps or active_plugin_calls:
+                raise ValueError("Workspace has active execution. Finish or stop its running work before archiving.")
+            db.execute(
+                "UPDATE workspace_metadata SET status='archived', updated_at=? WHERE workspace_id=? AND status='active'",
+                (_now(), workspace_id),
+            )
+            saved = db.execute(
+                "SELECT * FROM workspaces WHERE id=?", (workspace_id,)
+            ).fetchone()
+        return Workspace(**dict(saved))
+
+    def restore_workspace(self, workspace_id: str) -> Workspace:
+        """Restore an archived workspace without changing its ID, data or grants."""
+        with self._connection() as db:
+            row = db.execute(
+                """SELECT w.* FROM workspaces w
+                   JOIN workspace_metadata m ON m.workspace_id=w.id
+                   WHERE w.id=? AND m.status='archived'""",
+                (workspace_id,),
+            ).fetchone()
+            if not row:
+                raise ValueError("Archived workspace was not found.")
+            db.execute(
+                "UPDATE workspace_metadata SET status='active', updated_at=? WHERE workspace_id=? AND status='archived'",
+                (_now(), workspace_id),
+            )
+        return Workspace(**dict(row))
 
     def create_problem(self, workspace_id: str, title: str, description: str, priority: str = "normal") -> Problem:
         now = _now()
@@ -2399,8 +2541,13 @@ class TaskStore:
         if not item.title or not item.description:
             raise ValueError("Problem title and description are required")
         with self._connection() as db:
-            if not db.execute("SELECT 1 FROM workspaces WHERE id=?", (workspace_id,)).fetchone():
-                raise ValueError("Workspace does not exist")
+            db.execute("BEGIN IMMEDIATE")
+            if not db.execute(
+                """SELECT 1 FROM workspaces w JOIN workspace_metadata m ON m.workspace_id=w.id
+                   WHERE w.id=? AND m.status='active'""",
+                (workspace_id,),
+            ).fetchone():
+                raise ValueError("Workspace does not exist or is archived")
             db.execute("INSERT INTO problems VALUES (?, ?, ?, ?, ?, ?, ?, ?)", tuple(item.__dict__.values()))
             db.execute(
                 """INSERT INTO task_events
@@ -2675,9 +2822,12 @@ class TaskStore:
         ).hexdigest()
         now = _now()
         with self._connection() as db:
+            db.execute("BEGIN IMMEDIATE")
             row = db.execute(
                 """SELECT p.workspace_id, s.problem_id FROM plan_steps s
-                   JOIN problems p ON p.id=s.problem_id WHERE s.id=?""",
+                   JOIN problems p ON p.id=s.problem_id
+                   JOIN workspace_metadata m ON m.workspace_id=p.workspace_id AND m.status='active'
+                   WHERE s.id=?""",
                 (step_id,),
             ).fetchone()
             if not row or row["workspace_id"] != workspace_id or row["problem_id"] != problem_id:
@@ -2769,7 +2919,10 @@ class TaskStore:
         with self._connection() as db:
             cursor = db.execute(
                 f"UPDATE plan_steps SET status='running' "
-                f"WHERE id=? AND status IN ({placeholders})",
+                f"WHERE id=? AND status IN ({placeholders}) "
+                "AND EXISTS (SELECT 1 FROM problems p JOIN workspace_metadata m "
+                "ON m.workspace_id=p.workspace_id AND m.status='active' "
+                "WHERE p.id=plan_steps.problem_id)",
                 (step_id, *statuses),
             )
             return cursor.rowcount == 1
@@ -3305,10 +3458,13 @@ class TaskStore:
             "completed_at": None,
         }
         with self._connection() as db:
+            db.execute("BEGIN IMMEDIATE")
             if not db.execute(
-                "SELECT 1 FROM workspaces WHERE id=?", (workspace_id,)
+                """SELECT 1 FROM workspaces w JOIN workspace_metadata m ON m.workspace_id=w.id
+                   WHERE w.id=? AND m.status='active'""",
+                (workspace_id,),
             ).fetchone():
-                raise ValueError("Workspace does not exist.")
+                raise ValueError("Workspace does not exist or is archived.")
             if not db.execute(
                 "SELECT 1 FROM plugins WHERE plugin_id=?", (plugin_id,)
             ).fetchone():
@@ -3367,6 +3523,12 @@ class TaskStore:
         error = None
         result = None
         with self._connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if decision == "approved" and not db.execute(
+                "SELECT 1 FROM workspace_metadata WHERE workspace_id=? AND status='active'",
+                (workspace_id,),
+            ).fetchone():
+                raise ValueError("Archived workspace approvals cannot be executed. Restore the workspace first.")
             row = db.execute(
                 "SELECT * FROM plugin_approval_requests WHERE id=? AND workspace_id=?",
                 (request_id, workspace_id),
@@ -3411,11 +3573,19 @@ class TaskStore:
         error = None
         result = None
         with self._connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if not db.execute(
+                "SELECT 1 FROM workspace_metadata WHERE workspace_id=? AND status='active'",
+                (workspace_id,),
+            ).fetchone():
+                error = "Workspace is archived or unavailable."
             row = db.execute(
                 "SELECT * FROM plugin_approval_requests WHERE id=? AND workspace_id=?",
                 (request_id, workspace_id),
             ).fetchone()
-            if not row:
+            if error:
+                pass
+            elif not row:
                 error = "Approved plugin request was not found in this workspace."
             elif row["status"] != "approved":
                 error = "Plugin approval is not in an executable approved state."

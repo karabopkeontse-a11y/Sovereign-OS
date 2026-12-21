@@ -289,6 +289,35 @@ test("Sovereign Security Centre displays inventory-only local tool discovery",as
  assert.match(js,/async function loadLocalTools/);
  assert.match(js,/\/api\/v1\/local-tools\/scan/);
  assert.match(js,/UNKNOWN · DISABLED/);
+ assert.match(js,/sovereign\.inkscape/);
+ assert.match(js,/inkscape\.open_workspace_image/);
+ assert.match(js,/sovereign\.photoshop/);
+ assert.match(js,/photoshop\.open_workspace_image/);
+ assert.match(js,/Open a workspace document in Microsoft Word/);
+ assert.match(js,/Open a workspace spreadsheet in Microsoft Excel/);
+ assert.match(js,/Open a workspace presentation in Microsoft PowerPoint/);
+ assert.match(js,/developer\.git\.status/);
+ assert.match(js,/developer\.python\.syntax_check/);
+ assert.match(js,/developer\.node\.syntax_check/);
+ assert.match(js,/Check Python source in a workspace project/);
+ assert.match(js,/Check JavaScript source in a workspace project/);
+ assert.match(js,/media\.vlc\.open_workspace_video/);
+ assert.match(js,/media\.ffmpeg\.convert_video/);
+ assert.match(js,/Play a workspace video in VLC/);
+ assert.match(js,/Create a 720p workspace video/);
+ assert.match(js,/availableFormats/);
+ assert.match(js,/formatReady/);
+ assert.match(js,/availableFormats\[integration\.format\]===integration\.application/);
+ assert.match(js,/The matching Microsoft Office application is not available for/);
+ assert.match(js,/Detected · unverified/i);
+ assert.match(js,/CONNECTED · READY/);
+ assert.match(js,/DETECTED · NO TRUSTED ADAPTER/);
+ assert.match(js,/PLUGIN DISABLED/);
+ assert.match(js,/ADAPTER UNAVAILABLE/);
+ assert.match(js,/PERMISSION NOT GRANTED/);
+ assert.match(js,/adapter_health\?\.reason/);
+ assert.match(js,/No trusted runtime adapter or required application is available/);
+ assert.match(js,/if\(!integration\)\{\s*const requestDetails/);
 });
 
 
@@ -465,6 +494,12 @@ test("each named workspace loads a specialist action centre from its authenticat
  assert.match(js,/Installed tools in this workspace/);
  assert.match(js,/adapter_registered/);
  assert.match(js,/permission_granted/);
+ assert.match(js,/adapter_health/);
+ assert.match(js,/ready_for_execution/);
+ assert.match(js,/APPLICATION AVAILABLE/);
+ assert.match(js,/ready_for_execution===true/);
+ assert.match(js,/ADAPTER REGISTERED · PREFLIGHT PENDING/);
+ assert.match(js,/no non-invasive preflight is available/);
  assert.match(js,/Manage workspace tools/);
  assert.match(js,/delete workspaceCapabilitiesCache\[active\]/);
  assert.match(js,/name==="overview"&&active&&apiConnected/);
@@ -489,6 +524,38 @@ test("workspace action cards are responsive and expose real chat or mission work
  assert.match(css,/@media\(max-width:760px\)/);
 });
 
+test("GitHub self-development connection is workspace-scoped and keeps tokens out of browser storage",async()=>{
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(html,/id="github-connect-form"/);
+ assert.match(html,/id="github-token"/);
+ assert.match(html,/id="github-repositories"/);
+ assert.match(html,/Contents: read\/write/);
+ assert.match(html,/Pull requests: read\/write/);
+ assert.match(js,/async function loadGitHubConnection\(\)/);
+ assert.match(js,/async function connectGitHub\(event\)/);
+ assert.match(js,/async function disconnectGitHub\(\)/);
+ assert.match(js,/tokenField\)tokenField\.value=""/);
+ assert.match(js,/github-connection-status/);
+ assert.match(js,/github\/connect/);
+ assert.match(js,/github\/disconnect/);
+ assert.match(js,/loadGitHubConnection\(\);loadSecurityOverview\(\)/);
+});
+
+test("workspace recovery is exposed and restores archived workspaces without permanent deletion",async()=>{
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(html,/id="archived-workspace-list"/);
+ assert.match(html,/RECOVERY VAULT/);
+ assert.match(js,/async function loadArchivedWorkspaces\(\)/);
+ assert.match(js,/async function archiveWorkspace\(workspace,button\)/);
+ assert.match(js,/async function restoreWorkspace\(workspaceId,button\)/);
+ assert.match(js,/method:"DELETE"/);
+ assert.match(js,/\/restore/);
+ assert.match(js,/Nothing is permanently erased/);
+ assert.match(js,/workspace\.name/);
+});
+
 test("workspace creation is exposed in the command centre and activates a new isolated space",async()=>{
  const html=await readFile(new URL("index.html",root),"utf8");
  const js=await readFile(new URL("src/main.js",root),"utf8");
@@ -498,4 +565,23 @@ test("workspace creation is exposed in the command centre and activates a new is
  assert.match(js,/api\("\/api\/v1\/workspaces"/);
  assert.match(js,/active=workspace\.id/);
  assert.match(js,/Its conversations, files, memory and plugin permissions are scoped separately/);
+});
+
+
+test("workspace file browser imports bounded project ZIPs into the active workspace",async()=>{
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ const api=await readFile(new URL("../../sovereign_core/api.py",root),"utf8");
+ const importer=await readFile(new URL("../../sovereign_core/workspace_projects.py",root),"utf8");
+ assert.match(html,/id="workspace-project-upload-input"/);
+ assert.match(html,/id="upload-workspace-project"/);
+ assert.match(js,/\/projects\/import/);
+ assert.match(js,/X-Project-Name/);
+ assert.match(js,/No code was executed/);
+ assert.match(api,/import_workspace_project_archive/);
+ assert.match(api,/developer.node.tests/);
+ assert.match(api,/12 \* 1024 \* 1024/);
+ assert.match(importer,/MAX_PROJECT_BYTES = 20 \* 1024 \* 1024/);
+ assert.match(importer,/credentials_imported/);
+ assert.match(importer,/SKIP_DIRECTORIES/);
 });

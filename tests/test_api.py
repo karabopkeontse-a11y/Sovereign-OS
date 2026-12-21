@@ -404,6 +404,51 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(profile.status_code, 200, profile.text)
         self.assertEqual(profile.json()["workspace_name"], "Research Lab")
 
+    def test_workspace_project_zip_import_is_authenticated_and_confined(self):
+        import io
+        import zipfile
+        workspace_response = self.client.post(
+            "/api/v1/workspaces",
+            json={"name": "Project Import Lab", "purpose": "Local source checks"},
+            headers=self.headers,
+        )
+        self.assertEqual(workspace_response.status_code, 200, workspace_response.text)
+        workspace_id = workspace_response.json()["workspace"]["id"]
+        payload = io.BytesIO()
+        with zipfile.ZipFile(payload, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("sample-main/README.md", "# Sample project\\n")
+            archive.writestr("sample-main/tests/test_ok.py", "def test_ok():\\n    assert True\\n")
+            archive.writestr("sample-main/src/main.js", "const value = 1;\\n")
+        response = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/projects/import",
+            headers={**self.headers, "X-Project-Name": "sample"},
+            content=payload.getvalue(),
+        )
+        self.assertEqual(response.status_code, 201, response.text)
+        self.assertEqual(response.json()["project_path"], "projects/sample")
+        self.assertEqual(response.json()["file_count"], 3)
+        self.assertFalse(response.json()["code_executed"])
+        files = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/files", headers=self.headers,
+        )
+        self.assertEqual(files.status_code, 200, files.text)
+        self.assertIn("projects/sample/src/main.js", files.json()["files"])
+        denied = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/projects/import",
+            headers={"X-Project-Name": "denied"}, content=payload.getvalue(),
+        )
+        self.assertEqual(denied.status_code, 401)
+
+        unsafe = io.BytesIO()
+        with zipfile.ZipFile(unsafe, "w") as archive:
+            archive.writestr("../escape.py", "pass")
+        rejected = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/projects/import",
+            headers={**self.headers, "X-Project-Name": "unsafe"},
+            content=unsafe.getvalue(),
+        )
+        self.assertEqual(rejected.status_code, 422, rejected.text)
+
     def test_workspace_creation_rejects_blank_or_invalid_names(self):
         response = self.client.post(
             "/api/v1/workspaces",
@@ -411,6 +456,103 @@ class SovereignAPITests(unittest.TestCase):
             headers=self.headers,
         )
         self.assertEqual(response.status_code, 422)
+
+    def test_workspace_delete_is_recoverable_and_restore_reactivates_same_workspace(self):
+        created = self.client.post(
+            "/api/v1/workspaces",
+            json={"name": "Recovery Test", "purpose": "Workspace lifecycle test"},
+            headers=self.headers,
+        )
+        self.assertEqual(created.status_code, 200, created.text)
+        workspace_id = created.json()["workspace"]["id"]
+        plugin_store = PluginLifecycleStore(Path(self.temp.name) / "api.sqlite3")
+        plugin_store.install(workspace_id, "sovereign.browser.reader")
+        plugin_store.set_permission(
+            workspace_id, "sovereign.browser.reader", "browser.read_public_page", True
+        )
+        plugin_store.set_enabled(workspace_id, "sovereign.browser.reader", True)
+
+        archived = self.client.delete(
+            f"/api/v1/workspaces/{workspace_id}", headers=self.headers
+        )
+        self.assertEqual(archived.status_code, 200, archived.text)
+        self.assertTrue(archived.json()["workspace"]["recoverable"])
+        active_ids = {
+            item["id"] for item in self.client.get(
+                "/api/v1/workspaces", headers=self.headers
+            ).json()["workspaces"]
+        }
+        self.assertNotIn(workspace_id, active_ids)
+        self.assertEqual(
+            self.client.get(
+                f"/api/v1/workspaces/{workspace_id}/capabilities",
+                headers=self.headers,
+            ).status_code,
+            404,
+        )
+        recovery = self.client.get(
+            "/api/v1/workspaces/archived", headers=self.headers
+        )
+        self.assertEqual(recovery.status_code, 200, recovery.text)
+        self.assertTrue(any(
+            item["id"] == workspace_id for item in recovery.json()["workspaces"]
+        ))
+
+        restored = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/restore",
+            headers=self.headers,
+        )
+        self.assertEqual(restored.status_code, 200, restored.text)
+        self.assertTrue(restored.json()["workspace"]["restored"])
+        restored_profile = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/capabilities",
+            headers=self.headers,
+        )
+        self.assertEqual(restored_profile.status_code, 200, restored_profile.text)
+        self.assertEqual(restored_profile.json()["installed_plugins"][0]["status"], "enabled")
+        self.assertTrue(
+            restored_profile.json()["installed_plugins"][0]["capabilities"][0]["permission_granted"]
+        )
+
+    def test_workspace_delete_protects_core_workspaces(self):
+        general_id = self._workspace_id("General")
+        response = self.client.delete(
+            f"/api/v1/workspaces/{general_id}", headers=self.headers
+        )
+        self.assertEqual(response.status_code, 409, response.text)
+
+    def test_github_connection_status_is_workspace_scoped_and_token_input_is_validated(self):
+        workspace_id = self._workspace_id("SovereignOS")
+        status = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/github/status",
+            headers=self.headers,
+        )
+        self.assertEqual(status.status_code, 200, status.text)
+        self.assertFalse(status.json()["connected"])
+        self.assertNotIn("token", status.json())
+
+        invalid = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/github/connect",
+            headers=self.headers,
+            json={"token": "not-a-github-token", "repositories": ["example/project"]},
+        )
+        self.assertEqual(invalid.status_code, 422)
+
+    def test_archived_workspace_cannot_read_github_connection_status(self):
+        workspace = self.client.post(
+            "/api/v1/workspaces",
+            headers=self.headers,
+            json={"name": "GitHub Archive Test", "purpose": "Recovery boundary"},
+        ).json()["workspace"]
+        archived = self.client.delete(
+            f"/api/v1/workspaces/{workspace['id']}", headers=self.headers
+        )
+        self.assertEqual(archived.status_code, 200)
+        response = self.client.get(
+            f"/api/v1/workspaces/{workspace['id']}/github/status",
+            headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 404)
 
     def test_workspace_capability_profiles_are_specialist_and_workspace_scoped(self):
         workspace_id = self._workspace_id("Opportunity Finder")
@@ -466,7 +608,11 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(plugin["plugin_id"], "sovereign.browser.reader")
         capability = plugin["capabilities"][0]
         self.assertTrue(capability["adapter_registered"])
+        self.assertTrue(capability["adapter_health"]["registered"])
+        self.assertTrue(capability["adapter_health"]["checked"])
+        self.assertTrue(capability["adapter_health"]["available"])
         self.assertFalse(capability["permission_granted"])
+        self.assertFalse(capability["ready_for_execution"])
 
         plugin_store.set_permission(
             workspace_id, "sovereign.browser.reader", capability_id, True
@@ -483,6 +629,119 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(plugin["status"], "enabled")
         self.assertTrue(plugin["capabilities"][0]["permission_granted"])
         self.assertTrue(plugin["capabilities"][0]["adapter_registered"])
+        self.assertTrue(plugin["capabilities"][0]["ready_for_execution"])
+
+    def test_vlc_and_ffmpeg_capabilities_report_real_adapter_preflight(self):
+        workspace_id = self._workspace_id("General")
+        plugin_store = PluginLifecycleStore(Path(self.temp.name) / "api.sqlite3")
+        for plugin_id, capability_id in (
+            ("sovereign.vlc", "media.vlc.open_workspace_video"),
+            ("sovereign.ffmpeg", "media.ffmpeg.convert_video"),
+        ):
+            plugin_store.install(workspace_id, plugin_id)
+            plugin_store.set_permission(workspace_id, plugin_id, capability_id, True)
+            plugin_store.set_enabled(workspace_id, plugin_id, True)
+        response = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/capabilities",
+            headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        installed = {item["plugin_id"]: item for item in response.json()["installed_plugins"]}
+        for plugin_id, capability_id in (
+            ("sovereign.vlc", "media.vlc.open_workspace_video"),
+            ("sovereign.ffmpeg", "media.ffmpeg.convert_video"),
+        ):
+            capability = next(item for item in installed[plugin_id]["capabilities"] if item["capability_id"] == capability_id)
+            self.assertTrue(capability["adapter_registered"])
+            self.assertTrue(capability["adapter_health"]["checked"])
+            self.assertEqual(
+                capability["ready_for_execution"],
+                capability["adapter_health"]["available"] is True,
+            )
+
+    def test_mailbox_capability_is_not_ready_until_workspace_account_is_connected(self):
+        workspace_id = self._workspace_id("General")
+        plugin_store = PluginLifecycleStore(Path(self.temp.name) / "api.sqlite3")
+        plugin_store.install(workspace_id, "sovereign.mailbox")
+        response = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/capabilities",
+            headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        capability = response.json()["installed_plugins"][0]["capabilities"][0]
+        self.assertTrue(capability["adapter_registered"])
+        self.assertTrue(capability["adapter_health"]["checked"])
+        self.assertFalse(capability["adapter_health"]["available"])
+        self.assertFalse(capability["ready_for_execution"])
+        self.assertIn("Connect a mailbox", capability["adapter_health"]["reason"])
+
+    def test_workspace_capability_profile_blocks_missing_local_application(self):
+        from unittest.mock import patch
+        workspace_id = self._workspace_id("Nikolai Creative Studio")
+        plugin_store = PluginLifecycleStore(Path(self.temp.name) / "api.sqlite3")
+        plugin_id = "sovereign.gimp"
+        plugin_store.install(workspace_id, plugin_id)
+        capability_id = "gimp.open_workspace_image"
+        plugin_store.set_permission(workspace_id, plugin_id, capability_id, True)
+        plugin_store.set_enabled(workspace_id, plugin_id, True)
+        with patch(
+            "sovereign_core.builtin_plugins.WorkspaceImageEditorAdapter._executable",
+            side_effect=FileNotFoundError("GIMP executable was not found"),
+        ):
+            response = self.client.get(
+                f"/api/v1/workspaces/{workspace_id}/capabilities",
+                headers=self.headers,
+            )
+        self.assertEqual(response.status_code, 200, response.text)
+        plugin = next(item for item in response.json()["installed_plugins"] if item["plugin_id"] == plugin_id)
+        capability = plugin["capabilities"][0]
+        self.assertTrue(capability["adapter_registered"])
+        self.assertFalse(capability["adapter_health"]["available"])
+        self.assertIn("GIMP executable was not found", capability["adapter_health"]["reason"])
+        self.assertFalse(capability["ready_for_execution"])
+        workspace_plugins = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/plugins",
+            headers=self.headers,
+        )
+        installed = next(item for item in workspace_plugins.json()["plugins"] if item["plugin_id"] == plugin_id)
+        self.assertFalse(installed["runtime_available"])
+        self.assertFalse(installed["capabilities"][0]["runtime_available"])
+
+    def test_workspace_capability_profile_blocks_unconnected_github_self_development(self):
+        from unittest.mock import patch
+        workspace_id = self._workspace_id("SovereignOS")
+        plugin_store = PluginLifecycleStore(Path(self.temp.name) / "api.sqlite3")
+        plugin_id = "sovereign.github.developer"
+        plugin_store.install(workspace_id, plugin_id)
+        capability_id = "github.repository.inspect"
+        plugin_store.set_permission(workspace_id, plugin_id, capability_id, True)
+        plugin_store.set_enabled(workspace_id, plugin_id, True)
+        with patch(
+            "sovereign_core.github_developer.GitHubDeveloperService.status",
+            return_value={
+                "connected": False, "vault_available": True,
+                "plugin_installed": True, "repositories": [], "account": None,
+            },
+        ):
+            response = self.client.get(
+                f"/api/v1/workspaces/{workspace_id}/capabilities",
+                headers=self.headers,
+            )
+        self.assertEqual(response.status_code, 200, response.text)
+        plugin = next(item for item in response.json()["installed_plugins"] if item["plugin_id"] == plugin_id)
+        capability = next(item for item in plugin["capabilities"] if item["capability_id"] == capability_id)
+        self.assertTrue(capability["adapter_registered"])
+        self.assertFalse(capability["adapter_health"]["available"])
+        self.assertIn("Connect GitHub", capability["adapter_health"]["reason"])
+        self.assertFalse(capability["ready_for_execution"])
+        workspace_plugins = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/plugins",
+            headers=self.headers,
+        )
+        self.assertEqual(workspace_plugins.status_code, 200, workspace_plugins.text)
+        installed = next(item for item in workspace_plugins.json()["plugins"] if item["plugin_id"] == plugin_id)
+        self.assertFalse(installed["runtime_available"])
+        self.assertFalse(installed["capabilities"][0]["runtime_available"])
 
     def test_workspace_capability_profile_rejects_unknown_workspace(self):
         response = self.client.get(
@@ -678,7 +937,9 @@ class SovereignAPITests(unittest.TestCase):
         self.client.app.state.sovereign.local_tool_inventory = {
             "tools": [
                 {"id": "local.paint.1", "name": "Microsoft Paint"},
-                {"id": "local.unknown.2", "name": "Unknown Studio"},
+                {"id": "local.inkscape.2", "name": "Inkscape"},
+                {"id": "local.photoshop.3", "name": "Adobe Photoshop"},
+                {"id": "local.unknown.4", "name": "Unknown Studio"},
             ]
         }
         response = self.client.get(
@@ -697,6 +958,15 @@ class SovereignAPITests(unittest.TestCase):
         ])
         self.assertTrue(paint["human_approval_required"])
         self.assertFalse(paint["execution_enabled"])
+        for capability_id, candidate_id in (
+            ("inkscape.open_workspace_image", "local.inkscape.2"),
+            ("photoshop.open_workspace_image", "local.photoshop.3"),
+        ):
+            adapter = next(item for item in body["adapters"] if item["capability_id"] == capability_id)
+            self.assertTrue(adapter["adapter_available"])
+            self.assertEqual(adapter["matched_local_apps"][0]["candidate_id"], candidate_id)
+            self.assertTrue(adapter["human_approval_required"])
+            self.assertFalse(adapter["execution_enabled"])
         self.assertNotIn("Unknown Studio", str(body))
 
     def test_elevated_browser_plugin_uses_approval_centre_before_launch(self):
@@ -876,6 +1146,58 @@ class SovereignAPITests(unittest.TestCase):
             open_latest_paint_image(
                 root, launch=False, relative_path="../outside.bmp"
             )
+
+    def test_validated_docx_launches_in_matching_microsoft_word_adapter(self):
+        import zipfile
+        from unittest.mock import patch
+
+        root = Path(self.temp.name) / "office-workspace"
+        documents = root / "documents"
+        documents.mkdir(parents=True)
+        document = documents / "brief.docx"
+        with zipfile.ZipFile(document, "w") as archive:
+            archive.writestr("[Content_Types].xml", "<Types/>")
+            archive.writestr("word/document.xml", "<document/>")
+        process = type("FakeProcess", (), {"pid": 4321})()
+        executable = r"C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE"
+        with patch("sovereign_core.api.resolve_office_application", return_value=("Microsoft Word", executable)), patch(
+            "sovereign_core.api.subprocess.Popen", return_value=process
+        ) as launch, patch(
+            "sovereign_core.api._wait_for_editor_document_window",
+            return_value="brief.docx - Microsoft Word",
+        ):
+            result = open_workspace_document(root, "documents/brief.docx", launch=True)
+        self.assertTrue(result["opened"])
+        self.assertTrue(result["window_verified"])
+        self.assertEqual(result["application"], "Microsoft Word")
+        self.assertEqual(result["process_id"], 4321)
+        args, kwargs = launch.call_args
+        self.assertEqual(args[0], [executable, str(document)])
+        self.assertFalse(kwargs["shell"])
+
+    def test_office_launch_remains_pending_until_document_window_is_verified(self):
+        import zipfile
+        from unittest.mock import patch
+
+        root = Path(self.temp.name) / "office-pending-workspace"
+        documents = root / "documents"
+        documents.mkdir(parents=True)
+        document = documents / "brief.docx"
+        with zipfile.ZipFile(document, "w") as archive:
+            archive.writestr("[Content_Types].xml", "<Types/>")
+            archive.writestr("word/document.xml", "<document/>")
+        process = type("FakeProcess", (), {"pid": 4322})()
+        with patch(
+            "sovereign_core.api.resolve_office_application",
+            return_value=("Microsoft Word", "C:/Office/WINWORD.EXE"),
+        ), patch("sovereign_core.api.subprocess.Popen", return_value=process), patch(
+            "sovereign_core.api._wait_for_editor_document_window", return_value=None,
+        ):
+            result = open_workspace_document(root, "documents/brief.docx", launch=True)
+        self.assertFalse(result["opened"])
+        self.assertTrue(result["launch_pending"])
+        self.assertFalse(result["window_verified"])
+        self.assertEqual(result["launch_status"], "process_started")
 
     def test_workspace_files_api_lists_reads_and_scopes_workspace_documents(self):
         workspaces = self.client.get(

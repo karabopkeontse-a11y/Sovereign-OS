@@ -1534,3 +1534,21 @@ video.workspace-media-full{width:100%;height:100%}
 .workspace-plugin-top{display:flex;justify-content:space-between;align-items:center;gap:12px}
 .workspace-plugin-capability{margin:7px 0 0;color:var(--muted);font-size:11px;line-height:1.5;overflow-wrap:anywhere}
 .workspace-installed-tools>button{margin-top:12px}
+
+
+.workspace-recovery-panel{margin-top:18px}
+.workspace-recovery-panel .panelhead{align-items:flex-start;gap:16px}
+.workspace-recovery-panel .panelhead h3{margin:4px 0}
+.workspace-recovery-row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 0;border-top:1px solid var(--line,rgba(255,255,255,.1))}
+.workspace-recovery-row>div{display:grid;gap:4px;min-width:0}
+.workspace-recovery-row small{color:var(--muted,#9aa9bb);overflow-wrap:anywhere}
+.workspace-archive-button{margin-top:12px}
+@media(max-width:600px){.workspace-recovery-row{align-items:flex-start;flex-direction:column}.workspace-recovery-row button{width:100%}.workspace-recovery-panel .panelhead{flex-direction:column}}
+
+
+.github-security-panel{margin-top:18px}
+.github-connect-form{display:grid;gap:10px;margin-top:16px}
+.github-connect-form label{font-weight:650;color:var(--text,#eaf0f8)}
+.github-connect-form input{width:100%;min-width:0}
+.github-connect-form .mailbox-actions{display:flex;flex-wrap:wrap;gap:8px}
+.github-connect-form .security-footnote{line-height:1.55}

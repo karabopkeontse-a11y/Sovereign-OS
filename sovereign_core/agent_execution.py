@@ -227,6 +227,9 @@ def execute_registered_step(
         elif spec["tool_name"] not in {
             "workspace.list_files", "workspace.search_files", "workspace.read_file",
             "mailbox.search_inbox", "mailbox.read_message", "browser.read_public_page",
+            "github.repository.inspect", "github.repository.tree", "github.file.read",
+            "github.checks.read", "github.branch.create",
+            "github.commit.create", "github.pull_request.create",
         }:
             raise AgentStepExecutionError(409, "This execution receipt requires manual reconciliation; the tool will not be repeated.")
 
@@ -265,10 +268,20 @@ def execute_registered_step(
     started_at = None
     started_clock = None
     run_recorded = False
-    input_summary = json.dumps({
-            key: (f"[{len(value)} characters]" if key == "content" and isinstance(value, str) else value)
-            for key, value in arguments.items()
-        }, ensure_ascii=False)
+    safe_input_summary = dict(arguments)
+    if isinstance(safe_input_summary.get("content"), str):
+        safe_input_summary["content"] = f"[{len(safe_input_summary['content'])} characters]"
+    if isinstance(safe_input_summary.get("files"), list):
+        safe_input_summary["files"] = [
+            {
+                "path": item.get("path", ""),
+                "content": f"[{len(item.get('content', ''))} characters]"
+                if isinstance(item, dict) and isinstance(item.get("content"), str)
+                else "[invalid content]",
+            }
+            for item in safe_input_summary["files"] if isinstance(item, dict)
+        ]
+    input_summary = json.dumps(safe_input_summary, ensure_ascii=False)
     try:
         store.update_step_execution_receipt(workspace.id, selected.id, "executing")
         current_problem = store.get_problem(problem.id)
@@ -277,22 +290,53 @@ def execute_registered_step(
         started_at = _timestamp()
         started_clock = time.perf_counter()
 
-        if spec["tool_name"].startswith(("mailbox.", "browser.")):
+        if spec["tool_name"].startswith(("mailbox.", "browser.", "github.", "developer.", "media.")):
             if plugin_runtime is None:
                 raise RuntimeError("The authenticated workspace plugin runtime is unavailable.")
             plugin_id = (
                 "sovereign.mailbox" if spec["tool_name"].startswith("mailbox.")
-                else "sovereign.browser.reader"
+                else "sovereign.browser.reader" if spec["tool_name"].startswith("browser.")
+                else "sovereign.github.developer" if spec["tool_name"].startswith("github.")
+                else "sovereign.local.developer" if spec["tool_name"].startswith("developer.")
+                else "sovereign.vlc" if spec["tool_name"] == "media.vlc.open_workspace_video"
+                else "sovereign.ffmpeg"
             )
             try:
+                approval_request_id = None
+                policy = plugin_runtime.lifecycle.authorize_capability(
+                    workspace.id, plugin_id, spec["tool_name"]
+                )
+                if policy["risk_level"] != "low":
+                    if selected.permission_level == "read_only":
+                        raise PermissionError("This developer or external action requires an explicitly approved Agent Collaboration step.")
+                    approval = store.create_plugin_approval_request(
+                        workspace.id, plugin_id, spec["tool_name"],
+                        policy["plugin_version"], policy["execution_target"],
+                        policy["risk_level"], arguments, policy["contract"],
+                        "Agent-approved " + plugin_id.rsplit(".", 1)[-1] + " action",
+                    )
+                    store.decide_plugin_approval_request(
+                        workspace.id, approval["id"], "approved",
+                        decided_by="agent_collaboration",
+                        note="Delegated from the user's persisted approval of Agent Collaboration step " + selected.id,
+                    )
+                    approval_request_id = approval["id"]
                 result = plugin_runtime.invoke(
                     workspace.id, plugin_id, spec["tool_name"], arguments,
                     actor="agent_collaboration",
+                    approval_request_id=approval_request_id,
                 )
             except Exception as exc:
-                capability_label = "Mailbox" if plugin_id == "sovereign.mailbox" else "Public web reader"
+                capability_label = (
+                    "Mailbox" if plugin_id == "sovereign.mailbox"
+                    else "Public web reader" if plugin_id == "sovereign.browser.reader"
+                    else "GitHub development" if plugin_id == "sovereign.github.developer"
+                    else "Local developer" if plugin_id == "sovereign.local.developer"
+                    else "VLC media" if plugin_id == "sovereign.vlc"
+                    else "FFmpeg media"
+                )
                 raise PermissionError(
-                    capability_label + " access was denied by the workspace plugin policy."
+                    capability_label + " access was denied by the workspace plugin policy or approval state."
                 ) from exc
         else:
             result = execute_workspace_tool(spec["tool_name"], arguments, root)
@@ -304,7 +348,37 @@ def execute_registered_step(
         )
         store.update_step_status(selected.id, "verifying")
         output_summary = (
-            f"Searched connected mailbox; found {result.get('count', 0)} messages"
+            f"Initialized local Git for {result.get('project_path')}"
+            if spec["tool_name"] == "developer.git.init"
+            else f"Inspected Git status for {result.get('project_path')}"
+            if spec["tool_name"] == "developer.git.status"
+            else f"Checked Python syntax in {result.get('files_checked', 0)} files"
+            if spec["tool_name"] == "developer.python.syntax_check"
+            else f"Python unittest run {'passed' if result.get('status') == 'passed' else 'failed'} for {result.get('project_path')}"
+            if spec["tool_name"] == "developer.python.tests"
+            else f"Node tests {'passed' if result.get('status') == 'passed' else 'failed'} for {result.get('project_path')}"
+            if spec["tool_name"] == "developer.node.tests"
+            else f"Opened workspace video in VLC: {result.get('path')}"
+            if spec["tool_name"] == "media.vlc.open_workspace_video"
+            else f"Created verified FFmpeg output {result.get('output_path')}"
+            if spec["tool_name"] == "media.ffmpeg.convert_video"
+            else f"Checked Node syntax for {result.get('path')}"
+            if spec["tool_name"] == "developer.node.syntax_check"
+            else f"Listed {len(result.get('entries', []))} GitHub repository paths"
+            if spec["tool_name"] == "github.repository.tree"
+            else f"Read GitHub file {result.get('path')} ({result.get('size', 0)} bytes)"
+            if spec["tool_name"] == "github.file.read"
+            else f"Inspected GitHub repository {result.get('repository')}"
+            if spec["tool_name"] == "github.repository.inspect"
+            else f"Read {result.get('total_count', 0)} GitHub checks for {result.get('ref')}"
+            if spec["tool_name"] == "github.checks.read"
+            else f"Created GitHub branch {result.get('branch')}"
+            if spec["tool_name"] == "github.branch.create"
+            else f"Committed {result.get('file_count', 0)} files to {result.get('branch')}"
+            if spec["tool_name"] == "github.commit.create"
+            else f"Opened draft GitHub pull request #{result.get('number')}"
+            if spec["tool_name"] == "github.pull_request.create"
+            else f"Searched connected mailbox; found {result.get('count', 0)} messages"
             if spec["tool_name"] == "mailbox.search_inbox"
             else "Read one selected message from the connected mailbox"
             if spec["tool_name"] == "mailbox.read_message"

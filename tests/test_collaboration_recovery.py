@@ -107,6 +107,35 @@ class CollaborationRecoveryStoreTests(unittest.TestCase):
                 request_key="mission-request-002",
             )
 
+    def test_archived_workspace_pauses_queued_collaboration_until_restored(self):
+        workspace = self.store.create_workspace("Archived Collaboration", "Recovery test")
+        leader = self.store.create_agent_identity(
+            workspace.id, "leader", "Sovereign Lead"
+        )
+        discussion = self.store.create_agent_discussion(
+            workspace.id, "Paused collaboration", leader["id"]
+        )
+        run = self.store.create_agent_collaboration_run(
+            workspace.id, discussion["id"], "Resume after restore",
+        )
+        self.store.archive_workspace(workspace.id)
+        with self.assertRaisesRegex(ValueError, "archived"):
+            self.store.create_agent_collaboration_run(
+                workspace.id, discussion["id"], "Do not queue while archived",
+            )
+        with self.assertRaisesRegex(ValueError, "archived"):
+            self.store.create_agent_collaboration_run_with_discussion(
+                workspace.id, leader["id"], "Do not start a discussion while archived",
+                request_key="archived-collaboration-request",
+            )
+        self.assertFalse(self.store.claim_agent_collaboration_run(
+            workspace.id, run["id"]
+        ))
+        self.store.restore_workspace(workspace.id)
+        self.assertTrue(self.store.claim_agent_collaboration_run(
+            workspace.id, run["id"]
+        ))
+
     def test_only_one_worker_can_claim_a_queued_run(self):
         self.assertTrue(self.store.claim_agent_collaboration_run(
             self.workspace.id, self.run["id"]
