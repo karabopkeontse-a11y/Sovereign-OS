@@ -266,7 +266,7 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
             raise ValueError("documents.open_workspace_odt requires exactly one workspace-relative path.")
         path = arguments["path"]
         if not isinstance(path, str) or not re.fullmatch(
-            r"documents/[A-Za-z0-9][A-Za-z0-9._-]{0,79}\\.(?:odt|docx|xlsx|pptx)", path, re.IGNORECASE
+            r"documents/[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.(?:odt|docx|xlsx|pptx)", path, re.IGNORECASE
         ):
             raise ValueError("The editor handoff accepts one ODT, DOCX, XLSX or PPTX file directly inside this workspace documents folder.")
         return {"path": path}
