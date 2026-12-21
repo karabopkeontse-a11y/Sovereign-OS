@@ -1277,6 +1277,19 @@ function renderPluginCapabilities(container,plugin,installed,allowRun=true){
      fallbackPlan.setAttribute("aria-label","Optional local Paint fallback drawing plan in JSON");
      pathInput={filename,prompt,fallbackPlan};
      row.append(filename,prompt,fallbackPlan);
+     const hardwareStatus=pluginElement("p","plugin-capability-description");
+     hardwareStatus.textContent="Checking whether this device can support an optional local image model…";
+     hardwareStatus.setAttribute("role","status");
+     row.append(hardwareStatus);
+     api("/api/v1/system/hardware-profile").then(profile=>{
+      const local=profile.local_image_model||{};
+      const ram=profile.memory?.total_gib==null?"RAM unknown":profile.memory.total_gib+" GiB RAM";
+      const disk=profile.storage?.free_gib==null?"free disk unknown":profile.storage.free_gib+" GiB free";
+      const label=local.status==="not_recommended"?"Local AI image models not recommended on this device":local.status==="cpu_experiment_only"?"Local CPU model may be tested manually":local.status==="accelerator_candidate"?"Accelerated local model candidate; compatibility test required":"Local model readiness cannot yet be determined";
+      hardwareStatus.textContent=label+" · "+ram+" · "+disk+". "+(local.reason||"");
+     }).catch(()=>{
+      hardwareStatus.textContent="Local model hardware readiness could not be checked. Hosted free providers and the offline Paint renderer remain available.";
+     });
     }
     const actionLabel=cap.capability_id==="image.generate_cloud"?"Generate with free providers & local Paint fallback":cap.risk_level==="medium"?(cap.capability_id==="email.compose_draft"?"Request approval & create draft":cap.capability_id==="browser.open_url"?(pathInput?.browserModeSelect?.value==="read_only"?"Request approval & read page":"Request approval & open"):cap.capability_id==="paint.open_workspace_image"?"Request approval & edit copy":cap.capability_id==="workspace.draw_illustration"?"Request approval & draw locally":cap.capability_id==="documents.open_workspace_odt"?"Request approval & open document":"Request approval & run"):cap.risk_level==="high"?"Request approval":"Run";
     row.append(pluginAction(actionLabel,button=>queuePluginCapability(plugin,cap,pathInput,button),{className:"primary plugin-run-action"}));
