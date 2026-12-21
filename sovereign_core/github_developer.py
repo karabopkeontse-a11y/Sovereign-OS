@@ -22,9 +22,9 @@ PLUGIN_ID = "sovereign.github.developer"
 PLUGIN_NAME = "Sovereign GitHub Development"
 PLUGIN_VERSION = "1.0.0"
 _SERVICE = "SovereignOS-GitHub"
-_REPO = re.compile(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}\\Z")
-_BRANCH = re.compile(r"sovereignos/[a-z0-9][a-z0-9._/-]{1,100}\\Z")
-_TOKEN = re.compile(r"github_pat_[A-Za-z0-9_]{20,255}\\Z")
+_REPO = re.compile(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}\Z")
+_BRANCH = re.compile(r"sovereignos/[a-z0-9][a-z0-9._/-]{1,100}\Z")
+_TOKEN = re.compile(r"github_pat_[A-Za-z0-9_]{20,255}\Z")
 _CAPABILITIES = [
     {"capability_id": "github.repository.inspect", "version": "1",
      "execution_target": "cloud", "risk_level": "low",
