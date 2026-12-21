@@ -121,6 +121,30 @@ class WorkspaceServiceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Core workspaces"):
             self.service.archive_workspace(general.id)
 
+    def test_archived_workspace_pauses_queued_missions_until_restored(self):
+        self.service.ensure_default_workspaces()
+        workspace = self.service.create_workspace("Paused Mission Workspace")
+        mission = self.tasks.create_mission_job(
+            workspace.id, "Queued development task", {"kind": "agent_task"}
+        )
+        self.service.archive_workspace(workspace.id)
+        self.assertIsNone(self.tasks.claim_mission_job(workspace.id, "worker-paused"))
+        self.service.restore_workspace(workspace.id)
+        claimed = self.tasks.claim_mission_job(workspace.id, "worker-restored")
+        self.assertEqual(claimed["id"], mission["id"])
+
+    def test_workspace_with_running_mission_cannot_be_archived(self):
+        self.service.ensure_default_workspaces()
+        workspace = self.service.create_workspace("Running Mission Workspace")
+        mission = self.tasks.create_mission_job(
+            workspace.id, "Active task", {"kind": "agent_task"}
+        )
+        claimed = self.tasks.claim_mission_job(workspace.id, "worker-active")
+        self.assertEqual(claimed["id"], mission["id"])
+        with self.assertRaisesRegex(ValueError, "active execution"):
+            self.service.archive_workspace(workspace.id)
+        self.assertEqual(self.service.get_workspace(workspace.id).id, workspace.id)
+
     def test_last_active_workspace_cannot_be_archived(self):
         isolated = WorkspaceService(Path(self.temp.name) / "single.sqlite3")
         only = isolated.create_workspace("Only Workspace")
