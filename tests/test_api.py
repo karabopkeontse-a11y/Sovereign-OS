@@ -2002,6 +2002,9 @@ class SovereignAPITests(unittest.TestCase):
                                 "trash_path": self.trash_path,
                             },
                             "verification_criterion": "The note is restored with its original content.",
+                        }, {
+                            "action": "Confirm the restored note is available in the workspace",
+                            "verification_criterion": "The restored Markdown file exists at its original path.",
                         }],
                     })
                 class Info:
