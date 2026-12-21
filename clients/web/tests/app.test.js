@@ -62,7 +62,7 @@ test("Mission Control renders safe execution receipts and verification evidence"
  assert.match(css,/\.agent-execution-evidence/);
  assert.match(js,/entry\.execution_history\|\|\[\]/);
  assert.match(js,/Execution evidence/);
- assert.match(js,/approved input SHA-256/);
+ assert.match(js,/execution input SHA-256/);
  assert.match(js,/record\.verifications/);
  assert.match(js,/Verification failed/);
  assert.match(js,/record\.tool_runs/);
