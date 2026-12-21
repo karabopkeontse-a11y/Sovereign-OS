@@ -1,6 +1,6 @@
 # Interrupted execution reconciliation
 
-SovereignOS does not automatically repeat an action when execution stops after its outcome may have become externally visible. Such receipts appear in the workspace-scoped execution recovery queue.
+SovereignOS does not automatically repeat an action when execution stops after its outcome may have become externally visible. Such receipts appear in the workspace-scoped execution recovery queue and the Mission Control recovery panel.
 
 ## Operator procedure
 
