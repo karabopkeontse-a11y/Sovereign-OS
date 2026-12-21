@@ -313,3 +313,14 @@ test("workspace lifecycle UI exposes create, archive and recovery controls",asyn
  assert.match(js,/Type the exact workspace name/);
  assert.match(css,/\.workspace-management-grid/);
 });
+
+test("cloud AI image generation UI requires explicit consent and durable high-risk approval",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(js,/capability_id==="image\.generate_cloud"/);
+ assert.match(js,/Review cloud generation & request approval/);
+ assert.match(js,/confirm_cloud_processing=true/);
+ assert.match(js,/Send this prompt to OpenAI for image generation/);
+ assert.match(js,/may incur separate OpenAI API charges/);
+ assert.match(js,/const endpoint=elevated\?"request-approval":"invoke"/);
+ assert.match(js,/\["low","medium","high"\]\.includes\(cap\.risk_level\)/);
+});
