@@ -1203,6 +1203,52 @@ def create_app(
             }
         }
 
+    @app.get("/api/v1/workspaces/archived", dependencies=[Depends(authorize)])
+    def list_archived_workspaces():
+        """List recoverable workspaces without exposing their private contents."""
+        return {
+            "workspaces": [
+                {"id": w.id, "name": w.name, "purpose": w.purpose}
+                for w in state.workspaces.list_archived_workspaces()
+            ]
+        }
+
+    @app.delete("/api/v1/workspaces/{workspace_id}", dependencies=[Depends(authorize)])
+    def archive_workspace(workspace_id: str):
+        """Move a workspace to recovery; never destroy its files, memory or grants."""
+        try:
+            workspace = state.workspaces.archive_workspace(workspace_id)
+        except ValueError as exc:
+            message = str(exc)
+            status = 404 if "not exist" in message or "not active" in message else 409
+            raise HTTPException(status, message) from exc
+        return {
+            "workspace": {
+                "id": workspace.id,
+                "name": workspace.name,
+                "purpose": workspace.purpose,
+                "status": "archived",
+                "recoverable": True,
+            }
+        }
+
+    @app.post("/api/v1/workspaces/{workspace_id}/restore", dependencies=[Depends(authorize)])
+    def restore_workspace(workspace_id: str):
+        """Restore the original workspace identity and all retained workspace data."""
+        try:
+            workspace = state.workspaces.restore_workspace(workspace_id)
+        except ValueError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        return {
+            "workspace": {
+                "id": workspace.id,
+                "name": workspace.name,
+                "purpose": workspace.purpose,
+                "status": "active",
+                "restored": True,
+            }
+        }
+
     @app.get(
         "/api/v1/workspaces/{workspace_id}/capabilities",
         dependencies=[Depends(authorize)],
