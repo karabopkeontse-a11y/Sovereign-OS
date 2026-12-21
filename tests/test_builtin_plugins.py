@@ -103,7 +103,10 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
         self.assertEqual(items["items"][0]["original_filename"], "recoverable.md")
         self.assertEqual(items["items"][0]["original_path"], "recoverable.md")
         self.assertNotIn("content", items["items"][0])
-        with self.assertRaises(PermissionError):
+        # An uninstalled plugin is rejected before capability dispatch; no
+        # workspace-local installation or permission is inferred from another
+        # workspace's grant.
+        with self.assertRaisesRegex(ValueError, "Plugin is not installed"):
             self.runtime.invoke(
                 self.other_workspace.id, plugin_id, "workspace.list_recovery_items", {},
                 actor="test",
