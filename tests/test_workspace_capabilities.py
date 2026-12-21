@@ -34,6 +34,13 @@ class WorkspaceCapabilityProfileTests(unittest.TestCase):
                     {"chat", "mission"},
                 )
                 self.assertTrue(all(action["prompt"].strip() for action in profile["actions"]))
+                mission_prompts = [
+                    action["prompt"] for action in profile["actions"]
+                    if action["mode"] == "mission"
+                ]
+                self.assertTrue(mission_prompts)
+                self.assertTrue(all("workspace.create_document" in prompt for prompt in mission_prompts))
+                self.assertIn("approval_required", profile["execution_contract"]["external_side_effects"])
                 self.assertEqual(
                     profile["execution_contract"]["scope"],
                     "active_workspace_only",
