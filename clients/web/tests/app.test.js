@@ -58,6 +58,8 @@ test("completed Agent Council can hand its Leader synthesis to the approval-gate
 });
 test("Mission Control renders safe execution receipts and verification evidence",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
+ const css=await readFile(new URL("src/style.css",root),"utf8");
+ assert.match(css,/\.agent-execution-evidence/);
  assert.match(js,/entry\.execution_history\|\|\[\]/);
  assert.match(js,/Execution evidence/);
  assert.match(js,/approved input SHA-256/);
