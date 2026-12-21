@@ -415,7 +415,7 @@ el("open-workspace-file-paint")?.addEventListener("click",async()=>{
 async function loadWorkspaceDocumentHistory(path){
  const panel=el("workspace-document-history"),list=el("workspace-document-history-list"),status=el("workspace-document-history-status");
  if(!panel||!list||!status)return;
- if(!active||!/\\.(?:odt|docx|xlsx|pptx)$/i.test(path||"")){panel.hidden=true;return;}
+ if(!active||!/\.(?:odt|docx|xlsx|pptx)$/i.test(path||"")){panel.hidden=true;return;}
  panel.hidden=false;list.replaceChildren();status.textContent="Checking verified history for this document…";
  try{
   const data=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/documents/history?relative_path="+encodeURIComponent(path));
