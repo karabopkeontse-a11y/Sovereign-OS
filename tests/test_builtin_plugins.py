@@ -153,15 +153,15 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
             "sha256": hashlib.sha256(prior_bytes).hexdigest(),
             "format": "sovereign-workspace-document-history-v1",
         }), encoding="utf-8")
+        malformed = history / (stamp + "-facefeed-malformed.docx")
+        malformed.write_bytes(prior_bytes)
+        (history / (malformed.name + ".meta.json")).write_text("[]", encoding="utf-8")
         result = self.runtime.invoke(
             self.workspace.id, plugin_id, "workspace.list_document_versions",
             {"path": original_path}, actor="test",
         )
         self.assertEqual(result["count"], 1)
         self.assertEqual(result["versions"][0]["history_path"], ".history/" + backup.name)
-        malformed = history / (stamp + "-facefeed-malformed.docx")
-        malformed.write_bytes(prior_bytes)
-        (history / (malformed.name + ".meta.json")).write_text("[]", encoding="utf-8")
         self.assertEqual(result["versions"][0]["sha256"], hashlib.sha256(prior_bytes).hexdigest())
         self.assertNotIn("content", result["versions"][0])
         self.assertNotIn("data", result["versions"][0])
