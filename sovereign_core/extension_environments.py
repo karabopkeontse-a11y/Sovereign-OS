@@ -271,3 +271,91 @@ def validate_extension_manifest(manifest: object) -> dict:
     if not isinstance(dependencies, list) or len(dependencies) > _MAX_REQUIREMENTS:
         raise ValueError("Extension manifest dependencies exceed the limit.")
     return {**manifest, "capabilities": normalized, "dependencies": dependencies}
+
+
+from .plugin_lifecycle import PluginLifecycleStore
+from .plugin_runtime import PluginAdapter, PluginExecutionContext, PluginRuntime
+
+EXTENSION_PLUGIN_ID = "sovereign.extensions.manager"
+EXTENSION_PLUGIN_NAME = "Sovereign Extension Manager"
+EXTENSION_PLUGIN_VERSION = "1.0.0"
+_EXTENSION_CAPABILITIES = [
+    {"capability_id": "extensions.environment.inspect", "version": "1",
+     "execution_target": "local", "risk_level": "low",
+     "contract": {"input": "object", "required": ["plugin_id", "version"],
+                  "description": "Inspect the isolated dependency environment for a workspace extension."}},
+    {"capability_id": "extensions.dependencies.install", "version": "1",
+     "execution_target": "local", "risk_level": "high",
+     "contract": {"input": "object", "required": ["plugin_id", "version", "requirements_lock"],
+                  "human_approval_required": True,
+                  "description": "Install hash-pinned binary wheel dependencies into a private workspace virtual environment."}},
+    {"capability_id": "extensions.environment.remove", "version": "1",
+     "execution_target": "local", "risk_level": "high",
+     "contract": {"input": "object", "required": ["plugin_id", "version"],
+                  "human_approval_required": True,
+                  "description": "Remove one SovereignOS-owned workspace extension dependency environment."}},
+]
+
+
+class ExtensionManagerAdapter(PluginAdapter):
+    execution_targets = frozenset({"local"})
+
+    def __init__(self, db_path: str | Path):
+        self.manager = WorkspaceExtensionEnvironmentManager(db_path)
+
+    @staticmethod
+    def _payload(payload: dict, *, include_lock: bool = False) -> dict:
+        allowed = {"plugin_id", "version"} | ({"requirements_lock"} if include_lock else set())
+        if not isinstance(payload, dict) or set(payload) != allowed:
+            raise ValueError("Extension operation payload contains missing or unsupported fields.")
+        return payload
+
+    def execute(self, context: PluginExecutionContext, payload):
+        context.check_cancelled()
+        if context.capability_id == "extensions.environment.inspect":
+            data = self._payload(dict(payload))
+            return self.manager.inspect(context.workspace_id, data["plugin_id"], data["version"])
+        if context.capability_id == "extensions.dependencies.install":
+            data = self._payload(dict(payload), include_lock=True)
+            return self.manager.install(
+                context.workspace_id, data["plugin_id"], data["version"],
+                data["requirements_lock"], approved=True,
+                check_cancelled=context.check_cancelled,
+            )
+        if context.capability_id == "extensions.environment.remove":
+            data = self._payload(dict(payload))
+            return self.manager.remove(
+                context.workspace_id, data["plugin_id"], data["version"], approved=True
+            )
+        raise ValueError("Unsupported extension manager capability.")
+
+
+def register_builtin_extension_manager_plugin(
+    lifecycle: PluginLifecycleStore, runtime: PluginRuntime, db_path: str | Path,
+) -> bool:
+    existing = lifecycle.get_registry_plugin(EXTENSION_PLUGIN_ID)
+    if existing is None:
+        existing = lifecycle.register(
+            plugin_id=EXTENSION_PLUGIN_ID, name=EXTENSION_PLUGIN_NAME,
+            version=EXTENSION_PLUGIN_VERSION, source_type="builtin",
+            capabilities=_EXTENSION_CAPABILITIES,
+            manifest={"publisher": "SovereignOS", "trust": "first_party",
+                      "dependency_policy": "hash_pinned_binary_wheels_only",
+                      "activation": "separate_trusted_adapter_review"},
+        )
+    expected = {item["capability_id"]: item for item in _EXTENSION_CAPABILITIES}
+    actual = {item["capability_id"]: item for item in existing.get("capabilities", [])}
+    if (existing.get("source_type") != "builtin"
+            or existing.get("version") != EXTENSION_PLUGIN_VERSION
+            or set(actual) != set(expected)
+            or any(actual[key].get("version") != expected[key]["version"]
+                   or actual[key].get("risk_level") != expected[key]["risk_level"]
+                   or actual[key].get("execution_target") != "local"
+                   for key in expected)):
+        raise ExtensionEnvironmentError(
+            "Extension manager metadata does not match its trusted adapter contract."
+        )
+    adapter = ExtensionManagerAdapter(db_path)
+    for capability_id in expected:
+        runtime.register_builtin(EXTENSION_PLUGIN_ID, capability_id, adapter)
+    return True
