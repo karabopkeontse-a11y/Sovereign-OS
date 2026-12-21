@@ -106,7 +106,7 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
             arguments={"query": "annual", "limit": 5},
         )
         with patch(
-            "sovereign_core.agent_execution.execute_workspace_tool",
+            "sovereign_core.builtin_plugins.execute_workspace_tool",
             side_effect=SystemExit("simulated interruption before read-only search"),
         ):
             with self.assertRaises(SystemExit):
