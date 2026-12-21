@@ -1408,7 +1408,7 @@ async function queuePluginCapability(plugin,cap,pathInput,button){
   if(elevated){
    await loadPlugins();
    view("approvals");
-   notice("Approval request created. No local application action has run yet; review the details in the Approval Centre.");
+   notice(cap.capability_id==="workspace.draw_illustration"?"Approval request created for "+payload.filename+" in this workspace's Paint folder. No image has been created yet; approve it in the Approval Centre to render locally.":"Approval request created. No local application action has run yet; review the details in the Approval Centre.");
    return;
   }
   let mission=result.mission;
