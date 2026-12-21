@@ -903,6 +903,42 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(completed.status_code, 200, completed.text)
         self.assertEqual(completed.json()["run"]["status"], "completed")
 
+        # A valid run ID is not sufficient: only completed Council missions may be linked.
+        db = sqlite3.connect(db_path)
+        try:
+            db.execute(
+                "UPDATE agent_collaboration_runs SET status='running' WHERE id=? AND workspace_id=?",
+                (run_id, workspace_id),
+            )
+            db.commit()
+        finally:
+            db.close()
+        premature = client.post(
+            f"/api/v1/workspaces/{workspace_id}/agent/plan",
+            headers=self.headers,
+            json={
+                "goal": "Prepare a practical launch plan from the completed Council recommendation.",
+                "source_collaboration_run_id": run_id,
+            },
+        )
+        self.assertEqual(premature.status_code, 409, premature.text)
+        self.assertEqual(
+            client.get(
+                f"/api/v1/workspaces/{workspace_id}/agent/tasks",
+                headers=self.headers,
+            ).json()["tasks"],
+            [],
+        )
+        db = sqlite3.connect(db_path)
+        try:
+            db.execute(
+                "UPDATE agent_collaboration_runs SET status='completed' WHERE id=? AND workspace_id=?",
+                (run_id, workspace_id),
+            )
+            db.commit()
+        finally:
+            db.close()
+
         planned = client.post(
             f"/api/v1/workspaces/{workspace_id}/agent/plan",
             headers=self.headers,
