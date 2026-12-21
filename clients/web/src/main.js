@@ -20,7 +20,7 @@ function fitMessageComposer(){
  const field=el("message");if(!field)return;
  field.style.setProperty("height","auto","important");field.style.setProperty("height",Math.min(120,Math.max(40,field.scrollHeight))+"px","important");
 }
-let base="",token="",workspaces=[],active="",intelligenceConversation=null,callConversation=null,collaborationConversation=null,routerData=null,callActive=false,voiceBusy=false,apiConnected=false,listenTimer=null,voiceWaitTimer=null,callSession=0,pendingImages=[],cloudSessionApproval="",voiceCapabilities=null;
+let base="",token="",workspaces=[],activeWorkspaceCapabilities=null,active="",intelligenceConversation=null,callConversation=null,collaborationConversation=null,routerData=null,callActive=false,voiceBusy=false,apiConnected=false,listenTimer=null,voiceWaitTimer=null,callSession=0,pendingImages=[],cloudSessionApproval="",voiceCapabilities=null;
 let requestedWorkspaceFile=null,launchRequestedWorkspaceFile=false;
 let micStream=null,micRecorder=null,micAudioContext=null,micAnalyser=null,micFrame=null,micChunks=[],micDiscard=false,micFinalizing=false,micSpeechStartedAt=0,micLastVoiceAt=0,micNoiseFloor=0.003,micCalibrationStartedAt=0,micAboveCount=0,voiceTranscriptionController=null;
 const prefs={sound:true,noticeSeconds:10,voiceRate:1.14,voiceLanguage:"en-ZA",voiceName:""};
@@ -828,27 +828,73 @@ const workspaceProfiles={
  "Hustle Pack BW":{subtitle:"Business operations · practical execution and growth",summary:"Organise business-building work into concrete outputs and next actions.",items:["Business planning and validation","Offer and campaign development","Operational checklists","Trackable execution deliverables"]},
  "SovereignOS":{subtitle:"Platform command · agents, integrations and system control",summary:"Manage the intelligence platform, its workspaces, tools and execution.",items:["Agent Collaboration and mission delivery","Local tools and trusted plugins","System health and model routing","Security, approvals and audit history"]}
 };
-function renderWorkspaceProfile(workspace){
+function startWorkspaceAction(action){
+ if(!action||!active)return;
+ if(action.mode==="mission"){
+  view("agent");
+  const goal=el("agent-goal");
+  if(goal){goal.value=action.prompt;goal.dispatchEvent(new Event("input",{bubbles:true}));}
+  el("agent-plan-button")?.click();
+  return;
+ }
+ view("chat");
+ const message=el("message");
+ if(message){message.value=action.prompt;fitMessageComposer();el("chatform")?.requestSubmit();}
+}
+function renderWorkspaceProfile(workspace,remoteProfile=null){
  const host=el("workspace-focus");if(!host)return;host.replaceChildren();
- const profile=workspaceProfiles[workspace?.name]||{subtitle:"General intelligence · research, planning and creation",summary:workspace?.purpose||"A private workspace for your work.",items:["Research and analysis","Plans and deliverables","Workspace files and memory","Approved tools and integrations"]};
- if(el("header-sub"))el("header-sub").textContent=profile.subtitle;
- const intro=document.createElement("article");intro.className="panel";
+ const fallback=workspaceProfiles[workspace?.name]||{subtitle:"Personal intelligence · research, planning and creation",summary:workspace?.purpose||"A private, project-neutral workspace.",items:["Research and analysis","Plans and deliverables","Workspace files and memory","Approved tools and integrations"]};
+ const profile=remoteProfile||fallback;
+ if(el("header-sub"))el("header-sub").textContent=profile.subtitle||fallback.subtitle;
+ const intro=document.createElement("article");intro.className="panel workspace-profile-intro";
  const heading=document.createElement("h3");heading.textContent=workspace?.name||"Choose a workspace";
- const summary=document.createElement("p");summary.textContent=profile.summary;
- intro.append(heading,summary);host.append(intro);
+ const summary=document.createElement("p");summary.textContent=profile.summary||fallback.summary;
+ intro.append(heading,summary);
+ const status=document.createElement("small");status.className="muted";status.textContent=remoteProfile?"Specialist action centre · workspace isolated":"Loading this workspace's specialist action centre…";
+ intro.append(status);host.append(intro);
  const outputs=document.createElement("article");outputs.className="panel";
- const title=document.createElement("h3");title.textContent="Specialist capabilities & deliverables";
+ const title=document.createElement("h3");title.textContent="What this workspace can do";
  const list=document.createElement("ul");list.className="settings-list";
- profile.items.forEach(item=>{const li=document.createElement("li");li.textContent=item;list.append(li);});
- outputs.append(title,list);host.append(outputs);
+ (profile.capabilities||profile.items||fallback.items).forEach(item=>{const li=document.createElement("li");li.textContent=item;list.append(li);});
+ outputs.append(title,list);
+ const surfaces=document.createElement("p");surfaces.className="muted workspace-surfaces";surfaces.textContent="Workspace surfaces: "+(profile.surfaces||["Intelligence","Agent Collaboration","Workspace files","Morning Intelligence"]).join(" · ");
+ outputs.append(surfaces);host.append(outputs);
+ const actionPanel=document.createElement("article");actionPanel.className="panel workspace-action-panel";
+ const actionHeading=document.createElement("div");actionHeading.className="panelhead";
+ const actionTitle=document.createElement("h3");actionTitle.textContent="Start with an outcome";
+ const actionHint=document.createElement("span");actionHint.className="pill";actionHint.textContent=remoteProfile?"READY":"LOADING";
+ actionHeading.append(actionTitle,actionHint);actionPanel.append(actionHeading);
+ const actionGrid=document.createElement("div");actionGrid.className="workspace-action-grid";
+ (remoteProfile?.actions||[]).forEach(action=>{
+  const button=document.createElement("button");button.type="button";button.className="workspace-action-card";
+  const label=document.createElement("strong");label.textContent=action.title;
+  const description=document.createElement("span");description.textContent=action.description;
+  const mode=document.createElement("small");mode.textContent=action.mode==="mission"?"CREATE A MISSION ↗":"ASK INTELLIGENCE ↗";
+  button.append(label,description,mode);button.addEventListener("click",()=>startWorkspaceAction(action));actionGrid.append(button);
+ });
+ if(!remoteProfile){const waiting=document.createElement("p");waiting.className="muted";waiting.textContent="Connect the local engine to load working actions for this workspace.";actionGrid.append(waiting);}
+ actionPanel.append(actionGrid);host.append(actionPanel);
  const controls=document.createElement("article");controls.className="panel";
  const capTitle=document.createElement("h3");capTitle.textContent="Workspace controls";
- const links=[["Intelligence","chat"],["Agent Collaboration","agent"],["Plugins","plugins"],["Security Centre","security"]];
+ const links=[["Intelligence","chat"],["Agent Collaboration","agent"],["Workspace files","files"],["Morning Intelligence","briefing"],["Plugins","plugins"],["Security Centre","security"]];
  controls.append(capTitle);
  links.forEach(([label,target])=>{const button=document.createElement("button");button.type="button";button.className="secondary";button.textContent=label;button.addEventListener("click",()=>view(target));controls.append(button);});
  host.append(controls);
 }
-function renderWorkspaces(){const s=el("workspace");s.replaceChildren();workspaces.forEach(w=>{const o=document.createElement("option");o.value=w.id;o.textContent=w.name;s.append(o)});s.value=active;const w=workspaces.find(x=>x.id===active);renderWorkspaceProfile(w);el("active").textContent=w?.name||"Not connected";el("chat-title").textContent=w?.name==="SmartFlow BW"?"Thothi · SmartFlow BW":"SovereignOS · "+(w?.name||"Workspace");if(el("intel-presence"))el("intel-presence").textContent=w?w.purpose:"No active workspace selected";el("workspace-list").replaceChildren(...workspaces.map(w=>{const d=document.createElement("div");d.className="workspace-row";const b=document.createElement("b");b.textContent=w.name;const p=document.createElement("small");p.textContent=w.purpose;d.append(b,p);return d;}));}
+async function loadWorkspaceCapabilities(workspace){
+ const workspaceId=workspace?.id;if(!workspaceId)return;
+ try{
+  const profile=await api("/api/v1/workspaces/"+encodeURIComponent(workspaceId)+"/capabilities");
+  if(active!==workspaceId)return;
+  activeWorkspaceCapabilities=profile;renderWorkspaceProfile(workspace,profile);
+ }catch(error){
+  if(active!==workspaceId)return;
+  const host=el("workspace-focus");
+  const note=document.createElement("p");note.className="notice warning";note.textContent="Specialist actions could not load: "+error.message;
+  host?.append(note);
+ }
+}
+function renderWorkspaces(){const s=el("workspace");s.replaceChildren();workspaces.forEach(w=>{const o=document.createElement("option");o.value=w.id;o.textContent=w.name;s.append(o)});s.value=active;const w=workspaces.find(x=>x.id===active);activeWorkspaceCapabilities=null;renderWorkspaceProfile(w);if(w&&apiConnected)loadWorkspaceCapabilities(w);el("active").textContent=w?.name||"Not connected";el("chat-title").textContent=w?.name==="SmartFlow BW"?"Thothi · SmartFlow BW":"SovereignOS · "+(w?.name||"Workspace");if(el("intel-presence"))el("intel-presence").textContent=w?w.purpose:"No active workspace selected";el("workspace-list").replaceChildren(...workspaces.map(w=>{const d=document.createElement("div");d.className="workspace-row";const b=document.createElement("b");b.textContent=w.name;const p=document.createElement("small");p.textContent=w.purpose;d.append(b,p);return d;}));}
 async function autoConnectLocal(){
  const feedback=el("settings-feedback");
  const preferred=Number(new URLSearchParams(location.search).get("apiPort"))||8765;
