@@ -41,7 +41,7 @@ class WorkspaceServiceTests(unittest.TestCase):
             workspace.id, "Completed task", "Keep task history"
         )
         task_id = self.service.tasks.list_problems(workspace.id)[0].id
-        step = self.service.tasks.add_step(task_id, 1, "Preserve workspace history")
+        step = self.service.tasks.add_plan_step(task_id, 1, "Preserve workspace history")
         self.service.tasks.update_step_status(step.id, "running")
         self.service.tasks.update_step_status(step.id, "verifying")
         self.service.tasks.record_verification(
