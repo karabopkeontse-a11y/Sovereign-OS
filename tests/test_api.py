@@ -12,6 +12,7 @@ try:
     import httpx  # noqa: F401
     from fastapi.testclient import TestClient
     from sovereign_core.api import SovereignAPI, create_app, open_workspace_document, open_latest_paint_image
+    from sovereign_core.plugin_lifecycle import PluginLifecycleStore
 except ImportError:
     TestClient = None
     create_app = None
