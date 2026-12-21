@@ -47,6 +47,7 @@ class WorkspaceServiceTests(unittest.TestCase):
                 "UPDATE workspace_metadata SET kind='legacy' WHERE workspace_id=?",
                 (workspace_id,),
             )
+            db.commit()
         WorkspaceService(db_path)
         with closing(sqlite3.connect(db_path)) as db:
             kind = db.execute(
@@ -57,7 +58,6 @@ class WorkspaceServiceTests(unittest.TestCase):
 
     def test_seeded_workspaces_keep_registry_kinds(self):
         workspaces = self.service.ensure_default_workspaces()
-        by_name = {item.name: item.id for item in workspaces}
         with closing(sqlite3.connect(self.service.tasks.db_path)) as db:
             rows = dict(db.execute(
                 "SELECT w.name, m.kind FROM workspaces w "
