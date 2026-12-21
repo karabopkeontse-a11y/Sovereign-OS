@@ -381,6 +381,19 @@ class ImageGenerationTests(unittest.TestCase):
         self.assertEqual(target.read_bytes(), b"keep-existing")
         self.assertEqual(self.calls, [])
 
+    def test_version_parent_must_be_a_workspace_paint_image_with_verified_history(self):
+        with self.assertRaises(ValueError):
+            validate_image_request(dict(self.payload, version_of="../outside.png"))
+        with self.assertRaises(ValueError):
+            validate_image_request(dict(self.payload, version_of="C:/outside.png"))
+        calls = []
+        adapter = QwenImageGenerationAdapter(
+            self.db_path, opener=lambda request, timeout: calls.append(request), environ={}
+        )
+        with self.assertRaisesRegex(ValueError, "does not exist in this workspace"):
+            adapter.execute(_Context(), dict(self.payload, version_of="paint/missing.png"))
+        self.assertEqual(calls, [])
+
     def test_prompt_and_filename_validation_reject_path_traversal(self):
         with self.assertRaises(ValueError):
             validate_image_request(dict(self.payload, filename="../outside.png"))
