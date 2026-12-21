@@ -892,22 +892,31 @@ class BuiltinDocumentsPluginTests(unittest.TestCase):
             request_id="test", version="1", execution_target="local",
             risk_level="medium", contract={},
         )
+        from sovereign_core.agent_tools import workspace_root
+        root = workspace_root(self.db_path, self.workspace.id)
+        documents = root / "documents"
+        documents.mkdir(parents=True, exist_ok=True)
+        source = documents / "brief.odt"
+        source.write_bytes(b"verified office fixture")
         expected = {"opened": True, "file_name": "brief.odt",
-                    "path": "agent_workspace/brief.odt", "process_id": 123}
+                    "path": "documents/brief.odt", "process_id": 123}
         with patch("sovereign_core.api.open_workspace_document",
                    return_value=expected) as opener:
             result = OpenWorkspaceOdtAdapter(self.db_path).execute(
-                context, {"path": "agent_workspace/brief.odt"}
+                context, {"path": "documents/brief.odt"}
             )
         self.assertEqual(result["status"], "opened")
         self.assertEqual(result["application"], "LibreOffice Writer")
         self.assertFalse(result["workspace_file_access_granted"])
+        self.assertEqual(
+            result["source_sha256"], hashlib.sha256(source.read_bytes()).hexdigest()
+        )
         opener.assert_called_once()
-        self.assertEqual(opener.call_args.args[1], "agent_workspace/brief.odt")
+        self.assertEqual(opener.call_args.args[1], "documents/brief.odt")
         for payload in (
             {"path": "../outside.odt"},
-            {"path": "agent_workspace/secret.docx"},
-            {"path": "agent_workspace/brief.odt", "extra": True},
+            {"path": "documents/secret.docx"},
+            {"path": "documents/brief.odt", "extra": True},
         ):
             with self.subTest(payload=payload):
                 with patch("sovereign_core.api.open_workspace_document",
