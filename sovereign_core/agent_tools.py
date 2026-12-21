@@ -334,6 +334,7 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
                 and backup.parent == history and backup.is_file()
                 and hashlib.sha256(target.read_bytes()).hexdigest() == result.get("sha256")
                 and hashlib.sha256(backup.read_bytes()).hexdigest() == arguments.get("expected_sha256")
+                and result.get("path") == arguments.get("path")
                 and result.get("previous_sha256") == arguments.get("expected_sha256")
                 and result.get("updated") is True
                 and result.get("workspace_scoped") is True
@@ -355,6 +356,7 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
                 not trash.is_symlink() and not moved.is_symlink()
                 and not metadata_path.is_symlink()
                 and moved.parent == trash and moved.is_file()
+                and result.get("path") == arguments.get("path")
                 and not original.exists()
                 and digest == arguments.get("expected_sha256")
                 and metadata.get("format") == "sovereign-workspace-document-recovery-v1"
@@ -374,7 +376,7 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
             source = root / arguments["trash_path"]
             source.resolve().relative_to((root / ".trash").resolve())
             passed = (
-                not source.exists()
+                not source.exists() and not source.is_symlink()
                 and target.is_file() and not target.is_symlink()
                 and hashlib.sha256(target.read_bytes()).hexdigest() == result.get("sha256")
                 and result.get("restored") is True
