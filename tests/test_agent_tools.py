@@ -1,4 +1,8 @@
+import hashlib
+import json
+import struct
 import tempfile
+import zlib
 from types import MappingProxyType
 import unittest
 from pathlib import Path
@@ -23,6 +27,78 @@ class AgentWorkspaceToolTests(unittest.TestCase):
         self.assertEqual(
             validate_tool_input("browser.read_public_page", arguments),
             {"url": "https://example.com/report"},
+        )
+
+    def test_image_generation_tool_requires_cloud_consent_and_validates_request(self):
+        payload = {
+            "filename": "concept.png",
+            "prompt": "A blue glass greenhouse under a starry sky",
+            "confirm_cloud_processing": True,
+        }
+        self.assertEqual(
+            validate_tool_input("image.generate_cloud", payload), payload
+        )
+        with self.assertRaises(PermissionError):
+            validate_tool_input(
+                "image.generate_cloud",
+                dict(payload, confirm_cloud_processing=False),
+            )
+        with self.assertRaises(ValueError):
+            validate_tool_input(
+                "image.generate_cloud",
+                dict(payload, filename="../outside.png"),
+            )
+
+    def test_image_generation_verification_requires_matching_workspace_asset_and_provenance(self):
+        from sovereign_core.image_generation import _write_provenance_manifest
+        folder = self.root / "paint" / "ai-generated"
+        folder.mkdir(parents=True, exist_ok=True)
+        asset = folder / "agent-generated.png"
+
+        def chunk(kind, data):
+            return (
+                struct.pack(">I", len(data)) + kind + data
+                + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+            )
+
+        header = struct.pack(">IIBBBBB", 2, 3, 8, 2, 0, 0, 0)
+        image_bytes = (
+            b"\\x89PNG\\r\\n\\x1a\\n" + chunk(b"IHDR", header)
+            + chunk(b"IDAT", zlib.compress(b"".join(b"\\x00" + bytes(6) for _ in range(3))))
+            + chunk(b"IEND", b"")
+        )
+        asset.write_bytes(image_bytes)
+        digest = hashlib.sha256(image_bytes).hexdigest()
+        provenance = _write_provenance_manifest(
+            asset, self.root, prompt="A blue glass greenhouse",
+            provider="Qwen", model="Qwen-Image-2512", runtime="cloud",
+            image_format="PNG", width=2, height=3, data=image_bytes,
+            version_context={
+                "asset_id": "asset-agent-test", "version_number": 1,
+                "parent_asset_path": None, "parent_sha256": None,
+            },
+        )
+        result = {
+            "status": "created", "provider": "Qwen", "model": "Qwen-Image-2512",
+            "runtime": "cloud", "path": "paint/ai-generated/agent-generated.png",
+            "format": "PNG", "width": 2, "height": 3, "bytes": len(image_bytes),
+            "sha256": digest, "created": True, "read_back_verified": True,
+            "workspace_scoped": True, "cloud_processing_confirmed": True,
+            "parent_asset_path": None, "parent_sha256": None, **provenance,
+        }
+        arguments = {
+            "filename": "agent-generated.png",
+            "prompt": "A blue glass greenhouse",
+            "confirm_cloud_processing": True,
+        }
+        passed, criterion, evidence = verify_workspace_tool(
+            "image.generate_cloud", arguments, result, self.root
+        )
+        self.assertTrue(passed, criterion)
+        self.assertEqual(evidence, result["path"])
+        asset.write_bytes(b"tampered")
+        self.assertFalse(
+            verify_workspace_tool("image.generate_cloud", arguments, result, self.root)[0]
         )
 
     def test_workspace_roots_are_isolated(self):
