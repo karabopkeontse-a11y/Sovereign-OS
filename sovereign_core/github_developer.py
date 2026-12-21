@@ -544,24 +544,21 @@ class GitHubDeveloperService:
             parent_sha = branch.get("object", {}).get("sha")
             parent = self._request(token, "GET", encoded_repo + "/git/commits/" + urllib.parse.quote(parent_sha, safe=""))
             tree_entries, seen, total = [], set(), 0
-            forbidden_parts = {".github/workflows", ".github/actions", ".git", ".ssh", "secrets", "node_modules", ".venv"}
             for item in files:
                 if not isinstance(item, dict) or set(item) != {"path", "content"}:
                     raise ValueError("Each commit file requires only path and text content.")
                 path, content = item["path"], item["content"]
-                if not isinstance(path, str) or not path or path.startswith("/") or "\\" in path or "\x00" in path:
-                    raise ValueError("Commit file paths must be relative repository paths.")
-                parts = path.split("/")
-                if any(part in {"", ".", ".."} for part in parts) or any("/".join(parts[:n]) in forbidden_parts for n in range(1, len(parts)+1)):
-                    raise ValueError("This path is protected from automated self-development.")
-                lower = path.casefold()
-                if lower.endswith((".pem", ".key", ".p12", ".pfx", ".sqlite", ".db")) or lower in {".env", ".env.local", ".env.production"} or "secret" in lower:
-                    raise ValueError("Credential, secret and database files cannot be committed by this integration.")
-                if path in seen or not isinstance(content, str) or len(content.encode("utf-8")) > 100_000:
-                    raise ValueError("Commit paths must be unique and each text file must be no larger than 100 KB.")
-                seen.add(path); total += len(content.encode("utf-8"))
-                if total > 512_000:
-                    raise ValueError("The total self-development commit is limited to 512 KB.")
+                _validate_repository_file_path(path)
+                if (
+                    path in seen or not isinstance(content, str) or chr(0) in content
+                    or _contains_secret_material(content)
+                    or len(content.encode("utf-8")) > 40_000
+                ):
+                    raise ValueError("Commit paths must be unique, credential-free text files no larger than 40 KB.")
+                seen.add(path)
+                total += len(content.encode("utf-8"))
+                if total > 48_000:
+                    raise ValueError("The total self-development commit is limited to 48 KB.")
                 blob = self._request(token, "POST", encoded_repo + "/git/blobs", {"content": content, "encoding": "utf-8"})
                 tree_entries.append({"path": path, "mode": "100644", "type": "blob", "sha": blob.get("sha")})
             tree = self._request(token, "POST", encoded_repo + "/git/trees", {
