@@ -1342,6 +1342,11 @@ def create_app(
     @app.get("/api/v1/health")
     def health():
         return {"status": "ok", "service": "SovereignOS API", "version": "1.0.0"}
+
+    @app.get("/api/v1/system/hardware-profile", dependencies=[Depends(authorize)])
+    def hardware_profile():
+        from .hardware_profile import collect_hardware_profile
+        return collect_hardware_profile()
     @app.post("/api/v1/desktop/libreoffice/test", dependencies=[Depends(authorize)])
     def libreoffice_test():
         try:
