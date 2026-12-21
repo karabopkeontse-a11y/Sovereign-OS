@@ -520,6 +520,12 @@ class TaskStore:
         now, run_id = _now(), str(uuid4())
         selected_json = json.dumps(specialist_ids or [])
         with self._connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if not db.execute(
+                "SELECT 1 FROM workspace_metadata WHERE workspace_id=? AND status='active'",
+                (workspace_id,),
+            ).fetchone():
+                raise ValueError("Workspace does not exist or is archived")
             if request_key:
                 existing = db.execute("""
                     SELECT * FROM agent_collaboration_runs
@@ -596,6 +602,11 @@ class TaskStore:
         selected_json = json.dumps(specialist_ids or [])
         with self._connection() as db:
             db.execute("BEGIN IMMEDIATE")
+            if not db.execute(
+                "SELECT 1 FROM workspace_metadata WHERE workspace_id=? AND status='active'",
+                (workspace_id,),
+            ).fetchone():
+                raise ValueError("Workspace does not exist or is archived")
             if mission_task_id:
                 linked_task = db.execute(
                     "SELECT id FROM problems WHERE id=? AND workspace_id=?",
