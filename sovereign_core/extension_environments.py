@@ -395,7 +395,7 @@ class WorkspaceExtensionEnvironmentManager:
                *, approved: bool = False) -> dict:
         if approved is not True:
             raise PermissionError("A persisted human approval is required before removing an extension environment.")
-        if not isinstance(version, str) or not _VERSION.fullmatch(version):
+        if not isinstance(version, str) or not _VERSION.fullmatch(version) or version in {".", ".."}:
             raise ValueError("Provide a valid extension version.")
         workspace, plugin_root = self._root(workspace_id, plugin_id)
         target = plugin_root / version
