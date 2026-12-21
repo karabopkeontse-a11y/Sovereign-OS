@@ -796,6 +796,78 @@ class SovereignAPITests(unittest.TestCase):
         )
         self.assertEqual(cross_workspace.status_code, 404)
 
+    def test_workspace_document_history_api_is_scoped_and_restore_requires_approval(self):
+        import hashlib
+        from sovereign_core.agent_tools import execute_workspace_tool, workspace_root
+
+        workspaces = self.client.get(
+            "/api/v1/workspaces", headers=self.headers
+        ).json()["workspaces"]
+        workspace = next(item for item in workspaces if item["name"] == "Nikolai Creative Studio")
+        other = next(item for item in workspaces if item["name"] == "Yard Truths")
+        root = workspace_root(Path(self.temp.name) / "api.sqlite3", workspace["id"])
+        execute_workspace_tool(
+            "workspace.create_document",
+            {"filename": "history-brief.docx", "content": "Original approved version"},
+            root,
+        )
+        target = root / "documents" / "history-brief.docx"
+        original = target.read_bytes()
+        updated = execute_workspace_tool(
+            "workspace.update_document",
+            {
+                "path": "documents/history-brief.docx",
+                "content": "Current version awaiting review",
+                "expected_sha256": hashlib.sha256(original).hexdigest(),
+            },
+            root,
+        )
+        current = target.read_bytes()
+        self.grant_workspace_capability(
+            self.client, workspace["id"], "workspace.list_document_versions"
+        )
+        self.grant_workspace_capability(
+            self.client, workspace["id"], "workspace.restore_document_version"
+        )
+        history_url = (
+            f"/api/v1/workspaces/{workspace['id']}/documents/history"
+            "?relative_path=documents%2Fhistory-brief.docx"
+        )
+        history = self.client.get(history_url, headers=self.headers)
+        self.assertEqual(history.status_code, 200, history.text)
+        self.assertEqual(history.json()["count"], 1)
+        history_path = history.json()["versions"][0]["history_path"]
+        self.assertEqual(history_path, updated["backup_path"])
+
+        denied = self.client.get(
+            f"/api/v1/workspaces/{other['id']}/documents/history"
+            "?relative_path=documents%2Fhistory-brief.docx",
+            headers=self.headers,
+        )
+        self.assertIn(denied.status_code, (403, 404, 409))
+
+        request = self.client.post(
+            f"/api/v1/workspaces/{workspace['id']}/documents/history/restore",
+            headers=self.headers,
+            json={"path": "documents/history-brief.docx", "history_path": history_path},
+        )
+        self.assertEqual(request.status_code, 202, request.text)
+        self.assertEqual(request.json()["status"], "awaiting_approval")
+        self.assertEqual(request.json()["capability_id"], "workspace.restore_document_version")
+        self.assertEqual(target.read_bytes(), current)
+
+        decision = self.client.post(
+            f"/api/v1/workspaces/{workspace['id']}/plugins/approvals/"
+            f"{request.json()['approval_id']}/decision",
+            headers=self.headers,
+            json={"approved": True, "note": "Restore this exact historical version."},
+        )
+        self.assertEqual(decision.status_code, 200, decision.text)
+        self.assertTrue(decision.json()["decision"]["status"] == "approved")
+        self.assertFalse(decision.json()["execution_started"])
+        # Approval queues the exact action; it does not execute it in the HTTP request.
+        self.assertEqual(target.read_bytes(), current)
+
     def test_workspace_office_document_download_is_authenticated_confined_and_integrity_checked(self):
         import io
         import zipfile
