@@ -461,6 +461,7 @@ test("each named workspace loads a specialist action centre from its authenticat
  const api=await readFile(new URL("../../sovereign_core/workspace_capabilities.py",root),"utf8");
  assert.match(js,/\/api\/v1\/workspaces\/"\+encodeURIComponent\(workspaceId\)\+"\/capabilities/);
  assert.match(js,/function startWorkspaceAction\(action\)/);
+ assert.match(js,/workspaceCapabilitiesCache\[workspaceId\]/);
  assert.match(js,/action\.mode==="mission"/);
  assert.match(js,/agent-plan-button/);
  assert.match(js,/requestSubmit\(\)/);
