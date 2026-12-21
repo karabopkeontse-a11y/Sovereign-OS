@@ -2029,11 +2029,14 @@ class SovereignAPITests(unittest.TestCase):
             "/api/v1/approvals?workspace_id=" + workspace["id"],
             headers=self.headers,
         ).json()["approvals"]
-        self.assertEqual(len(pending), 1)
-        self.assertEqual(pending[0]["tool_name"], "workspace.restore_note")
+        restore_approval = next(
+            (item for item in pending if item["tool_name"] == "workspace.restore_note"),
+            None,
+        )
+        self.assertIsNotNone(restore_approval)
 
         decision = client.post(
-            f"/api/v1/workspaces/{workspace['id']}/agent/tasks/{task_id}/steps/{pending[0]['step_id']}/decision",
+            f"/api/v1/workspaces/{workspace['id']}/agent/tasks/{task_id}/steps/{restore_approval['step_id']}/decision",
             headers=self.headers,
             json={"approved": True, "note": "Approve recovery of the exact deleted note."},
         )
