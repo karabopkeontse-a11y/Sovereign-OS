@@ -609,8 +609,8 @@ class SovereignAPITests(unittest.TestCase):
         capability = plugin["capabilities"][0]
         self.assertTrue(capability["adapter_registered"])
         self.assertTrue(capability["adapter_health"]["registered"])
-        self.assertFalse(capability["adapter_health"]["checked"])
-        self.assertIsNone(capability["adapter_health"]["available"])
+        self.assertTrue(capability["adapter_health"]["checked"])
+        self.assertTrue(capability["adapter_health"]["available"])
         self.assertFalse(capability["permission_granted"])
         self.assertFalse(capability["ready_for_execution"])
 
