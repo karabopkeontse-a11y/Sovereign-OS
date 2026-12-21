@@ -2810,6 +2810,25 @@ class TaskStore:
             if row["problem_status"] in {"completed", "cancelled"}:
                 raise ValueError("A completed or cancelled task cannot be reconciled")
 
+            # A queued mission may still retry this exact registered step. Serialize
+            # against workers and refuse reconciliation while a live lease is held.
+            linked_missions = db.execute(
+                """SELECT * FROM mission_jobs
+                   WHERE workspace_id=?
+                     AND json_extract(payload_json, '$.kind')='registered_agent_step'
+                     AND json_extract(payload_json, '$.problem_id')=?
+                     AND json_extract(payload_json, '$.step_id')=?""",
+                (workspace_id, problem_id, step_id),
+            ).fetchall()
+            for mission in linked_missions:
+                if mission["status"] == "running" and (
+                    not mission["lease_expires_at"] or mission["lease_expires_at"] > now
+                ):
+                    raise ValueError(
+                        "The associated mission worker still holds an active lease; "
+                        "wait for the worker to stop before reconciling."
+                    )
+
             passed = outcome == "verified"
             if row["step_status"] == "running":
                 changed = db.execute(
@@ -2843,6 +2862,35 @@ class TaskStore:
             )
             if changed.rowcount != 1:
                 raise ValueError("Execution receipt was already reconciled")
+
+            # Retire any associated retryable mission in the same transaction. This
+            # prevents the queue from repeating an action after a person has inspected it.
+            mission_terminal = "completed" if passed else "failed"
+            for mission in linked_missions:
+                if mission["status"] not in {"scheduled", "queued", "running", "paused", "retryable"}:
+                    continue
+                mission_detail = "Human reconciliation recorded; automatic retry disabled."
+                db.execute(
+                    """UPDATE mission_jobs
+                       SET status=?, worker_id='', lease_expires_at=NULL,
+                           heartbeat_at=NULL, last_error=?, result_json=?,
+                           completed_at=?, updated_at=?
+                       WHERE id=? AND workspace_id=? AND status=?""",
+                    (
+                        mission_terminal,
+                        "" if passed else (note or mission_detail),
+                        json.dumps({"human_reconciled": True, "receipt_id": row["id"]}, sort_keys=True),
+                        now, now, mission["id"], workspace_id, mission["status"],
+                    ),
+                )
+                db.execute(
+                    """INSERT INTO mission_job_events
+                       (id, workspace_id, mission_id, event_type, worker_id, detail, created_at)
+                       VALUES (?, ?, ?, ?, '', ?, ?)""",
+                    (str(uuid4()), workspace_id, mission["id"], mission_terminal,
+                     mission_detail, now),
+                )
+
             detail = json.dumps({
                 "receipt_id": row["id"], "step_id": step_id,
                 "outcome": outcome, "evidence_reference": evidence_reference,
@@ -2873,6 +2921,24 @@ class TaskStore:
                          "Execution was reconciled as failed by a workspace operator.", now),
                     )
                     task_status = "failed"
+                    pending = db.execute(
+                        "SELECT id FROM plan_steps WHERE problem_id=? AND status='awaiting_approval'",
+                        (problem_id,),
+                    ).fetchall()
+                    for pending_step in pending:
+                        changed_pending = db.execute(
+                            "UPDATE plan_steps SET status='cancelled' "
+                            "WHERE id=? AND status='awaiting_approval'",
+                            (pending_step["id"],),
+                        )
+                        if changed_pending.rowcount == 1:
+                            db.execute(
+                                """INSERT INTO approval_events
+                                   (id, workspace_id, problem_id, step_id, decision, note, created_at)
+                                   VALUES (?, ?, ?, ?, 'cancelled', ?, ?)""",
+                                (str(uuid4()), workspace_id, problem_id, pending_step["id"],
+                                 "Automatically cancelled because execution reconciliation failed the task.", now),
+                            )
             updated = db.execute(
                 """SELECT id, workspace_id, problem_id, step_id, tool_name,
                           input_sha256, status, evidence_reference, error,
