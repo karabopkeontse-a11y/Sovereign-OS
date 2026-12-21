@@ -1075,11 +1075,12 @@ def register_builtin_ai_image_generation_plugin(lifecycle, runtime, db_path):
             "input": "object",
             "required": ["filename", "prompt", "confirm_cloud_processing"],
             "description": (
-                "Generate one PNG using the public, no-key Qwen-Image-2512 hosted demo. "
-                "The prompt is sent to the hosted Qwen service; this shared free service may queue or be unavailable. "
-                "No paid fallback is automatic. Requires explicit remote-processing confirmation, "
-                "workspace installation and permission, and human approval. "
-                "The image is saved only inside this workspace's Paint/AI Generated folder."
+                "Generate an image with public no-key Qwen first. If Qwen is unavailable and an approved "
+                "local_fallback drawing specification is supplied, create a deterministic Paint-compatible BMP "
+                "inside the active workspace. Microsoft Paint, GIMP and Krita are separately approval-gated "
+                "manual editors for verified workspace images. Paid generation is never an automatic fallback. "
+                "Requires explicit remote-processing confirmation, workspace installation and permission, and "
+                "human approval. The image is saved only inside this workspace's Paint folder."
             ),
             "provider": "Qwen",
             "paid_fallback": "disabled",
