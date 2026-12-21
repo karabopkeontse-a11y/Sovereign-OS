@@ -28,6 +28,7 @@ TOOLS = {
     "workspace.create_document": "external_effect",
     "workspace.update_note": "external_effect",
     "workspace.delete_note": "external_effect",
+    "workspace.restore_note": "external_effect",
     "workspace.draw_illustration": "external_effect",
     "workspace.pencil_sketch": "external_effect",
     "mailbox.search_inbox": "read_only",
@@ -180,6 +181,24 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
         ):
             raise ValueError("expected_sha256 must be a lowercase SHA-256 digest.")
         result = {"path": path}
+        if expected is not None:
+            result["expected_sha256"] = expected
+        return result
+    if tool_name == "workspace.restore_note":
+        if set(arguments) - {"trash_path", "expected_sha256"} or "trash_path" not in arguments:
+            raise ValueError("workspace.restore_note requires a trash_path; expected_sha256 is supplied by the server.")
+        trash_path = arguments["trash_path"]
+        if not isinstance(trash_path, str) or not re.fullmatch(
+            r"\.trash/[0-9]{1,30}-[a-f0-9]{8}-[A-Za-z0-9][A-Za-z0-9._-]{0,79}\\.md",
+            trash_path,
+        ):
+            raise ValueError("Choose one Markdown note from the active workspace recovery folder.")
+        expected = arguments.get("expected_sha256")
+        if expected is not None and (
+            not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected)
+        ):
+            raise ValueError("expected_sha256 must be a lowercase SHA-256 digest.")
+        result = {"trash_path": trash_path}
         if expected is not None:
             result["expected_sha256"] = expected
         return result
@@ -415,6 +434,37 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
         return {"tool": tool_name, "path": args["path"],
                 "trash_path": moved.relative_to(root).as_posix(),
                 "sha256": current_hash, "deleted": True, "recoverable": True}
+    if tool_name == "workspace.restore_note":
+        trash = _managed_folder(root, ".trash")
+        source = (root / args["trash_path"]).resolve()
+        try:
+            source.relative_to(trash)
+        except ValueError as exc:
+            raise ValueError("Recovery item escaped the active workspace trash folder.") from exc
+        if source.parent != trash or source.is_symlink() or not source.is_file():
+            raise FileNotFoundError("The selected recovery item is no longer available.")
+        current = source.read_bytes()
+        current_hash = hashlib.sha256(current).hexdigest()
+        if not args.get("expected_sha256") or current_hash != args["expected_sha256"]:
+            raise ValueError("The recovery item changed after approval was prepared; no changes were made.")
+        match = re.fullmatch(r"[0-9]{1,30}-[a-f0-9]{8}-(.+\\.md)", source.name)
+        if not match:
+            raise ValueError("The recovery item has an invalid managed filename.")
+        filename = match.group(1)
+        target = root / filename
+        if target.exists() or target.is_symlink():
+            raise FileExistsError("A file with the original name already exists; nothing was restored.")
+        with target.open("xb") as handle:
+            handle.write(current)
+            handle.flush()
+            os.fsync(handle.fileno())
+        try:
+            source.unlink()
+        except OSError:
+            target.unlink(missing_ok=True)
+            raise
+        return {"tool": tool_name, "path": filename, "trash_path": args["trash_path"],
+                "sha256": current_hash, "restored": True, "recoverable": True}
     if tool_name == "workspace.draw_illustration":
         return render_workspace_illustration(root, args)
     if tool_name == "workspace.pencil_sketch":
@@ -531,6 +581,21 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
             and result.get("recoverable") is True
         )
         return passed, "The approved note was moved to the workspace recovery folder.", result.get("trash_path", "")
+    if tool_name == "workspace.restore_note":
+        target = root / arguments["path"] if arguments.get("path") else root / result.get("path", "")
+        source = root / arguments["trash_path"]
+        try:
+            target.resolve().relative_to(root)
+            source.resolve().relative_to((root / ".trash").resolve())
+        except ValueError:
+            return False, "The restored note or recovery source escaped the active workspace.", ""
+        passed = (
+            target.is_file() and not target.is_symlink()
+            and hashlib.sha256(target.read_bytes()).hexdigest() == result.get("sha256")
+            and result.get("restored") is True
+            and not source.exists()
+        )
+        return passed, "The approved note was restored and read back with its original content.", result.get("path", "")
     if tool_name == "workspace.pencil_sketch":
         target = root / result.get("path", "")
         source = root / arguments["path"]
