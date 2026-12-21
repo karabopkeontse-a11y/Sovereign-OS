@@ -407,6 +407,57 @@ def capture_document_version(root: Path, relative_path: str) -> str:
 
 
 
+
+def _validate_historical_office_package(data: bytes, suffix: str) -> None:
+    """Validate a bounded, macro-free office archive before a history restore."""
+    required = {
+        ".odt": {"mimetype", "content.xml", "META-INF/manifest.xml"},
+        ".docx": {"[Content_Types].xml", "_rels/.rels", "word/document.xml"},
+        ".xlsx": {"[Content_Types].xml", "_rels/.rels", "xl/workbook.xml"},
+        ".pptx": {"[Content_Types].xml", "_rels/.rels", "ppt/presentation.xml"},
+    }
+    if suffix not in required:
+        raise ValueError("Historical office document is not a valid supported package.")
+    try:
+        with zipfile.ZipFile(io.BytesIO(data), "r") as archive:
+            members = archive.infolist()
+            if len(members) > 10000 or sum(item.file_size for item in members) > 200 * 1024 * 1024:
+                raise ValueError("Historical office document exceeds safe archive limits.")
+            for item in members:
+                name = item.filename
+                member_path = Path(name)
+                if (
+                    not name or "\\" in name or member_path.is_absolute()
+                    or any(part in {"..", ""} for part in member_path.parts)
+                ):
+                    raise ValueError("Historical office document contains an unsafe archive path.")
+                if (item.external_attr >> 16) & 0o170000 == 0o120000:
+                    raise ValueError("Historical office document contains a symbolic link.")
+            names = {item.filename for item in members}
+            lowered_names = {name.casefold() for name in names}
+            if not required[suffix].issubset(names):
+                raise ValueError("Historical office document is not a valid supported package.")
+            if suffix == ".odt":
+                if archive.read("mimetype") != b"application/vnd.oasis.opendocument.text":
+                    raise ValueError("Historical office document is not a valid supported package.")
+                if any(name.startswith(("basic/", "scripts/")) for name in lowered_names):
+                    raise ValueError("Macro-bearing historical office documents are not accepted.")
+            else:
+                if "[Content_Types].xml" not in names:
+                    raise ValueError("Historical office document is not a valid supported package.")
+                if any(
+                    "vbaproject" in name
+                    or name.startswith(("word/activex/", "xl/activex/", "ppt/activex/"))
+                    for name in lowered_names
+                ):
+                    raise ValueError("Macro-bearing or ActiveX historical office documents are not accepted.")
+            if archive.testzip() is not None:
+                raise ValueError("Historical office document failed package integrity validation.")
+    except (OSError, KeyError, zipfile.BadZipFile) as exc:
+        raise ValueError("Historical office document is not a valid supported package.") from exc
+
+
+
 def capture_document_history_version(root: Path, history_path: str) -> str:
     args = validate_tool_input(
         "workspace.restore_document_version", {"history_path": history_path}
@@ -987,18 +1038,7 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
             raise ValueError("Current documents larger than 50 MB cannot be replaced.")
         if target.read_bytes() != current:
             raise ValueError("The current document changed during restore validation; no changes were made.")
-        try:
-            with zipfile.ZipFile(io.BytesIO(historical), "r") as archive:
-                required = {
-                    ".odt": {"mimetype", "content.xml", "META-INF/manifest.xml"},
-                    ".docx": {"[Content_Types].xml", "_rels/.rels", "word/document.xml"},
-                    ".xlsx": {"[Content_Types].xml", "xl/workbook.xml", "xl/worksheets/sheet1.xml"},
-                    ".pptx": {"[Content_Types].xml", "ppt/presentation.xml", "ppt/slides/slide1.xml"},
-                }[suffix]
-                if not required.issubset(set(archive.namelist())) or archive.testzip() is not None:
-                    raise ValueError("Historical office document failed package integrity validation.")
-        except (OSError, KeyError, zipfile.BadZipFile) as exc:
-            raise ValueError("Historical office document is not a valid supported package.") from exc
+        _validate_historical_office_package(historical, suffix)
         current_hash = hashlib.sha256(current).hexdigest()
         backup = history / (str(time.time_ns()) + "-" + uuid4().hex[:8] + "-" + target.name)
         backup_meta = backup.with_name(backup.name + ".meta.json")
