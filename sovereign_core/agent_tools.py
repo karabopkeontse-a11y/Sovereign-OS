@@ -883,10 +883,14 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
             os.fsync(handle.fileno())
         try:
             source.unlink()
-            metadata_path.unlink(missing_ok=True)
         except OSError:
             target.unlink(missing_ok=True)
             raise
+        try:
+            metadata_path.unlink(missing_ok=True)
+        except OSError:
+            # The document is safely restored; an orphaned sidecar is ignored by recovery scans.
+            pass
         return {"tool": tool_name, "path": original_path, "trash_path": args["trash_path"],
                 "sha256": current_hash, "restored": True, "recoverable": True}
     if tool_name == "workspace.update_note":
