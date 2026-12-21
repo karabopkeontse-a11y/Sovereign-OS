@@ -488,7 +488,9 @@ test("each named workspace loads a specialist action centre from its authenticat
  assert.match(js,/adapter_health/);
  assert.match(js,/ready_for_execution/);
  assert.match(js,/APPLICATION AVAILABLE/);
- assert.match(js,/runtime availability is checked when invoked/);
+ assert.match(js,/ready_for_execution===true/);
+ assert.match(js,/ADAPTER REGISTERED · PREFLIGHT PENDING/);
+ assert.match(js,/no non-invasive preflight is available/);
  assert.match(js,/Manage workspace tools/);
  assert.match(js,/delete workspaceCapabilitiesCache\[active\]/);
  assert.match(js,/name==="overview"&&active&&apiConnected/);
