@@ -1467,7 +1467,9 @@ class SovereignAPITests(unittest.TestCase):
                         '{"action":"Generate a campaign image","tool_name":"image.generate_cloud",'
                         '"arguments":{"filename":"campaign.png","prompt":"A bold campaign visual",'
                         '"confirm_cloud_processing":true},'
-                        '"verification_criterion":"The image and provenance sidecar are saved and verified."}]}'
+                        '"verification_criterion":"The image and provenance sidecar are saved and verified."},'
+                        '{"action":"Review the saved campaign image","tool_name":null,"arguments":{},'
+                        '"verification_criterion":"The verified image is available in the workspace."}]}'
                     )
                 class Info:
                     provider = "Test"
