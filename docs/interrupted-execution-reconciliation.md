@@ -8,7 +8,7 @@ SovereignOS does not automatically repeat an action when execution stops after i
 2. Inspect the external system directly. Do not assume that a timeout or lost worker means the action failed.
 3. Choose **verified** only when the intended effect is confirmed. Choose **failed** only when inspection confirms that the intended effect did not occur or did not succeed.
 4. Record the verification criterion, the inspection method, and a durable evidence reference. A failure may also include an explanatory note.
-5. Submit the reconciliation request. The API atomically records the verification, step state, receipt state, and task audit event.
+5. Submit the reconciliation request. The API refuses while the associated worker still holds a live lease. Once the worker is no longer active, it atomically records verification, step state, receipt state, task audit history, and retires any queued/retryable mission so it cannot repeat the action.
 
 Endpoint:
 
@@ -28,4 +28,4 @@ Example body:
 
 The only accepted outcomes are `verified` and `failed`. Criterion, inspection method, and evidence reference are mandatory. The operation is authenticated and workspace-scoped; an already reconciled receipt cannot be reconciled again.
 
-**Safety boundary:** this endpoint performs database reconciliation only. It never invokes the registered tool, schedules a retry, or repeats the external action. A verified receipt and passing verification are required before the step can satisfy task completion checks. A failed reconciliation leaves the step failed and, when its task was running or verifying, moves the task to failed in the same transaction so it cannot remain falsely active. The task can then enter the normal diagnosis and replanning path.
+**Safety boundary:** this endpoint performs database reconciliation only. It never invokes the registered tool, schedules a retry, or repeats the external action. An active worker lease blocks reconciliation; an expired associated mission is moved to a terminal state in the same transaction. A verified receipt and passing verification are required before the step can satisfy task completion checks. A failed reconciliation leaves the step failed and, when its task was running or verifying, moves the task to failed in the same transaction so it cannot remain falsely active. The task can then enter the normal diagnosis and replanning path.
