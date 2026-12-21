@@ -147,6 +147,7 @@ This checklist groups the mission scheduler, authenticated inbox, Security Centr
 - [ ] Confirm document-oriented missions save artifacts only through approved workspace tools and verify the saved file.
 - [ ] Confirm optional tool families are not presented as connected unless their trusted adapter and workspace grant are active.
 - [ ] Confirm the workspace action centre reports installed plugin state, capability permission and adapter readiness without exposing configuration secrets.
+- [ ] Confirm local Paint, LibreOffice, GIMP, Krita, Inkscape and Photoshop adapters report executable availability accurately; missing applications are blocked before an action is offered as ready.
 - [ ] Switch workspaces while a profile request is in flight; confirm a late response cannot overwrite the newly selected workspace.
 - [ ] Confirm unknown workspace IDs return 404 and cross-workspace memory/files/plugin grants remain inaccessible.
 - [ ] Confirm no action card sends messages, publishes content, spends money, deletes data or actuates physical devices without the existing approval policy.
