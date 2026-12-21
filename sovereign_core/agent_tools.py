@@ -19,6 +19,8 @@ from .paint_canvas import create_pencil_sketch, render_workspace_illustration, v
 
 
 MAX_TEXT_BYTES = 1_000_000
+MAX_DOCUMENT_BYTES = 25_000_000
+DOCUMENT_EXTENSIONS = {".odt", ".docx", ".xlsx", ".pptx"}
 ALLOWED_READ_EXTENSIONS = {".md", ".txt", ".json", ".csv"}
 ALLOWED_LIST_EXTENSIONS = ALLOWED_READ_EXTENSIONS | {".bmp", ".png", ".jpg", ".jpeg", ".odt", ".docx", ".xlsx", ".pptx"}
 TOOLS = {
@@ -28,6 +30,9 @@ TOOLS = {
     "workspace.read_file": "read_only",
     "workspace.create_note": "external_effect",
     "workspace.create_document": "external_effect",
+    "workspace.update_document": "external_effect",
+    "workspace.delete_document": "external_effect",
+    "workspace.restore_document": "external_effect",
     "workspace.update_note": "external_effect",
     "workspace.delete_note": "external_effect",
     "workspace.restore_note": "external_effect",
@@ -293,6 +298,87 @@ def _existing_note(root: Path, relative_path: str) -> Path:
     if not target.is_file():
         raise FileNotFoundError("The requested Markdown note does not exist in this workspace.")
     return target
+
+
+def _document_target(root: Path, relative_path: str, *, must_exist: bool) -> Path:
+    root = Path(root).resolve()
+    if (
+        not isinstance(relative_path, str) or not relative_path
+        or len(relative_path) > 240 or "\\" in relative_path or "\x00" in relative_path
+    ):
+        raise ValueError("Document path must be a safe workspace-relative path.")
+    relative = PurePosixPath(relative_path)
+    if (
+        relative.is_absolute() or len(relative.parts) != 2
+        or relative.parts[0] != "documents"
+        or any(part in {"", ".", ".."} for part in relative.parts)
+        or relative.suffix.casefold() not in DOCUMENT_EXTENSIONS
+        or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\\.(?:odt|docx|xlsx|pptx)", relative.name, re.IGNORECASE)
+    ):
+        raise ValueError("Choose one supported document directly inside this workspace's documents folder.")
+    folder = root / "documents"
+    if folder.is_symlink():
+        raise ValueError("The workspace documents folder cannot be a symbolic link.")
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / relative.name
+    if target.is_symlink():
+        raise ValueError("Workspace documents cannot be symbolic links.")
+    resolved = target.resolve()
+    try:
+        resolved.relative_to(root)
+    except ValueError as exc:
+        raise ValueError("Requested document resolves outside this workspace.") from exc
+    if must_exist and not resolved.is_file():
+        raise FileNotFoundError("The requested document does not exist in this workspace.")
+    return resolved
+
+
+def _existing_document(root: Path, relative_path: str) -> Path:
+    return _document_target(root, relative_path, must_exist=True)
+
+
+def capture_document_version(root: Path, relative_path: str) -> str:
+    """Capture one existing office document's exact version before approval."""
+    target = _existing_document(Path(root).resolve(), relative_path)
+    data = target.read_bytes()
+    if len(data) > MAX_DOCUMENT_BYTES:
+        raise ValueError("The document is larger than the 25 MB agent update limit.")
+    return hashlib.sha256(data).hexdigest()
+
+
+def capture_document_recovery_version(root: Path, trash_path: str) -> str:
+    """Capture one managed trashed document and its metadata before restore approval."""
+    args = validate_tool_input("workspace.restore_document", {"trash_path": trash_path})
+    root = Path(root).resolve()
+    trash = _managed_folder(root, ".trash")
+    candidate = root / args["trash_path"]
+    if candidate.parent != trash or candidate.is_symlink():
+        raise ValueError("Recovery item must be a regular file directly inside workspace trash.")
+    target = candidate.resolve()
+    try:
+        target.relative_to(trash)
+    except ValueError as exc:
+        raise ValueError("Recovery item escaped the active workspace trash folder.") from exc
+    if target.parent != trash or not target.is_file():
+        raise FileNotFoundError("The selected recovery item is no longer available.")
+    data = target.read_bytes()
+    if len(data) > MAX_DOCUMENT_BYTES:
+        raise ValueError("The recovery document is larger than the 25 MB restore limit.")
+    metadata_path = target.with_name(target.name + ".meta.json")
+    if metadata_path.is_symlink() or (metadata_path.exists() and not metadata_path.is_file()):
+        raise ValueError("Recovery metadata must be a regular, non-linked file.")
+    metadata_data = metadata_path.read_bytes() if metadata_path.is_file() else b""
+    if not metadata_data:
+        raise ValueError("The recovery document has no managed metadata.")
+    metadata = json.loads(metadata_data.decode("utf-8"))
+    if (
+        not isinstance(metadata, dict)
+        or metadata.get("format") != "sovereign-workspace-document-recovery-v1"
+        or metadata.get("sha256") != hashlib.sha256(data).hexdigest()
+    ):
+        raise ValueError("Recovery document metadata does not match the saved document.")
+    _document_target(root, metadata.get("original_path"), must_exist=False)
+    return hashlib.sha256(data + b"\\0" + metadata_data).hexdigest()
 
 
 def _managed_folder(root: Path, name: str) -> Path:
