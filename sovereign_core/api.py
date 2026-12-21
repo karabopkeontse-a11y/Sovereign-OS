@@ -2182,7 +2182,7 @@ def create_app(
                 "workspace.list_recovery_items (arguments: {}), workspace.delete_note (arguments: {\"path\":\"obsolete.md\"}), workspace.restore_note "
                 "(arguments: {\"trash_path\":\".trash/123456789-abcdef12-obsolete.md\"}), "
                 "workspace.update_document (arguments: {\"path\":\"documents/plan.odt\",\"content\":\"revised document text\"}), "
-                "workspace.delete_document (arguments: {\"path\":\"documents/obsolete.odt\"}), workspace.restore_document "
+                "workspace.archive_document (arguments: {\"path\":\"documents/obsolete.odt\"}), workspace.restore_document "
                 "(arguments: {\"trash_path\":\".trash/123456789-abcdef12-obsolete.odt\"}), and workspace.draw_illustration "
                 "(arguments: {\"filename\":\"landscape.bmp\",\"width\":800,\"height\":600,\"background\":\"#0B172A\","
                 "\"shapes\":[{\"type\":\"circle\",\"cx\":400,\"cy\":150,\"radius\":60,\"fill\":\"#F4C078\"},"
@@ -2375,7 +2375,7 @@ def create_app(
                                 workspace_root(state.db_path, workspace.id),
                                 arguments["trash_path"],
                             )
-                        elif tool_name in {"workspace.update_document", "workspace.delete_document"}:
+                        elif tool_name in {"workspace.update_document", "workspace.archive_document"}:
                             arguments["expected_sha256"] = capture_document_version(
                                 workspace_root(state.db_path, workspace.id),
                                 arguments["path"],
@@ -3066,7 +3066,7 @@ def create_app(
                             "content": arguments.get("content", ""),
                             "expected_sha256": arguments.get("expected_sha256", ""),
                         }
-                    elif item.get("tool_name") == "workspace.delete_document":
+                    elif item.get("tool_name") == "workspace.archive_document":
                         details = {
                             "path": arguments.get("path", ""),
                             "expected_sha256": arguments.get("expected_sha256", ""),
