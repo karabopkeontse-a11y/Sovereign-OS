@@ -1827,21 +1827,21 @@ async function approvals(){
    preview.textContent="New local file: "+(details.filename||"unnamed.md")+"\n\n"+(details.content||"");
   }else if(a.tool_name==="workspace.create_document"){
    preview=document.createElement("pre");preview.className="approval-tool-preview";
-   preview.textContent="New workspace document: "+(details.filename||"unnamed.odt")+"\\n\\n"+(details.content||"");
+   preview.textContent="New workspace document: "+(details.filename||"unnamed.odt")+"\n\n"+(details.content||"");
   }else if(a.tool_name==="workspace.update_document"||a.tool_name==="workspace.update_note"){
    preview=document.createElement("pre");preview.className="approval-tool-preview";
-   preview.textContent="Update this exact workspace file: "+(details.path||"unspecified")+"\\n"+
-    "Version lock: "+(details.expected_sha256?details.expected_sha256.slice(0,12):"missing")+"\\n"+
-    "The previous version is archived before replacement.\\n\\n"+(details.content||"");
+   preview.textContent="Update this exact workspace file: "+(details.path||"unspecified")+"\n"+
+    "Version lock: "+(details.expected_sha256?details.expected_sha256.slice(0,12):"missing")+"\n"+
+    "The previous version is archived before replacement.\n\n"+(details.content||"");
   }else if(a.tool_name==="workspace.delete_document"||a.tool_name==="workspace.delete_note"){
    preview=document.createElement("pre");preview.className="approval-tool-preview";
-   preview.textContent="Move this exact file to recoverable trash: "+(details.path||"unspecified")+"\\n"+
-    "Version lock: "+(details.expected_sha256?details.expected_sha256.slice(0,12):"missing")+"\\n"+
+   preview.textContent="Move this exact file to recoverable trash: "+(details.path||"unspecified")+"\n"+
+    "Version lock: "+(details.expected_sha256?details.expected_sha256.slice(0,12):"missing")+"\n"+
     "This is a soft-delete, not permanent erasure.";
   }else if(a.tool_name==="workspace.restore_document"||a.tool_name==="workspace.restore_note"){
    preview=document.createElement("pre");preview.className="approval-tool-preview";
-   preview.textContent="Restore this recovery item: "+(details.trash_path||"unspecified")+"\\n"+
-    "Version lock: "+(details.expected_sha256?details.expected_sha256.slice(0,12):"missing")+"\\n"+
+   preview.textContent="Restore this recovery item: "+(details.trash_path||"unspecified")+"\n"+
+    "Version lock: "+(details.expected_sha256?details.expected_sha256.slice(0,12):"missing")+"\n"+
     "Restore will not overwrite a file already at the original path.";
   }else if(a.tool_name==="workspace.read_file"){
    preview=document.createElement("pre");preview.className="approval-tool-preview";
