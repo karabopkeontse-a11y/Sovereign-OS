@@ -852,7 +852,7 @@ def create_app(
             app.state.plugin_mission_worker = None
 
     app = FastAPI(title="SovereignOS API", version="1.0.0", lifespan=lifespan)
-    origins = [x.strip() for x in os.getenv("SOVEREIGN_API_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080,http://127.0.0.1:8080").split(",") if x.strip()]
+    origins = [x.strip() for x in os.getenv("SOVEREIGN_API_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173,http://localhost:4174,http://127.0.0.1:4174,http://localhost:8080,http://127.0.0.1:8080").split(",") if x.strip()]
     if origins:
         app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=False,
                            allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"], allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Sovereign-Language", "X-Sovereign-Cloud-Consent"])
@@ -871,6 +871,7 @@ def create_app(
         allowed_origins = {
             "http://localhost:5173", "http://127.0.0.1:5173",
             "http://localhost:8080", "http://127.0.0.1:8080",
+            "http://localhost:4174", "http://127.0.0.1:4174",
         }
         configured = {x.strip() for x in os.getenv("SOVEREIGN_API_CORS_ORIGINS", "").split(",") if x.strip()}
         if client_host not in {"127.0.0.1", "::1", "localhost"}:
