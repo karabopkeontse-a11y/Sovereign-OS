@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field, field_validator
 from dotenv import load_dotenv
 from .workspaces import WorkspaceService
 from .specialists import specialist_for, specialist_prompt
-from .agent_tools import TOOLS as AGENT_TOOLS, capture_file_version, execute_workspace_tool, validate_tool_input, verify_workspace_tool, workspace_root
+from .agent_tools import TOOLS as AGENT_TOOLS, capture_file_version, capture_recovery_version, execute_workspace_tool, validate_tool_input, verify_workspace_tool, workspace_root
 from .plugin_lifecycle import PluginLifecycleStore, _reject_secret_fields
 from .plugin_runtime import PluginRuntime, PluginApprovalRequired
 from .builtin_plugins import register_builtin_workspace_plugin, register_builtin_local_tool_plugin, register_builtin_browser_plugin, register_builtin_browser_reader_plugin, register_builtin_paint_plugin, register_builtin_documents_plugin, register_builtin_gimp_plugin, register_builtin_krita_plugin, register_builtin_email_plugin, _verified_workspace_editor_image
@@ -1000,8 +1000,8 @@ def _agent_tool_plugin_grant(tool_name: str) -> tuple[str, str] | None:
         return "sovereign.workspace-files", tool_name
     if tool_name in {
         "workspace.search_files", "workspace.create_note", "workspace.create_document",
-        "workspace.update_note", "workspace.delete_note", "workspace.draw_illustration",
-        "workspace.pencil_sketch",
+        "workspace.update_note", "workspace.delete_note", "workspace.restore_note",
+        "workspace.draw_illustration", "workspace.pencil_sketch",
     }:
         return "sovereign.workspace-operations", tool_name
     if tool_name in {"mailbox.search_inbox", "mailbox.read_message"}:
@@ -2032,7 +2032,8 @@ def create_app(
                 "(arguments: {\"filename\":\"draft.md\",\"content\":\"draft text\"}), workspace.create_document "
                 "(arguments: {\"filename\":\"business-plan.odt\",\"content\":\"complete document text\"}), "
                 "workspace.update_note (arguments: {\"path\":\"draft.md\",\"content\":\"revised text\"}), "
-                "workspace.delete_note (arguments: {\"path\":\"obsolete.md\"}), and workspace.draw_illustration "
+                "workspace.delete_note (arguments: {\"path\":\"obsolete.md\"}), workspace.restore_note "
+                "(arguments: {\"trash_path\":\".trash/123456789-abcdef12-obsolete.md\"}), and workspace.draw_illustration "
                 "(arguments: {\"filename\":\"landscape.bmp\",\"width\":800,\"height\":600,\"background\":\"#0B172A\","
                 "\"shapes\":[{\"type\":\"circle\",\"cx\":400,\"cy\":150,\"radius\":60,\"fill\":\"#F4C078\"},"
                 "{\"type\":\"polygon\",\"points\":[[0,600],[300,280],[600,600]],\"fill\":\"#24556F\"}]}). "
@@ -2044,7 +2045,9 @@ def create_app(
                 "shapes; save the original BMP in the active workspace paint folder. Drawing requires human approval. "
                 "Update and delete only existing Markdown notes in this workspace, require human approval, and use a "
                 "server-captured file version so changed files are never overwritten. Delete moves notes to recoverable "
-                "trash. Use list_files, search_files or read_file only inside the selected workspace agent folder. "
+                "trash. Restore only one selected note from workspace trash; restore requires separate human approval, "
+                "a server-captured content hash, and never overwrites an existing file. Use list_files, search_files or "
+                "read_file only inside the selected workspace agent folder. "
                 "search_files matches filenames only and never reads file contents. Use create_note only to create a "
                 "new Markdown draft in that folder; it requires approval and never overwrites. Set tool_name to null "
                 "when no listed tool fits. Never invent a path, shell command, code, script, network request, publishing "
@@ -2201,6 +2204,11 @@ def create_app(
                             arguments["expected_sha256"] = capture_file_version(
                                 workspace_root(state.db_path, workspace.id),
                                 arguments["path"],
+                            )
+                        elif tool_name == "workspace.restore_note":
+                            arguments["expected_sha256"] = capture_recovery_version(
+                                workspace_root(state.db_path, workspace.id),
+                                arguments["trash_path"],
                             )
                         permission = AGENT_TOOLS[tool_name]
                         if not criterion.strip():
