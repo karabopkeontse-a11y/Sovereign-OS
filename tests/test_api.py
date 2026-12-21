@@ -1554,11 +1554,11 @@ class SovereignAPITests(unittest.TestCase):
                                        router=FakeSequencingRouter(), token="test-secret"))
         workspaces = client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
         workspace = next(w for w in workspaces if w["name"] == "SovereignOS")
+        self.grant_workspace_capability(client, workspace["id"], "workspace.list_files")
         created = client.post(
             "/api/v1/workspaces/"+workspace["id"]+"/agent/plan",
             headers=self.headers,
             json={"goal":"Review the scope and then inspect the workspace safely."},
-        self.grant_workspace_capability(client, workspace["id"], "workspace.list_files")
         )
         self.assertEqual(created.status_code, 200, created.text)
         steps = created.json()["steps"]
@@ -1608,11 +1608,11 @@ class SovereignAPITests(unittest.TestCase):
                                        router=FakeToolPlanningRouter(), token="test-secret"))
         workspaces = client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
         workspace = next(w for w in workspaces if w["name"] == "SovereignOS")
+        self.grant_workspace_capability(client, workspace["id"], "workspace.list_files")
+        self.grant_workspace_capability(client, workspace["id"], "workspace.create_note")
         created = client.post("/api/v1/workspaces/"+workspace["id"]+"/agent/plan",
                               headers=self.headers,
                               json={"goal":"Create and verify a local Markdown draft in this workspace."})
-        self.grant_workspace_capability(client, workspace["id"], "workspace.list_files")
-        self.grant_workspace_capability(client, workspace["id"], "workspace.create_note")
         task_id = created.json()["task"]["id"]
         cancelled = client.post("/api/v1/workspaces/"+workspace["id"]+"/agent/tasks/"+task_id+"/cancel",
                                 headers=self.headers)
