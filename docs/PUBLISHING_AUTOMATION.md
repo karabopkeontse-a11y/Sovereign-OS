@@ -4,7 +4,9 @@ Status: first-party WordPress, Google Blogger and Facebook Page adapters are imp
 
 ## Workspace model
 
-Yard Truths and Nikolai Creative Studio keep separate connections, credentials, plugin grants, drafts, missions and audit trails. Connecting a destination in one workspace does not connect it in another. The plugin installs disabled; the operator grants only the exact publishing capabilities needed.
+Yard Truths and Nikolai Creative Studio keep separate content, drafts, missions, plugin grants and audit trails. Yard Truths is published within the Nikolai Creative Studio Blogger setup and uses the Nikolai Creative Studio Facebook Page; there is no separate Yard Truths Facebook Page. To preserve workspace isolation, connect the shared NCS destination explicitly in each workspace that needs it rather than sharing workspace content or memory. Yard Truths content must retain its own editorial identity and official logo even when the NCS Page is the external destination.
+
+The known Facebook publishing identities are Nikolai Creative Studio and Sephiri sa Masa. Connect each Page only to the workspace whose content is authorized to publish there. The plugin installs disabled; the operator grants only the exact publishing capabilities needed.
 
 ## Providers
 
