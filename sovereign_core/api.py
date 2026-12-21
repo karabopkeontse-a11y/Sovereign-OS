@@ -833,6 +833,11 @@ _AGENT_PLUGIN_TOOL_GRANTS = {
     "media.vlc.open_workspace_video": ("sovereign.vlc", "media.vlc.open_workspace_video"),
     "media.ffmpeg.convert_video": ("sovereign.ffmpeg", "media.ffmpeg.convert_video"),
     "documents.open_workspace_odt": ("sovereign.documents", "documents.open_workspace_odt"),
+    "paint.open_workspace_image": ("sovereign.paint", "paint.open_workspace_image"),
+    "gimp.open_workspace_image": ("sovereign.gimp", "gimp.open_workspace_image"),
+    "krita.open_workspace_image": ("sovereign.krita", "krita.open_workspace_image"),
+    "inkscape.open_workspace_image": ("sovereign.inkscape", "inkscape.open_workspace_image"),
+    "photoshop.open_workspace_image": ("sovereign.photoshop", "photoshop.open_workspace_image"),
 }
 
 
@@ -2488,6 +2493,41 @@ def create_app(
                     " No local Office editor handoff is available until Sovereign Documents is enabled and "
                     "documents.open_workspace_odt is granted in this workspace's Plugins/Security Centre."
                 )
+            image_editor_definitions = (
+                ("paint.open_workspace_image", "sovereign.paint", "paint.open_workspace_image",
+                 "Microsoft Paint", {"microsoft paint", "paint", "mspaint"}),
+                ("gimp.open_workspace_image", "sovereign.gimp", "gimp.open_workspace_image",
+                 "GIMP", {"gimp"}),
+                ("krita.open_workspace_image", "sovereign.krita", "krita.open_workspace_image",
+                 "Krita", {"krita"}),
+                ("inkscape.open_workspace_image", "sovereign.inkscape", "inkscape.open_workspace_image",
+                 "Inkscape", {"inkscape"}),
+                ("photoshop.open_workspace_image", "sovereign.photoshop", "photoshop.open_workspace_image",
+                 "Adobe Photoshop", {"adobe photoshop", "photoshop"}),
+            )
+            detected_local_apps = {
+                str(item.get("name", "")).strip().casefold()
+                for item in state.local_tool_inventory.get("tools", [])
+                if isinstance(item, dict)
+            }
+            for tool_name, plugin_id, capability_id, app_name, aliases in image_editor_definitions:
+                image_editor_plugin = state.plugins.get_workspace_plugin(workspace.id, plugin_id)
+                image_editor_granted = bool(
+                    image_editor_plugin
+                    and image_editor_plugin.get("status") == "enabled"
+                    and image_editor_plugin.get("permissions", {}).get(capability_id) is True
+                    and bool(aliases & detected_local_apps)
+                )
+                if image_editor_granted:
+                    planning_prompt += (
+                        f" A detected, workspace-granted local image editor is available: {tool_name} "
+                        f"(arguments: {{\\"path\\":\\"images/approved-image.png\\"}}). "
+                        f"It opens one verified raster image in {app_name}, creates a separate editable copy, "
+                        "preserves the original, and verifies the visible editor window. Only a single "
+                        "workspace-relative raster image may be opened; arbitrary desktop, keyboard, mouse, "
+                        "screen-capture and host-file access are not granted. The launch requires human approval, "
+                        "and the server rechecks this exact plugin grant at dispatch."
+                    )
             github_status = state.github_manager.status(workspace.id)
             github_plugin = state.plugins.get_workspace_plugin(
                 workspace.id, "sovereign.github.developer"
