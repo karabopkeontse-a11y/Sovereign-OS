@@ -240,7 +240,7 @@ class FakeToolPlanningRouter(FakeRouter):
                        '"verification_criterion":"The file list is returned from the scoped folder."},'
                        '{"action":"Create the approved Markdown draft",'
                        '"tool_name":"workspace.create_note",'
-                       '"arguments":{"filename":"approved-draft.md","content":"# Local draft\nCreated by the approved agent tool."},'
+                       '"arguments":{"filename":"approved-draft.md","content":"# Local draft\\nCreated by the approved agent tool."},'
                        '"verification_criterion":"Read the new note back and confirm its content."}]}')
         class Info:
             provider = "Test"
