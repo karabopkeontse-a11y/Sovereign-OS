@@ -130,16 +130,16 @@ class WorkspaceServiceTests(unittest.TestCase):
         self.service.archive_workspace(workspace.id)
         self.assertIsNone(self.service.tasks.claim_mission_job(workspace.id, "worker-paused"))
         self.service.restore_workspace(workspace.id)
-        claimed = self.tasks.claim_mission_job(workspace.id, "worker-restored")
+        claimed = self.service.tasks.claim_mission_job(workspace.id, "worker-restored")
         self.assertEqual(claimed["id"], mission["id"])
 
     def test_workspace_with_running_mission_cannot_be_archived(self):
         self.service.ensure_default_workspaces()
         workspace = self.service.create_workspace("Running Mission Workspace")
-        mission = self.tasks.create_mission_job(
+        mission = self.service.tasks.create_mission_job(
             workspace.id, "Active task", {"kind": "agent_task"}
         )
-        claimed = self.tasks.claim_mission_job(workspace.id, "worker-active")
+        claimed = self.service.tasks.claim_mission_job(workspace.id, "worker-active")
         self.assertEqual(claimed["id"], mission["id"])
         with self.assertRaisesRegex(ValueError, "active execution"):
             self.service.archive_workspace(workspace.id)
