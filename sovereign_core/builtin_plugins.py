@@ -710,7 +710,7 @@ DOCUMENTS_CAPABILITIES = [{
     "contract": {
         "input": "object",
         "required": ["path"],
-        "description": "Open one integrity-checked ODT, DOCX, XLSX or PPTX document inside the active workspace in LibreOffice. Macro-enabled and legacy formats are rejected.",
+        "description": "Open one integrity-checked ODT, DOCX, XLSX or PPTX document in LibreOffice or the matching Microsoft Office app. Macro-enabled and legacy formats are rejected.",
         "human_approval_required": True,
         "workspace_confined": True,
     },
@@ -751,7 +751,7 @@ class OpenWorkspaceOdtAdapter(PluginAdapter):
         return {
             **result,
             "status": "opened",
-            "application": {".odt": "LibreOffice Writer", ".docx": "LibreOffice Writer", ".xlsx": "LibreOffice Calc", ".pptx": "LibreOffice Impress"}[Path(relative_path).suffix.casefold()],
+            "application": result.get("application", "Office document editor"),
             "scope": "one integrity-checked office document in the active workspace",
             "workspace_file_access_granted": False,
         }
