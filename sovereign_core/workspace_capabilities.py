@@ -102,7 +102,7 @@ _PROFILES = {
     "SovereignOS": {
         "subtitle": "Platform command · intelligence, agents, integrations and system integrity",
         "summary": "Operate and improve SovereignOS itself. The platform workspace owns engineering, release and integration work.",
-        "capabilities": ["Agent Council and durable mission execution", "Model routing, provider health and local/cloud controls", "Workspace/plugin lifecycle and permission management", "GitHub self-development with isolated branches, reviewed commits and draft pull requests", "Release readiness, diagnostics and recovery"],
+        "capabilities": ["Agent Council and durable mission execution", "Model routing, provider health and local/cloud controls", "Workspace/plugin lifecycle and permission management", "GitHub self-development with isolated branches, reviewed commits and draft pull requests", "Workspace-scoped Git inspection, Python syntax/tests and Node syntax checks", "Release readiness, diagnostics and recovery"],
         "surfaces": ["Intelligence", "Agent Collaboration", "Local tools", "Plugins", "Security Centre", "GitHub Development", "Morning Intelligence", "IoT simulation"],
         "actions": [
             {"id": "diagnose", "title": "Diagnose a system issue", "description": "Structure symptoms, evidence, likely causes and safe checks.", "mode": "mission", "prompt": "Act as SovereignOS platform engineering. Diagnose this system issue using the evidence I provide. Separate observed facts from hypotheses, identify likely causes, propose non-destructive checks first, define rollback/recovery and specify verification evidence. Do not claim repository or machine changes without performing them."},
@@ -134,7 +134,7 @@ _TOOL_FAMILIES = {
     "Opportunity Finder": ["approved public-page research", "workspace evidence files", "opportunity evaluation and comparison mission templates"],
     "Social Lead Hunter": ["approved public-page research", "workspace prospect records", "lead qualification and outreach-draft mission templates"],
     "Hustle Pack BW": ["workspace files and documents", "business planning and validation mission templates", "campaign and launch document workflows"],
-    "SovereignOS": ["Agent Collaboration and durable missions", "plugin registry and permission controls", "GitHub repository engineering through a workspace allowlist and Approval Centre", "local tool inventory", "model health and routing", "Security Centre and audit"],
+    "SovereignOS": ["Agent Collaboration and durable missions", "plugin registry and permission controls", "GitHub repository engineering through a workspace allowlist and Approval Centre", "local Git status, Python syntax and approval-gated unittest execution, Node syntax checks", "local tool inventory", "model health and routing", "Security Centre and audit"],
 }
 
 
