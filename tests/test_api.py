@@ -1284,6 +1284,7 @@ class SovereignAPITests(unittest.TestCase):
         ).json()["workspaces"]
         workspace = next(w for w in workspaces if w["name"] == "SovereignOS")
         self.grant_workspace_capability(client, workspace["id"], "workspace.pencil_sketch")
+        self.grant_workspace_capability(client, workspace["id"], "workspace.list_files")
         root = Path(db_path).parent / "agent_workspace" / workspace["id"]
         source = render_workspace_illustration(root, {
             "filename": "source.bmp", "width": 320, "height": 240,
@@ -1557,6 +1558,7 @@ class SovereignAPITests(unittest.TestCase):
             "/api/v1/workspaces/"+workspace["id"]+"/agent/plan",
             headers=self.headers,
             json={"goal":"Review the scope and then inspect the workspace safely."},
+        self.grant_workspace_capability(client, workspace["id"], "workspace.list_files")
         )
         self.assertEqual(created.status_code, 200, created.text)
         steps = created.json()["steps"]
@@ -1609,6 +1611,8 @@ class SovereignAPITests(unittest.TestCase):
         created = client.post("/api/v1/workspaces/"+workspace["id"]+"/agent/plan",
                               headers=self.headers,
                               json={"goal":"Create and verify a local Markdown draft in this workspace."})
+        self.grant_workspace_capability(client, workspace["id"], "workspace.list_files")
+        self.grant_workspace_capability(client, workspace["id"], "workspace.create_note")
         task_id = created.json()["task"]["id"]
         cancelled = client.post("/api/v1/workspaces/"+workspace["id"]+"/agent/tasks/"+task_id+"/cancel",
                                 headers=self.headers)
@@ -1817,6 +1821,8 @@ class SovereignAPITests(unittest.TestCase):
         ).json()["workspaces"]
         workspace_id = next(w["id"] for w in workspaces if w["name"] == "Nikolai Creative Studio")
         other_workspace_id = next(w["id"] for w in workspaces if w["name"] == "Yard Truths")
+        self.grant_workspace_capability(client, workspace_id, "workspace.list_files")
+        self.grant_workspace_capability(client, workspace_id, "workspace.create_note")
         planned = client.post(
             f"/api/v1/workspaces/{workspace_id}/agent/plan",
             headers=self.headers,
