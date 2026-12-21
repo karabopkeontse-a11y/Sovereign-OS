@@ -143,7 +143,7 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
         created = execute_workspace_tool(
             "workspace.draw_illustration",
             {
-                "filename": "desktop-art.bmp", "width": 128, "height": 96,
+                "filename": "desktop-art.bmp", "width": 320, "height": 240,
                 "background": "#10243A",
                 "shapes": [{"type": "circle", "cx": 64, "cy": 48, "radius": 12, "fill": "#F2C078"}],
             },
