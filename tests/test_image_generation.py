@@ -279,6 +279,11 @@ class ImageGenerationTests(unittest.TestCase):
         self.assertTrue(result["provenance_verified"])
         self.assertEqual(result["version_number"], 1)
         self.assertFalse(result["paid_provider_contacted"])
+        local_manifest = json.loads((
+            Path(self.temp.name) / "agent_workspace" / "workspace-a"
+            / result["provenance_path"]
+        ).read_text(encoding="utf-8"))
+        self.assertTrue(local_manifest["cloud_processing_confirmed"])
         self.assertEqual(result["next_manual_editors"], ["Microsoft Paint", "GIMP", "Krita"])
 
     def test_qwen_failure_without_local_fallback_fails_without_paid_generation(self):
