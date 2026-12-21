@@ -112,6 +112,10 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
         if arguments:
             raise ValueError("workspace.list_files takes no arguments.")
         return {}
+    if tool_name == "workspace.list_recovery_items":
+        if arguments:
+            raise ValueError("workspace.list_recovery_items takes no arguments.")
+        return {}
     if tool_name == "workspace.search_files":
         if set(arguments) - {"query", "limit"}:
             raise ValueError("workspace.search_files accepts query and optional limit only.")
@@ -335,7 +339,7 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
             if item.is_symlink() or not item.is_file():
                 continue
             match = re.fullmatch(
-                r"([0-9]{1,30})-([a-f0-9]{8})-(.+\\.md)", item.name
+                r"([0-9]{1,30})-([a-f0-9]{8})-(.+\.md)", item.name
             )
             if not match:
                 continue
