@@ -24,6 +24,8 @@ def _media_file(root: Path, relative_path: str) -> Path:
     relative = PurePosixPath(relative_path)
     if relative.is_absolute() or any(part in {"", ".", ".."} for part in relative.parts):
         raise ValueError("Media path cannot be absolute or traverse folders.")
+    if any(":" in part or part != part.rstrip(" .") for part in relative.parts):
+        raise ValueError("Media path contains an invalid operating-system path component.")
     if len(relative.parts) < 2 or relative.parts[0].casefold() != "media":
         raise ValueError("Media tools can access only files inside this workspace's media folder.")
     if relative.suffix.casefold() not in VIDEO_SUFFIXES:
