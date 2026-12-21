@@ -15,6 +15,50 @@ import time
 # Keep the concrete process class stable when tests or integrations mock Popen.
 _PopenProcess = subprocess.Popen
 
+
+def resolve_office_application(extension: str, *, windows: bool | None = None) -> tuple[str | None, str | None]:
+    """Resolve LibreOffice or the matching Microsoft Office app for a safe document format."""
+    import os
+
+    windows = os.name == "nt" if windows is None else bool(windows)
+    libreoffice = next(
+        (item for item in (shutil.which("soffice"), shutil.which("libreoffice"))
+         if item and Path(item).is_file()),
+        None,
+    )
+    if libreoffice:
+        labels = {
+            ".odt": "LibreOffice Writer", ".docx": "LibreOffice Writer",
+            ".xlsx": "LibreOffice Calc", ".pptx": "LibreOffice Impress",
+        }
+        return labels.get(extension, "LibreOffice"), libreoffice
+    if not windows:
+        return None, None
+    office = {
+        ".odt": ("Microsoft Word", "winword.exe", "winword"),
+        ".docx": ("Microsoft Word", "winword.exe", "winword"),
+        ".xlsx": ("Microsoft Excel", "excel.exe", "excel"),
+        ".pptx": ("Microsoft PowerPoint", "powerpnt.exe", "powerpnt"),
+    }.get(extension)
+    if not office:
+        return None, None
+    label, executable_name, command_name = office
+    candidates = [shutil.which(command_name), shutil.which(executable_name)]
+    roots = [
+        Path(os.environ.get("PROGRAMFILES", r"C:\Program Files")),
+        Path(os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)")),
+        Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData/Local"))),
+    ]
+    for root in roots:
+        for version in ("16", "15", "14"):
+            candidates.extend([
+                str(root / "Microsoft Office" / "root" / ("Office" + version) / executable_name),
+                str(root / "Microsoft Office" / ("Office" + version) / executable_name),
+            ])
+        candidates.append(str(root / "Microsoft" / "WindowsApps" / executable_name))
+    executable = next((item for item in candidates if item and Path(item).is_file()), None)
+    return (label, executable) if executable else (None, None)
+
 from .agent_tools import execute_workspace_tool, validate_tool_input, workspace_root
 from .plugin_lifecycle import PluginLifecycleStore
 from .plugin_runtime import PluginAdapter, PluginExecutionContext, PluginRuntime
