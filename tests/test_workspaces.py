@@ -78,6 +78,19 @@ class WorkspaceServiceTests(unittest.TestCase):
             self.service.archive_workspace(active.id)
         self.assertEqual(self.service.tasks.get_workspace_metadata(active.id)["status"], "active")
 
+        assignment_workspace = self.service.create_workspace("Assigned Work")
+        agent = self.service.tasks.create_agent_identity(
+            assignment_workspace.id, "researcher", "Researcher"
+        )
+        discussion = self.service.tasks.create_agent_discussion(
+            assignment_workspace.id, "Open assignment", leader_agent_id=agent["id"]
+        )
+        self.service.tasks.create_agent_assignment(
+            assignment_workspace.id, discussion["id"], agent["id"], "Finish research"
+        )
+        with self.assertRaisesRegex(ValueError, "active tasks"):
+            self.service.archive_workspace(assignment_workspace.id)
+
     def test_archived_workspace_name_cannot_be_reused_and_defaults_do_not_reappear(self):
         workspace = self.service.create_workspace("Reusable Name")
         self.service.archive_workspace(workspace.id)
