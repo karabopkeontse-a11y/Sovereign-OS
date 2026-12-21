@@ -258,5 +258,5 @@ def developer_tool_health() -> dict:
             "python": {"available": bool(sys.executable), "executable": sys.executable},
             "node": {"available": bool(node), "executable": node},
         },
-        "execution_policy": "fixed allowlisted operations; Python tests require persisted human approval",
+        "execution_policy": "fixed allowlisted operations; Python and Node tests require persisted human approval",
     }
