@@ -313,3 +313,20 @@ test("workspace lifecycle UI exposes create, archive and recovery controls",asyn
  assert.match(js,/Type the exact workspace name/);
  assert.match(css,/\.workspace-management-grid/);
 });
+
+
+test("workspace document opening reports approval, execution and verified mission outcome",async()=>{
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(html,/id="workspace-file-action-status"/);
+ assert.match(js,/Document opening awaits your decision in the Approval Centre/);
+ assert.match(js,/async function watchWorkspaceDocumentMission\(missionId,workspaceId,documentPath\)/);
+ assert.match(js,/selectedWorkspaceFile\?\.path!==documentPath/);
+ assert.match(js,/selectedWorkspaceFile\?\.path===requestedPath/);
+ assert.match(js,/\/missions\/"\+encodeURIComponent\(missionId\)/);
+ assert.match(js,/LibreOffice launch mission/);
+ assert.match(js,/launch confirmed by SovereignOS/);
+ assert.match(js,/mission worker is disabled; LibreOffice has not been launched/);
+ assert.match(js,/item\.capability_id==="documents\.open_workspace_odt"/);
+ assert.match(js,/Document opening was rejected\. No desktop application was launched/);
+});

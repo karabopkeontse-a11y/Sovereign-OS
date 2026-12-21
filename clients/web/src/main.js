@@ -284,6 +284,7 @@ async function loadWorkspaceFiles(focusPath=null,launchNative=false){
  el("open-workspace-file-libreoffice").disabled=true;el("open-workspace-file-paint").disabled=true;
  el("workspace-file-title").textContent="File preview";
  el("workspace-file-meta").textContent="Choose a text document to preview it here.";
+ const actionStatus=el("workspace-file-action-status");if(actionStatus)actionStatus.textContent="No desktop action requested.";
  el("workspace-file-preview").textContent="Workspace files are private to the selected workspace.";
  if(!active){host.textContent="Select a workspace to browse its files.";return;}
  try{
@@ -308,6 +309,7 @@ async function loadWorkspaceFiles(focusPath=null,launchNative=false){
 async function openWorkspaceFile(path,button){
  const preview=el("workspace-file-preview"),title=el("workspace-file-title"),meta=el("workspace-file-meta"),imagePreview=el("workspace-image-file-preview");
  clearWorkspaceImagePreview();preview.hidden=false;
+ const actionStatus=el("workspace-file-action-status");if(actionStatus)actionStatus.textContent="No desktop action requested for this file.";
  document.querySelectorAll(".workspace-file-entry").forEach(item=>item.classList.toggle("active",item===button));
  if(/\.(?:png|jpe?g|bmp)$/i.test(path)){
   title.textContent=path;meta.textContent="Verified image asset · private to the active workspace.";
@@ -338,6 +340,7 @@ async function openWorkspaceFile(path,button){
  if(/\.(?:odt|docx|xlsx|pptx)$/i.test(path)){
   title.textContent=path;meta.textContent="Office document · created or saved inside this workspace.";
   preview.textContent="This document is saved in the active workspace. Open it in LibreOffice to read, edit or export it.";
+  const actionStatus=el("workspace-file-action-status");if(actionStatus)actionStatus.textContent="No desktop action requested for this file.";
   selectedWorkspaceFile={path,binary:true};el("download-workspace-file").disabled=true;
   el("open-workspace-file-libreoffice").disabled=false;el("open-workspace-file-paint").disabled=true;return;
  }
@@ -371,6 +374,7 @@ el("open-workspace-file-libreoffice")?.addEventListener("click",async()=>{
   const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins/sovereign.documents/request-approval",{
    method:"POST",body:JSON.stringify({capability_id:"documents.open_workspace_odt",payload:{path:selectedWorkspaceFile.path}})
   });
+  const actionStatus=el("workspace-file-action-status");if(actionStatus)actionStatus.textContent="Document opening awaits your decision in the Approval Centre. LibreOffice has not been launched.";
   notice(result.note||"Document opening request submitted for your approval.");
   view("approvals");await approvals();
  }catch(error){notice("Document approval request failed: "+error.message+". Install and enable Sovereign Documents and grant its document-opening permission in Plugins first.","error");}
@@ -1515,6 +1519,31 @@ async function watchWorkspaceEditorMission(missionId,workspaceId){
  }
  if(status)status.textContent="Editor mission is still running or queued. Check Mission Control for its latest status.";
 }
+async function watchWorkspaceDocumentMission(missionId,workspaceId,documentPath){
+ if(!missionId||!documentPath)return;
+ const status=el("workspace-file-action-status");
+ for(let attempt=0;attempt<60;attempt++){
+  if(active!==workspaceId||selectedWorkspaceFile?.path!==documentPath)return;
+  await new Promise(resolve=>setTimeout(resolve,1500));
+  try{
+   const data=await api("/api/v1/workspaces/"+encodeURIComponent(workspaceId)+"/missions/"+encodeURIComponent(missionId));
+   const mission=data.mission||{},state=String(mission.status||"").toLowerCase();
+   if(status)status.textContent="LibreOffice launch mission "+state+" · "+missionId.slice(0,8);
+   if(state==="completed"){
+    const payload=mission.result||{},output=payload.result||payload;
+    const application=output.application||"LibreOffice";
+    const processId=output.process_id;
+    if(status)status.textContent=processId?application+" launch confirmed by SovereignOS · process "+processId+". The document remains in this workspace.":application+" launch mission completed. Check the desktop for the opened document.";
+    return;
+   }
+   if(["failed","cancelled","dead_letter"].includes(state)){
+    if(status)status.textContent="Desktop launch "+state+". Open Mission Control for the recorded failure details; no successful launch is claimed.";
+    return;
+   }
+  }catch(error){if(status)status.textContent="Desktop launch status unavailable: "+error.message;return;}
+ }
+ if(status)status.textContent="Desktop launch is still queued or running. Check Mission Control for the latest mission status.";
+}
 async function refreshWorkspaceImageEditors(){
  const host=el("workspace-image-editors"),status=el("workspace-image-status");
  if(!host||!status||!workspaceImageMeta||!active)return;
@@ -1695,6 +1724,17 @@ async function decideApproval(item,approved,button){
    if(approved&&mission?.id&&active===item.workspace_id&&["paint.open_workspace_image","gimp.open_workspace_image","krita.open_workspace_image"].includes(item.capability_id)){
     const path=item.requested_details?.path;
     if(path){workspaceImageWorkspace=active;workspaceImageMeta={path};if(result.worker_enabled){const status=el("workspace-image-status");if(status)status.textContent="Approved · editor mission queued. Waiting for the local worker…";watchWorkspaceEditorMission(mission.id,active);}else{const status=el("workspace-image-status");if(status)status.textContent="Approval saved · mission "+mission.id.slice(0,8)+" is queued. The mission worker is disabled; no editor has been launched.";}}
+   }else if(approved&&mission?.id&&active===item.workspace_id&&item.capability_id==="documents.open_workspace_odt"){
+    const requestedPath=item.requested_details?.path;
+    const status=el("workspace-file-action-status");
+    if(status&&selectedWorkspaceFile?.path===requestedPath){
+     if(result.worker_enabled){
+      status.textContent="Approved · LibreOffice launch mission queued. Waiting for the local worker…";
+      watchWorkspaceDocumentMission(mission.id,active,requestedPath);
+     }else status.textContent="Approval saved · mission "+mission.id.slice(0,8)+" is queued. The mission worker is disabled; LibreOffice has not been launched.";
+    }
+   }else if(!approved&&active===item.workspace_id&&item.capability_id==="documents.open_workspace_odt"){
+    const status=el("workspace-file-action-status");if(status&&selectedWorkspaceFile?.path===item.requested_details?.path)status.textContent="Document opening was rejected. No desktop application was launched.";
    }
   }else{
    await api("/api/v1/workspaces/"+encodeURIComponent(item.workspace_id)+"/agent/tasks/"+encodeURIComponent(item.problem_id)+"/steps/"+encodeURIComponent(item.step_id)+"/decision",{method:"POST",body:JSON.stringify({approved,note:"Decision made in SovereignOS Approval Centre."})});
