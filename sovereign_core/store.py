@@ -2587,6 +2587,34 @@ class TaskStore:
             previous_status = current["status"]
             if status not in allowed.get(previous_status, set()):
                 raise ValueError(f"Invalid problem transition: {previous_status} -> {status}")
+            if status == "completed":
+                # Completion is a trust boundary: status changes, step evidence and
+                # the final audit event must be checked under this same write lock.
+                # A manually edited step status or an unfinished execution receipt
+                # must never turn an unverified task into a completed deliverable.
+                steps = db.execute(
+                    """SELECT s.id, s.status,
+                              (SELECT v.passed FROM verifications v
+                               WHERE v.step_id=s.id
+                               ORDER BY v.created_at DESC, v.id DESC LIMIT 1) AS latest_passed,
+                              r.status AS receipt_status
+                       FROM plan_steps s
+                       LEFT JOIN agent_execution_receipts r
+                         ON r.step_id=s.id AND r.workspace_id=?
+                       WHERE s.problem_id=?""",
+                    (current["workspace_id"], problem_id),
+                ).fetchall()
+                if not steps or any(
+                    step["status"] != "verified"
+                    or step["latest_passed"] != 1
+                    or (step["receipt_status"] is not None
+                        and step["receipt_status"] != "verified")
+                    for step in steps
+                ):
+                    raise ValueError(
+                        "Cannot complete: every step needs a passing verification "
+                        "and any execution receipt must be verified"
+                    )
             db.execute("UPDATE problems SET status=?, updated_at=? WHERE id=?", (status, now, problem_id))
             db.execute(
                 """INSERT INTO task_events
