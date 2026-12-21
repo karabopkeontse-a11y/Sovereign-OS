@@ -397,6 +397,8 @@ class QwenImageGenerationAdapter(PluginAdapter):
             # The second hosted route is also no-key and free, but is independently
             # rate-limited by the public service. It is never retried automatically.
             output_target = resolved_folder / (Path(args["filename"]).stem + ".jpg")
+            image = None
+            pollinations_error = "Free Pollinations image generation was unavailable."
             if output_target.exists() or output_target.is_symlink():
                 pollinations_error = "A same-name JPEG already exists in this workspace."
             else:
