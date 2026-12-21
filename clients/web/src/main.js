@@ -1278,7 +1278,7 @@ function renderPluginCapabilities(container,plugin,installed,allowRun=true){
       const filename=filenameInput.value.trim();
       if(!title||!filename)throw new Error("Enter an artwork title and filename.");
       if(!/^[A-Za-z0-9 .!:/-]{1,48}$/.test(title))throw new Error("Use up to 48 letters, numbers, spaces or . ! : / - in the title.");
-      if(!/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}\\.bmp$/i.test(filename))throw new Error("Use a simple .bmp filename, for example local-art.bmp.");
+      if(!/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.bmp$/i.test(filename))throw new Error("Use a simple .bmp filename, for example local-art.bmp.");
       const palettes={
        midnight:{background:"#0B172A",sun:"#F4C078",far:"#28546E",near:"#17384F",text:"#FFFFFF"},
        sunrise:{background:"#34213D",sun:"#FFD18A",far:"#B65D58",near:"#713F59",text:"#FFF5E8"},
