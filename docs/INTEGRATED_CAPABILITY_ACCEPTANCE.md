@@ -92,6 +92,7 @@ This checklist groups the mission scheduler, authenticated inbox, Security Centr
 - Before release, retain the workflow run links, test summaries, target-machine smoke results and provider sign-in results alongside the commit SHA.
 - Do not mark MAIL-001/MAIL-002, TOOL-001/TOOL-002 or SEC-001 as released until their documented real-world acceptance gates pass.
 - Do not claim that a detected application is integrated merely because it appears in inventory.
+- The local-tool inventory status badge must distinguish `CONNECTED · READY`, `DETECTED · NO TRUSTED ADAPTER`, `DETECTED · PLUGIN NOT INSTALLED`, `PLUGIN DISABLED`, `ADAPTER UNAVAILABLE` and `PERMISSION NOT GRANTED`. A ready action is shown only when the exact workspace plugin is enabled, its adapter is registered and its capability grant is present.
 
 
 ## 8. Workspace archive and recovery
