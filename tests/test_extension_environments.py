@@ -28,6 +28,11 @@ class WorkspaceExtensionEnvironmentTests(unittest.TestCase):
 
     def test_lock_requires_exact_pins_and_sha256_hashes(self):
         self.assertEqual(validate_requirements_lock(self.lock), [self.lock])
+        multi_platform = (
+            "requests==2.32.3 --hash=sha256:" + ("a" * 64)
+            + " --hash=sha256:" + ("b" * 64)
+        )
+        self.assertEqual(validate_requirements_lock(multi_platform), [multi_platform])
         for invalid in (
             "requests>=2.0",
             "requests==2.32.3",
