@@ -20,11 +20,14 @@ SovereignOS must support tools that were not known when the base installer shipp
 ## Dependency installation contract
 
 sovereign.extensions.manager provides:
-- extensions.environment.inspect — low-risk read-only inspection.
-- extensions.dependencies.install — high-risk, approval-gated installation.
-- extensions.environment.remove — high-risk, approval-gated removal.
+- extensions.environment.inspect — inspect a Python dependency environment.
+- extensions.dependencies.install — high-risk, approval-gated Python wheel installation.
+- extensions.environment.remove — high-risk, approval-gated Python environment removal.
+- extensions.node.environment.inspect — inspect an npm dependency environment.
+- extensions.node.dependencies.install — high-risk, approval-gated npm installation.
+- extensions.node.environment.remove — high-risk, approval-gated npm environment removal.
 
-Requirements must be pinned and include SHA-256 hashes, for example:
+Python requirements must be pinned and include SHA-256 hashes, for example:
 
     requests==2.32.3 --hash=sha256:REPLACE_WITH_64_HEX_WHEEL_DIGEST
 
