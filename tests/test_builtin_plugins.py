@@ -898,12 +898,17 @@ class BuiltinImageEditorPluginTests(unittest.TestCase):
                     version="1", execution_target="local", risk_level="medium", contract={},
                 )
                 fake_process = type("Process", (), {"pid": 321})()
-                with patch.object(WorkspaceImageEditorAdapter, "_executable", return_value=executable):
-                    with patch("subprocess.Popen", return_value=fake_process) as launch:
-                        result = WorkspaceImageEditorAdapter(self.db_path, editor_id).execute(
-                            context, {"path": "paint/sample.bmp"}
-                        )
+                with patch.object(WorkspaceImageEditorAdapter, "_executable", return_value=executable), patch(
+                    "subprocess.Popen", return_value=fake_process
+                ) as launch, patch(
+                    "sovereign_core.builtin_plugins._wait_for_editor_document_window",
+                    return_value="sample.bmp - " + editor_id,
+                ):
+                    result = WorkspaceImageEditorAdapter(self.db_path, editor_id).execute(
+                        context, {"path": "paint/sample.bmp"}
+                    )
                 self.assertEqual(result["status"], "opened")
+                self.assertTrue(result["window_verified"])
                 self.assertTrue(result["original_preserved"])
                 self.assertEqual(original.read_bytes(), original_bytes)
                 self.assertTrue((root / result["editable_copy_path"]).is_file())
@@ -933,12 +938,17 @@ class BuiltinImageEditorPluginTests(unittest.TestCase):
         original.write_bytes(original_bytes)
         fake_process = type("Process", (), {"pid": 321})()
         with patch.object(WorkspaceImageEditorAdapter, "_executable",
-                          return_value="C:/Program Files/GIMP/bin/gimp.exe"):
-            with patch("subprocess.Popen", return_value=fake_process) as launch:
-                result = WorkspaceImageEditorAdapter(
-                    self.db_path, "gimp"
-                ).execute(context, {"path": "paint/sample.bmp"})
+                          return_value="C:/Program Files/GIMP/bin/gimp.exe"), patch(
+            "subprocess.Popen", return_value=fake_process
+        ) as launch, patch(
+            "sovereign_core.builtin_plugins._wait_for_editor_document_window",
+            return_value="sample.bmp - GIMP",
+        ):
+            result = WorkspaceImageEditorAdapter(
+                self.db_path, "gimp"
+            ).execute(context, {"path": "paint/sample.bmp"})
         self.assertEqual(result["status"], "opened")
+        self.assertTrue(result["window_verified"])
         self.assertEqual(result["application"], "GIMP")
         self.assertTrue(result["original_preserved"])
         self.assertEqual(original.read_bytes(), original_bytes)
