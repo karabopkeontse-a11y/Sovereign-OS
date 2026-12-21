@@ -149,6 +149,16 @@ def get_workspace_capabilities(name: str, purpose: str = "") -> dict:
         "These are workspace-relevant tool families, not a claim that every integration is connected. "
         "The plugin registry, workspace grant and trusted adapter are checked again at execution."
     )
+    for action in profile["actions"]:
+        if action["mode"] == "mission":
+            action["prompt"] += (
+                " Produce a concrete deliverable, not just advice. When a document or record is the "
+                "requested outcome, include a workspace.create_document or workspace.create_note step "
+                "using the exact supported schema and save it inside this active workspace. Require "
+                "approval where the tool policy requires it, then verify the saved file. If the needed "
+                "tool or permission is unavailable, mark the step blocked and provide the draft without "
+                "claiming it was saved."
+            )
     profile["execution_contract"] = {
         "action_modes": ["chat", "mission"],
         "external_side_effects": "approval_required",
