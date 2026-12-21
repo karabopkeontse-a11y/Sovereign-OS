@@ -1340,3 +1340,94 @@ def register_builtin_inkscape_plugin(lifecycle, runtime, db_path):
 
 def register_builtin_photoshop_plugin(lifecycle, runtime, db_path):
     return _register_image_editor_plugin(lifecycle, runtime, db_path, "photoshop")
+
+
+VLC_PLUGIN_ID = "sovereign.vlc"
+FFMPEG_PLUGIN_ID = "sovereign.ffmpeg"
+WORKSPACE_MEDIA_CAPABILITIES = {
+    VLC_PLUGIN_ID: [{
+        "capability_id": "media.vlc.open_workspace_video", "version": "1",
+        "execution_target": "local", "risk_level": "medium",
+        "contract": {"input": "object", "required": ["path"],
+                     "description": "Open one video from the active workspace media folder in VLC and verify the launched VLC window. No playlist, remote URL or arbitrary arguments.",
+                     "human_approval_required": True},
+    }],
+    FFMPEG_PLUGIN_ID: [{
+        "capability_id": "media.ffmpeg.convert_video", "version": "1",
+        "execution_target": "local", "risk_level": "high",
+        "contract": {"input": "object", "required": ["path"],
+                     "description": "Create a new 720p H.264/AAC MP4 in the active workspace media folder using fixed local-file-only FFmpeg arguments. Preserves the original, never overwrites, caps input at 100 MB, output at 512 MB and duration at 10 minutes.",
+                     "human_approval_required": True, "timeout_seconds": 180,
+                     "network_access": False},
+    }],
+}
+
+
+class WorkspaceMediaAdapter(PluginAdapter):
+    """Fixed, workspace-confined VLC/FFmpeg operations."""
+
+    execution_targets = frozenset({"local"})
+
+    def __init__(self, db_path, tool_name: str):
+        self.db_path = Path(db_path)
+        self.tool_name = tool_name
+
+    def health_check(self, workspace_id: str | None = None) -> dict:
+        import shutil
+        executable_name = "vlc" if self.tool_name == "media.vlc.open_workspace_video" else "ffmpeg"
+        executable = shutil.which(executable_name) or shutil.which(executable_name + ".exe")
+        return {
+            "available": bool(executable),
+            "executable_found": bool(executable),
+            "reason": "" if executable else executable_name.upper() + " is not installed or is not available on PATH.",
+        }
+
+    def execute(self, context: PluginExecutionContext, payload) -> dict:
+        from .workspace_media_tools import execute_workspace_media_tool
+        arguments = validate_tool_input(self.tool_name, dict(payload))
+        root = workspace_root(self.db_path, context.workspace_id)
+        return execute_workspace_media_tool(
+            self.tool_name, arguments, root, context.check_cancelled,
+        )
+
+
+def register_builtin_workspace_media_plugins(
+    lifecycle: PluginLifecycleStore, runtime: PluginRuntime, db_path,
+) -> bool:
+    definitions = {
+        VLC_PLUGIN_ID: ("Sovereign VLC Media Player", "Verified workspace video playback"),
+        FFMPEG_PLUGIN_ID: ("Sovereign FFmpeg Media Tools", "Bounded, approved workspace video conversion"),
+    }
+    for plugin_id, (name, description) in definitions.items():
+        capabilities = WORKSPACE_MEDIA_CAPABILITIES[plugin_id]
+        existing = lifecycle.get_registry_plugin(plugin_id)
+        if existing is None:
+            lifecycle.register(
+                plugin_id=plugin_id, name=name, version="1.0.0",
+                source_type="builtin", capabilities=capabilities,
+                manifest={"publisher": "SovereignOS", "trust": "first_party",
+                          "description": description, "execution_target": "local"},
+            )
+            existing = lifecycle.get_registry_plugin(plugin_id)
+        expected = {item["capability_id"]: item for item in capabilities}
+        actual = {item["capability_id"]: item for item in existing.get("capabilities", [])}
+        if (
+            existing.get("source_type") != "builtin"
+            or existing.get("version") != "1.0.0"
+            or set(actual) != set(expected)
+        ):
+            return False
+        for capability_id, definition in expected.items():
+            registered = actual[capability_id]
+            if (
+                registered.get("version") != definition["version"]
+                or registered.get("execution_target") != definition["execution_target"]
+                or registered.get("risk_level") != definition["risk_level"]
+            ):
+                return False
+        runtime.register_builtin(
+            plugin_id, "1.0.0",
+            {capability_id: WorkspaceMediaAdapter(db_path, capability_id)
+             for capability_id in expected},
+        )
+    return True
