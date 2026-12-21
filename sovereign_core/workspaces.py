@@ -46,19 +46,32 @@ class WorkspaceService:
         name = (name or "").strip()
         if not name:
             raise ValueError("Workspace name is required.")
-        existing = next((w for w in self.list_workspaces()
+        existing = next((w for w in self.tasks.list_workspaces(include_archived=True)
                          if w.name.casefold() == name.casefold()), None)
         if existing:
+            if self.tasks.is_workspace_archived(existing.id):
+                raise ValueError("A workspace with this name is in recovery. Restore it before creating another.")
             return existing
         try:
             return self.tasks.create_workspace(name, (purpose or "").strip())
         except Exception:
             # A second client may have created the same unique name concurrently.
-            existing = next((w for w in self.list_workspaces()
+            existing = next((w for w in self.tasks.list_workspaces(include_archived=True)
                              if w.name.casefold() == name.casefold()), None)
             if existing:
+                if self.tasks.is_workspace_archived(existing.id):
+                    raise ValueError("A workspace with this name is in recovery. Restore it before creating another.")
                 return existing
             raise
+
+    def list_archived_workspaces(self) -> list[Workspace]:
+        return self.tasks.list_archived_workspaces()
+
+    def archive_workspace(self, workspace_id: str) -> Workspace:
+        return self.tasks.archive_workspace(self._scope(workspace_id))
+
+    def restore_workspace(self, workspace_id: str) -> Workspace:
+        return self.tasks.restore_workspace(workspace_id)
 
     def ensure_default_workspaces(self) -> list[Workspace]:
         # Seed a fresh database once. Never repopulate missing defaults when a
