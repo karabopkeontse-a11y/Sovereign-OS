@@ -412,6 +412,62 @@ class SovereignAPITests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 422)
 
+    def test_workspace_delete_is_recoverable_and_restore_reactivates_same_workspace(self):
+        created = self.client.post(
+            "/api/v1/workspaces",
+            json={"name": "Recovery Test", "purpose": "Workspace lifecycle test"},
+            headers=self.headers,
+        )
+        self.assertEqual(created.status_code, 200, created.text)
+        workspace_id = created.json()["workspace"]["id"]
+
+        archived = self.client.delete(
+            f"/api/v1/workspaces/{workspace_id}", headers=self.headers
+        )
+        self.assertEqual(archived.status_code, 200, archived.text)
+        self.assertTrue(archived.json()["workspace"]["recoverable"])
+        active_ids = {
+            item["id"] for item in self.client.get(
+                "/api/v1/workspaces", headers=self.headers
+            ).json()["workspaces"]
+        }
+        self.assertNotIn(workspace_id, active_ids)
+        self.assertEqual(
+            self.client.get(
+                f"/api/v1/workspaces/{workspace_id}/capabilities",
+                headers=self.headers,
+            ).status_code,
+            404,
+        )
+        recovery = self.client.get(
+            "/api/v1/workspaces/archived", headers=self.headers
+        )
+        self.assertEqual(recovery.status_code, 200, recovery.text)
+        self.assertTrue(any(
+            item["id"] == workspace_id for item in recovery.json()["workspaces"]
+        ))
+
+        restored = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/restore",
+            headers=self.headers,
+        )
+        self.assertEqual(restored.status_code, 200, restored.text)
+        self.assertTrue(restored.json()["workspace"]["restored"])
+        self.assertEqual(
+            self.client.get(
+                f"/api/v1/workspaces/{workspace_id}/capabilities",
+                headers=self.headers,
+            ).status_code,
+            200,
+        )
+
+    def test_workspace_delete_protects_core_workspaces(self):
+        general_id = self._workspace_id("General")
+        response = self.client.delete(
+            f"/api/v1/workspaces/{general_id}", headers=self.headers
+        )
+        self.assertEqual(response.status_code, 409, response.text)
+
     def test_workspace_capability_profiles_are_specialist_and_workspace_scoped(self):
         workspace_id = self._workspace_id("Opportunity Finder")
         response = self.client.get(
