@@ -428,3 +428,15 @@ test("Agent Collaboration desktop approvals disclose exact file scope and preser
  assert.match(js,/A separate editable copy will be opened; the original image remains unchanged/);
  assert.match(js,/not the wider desktop or filesystem/);
 });
+
+test("Agent Collaboration shows version locks and recovery behavior for document CRUD approvals",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(js,/workspace\.create_document/);
+ assert.match(js,/workspace\.update_document/);
+ assert.match(js,/workspace\.archive_document/);
+ assert.match(js,/workspace\.restore_document/);
+ assert.match(js,/Version lock:/);
+ assert.match(js,/previous version is archived before replacement/);
+ assert.match(js,/soft-delete, not permanent erasure/);
+ assert.match(js,/will not overwrite a file already at the original path/);
+});
