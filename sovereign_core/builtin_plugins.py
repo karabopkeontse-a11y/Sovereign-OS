@@ -6,6 +6,8 @@ Python modules or imports third-party packages.
 from __future__ import annotations
 
 from pathlib import Path
+from collections.abc import Mapping
+import hashlib
 from uuid import uuid4
 import shutil
 import subprocess
@@ -352,7 +354,7 @@ class BrowserOpenUrlAdapter(PluginAdapter):
         import webbrowser
         from urllib.parse import urlsplit
 
-        if not isinstance(payload, dict) or set(payload) not in ({"url"}, {"url", "mode"}):
+        if not isinstance(payload, Mapping) or set(payload) not in ({"url"}, {"url", "mode"}):
             raise ValueError("browser.open_url accepts url and optional mode only.")
         url = payload.get("url")
         mode = payload.get("mode", "open")
@@ -432,7 +434,7 @@ class EmailComposeDraftAdapter(PluginAdapter):
         from email.utils import getaddresses
         from urllib.parse import quote, urlencode
 
-        if not isinstance(payload, dict) or set(payload) != {"to", "subject", "body"}:
+        if not isinstance(payload, Mapping) or set(payload) != {"to", "subject", "body"}:
             raise ValueError("email.compose_draft requires exactly to, subject and body.")
         recipients, subject, body = payload.get("to"), payload.get("subject"), payload.get("body")
         if not all(isinstance(value, str) for value in (recipients, subject, body)):
@@ -529,7 +531,7 @@ class PaintOpenWorkspaceImageAdapter(PluginAdapter):
         self.db_path = Path(db_path)
 
     def execute(self, context: PluginExecutionContext, payload) -> dict:
-        if not isinstance(payload, dict) or set(payload) != {"path"}:
+        if not isinstance(payload, Mapping) or set(payload) != {"path"}:
             raise ValueError("paint.open_workspace_image requires exactly one path field.")
         relative_path = payload.get("path")
         if not isinstance(relative_path, str) or not relative_path:
@@ -569,6 +571,8 @@ class PaintOpenWorkspaceImageAdapter(PluginAdapter):
             "status": "opened",
             "application": "Microsoft Paint",
             "source_path": source["path"],
+            "source_sha256": hashlib.sha256(source["data"]).hexdigest(),
+            "editable_copy_sha256": hashlib.sha256(editable_path.read_bytes()).hexdigest(),
             "editable_copy_path": editable_path.relative_to(root).as_posix(),
             "image_format": source["format"],
             "image_dimensions": {"width": source["width"], "height": source["height"]},
@@ -748,7 +752,7 @@ class OpenWorkspaceOdtAdapter(PluginAdapter):
         self.db_path = Path(db_path)
 
     def execute(self, context: PluginExecutionContext, payload) -> dict:
-        if not isinstance(payload, dict) or set(payload) != {"path"}:
+        if not isinstance(payload, Mapping) or set(payload) != {"path"}:
             raise ValueError("documents.open_workspace_odt requires exactly one path field.")
         relative_path = payload.get("path")
         if not isinstance(relative_path, str) or not relative_path:
@@ -757,10 +761,20 @@ class OpenWorkspaceOdtAdapter(PluginAdapter):
         from .api import open_workspace_document
         root = workspace_root(self.db_path, context.workspace_id)
         result = open_workspace_document(root, relative_path, launch=True)
+        source = root / relative_path
+        if source.is_symlink() or not source.is_file() or result.get("path") != relative_path:
+            raise ValueError("The office opener did not return the exact verified workspace document.")
+        resolved_source = source.resolve()
+        try:
+            resolved_source.relative_to(root.resolve())
+        except ValueError as exc:
+            raise ValueError("The office document resolves outside the active workspace.") from exc
         return {
             **result,
             "status": "opened",
             "application": {".odt": "LibreOffice Writer", ".docx": "LibreOffice Writer", ".xlsx": "LibreOffice Calc", ".pptx": "LibreOffice Impress"}[Path(relative_path).suffix.casefold()],
+            "source_sha256": hashlib.sha256(resolved_source.read_bytes()).hexdigest(),
+            "workspace_scoped": True,
             "scope": "one integrity-checked office document in the active workspace",
             "workspace_file_access_granted": False,
         }
@@ -862,13 +876,21 @@ def _verified_workspace_editor_image(db_path: str | Path, workspace_id: str, rel
     if folder.is_symlink() or not folder.is_dir():
         raise FileNotFoundError("The active workspace paint folder does not exist.")
     source = root / relative
-    if source.is_symlink() or not source.is_file():
+    current = root
+    for part in relative.parts:
+        current = current / part
+        if current.is_symlink():
+            raise ValueError("Symbolic links are not accepted for workspace Paint images or their parent folders.")
+    if not source.is_file():
         raise ValueError("The selected workspace image is not a regular file.")
     resolved = source.resolve()
+    allowed_parent = (folder / "ai-generated") if len(relative.parts) == 3 else folder
+    if len(relative.parts) == 3 and not allowed_parent.is_dir():
+        raise FileNotFoundError("The workspace AI-generated image folder does not exist.")
     try:
-        resolved.relative_to(folder.resolve())
+        resolved.relative_to(allowed_parent.resolve())
     except ValueError as exc:
-        raise ValueError("The selected image resolves outside the active workspace paint folder.") from exc
+        raise ValueError("The selected image resolves outside its approved workspace Paint folder.") from exc
     data = resolved.read_bytes()
     if not data or len(data) > 25 * 1024 * 1024:
         raise ValueError("Workspace images must be between 1 byte and 25 MB.")
@@ -977,7 +999,7 @@ class WorkspaceImageEditorAdapter(PluginAdapter):
         )
 
     def execute(self, context: PluginExecutionContext, payload) -> dict:
-        if not isinstance(payload, dict) or set(payload) != {"path"}:
+        if not isinstance(payload, Mapping) or set(payload) != {"path"}:
             raise ValueError(f"{self.spec['capability_id']} requires exactly one path field.")
         context.check_cancelled()
         source = _verified_workspace_editor_image(
@@ -1005,6 +1027,8 @@ class WorkspaceImageEditorAdapter(PluginAdapter):
             "status": "opened",
             "application": self.spec["application"],
             "source_path": source["path"],
+            "source_sha256": hashlib.sha256(source["data"]).hexdigest(),
+            "editable_copy_sha256": hashlib.sha256(editable_path.read_bytes()).hexdigest(),
             "editable_copy_path": editable_path.relative_to(root).as_posix(),
             "image_format": source["format"],
             "image_dimensions": {"width": source["width"], "height": source["height"]},

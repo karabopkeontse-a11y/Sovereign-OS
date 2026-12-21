@@ -11,7 +11,7 @@ from collections.abc import Mapping
 import os
 import re
 import time
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from uuid import uuid4
 from urllib.parse import urlsplit
 
@@ -34,6 +34,10 @@ TOOLS = {
     "workspace.draw_illustration": "external_effect",
     "workspace.pencil_sketch": "external_effect",
     "image.generate_cloud": "external_effect",
+    "documents.open_workspace_odt": "external_effect",
+    "paint.open_workspace_image": "external_effect",
+    "gimp.open_workspace_image": "external_effect",
+    "krita.open_workspace_image": "external_effect",
     "mailbox.search_inbox": "read_only",
     "mailbox.read_message": "read_only",
     "browser.read_public_page": "read_only",
@@ -68,6 +72,30 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
     if tool_name == "image.generate_cloud":
         from .image_generation import validate_image_request
         return validate_image_request(arguments)
+    if tool_name in {
+        "documents.open_workspace_odt", "paint.open_workspace_image",
+        "gimp.open_workspace_image", "krita.open_workspace_image",
+    }:
+        if not isinstance(arguments, dict) or set(arguments) != {"path"}:
+            raise ValueError("Desktop handoff requires exactly one workspace-relative path.")
+        path = arguments.get("path")
+        if not isinstance(path, str) or not path or len(path) > 240 or "\\" in path or "\x00" in path:
+            raise ValueError("Desktop handoff path must be a safe workspace-relative path.")
+        relative = PurePosixPath(path)
+        if relative.is_absolute() or any(part in {"", ".", ".."} for part in relative.parts):
+            raise ValueError("Desktop handoff paths cannot be absolute or traverse parent folders.")
+        if tool_name == "documents.open_workspace_odt":
+            if len(relative.parts) != 2 or relative.parts[0] != "documents" or relative.suffix.lower() not in {".odt", ".docx", ".xlsx", ".pptx"}:
+                raise ValueError("Choose one supported office document from the active workspace documents folder.")
+        else:
+            if (
+                relative.parts[0] != "paint"
+                or len(relative.parts) not in {2, 3}
+                or (len(relative.parts) == 3 and relative.parts[1] != "ai-generated")
+                or relative.suffix.lower() not in {".bmp", ".png", ".jpg", ".jpeg"}
+            ):
+                raise ValueError("Choose one supported image from the active workspace Paint folder.")
+        return {"path": relative.as_posix()}
     if tool_name == "browser.read_public_page":
         if set(arguments) != {"url"}:
             raise ValueError("browser.read_public_page requires a single public URL.")
@@ -326,6 +354,72 @@ def _inside_root(root: Path, relative_path: str) -> Path:
         target.relative_to(root)
     except ValueError as exc:
         raise ValueError("Requested file resolves outside this workspace.") from exc
+    return target
+
+def _inside_workspace_document(root: Path, relative_path: str) -> Path:
+    """Resolve one supported office document directly inside the workspace documents folder."""
+    if (
+        not isinstance(relative_path, str) or not relative_path
+        or len(relative_path) > 240 or "\x00" in relative_path
+        or "\\" in relative_path
+    ):
+        raise ValueError("Choose a valid workspace-relative office document path.")
+    relative = PurePosixPath(relative_path)
+    if (
+        relative.is_absolute() or len(relative.parts) != 2
+        or relative.parts[0] != "documents"
+        or any(part in {"", ".", ".."} for part in relative.parts)
+        or Path(relative_path).suffix.casefold() not in {".odt", ".docx", ".xlsx", ".pptx"}
+    ):
+        raise ValueError("Office documents must be supported files directly inside the workspace documents folder.")
+    current = root
+    for part in relative.parts:
+        current = current / part
+        if current.is_symlink():
+            raise ValueError("Symbolic links are not accepted for workspace office documents.")
+    target = current.resolve()
+    try:
+        target.relative_to(root)
+    except ValueError as exc:
+        raise ValueError("Office document resolves outside the active workspace.") from exc
+    if not target.is_file():
+        raise FileNotFoundError("The selected workspace office document does not exist.")
+    return target
+
+
+def _inside_paint_asset(root: Path, relative_path: str) -> Path:
+    """Resolve one regular BMP/PNG/JPEG asset confined to the workspace Paint folders."""
+    if (
+        not isinstance(relative_path, str) or not relative_path
+        or len(relative_path) > 240 or "\x00" in relative_path
+        or "\\" in relative_path
+    ):
+        raise ValueError("Choose a valid workspace-relative Paint image path.")
+    relative = PurePosixPath(relative_path)
+    if (
+        relative.is_absolute()
+        or len(relative.parts) not in {2, 3}
+        or relative.parts[0] != "paint"
+        or (len(relative.parts) == 3 and relative.parts[1] != "ai-generated")
+        or any(part in {"", ".", ".."} for part in relative.parts)
+        or Path(relative_path).suffix.casefold() not in {".bmp", ".png", ".jpg", ".jpeg"}
+    ):
+        raise ValueError("Paint assets must be BMP, PNG or JPEG files in the workspace Paint folder.")
+    paint_root = root / "paint"
+    if paint_root.is_symlink() or not paint_root.is_dir():
+        raise ValueError("The workspace Paint folder is missing or unsafe.")
+    current = root
+    for part in relative.parts:
+        current = current / part
+        if current.is_symlink():
+            raise ValueError("Symbolic links are not accepted for workspace Paint assets.")
+    target = current.resolve()
+    try:
+        target.relative_to(paint_root.resolve())
+    except ValueError as exc:
+        raise ValueError("Paint asset resolves outside the active workspace Paint folder.") from exc
+    if not target.is_file():
+        raise FileNotFoundError("The selected workspace Paint asset does not exist.")
     return target
 
 
@@ -650,6 +744,81 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
 
 def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: Path) -> tuple[bool, str, str]:
     root = Path(root).resolve()
+    if tool_name == "documents.open_workspace_odt":
+        try:
+            relative = arguments.get("path")
+            target = _inside_workspace_document(root, relative)
+            documents_root = root / "documents"
+            target.resolve().relative_to(documents_root.resolve())
+            digest = hashlib.sha256(target.read_bytes()).hexdigest()
+            passed = (
+                not documents_root.is_symlink()
+                and target.is_file() and not target.is_symlink()
+                and result.get("status") == "opened"
+                and result.get("opened") is True
+                and result.get("path") == relative
+                and result.get("source_sha256") == digest
+                and isinstance(result.get("process_id"), int)
+                and result.get("process_id") > 0
+                and result.get("workspace_scoped") is True
+                and result.get("workspace_file_access_granted") is False
+                and result.get("application") in {"LibreOffice Writer", "LibreOffice Calc", "LibreOffice Impress"}
+            )
+        except (OSError, ValueError, TypeError, KeyError):
+            passed = False
+        return passed, "The selected macro-free workspace document was integrity-checked and the approved office application launch was accepted.", str(arguments.get("path", ""))
+    if tool_name in {"paint.open_workspace_image", "gimp.open_workspace_image", "krita.open_workspace_image"}:
+        try:
+            source_relative = arguments.get("path")
+            source = _inside_paint_asset(root, result.get("source_path"))
+            editable = _inside_paint_asset(root, result.get("editable_copy_path"))
+            paint_root = root / "paint"
+            source_bytes = source.read_bytes()
+            editable_bytes = editable.read_bytes()
+            source_digest = hashlib.sha256(source_bytes).hexdigest()
+            editable_digest = hashlib.sha256(editable_bytes).hexdigest()
+            image_format = result.get("image_format")
+            if image_format == "PNG":
+                from .image_generation import _validated_png
+                dimensions = _validated_png(source_bytes)
+            elif image_format in {"JPEG", "JPG"}:
+                from .image_generation import _validated_jpeg
+                dimensions = _validated_jpeg(source_bytes)
+            elif image_format == "BMP" and source_bytes[:2] == b"BM" and len(source_bytes) >= 54:
+                import struct
+                width, height = struct.unpack_from("<ii", source_bytes, 18)
+                dimensions = (width, abs(height))
+            else:
+                dimensions = None
+            application, editor_id = {
+                "paint.open_workspace_image": ("Microsoft Paint", "paint"),
+                "gimp.open_workspace_image": ("GIMP", "gimp"),
+                "krita.open_workspace_image": ("Krita", "krita"),
+            }[tool_name]
+            image_dimensions = result.get("image_dimensions") or {}
+            passed = (
+                not paint_root.is_symlink()
+                and not source.is_symlink() and not editable.is_symlink()
+                and source.is_file() and editable.is_file()
+                and source != editable and source.parent == editable.parent
+                and source.suffix.casefold() == editable.suffix.casefold()
+                and editable.stem.startswith(source.stem + "-" + editor_id + "-edit-")
+                and dimensions == (image_dimensions.get("width"), image_dimensions.get("height"))
+                and result.get("image_format") == source.suffix.lstrip(".").upper()
+                and source_digest == editable_digest
+                and result.get("status") == "opened"
+                and result.get("source_path") == source_relative
+                and result.get("source_sha256") == source_digest
+                and result.get("editable_copy_sha256") == editable_digest
+                and result.get("application") == application
+                and isinstance(result.get("process_id"), int)
+                and result.get("process_id") > 0
+                and result.get("original_preserved") is True
+                and result.get("workspace_file_access_granted") is False
+            )
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
+            passed = False
+        return passed, "The original workspace image and separate editable copy were read back and hash-verified before reporting the approved editor launch.", str(result.get("editable_copy_path", ""))
     if tool_name == "image.generate_cloud":
         from .image_generation import _validated_jpeg, _validated_png
         relative = result.get("path")

@@ -1837,6 +1837,17 @@ async function approvals(){
     "Version parent: "+(details.version_of||"New image")+"\n"+
     "Hosted prompt transmission: this exact prompt will be sent to free providers if you approve this step.\n"+
     "Paid provider fallback: never automatic. Approval authorizes this exact step only.";
+  }else if(["documents.open_workspace_odt","paint.open_workspace_image","gimp.open_workspace_image","krita.open_workspace_image"].includes(a.tool_name)){
+   preview=document.createElement("pre");preview.className="approval-tool-preview";
+   const app=a.tool_name==="documents.open_workspace_odt"?"LibreOffice":
+    a.tool_name==="paint.open_workspace_image"?"Microsoft Paint":
+    a.tool_name==="gimp.open_workspace_image"?"GIMP":"Krita";
+   const imageEditor=a.tool_name!=="documents.open_workspace_odt";
+   preview.textContent=
+    "Local desktop handoff · "+app+"\n"+
+    "Workspace file: "+(details.path||"[No path supplied]")+"\n"+
+    (imageEditor?"A separate editable copy will be opened; the original image remains unchanged.\n":"One verified office document will be opened.\n")+
+    "This grants access to this file only, not the wider desktop or filesystem. Approval authorizes this exact launch.";
   }
   const actions=document.createElement("div");actions.className="approval-actions";
   const reject=document.createElement("button");reject.type="button";reject.className="danger";reject.textContent="Reject";
