@@ -563,7 +563,11 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(plugin["plugin_id"], "sovereign.browser.reader")
         capability = plugin["capabilities"][0]
         self.assertTrue(capability["adapter_registered"])
+        self.assertTrue(capability["adapter_health"]["registered"])
+        self.assertFalse(capability["adapter_health"]["checked"])
+        self.assertIsNone(capability["adapter_health"]["available"])
         self.assertFalse(capability["permission_granted"])
+        self.assertFalse(capability["ready_for_execution"])
 
         plugin_store.set_permission(
             workspace_id, "sovereign.browser.reader", capability_id, True
@@ -580,6 +584,7 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(plugin["status"], "enabled")
         self.assertTrue(plugin["capabilities"][0]["permission_granted"])
         self.assertTrue(plugin["capabilities"][0]["adapter_registered"])
+        self.assertTrue(plugin["capabilities"][0]["ready_for_execution"])
 
     def test_workspace_capability_profile_rejects_unknown_workspace(self):
         response = self.client.get(
