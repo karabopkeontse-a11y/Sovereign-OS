@@ -352,7 +352,7 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
             )
         self.assertEqual(target.read_bytes(), changed)
 
-    def test_restore_document_version_refuses_symbolic_link_and_missing_target(self):
+    def test_restore_document_version_rejects_unsafe_history_path(self):
         from sovereign_core.agent_tools import validate_tool_input
         with self.assertRaisesRegex(ValueError, "Choose one supported office document version"):
             validate_tool_input(
