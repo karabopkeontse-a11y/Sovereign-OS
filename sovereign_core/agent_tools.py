@@ -296,7 +296,14 @@ def capture_recovery_version(root: Path, trash_path: str) -> str:
     data = target.read_bytes()
     if len(data) > 50_000:
         raise ValueError("The recovery item is larger than the 50 KB restore limit.")
-    return hashlib.sha256(data).hexdigest()
+    metadata_path = target.with_name(target.name + ".meta.json")
+    if metadata_path.is_symlink():
+        raise ValueError("Recovery metadata cannot be a symbolic link.")
+    metadata_data = metadata_path.read_bytes() if metadata_path.is_file() else b""
+    return (
+        hashlib.sha256(data + b"\\0" + metadata_data).hexdigest()
+        if metadata_data else hashlib.sha256(data).hexdigest()
+    )
 
 
 def _inside_root(root: Path, relative_path: str) -> Path:
@@ -523,8 +530,6 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
             raise FileNotFoundError("The selected recovery item is no longer available.")
         current = source.read_bytes()
         current_hash = hashlib.sha256(current).hexdigest()
-        if not args.get("expected_sha256") or current_hash != args["expected_sha256"]:
-            raise ValueError("The recovery item changed after approval was prepared; no changes were made.")
         match = re.fullmatch(r"[0-9]{1,30}-[a-f0-9]{8}-(.+\.md)", source.name)
         if not match:
             raise ValueError("The recovery item has an invalid managed filename.")
@@ -532,10 +537,17 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
         metadata_path = source.with_name(source.name + ".meta.json")
         if metadata_path.is_symlink():
             raise ValueError("Recovery metadata cannot be a symbolic link.")
-        if metadata_path.is_file():
+        metadata_data = metadata_path.read_bytes() if metadata_path.is_file() else b""
+        approval_hash = (
+            hashlib.sha256(current + b"\\0" + metadata_data).hexdigest()
+            if metadata_data else current_hash
+        )
+        if not args.get("expected_sha256") or approval_hash != args["expected_sha256"]:
+            raise ValueError("The recovery item or its original-path metadata changed after approval; no changes were made.")
+        if metadata_data:
             try:
-                metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
-            except (OSError, ValueError) as exc:
+                metadata = json.loads(metadata_data.decode("utf-8"))
+            except (UnicodeDecodeError, ValueError) as exc:
                 raise ValueError("Recovery metadata is invalid; the note was not restored.") from exc
             original_path = metadata.get("original_path")
             if (
