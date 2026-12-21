@@ -46,11 +46,12 @@ class FakeGitHubService(GitHubDeveloperService):
         raise AssertionError("Unexpected GitHub API request: " + method + " " + path)
 
 
-class FakeBackend:
+class WinVaultKeyring:
     __module__ = "keyring.backends.Windows"
 
-    class WinVaultKeyring:
-        pass
+
+class FakeBackend:
+    pass
 
 
 class FakeKeyring:
@@ -62,7 +63,7 @@ class FakeKeyring:
         self.values = {}
 
     def get_keyring(self):
-        return FakeBackend.WinVaultKeyring()
+        return WinVaultKeyring()
 
     def set_password(self, service, account, value):
         self.values[(service, account)] = value
