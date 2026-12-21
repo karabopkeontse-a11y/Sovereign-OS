@@ -1333,7 +1333,7 @@ async function queuePluginCapability(plugin,cap,pathInput,button){
   if(prompt.length>4000){notice("Image description must be 4000 characters or fewer.","warning");pathInput.prompt.focus();return;}
   const confirmed=await inAppConfirm({
    title:"Send this prompt to the free hosted Qwen image service?",
-   message:"SovereignOS tries free hosted Qwen first. If Qwen is unavailable, it may send the prompt to Pollinations' free Sana service as a second option; that shared service is rate-limited and may add its own wordmark. If both hosted services fail and you supplied a local drawing plan, SovereignOS can render that plan offline as a Paint-compatible BMP. Paint, GIMP and Krita can open verified workspace copies for manual editing. Paid generation is never automatic. Nothing is generated until you approve the exact request in the Approval Centre.\\n\\nPrompt: "+prompt,
+   message:"SovereignOS tries free hosted Qwen first. If Qwen is unavailable, it may send the prompt to Pollinations' free Sana service as a second option; that shared service is rate-limited and may add its own wordmark. If both hosted services fail and you supplied a local drawing plan, SovereignOS can render that plan offline as a Paint-compatible BMP. Paint, GIMP and Krita can open verified workspace copies for manual editing. Paid generation is never automatic. Nothing is generated until you approve the exact request in the Approval Centre.\n\nPrompt: "+prompt,
    confirmLabel:"Send prompt to Qwen"
   });
   if(!confirmed)return;
