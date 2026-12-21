@@ -3226,12 +3226,15 @@ def create_app(
         plugins = state.plugins.list_registry()
         for plugin in plugins:
             for capability in plugin.get("capabilities", []):
-                capability["runtime_available"] = state.plugin_runtime.has_adapter(
+                capability["adapter_registered"] = state.plugin_runtime.has_adapter(
                     plugin["plugin_id"], capability["capability_id"]
                 )
-            plugin["runtime_available"] = any(
-                capability["runtime_available"] for capability in plugin.get("capabilities", [])
+                # Registry-wide responses have no workspace context for a real preflight.
+                capability["runtime_available"] = False
+            plugin["adapter_registered"] = any(
+                capability["adapter_registered"] for capability in plugin.get("capabilities", [])
             )
+            plugin["runtime_available"] = False
         return {"plugins": plugins,
                 "note": "Registry entries are metadata only; only trusted registered adapters can execute."}
 
