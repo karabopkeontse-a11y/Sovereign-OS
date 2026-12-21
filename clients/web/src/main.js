@@ -843,6 +843,8 @@ function startWorkspaceAction(action){
   return;
  }
  view("chat");
+ const send=el("send-button");
+ if(send?.disabled){notice("A workspace response is already running. Wait for it to finish before starting another quick action.", "warning");return;}
  const message=el("message");
  if(message){message.value=action.prompt;fitMessageComposer();el("chatform")?.requestSubmit();}
 }
