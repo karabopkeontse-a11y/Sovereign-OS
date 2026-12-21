@@ -42,10 +42,10 @@ For each workspace that should use hosted generation:
 3. Submit a filename, prompt, and `confirm_cloud_processing: true`; include `local_fallback` when an offline fallback is desired.
 4. Review and approve the exact request in the Approval Centre.
 
-The confirmation means the prompt may be sent to a remote hosted service; it does not mean the user will be charged. The approval binds to the exact submitted payload. The prompt is not retained in SovereignOS receipts.
+The confirmation means the prompt may be sent to the hosted Qwen service and, if Qwen is unavailable, to Pollinations. It does not mean the user will be charged. The approval binds to the exact submitted payload. The prompt is not retained in SovereignOS receipts.
 
 ## Output and safety
 
-Hosted Qwen output is written under `agent_workspace/<workspace-id>/paint/ai-generated/`. Local vector fallback output is written under `agent_workspace/<workspace-id>/paint/`. Existing files are never overwritten. PNG chunks, image dimensions, and local drawing specifications are validated. Files are workspace-confined, read back and SHA-256 verified. Receipts contain provider/model and file metadata, not prompts or credentials.
+Qwen PNG and Pollinations JPEG output are written under `agent_workspace/<workspace-id>/paint/ai-generated/`. Local vector fallback output is written under `agent_workspace/<workspace-id>/paint/`. Existing files are never overwritten. PNG chunks, JPEG structure/dimensions, and local drawing specifications are validated. Files are workspace-confined, read back and SHA-256 verified. The Paint, GIMP and Krita integrations can open files from both Paint folders. Receipts contain provider/model and file metadata, not prompts or credentials.
 
 The provider endpoint is fixed in code; callers cannot select arbitrary URLs. No Hugging Face token, Pollinations key, DashScope key, or OpenAI key is required for the Qwen default, Pollinations Free API Classic fallback, or local renderer.
