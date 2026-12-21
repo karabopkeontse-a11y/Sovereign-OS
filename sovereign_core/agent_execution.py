@@ -290,7 +290,7 @@ def execute_registered_step(
         started_at = _timestamp()
         started_clock = time.perf_counter()
 
-        if spec["tool_name"].startswith(("mailbox.", "browser.", "github.", "developer.", "media.", "publishing.", "extensions.")):
+        if spec["tool_name"].startswith(("mailbox.", "browser.", "github.", "developer.", "media.", "publishing.", "extensions.", "documents.")):
             if plugin_runtime is None:
                 raise RuntimeError("The authenticated workspace plugin runtime is unavailable.")
             plugin_id = (
@@ -300,6 +300,7 @@ def execute_registered_step(
                 else "sovereign.publishing" if spec["tool_name"].startswith("publishing.")
                 else "sovereign.extensions.manager" if spec["tool_name"].startswith("extensions.")
                 else "sovereign.local.developer" if spec["tool_name"].startswith("developer.")
+                else "sovereign.documents" if spec["tool_name"] == "documents.open_workspace_odt"
                 else "sovereign.vlc" if spec["tool_name"] == "media.vlc.open_workspace_video"
                 else "sovereign.ffmpeg"
             )
@@ -336,6 +337,7 @@ def execute_registered_step(
                     else "Publishing" if plugin_id == "sovereign.publishing"
                     else "Extension manager" if plugin_id == "sovereign.extensions.manager"
                     else "Local developer" if plugin_id == "sovereign.local.developer"
+                    else "Documents editor" if plugin_id == "sovereign.documents"
                     else "VLC media" if plugin_id == "sovereign.vlc"
                     else "FFmpeg media"
                 )
@@ -368,6 +370,8 @@ def execute_registered_step(
             if spec["tool_name"] == "media.ffmpeg.convert_video"
             else f"Checked Node syntax for {result.get('path')}"
             if spec["tool_name"] == "developer.node.syntax_check"
+            else f"Opened workspace document in {result.get('application')}: {result.get('path')}"
+            if spec["tool_name"] == "documents.open_workspace_odt"
             else f"Listed {len(result.get('entries', []))} GitHub repository paths"
             if spec["tool_name"] == "github.repository.tree"
             else f"Read GitHub file {result.get('path')} ({result.get('size', 0)} bytes)"
