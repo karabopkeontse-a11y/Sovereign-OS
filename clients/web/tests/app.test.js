@@ -301,6 +301,10 @@ test("Sovereign Security Centre displays inventory-only local tool discovery",as
  assert.match(js,/developer\.node\.syntax_check/);
  assert.match(js,/Check Python source in a workspace project/);
  assert.match(js,/Check JavaScript source in a workspace project/);
+ assert.match(js,/media\\.vlc\\.open_workspace_video/);
+ assert.match(js,/media\\.ffmpeg\\.convert_video/);
+ assert.match(js,/Play a workspace video in VLC/);
+ assert.match(js,/Create a 720p workspace video/);
  assert.match(js,/availableFormats/);
  assert.match(js,/formatReady/);
  assert.match(js,/availableFormats\[integration\.format\]===integration\.application/);
