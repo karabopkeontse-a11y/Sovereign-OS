@@ -794,7 +794,7 @@ class OpenWorkspaceOdtAdapter(PluginAdapter):
         result = open_workspace_document(root, relative_path, launch=True)
         return {
             **result,
-            "status": "opened",
+            "status": "opened" if result.get("opened") else "launch_pending",
             "application": result.get("application", "Office document editor"),
             "scope": "one integrity-checked office document in the active workspace",
             "workspace_file_access_granted": False,
