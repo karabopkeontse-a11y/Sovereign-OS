@@ -67,9 +67,10 @@ class WorkspaceService:
                          if w.name.casefold() == name.casefold()), None)
         if existing:
             metadata = self.tasks.get_workspace_metadata(existing.id) or {}
-            if metadata.get("status") == "archived":
+            status = metadata.get("status", "active")
+            if status == "archived":
                 raise ValueError("A workspace with this name is in recovery; restore it instead of creating a duplicate.")
-            if metadata.get("status") == "active":
+            if status == "active":
                 return existing
             raise ValueError("A workspace with this name already exists but is not active.")
         try:
@@ -80,7 +81,7 @@ class WorkspaceService:
                              if w.name.casefold() == name.casefold()), None)
             if existing:
                 metadata = self.tasks.get_workspace_metadata(existing.id) or {}
-                if metadata.get("status") == "active":
+                if metadata.get("status", "active") == "active":
                     return existing
             raise
 
