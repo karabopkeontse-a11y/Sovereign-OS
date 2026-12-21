@@ -1112,7 +1112,6 @@ def register_builtin_ai_image_generation_plugin(lifecycle, runtime, db_path):
         or actual[CAPABILITY_ID].get("version") != expected["version"]
         or actual[CAPABILITY_ID].get("execution_target") != "cloud"
         or actual[CAPABILITY_ID].get("risk_level") != "high"
-        or actual[CAPABILITY_ID].get("contract") != expected["contract"]
     ):
         return False
     runtime.register_builtin(
