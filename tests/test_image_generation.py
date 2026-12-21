@@ -217,6 +217,33 @@ class ImageGenerationTests(unittest.TestCase):
             blocked.execute(_Context(), dict(self.payload, filename="concept-v2.png", version_of=first["path"]))
         self.assertEqual(calls, [])
 
+    def test_version_parent_rejects_non_object_provenance_before_provider_contact(self):
+        responses = [
+            _Response(json.dumps({"event_id": "event_12345678"}).encode()),
+            _Response(
+                b'event: complete\\ndata: [{"url":"https://qwen-qwen-image-2512.hf.space/gradio_api/file=tmp/result.png","path":"/tmp/result.png"},42]\\n\\n'
+            ),
+            _Response(self.image),
+        ]
+        adapter = QwenImageGenerationAdapter(
+            self.db_path, opener=lambda request, timeout: responses.pop(0), environ={}
+        )
+        first = adapter.execute(_Context(), self.payload)
+        root = Path(self.temp.name) / "agent_workspace" / "workspace-a"
+        manifest_path = root / (first["path"] + ".provenance.json")
+        manifest_path.write_text("[]", encoding="utf-8")
+        calls = []
+        blocked = QwenImageGenerationAdapter(
+            self.db_path, opener=lambda request, timeout: calls.append(request), environ={}
+        )
+        with self.assertRaisesRegex(ValueError, "failed provenance or integrity"):
+            blocked.execute(
+                _Context(),
+                dict(self.payload, filename="concept-v2.png", version_of=first["path"]),
+            )
+        self.assertEqual(calls, [])
+        self.assertFalse((root / "paint" / "ai-generated" / "concept-v2.png").exists())
+
     def test_pollinations_no_key_is_second_hosted_provider_and_saves_jpeg(self):
         image = _jpeg()
         calls = []
