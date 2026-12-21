@@ -207,6 +207,19 @@ class AgentDecisionInput(BaseModel):
     note: str = Field(default="", max_length=1000)
 
 
+class WorkspaceCreateInput(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    purpose: str = Field(default="", max_length=500)
+
+    @field_validator("name")
+    @classmethod
+    def validate_workspace_name(cls, value):
+        value = value.strip()
+        if not value or any(ord(char) < 32 for char in value):
+            raise ValueError("Workspace name must contain visible characters only.")
+        return value
+
+
 class AgentIdentityInput(BaseModel):
     role: str = Field(min_length=1, max_length=80)
     name: str = Field(min_length=1, max_length=120)
@@ -1170,6 +1183,21 @@ def create_app(
     def list_workspaces():
         return {"workspaces": [{"id": w.id, "name": w.name, "purpose": w.purpose}
                                 for w in state.workspaces.list_workspaces()]}
+
+    @app.post("/api/v1/workspaces", dependencies=[Depends(authorize)])
+    def create_workspace(payload: WorkspaceCreateInput):
+        """Create a user-owned workspace without importing another workspace's data."""
+        try:
+            workspace = state.workspaces.create_workspace(payload.name, payload.purpose)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        return {
+            "workspace": {
+                "id": workspace.id,
+                "name": workspace.name,
+                "purpose": workspace.purpose,
+            }
+        }
 
     @app.get(
         "/api/v1/workspaces/{workspace_id}/capabilities",
