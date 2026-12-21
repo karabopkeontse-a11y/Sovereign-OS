@@ -382,6 +382,105 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
             )
         ))
 
+    def test_approved_image_generation_step_uses_free_plugin_and_verifies_provenance(self):
+        import hashlib
+        import struct
+        import zlib
+        from sovereign_core.agent_tools import workspace_root
+        from sovereign_core.image_generation import _write_provenance_manifest, CAPABILITY_ID, PLUGIN_ID
+        from sovereign_core.builtin_plugins import register_builtin_ai_image_generation_plugin
+
+        class FakeImageAdapter:
+            execution_targets = frozenset({"cloud"})
+
+            def __init__(self, db_path):
+                self.db_path = Path(db_path)
+
+            def execute(self, context, payload):
+                context.check_cancelled()
+                root = workspace_root(self.db_path, context.workspace_id)
+                folder = root / "paint" / "ai-generated"
+                folder.mkdir(parents=True, exist_ok=True)
+                target = folder / payload["filename"]
+                def chunk(kind, data):
+                    return (
+                        struct.pack(">I", len(data)) + kind + data
+                        + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+                    )
+                header = struct.pack(">IIBBBBB", 2, 3, 8, 2, 0, 0, 0)
+                image_bytes = (
+                    b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header)
+                    + chunk(b"IDAT", zlib.compress(b"".join(b"\x00" + bytes(6) for _ in range(3))))
+                    + chunk(b"IEND", b"")
+                )
+                target.write_bytes(image_bytes)
+                digest = hashlib.sha256(image_bytes).hexdigest()
+                provenance = _write_provenance_manifest(
+                    target, root, prompt=payload["prompt"], provider="Qwen",
+                    model="Qwen-Image-2512", runtime="cloud", image_format="PNG",
+                    width=2, height=3, data=image_bytes,
+                    version_context={
+                        "asset_id": "agent-image-asset", "version_number": 1,
+                        "parent_asset_path": None, "parent_sha256": None,
+                    },
+                )
+                return {
+                    "status": "created", "provider": "Qwen", "model": "Qwen-Image-2512",
+                    "runtime": "cloud", "path": target.relative_to(root).as_posix(),
+                    "format": "PNG", "width": 2, "height": 3, "bytes": len(image_bytes),
+                    "sha256": digest, "created": True, "read_back_verified": True,
+                    "workspace_scoped": True, "cloud_processing_confirmed": True,
+                    "paid_provider_contacted": False, "automatic_retry": False,
+                    "parent_asset_path": None, "parent_sha256": None, **provenance,
+                }
+
+        from unittest.mock import patch
+        with patch("sovereign_core.image_generation.QwenImageGenerationAdapter", FakeImageAdapter):
+            self.assertTrue(register_builtin_ai_image_generation_plugin(
+                self.lifecycle, self.runtime, self.db_path
+            ))
+        self.lifecycle.install(self.workspace.id, PLUGIN_ID)
+        self.lifecycle.set_permission(self.workspace.id, PLUGIN_ID, CAPABILITY_ID, True)
+        self.lifecycle.set_enabled(self.workspace.id, PLUGIN_ID, True)
+
+        problem, step = self.create_task(
+            tool="image.generate_cloud",
+            arguments={
+                "filename": "agent-image.png",
+                "prompt": "A blue glass greenhouse",
+                "confirm_cloud_processing": True,
+            },
+            permission="external_effect",
+        )
+        self.store.update_step_status(step.id, "approved")
+        self.store.record_approval_event(
+            self.workspace.id, problem.id, step.id,
+            "approved", "Owner approved hosted image generation and this exact prompt.",
+        )
+        result = self.run_step(
+            self.store, self.db_path, self.workspace.id, problem.id, step.id
+        )
+        self.assertTrue(result["verified"])
+        self.assertTrue(result["tool_result"]["provenance_verified"])
+        self.assertEqual(result["tool_result"]["provider"], "Qwen")
+        self.assertFalse(result["tool_result"]["paid_provider_contacted"])
+        self.assertEqual(
+            self.store.get_step_execution_receipt(self.workspace.id, step.id)["evidence_reference"],
+            "paint/ai-generated/agent-image.png",
+        )
+        approvals = self.store.list_plugin_approval_requests(
+            self.workspace.id, status="consumed"
+        )
+        self.assertTrue(any(
+            item["plugin_id"] == PLUGIN_ID
+            and item["capability_id"] == CAPABILITY_ID
+            and item["status"] == "consumed"
+            for item in approvals
+        ))
+
+        activity = self.store.list_task_activity(self.workspace.id, problem.id)
+        self.assertNotIn("A blue glass greenhouse", json.dumps(activity))
+        self.assertIn("[23 characters]", json.dumps(activity))
     def test_task_deliverables_expose_only_verified_workspace_file_outputs(self):
         self.enable_workspace_operation("workspace.create_note")
         problem, step = self.create_task(

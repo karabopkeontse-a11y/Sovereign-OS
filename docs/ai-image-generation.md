@@ -25,6 +25,14 @@ The web capability also offers a guided local Paint Studio: choose an artwork ti
 
 For offline-only work, install and enable the workspace's **Sovereign Workspace Operations** plugin and use its `workspace.draw_illustration` capability. That path does not contact Qwen, Pollinations or any other hosted service; it creates the validated BMP locally and still requires the workspace's normal approval.
 
+## Agent Collaboration and Command Centre
+
+The free Image Studio capability is also available to Agent Collaboration plans as `image.generate_cloud`, but only when the active workspace has the **Sovereign AI Image Generation (Free)** plugin installed, enabled and granted. The planner's authoritative tool list includes this capability only after that workspace grant is present.
+
+This is a high-risk cloud capability. A general request to create an image does not authorize sending its prompt to hosted providers. The UI obtains a separate, explicit `allow_image_prompt_cloud_processing` decision before planning image generation; this is distinct from permission to send the mission to a cloud planning model. The server rejects any proposed `image.generate_cloud` step unless that flag is true, regardless of what the planner claims. The resulting step carries `confirm_cloud_processing: true`, the exact prompt and a new filename. The Approval Centre then displays the exact prompt and output path; the owner's persisted approval of that exact step is a second, execution-time gate. Execution cannot begin before that approval. The trusted plugin runtime then rechecks the workspace grant and consumes the persisted approval.
+
+The server verifies the saved image and provenance sidecar before marking the step successful. The task receipt stores a bounded summary and evidence path; the raw prompt is not copied into the task activity summary. A failed generation or verification remains a failed/unknown execution and is handled by the normal recovery controls. No paid provider is introduced as an automatic fallback.
+
 ## Image provenance and version history
 
 Every successfully generated image is accompanied by a private `.provenance.json` sidecar beside the image. SovereignOS treats these records as append-only in its application workflows and never overwrites an existing image or sidecar. The manifest records the workspace-relative asset path, provider, model, local/cloud runtime, prompt and prompt hash, format, dimensions, byte count, SHA-256 digest, timestamp, fallback reason, and cloud-processing/paid-provider flags. The sidecar is written exclusively, flushed, and read back; if provenance cannot be verified, the newly written image is removed rather than reported as a completed asset. SHA-256 checks detect asset changes against the recorded manifest, but this is not a cryptographic signature: a person with direct write access to workspace files can alter both files.
