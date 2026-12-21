@@ -1,0 +1,181 @@
+import base64
+import hashlib
+import json
+import struct
+import tempfile
+import unittest
+import urllib.error
+import zlib
+from pathlib import Path
+
+from sovereign_core.image_generation import (
+    OpenAIImageGenerationAdapter,
+    _validated_png,
+    validate_image_request,
+)
+
+
+def _chunk(kind, data):
+    return (
+        struct.pack(">I", len(data)) + kind + data
+        + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+    )
+
+
+def _png(width=2, height=3):
+    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + _chunk(b"IHDR", header)
+        + _chunk(b"IDAT", zlib.compress(b"\x00" + b"\x00" * (width * 3) * height))
+        + _chunk(b"IEND", b"")
+    )
+
+
+class _Context:
+    workspace_id = "workspace-a"
+
+    def check_cancelled(self):
+        return None
+
+
+class _Response:
+    def __init__(self, payload):
+        self.payload = payload
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def read(self, limit):
+        return self.payload[:limit]
+
+
+class ImageGenerationTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.temp.name) / "sovereign.sqlite"
+        self.image = _png()
+        self.calls = []
+
+        def opener(request, timeout):
+            self.calls.append((request, timeout))
+            payload = json.dumps({
+                "data": [{"b64_json": base64.b64encode(self.image).decode("ascii")}]
+            }).encode("utf-8")
+            return _Response(payload)
+
+        self.opener = opener
+        self.environment = {
+            "OPENAI_API_KEY": "test-secret-never-return-this",
+            "SOVEREIGN_OPENAI_IMAGE_GENERATION_ENABLED": "true",
+            "SOVEREIGN_OPENAI_IMAGE_MODEL": "gpt-image-2.5-flare",
+        }
+        self.adapter = OpenAIImageGenerationAdapter(
+            self.db_path, environ=self.environment, opener=self.opener
+        )
+        self.payload = {
+            "filename": "concept.png",
+            "prompt": "A small blue glass greenhouse under a starry sky",
+            "confirm_cloud_processing": True,
+        }
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_generation_saves_verified_png_only_inside_active_workspace(self):
+        result = self.adapter.execute(_Context(), self.payload)
+        target = (
+            Path(self.temp.name) / "agent_workspace" / "workspace-a"
+            / "paint" / "ai-generated" / "concept.png"
+        )
+        self.assertTrue(target.is_file())
+        self.assertEqual(target.read_bytes(), self.image)
+        self.assertEqual(result["provider"], "OpenAI")
+        self.assertEqual(result["runtime"], "cloud")
+        self.assertEqual(result["path"], "paint/ai-generated/concept.png")
+        self.assertEqual(result["width"], 2)
+        self.assertEqual(result["height"], 3)
+        self.assertEqual(result["sha256"], hashlib.sha256(self.image).hexdigest())
+        self.assertTrue(result["read_back_verified"])
+        self.assertTrue(result["cloud_processing_confirmed"])
+        self.assertNotIn("test-secret-never-return-this", json.dumps(result))
+        self.assertEqual(len(self.calls), 1)
+        request, timeout = self.calls[0]
+        self.assertEqual(request.full_url, "https://api.openai.com/v1/images/generations")
+        self.assertEqual(timeout, 90.0)
+        request_body = json.loads(request.data.decode("utf-8"))
+        self.assertEqual(request_body["model"], "gpt-image-2.5-flare")
+        self.assertEqual(request_body["n"], 1)
+        self.assertEqual(request_body["output_format"], "png")
+
+    def test_cloud_confirmation_is_mandatory_before_provider_call(self):
+        payload = dict(self.payload, confirm_cloud_processing=False)
+        with self.assertRaises(PermissionError):
+            self.adapter.execute(_Context(), payload)
+        self.assertEqual(self.calls, [])
+
+    def test_provider_opt_in_is_mandatory(self):
+        self.environment["SOVEREIGN_OPENAI_IMAGE_GENERATION_ENABLED"] = "false"
+        with self.assertRaises(PermissionError):
+            self.adapter.execute(_Context(), self.payload)
+        self.assertEqual(self.calls, [])
+
+    def test_missing_api_key_fails_closed(self):
+        self.environment.pop("OPENAI_API_KEY")
+        with self.assertRaisesRegex(RuntimeError, "OPENAI_API_KEY is missing"):
+            self.adapter.execute(_Context(), self.payload)
+        self.assertEqual(self.calls, [])
+
+    def test_unapproved_model_identifier_is_rejected(self):
+        self.environment["SOVEREIGN_OPENAI_IMAGE_MODEL"] = "https://attacker.invalid/model"
+        with self.assertRaises(ValueError):
+            self.adapter.execute(_Context(), self.payload)
+        self.assertEqual(self.calls, [])
+
+    def test_existing_target_is_rejected_before_billable_provider_call(self):
+        target = (
+            Path(self.temp.name) / "agent_workspace" / "workspace-a"
+            / "paint" / "ai-generated" / "concept.png"
+        )
+        target.parent.mkdir(parents=True)
+        target.write_bytes(b"keep-existing")
+        with self.assertRaises(FileExistsError):
+            self.adapter.execute(_Context(), self.payload)
+        self.assertEqual(target.read_bytes(), b"keep-existing")
+        self.assertEqual(self.calls, [])
+
+    def test_prompt_and_filename_validation_reject_path_traversal(self):
+        with self.assertRaises(ValueError):
+            validate_image_request(dict(self.payload, filename="../outside.png"))
+        with self.assertRaises(ValueError):
+            validate_image_request(dict(self.payload, prompt="\x00bad"))
+
+    def test_png_chunk_corruption_is_rejected(self):
+        corrupt = bytearray(self.image)
+        corrupt[20] ^= 0x01
+        with self.assertRaises(ValueError):
+            _validated_png(bytes(corrupt))
+
+    def test_provider_rate_limit_is_not_retried_or_exposed(self):
+        calls = []
+
+        def limited(request, timeout):
+            calls.append(request)
+            raise urllib.error.HTTPError(
+                request.full_url, 429, "limited",
+                {"Retry-After": "60"}, None
+            )
+
+        adapter = OpenAIImageGenerationAdapter(
+            self.db_path, environ=self.environment, opener=limited
+        )
+        with self.assertRaisesRegex(RuntimeError, "no automatic retry"):
+            adapter.execute(_Context(), self.payload)
+        self.assertEqual(len(calls), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
