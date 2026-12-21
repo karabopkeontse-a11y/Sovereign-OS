@@ -96,6 +96,7 @@ class ProblemEngineTests(unittest.TestCase):
             self.ncs.id, problem.id, step.id, "social.publish",
             '{"message":"private"}', "planned",
         )
+        self.store.set_problem_status(problem.id, "running")
         self.store.update_step_execution_receipt(self.ncs.id, step.id, "executing")
         self.store.update_step_execution_receipt(self.ncs.id, step.id, "unknown")
         mission = self.store.create_mission_job(
@@ -130,6 +131,8 @@ class ProblemEngineTests(unittest.TestCase):
         self.assertTrue(result["verification"]["passed"])
         self.assertFalse(result["tool_invoked"])
         self.assertEqual(self.store.get_step(step.id).status, "verified")
+        self.assertEqual(self.store.get_problem(problem.id).status, "completed")
+        self.assertEqual(result["task_status"], "completed")
         self.assertEqual(self.store.get_step_execution_receipt(self.ncs.id, step.id)["status"], "verified")
         self.assertEqual(self.store.get_mission_job(self.ncs.id, mission["id"])["status"], "completed")
         events = self.store.list_task_activity(self.ncs.id, problem.id)
