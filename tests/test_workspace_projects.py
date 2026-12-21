@@ -29,10 +29,11 @@ class WorkspaceProjectImportTests(unittest.TestCase):
                 "sample-main/README.md": "# Sample\n",
                 "sample-main/tests/test_ok.py": "def test_ok():\n    assert True\n",
                 "sample-main/package.json": '{"scripts":{"test":"node --test"}}',
+                "sample-main/.gitignore": "node_modules/\\n",
             }),
         )
         self.assertEqual(result["status"], "imported")
-        self.assertEqual(result["file_count"], 3)
+        self.assertEqual(result["file_count"], 4)
         project = Path(self.temp.name) / "agent_workspace" / "workspace_a" / "projects" / "sample"
         self.assertTrue((project / "README.md").is_file())
         self.assertTrue((project / "tests" / "test_ok.py").is_file())
@@ -72,6 +73,28 @@ class WorkspaceProjectImportTests(unittest.TestCase):
         self.assertTrue(
             (Path(self.temp.name) / "agent_workspace" / "workspace_b" / "projects" / "demo" / "main.py").is_file()
         )
+
+    def test_rejects_symlink_entries_and_file_directory_collisions(self):
+        symlink = io.BytesIO()
+        with zipfile.ZipFile(symlink, "w") as archive:
+            info = zipfile.ZipInfo("repo/link")
+            info.create_system = 3
+            info.external_attr = (0o120777 << 16)
+            archive.writestr(info, "../outside")
+        with self.assertRaises(ValueError):
+            import_workspace_project(self.db_path, "workspace_a", "symlink", symlink.getvalue())
+        with self.assertRaises(ValueError):
+            import_workspace_project(
+                self.db_path, "workspace_a", "collision",
+                self.archive({"repo/node": "file", "repo/node/child.py": "value = 1"}),
+            )
+
+    def test_rejects_reserved_project_names(self):
+        with self.assertRaises(ValueError):
+            import_workspace_project(
+                self.db_path, "workspace_a", "CON",
+                self.archive({"repo/main.py": "value = 1"}),
+            )
 
     def test_invalid_zip_and_size_limits_are_rejected(self):
         with self.assertRaises(ValueError):
