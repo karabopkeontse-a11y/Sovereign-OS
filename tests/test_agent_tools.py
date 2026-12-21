@@ -25,6 +25,38 @@ class AgentWorkspaceToolTests(unittest.TestCase):
             {"url": "https://example.com/report"},
         )
 
+    def test_github_agent_tools_are_registered_and_reject_untrusted_paths_or_oversized_changes(self):
+        self.assertEqual(
+            validate_tool_input("github.repository.inspect", {"repository": "example/project"}),
+            {"repository": "example/project"},
+        )
+        self.assertEqual(
+            validate_tool_input("github.repository.tree", {
+                "repository": "example/project", "ref": "main",
+            })["ref"],
+            "main",
+        )
+        self.assertEqual(
+            validate_tool_input("github.file.read", {
+                "repository": "example/project", "path": "sovereign_core/api.py", "ref": "main",
+            })["path"],
+            "sovereign_core/api.py",
+        )
+        for path in (".env", ".github/workflows/ci.yml", "../outside.py", "secrets/token.txt"):
+            with self.assertRaises(ValueError):
+                validate_tool_input("github.file.read", {
+                    "repository": "example/project", "path": path, "ref": "main",
+                })
+        with self.assertRaises(ValueError):
+            validate_tool_input("github.commit.create", {
+                "repository": "example/project", "branch": "sovereignos/task",
+                "message": "update", "files": [{"path": "module.py", "content": "x" * 40_001}],
+            })
+        with self.assertRaises(ValueError):
+            validate_tool_input("github.branch.create", {
+                "repository": "example/project", "branch": "main", "base_ref": "main",
+            })
+
     def test_workspace_roots_are_isolated(self):
         other = workspace_root(self.database, "workspace-b")
         self.assertNotEqual(self.root, other)
