@@ -25,6 +25,8 @@ from .local_tool_discovery import discover_local_tools
 from .local_tool_requests import LocalToolIntegrationRequests
 from .mailbox_security import MailboxConnectionManager, MailboxSecurityError, register_builtin_mailbox_plugin
 from .github_developer import GitHubDeveloperService, GitHubSecurityError, register_builtin_github_developer_plugin
+from .publishing_integrations import PublishingSecurityError, register_builtin_publishing_plugin
+from .extension_environments import register_builtin_extension_manager_plugin
 from .workspace_projects import import_workspace_project
 
 # Load local provider credentials from the project root without overriding
@@ -184,6 +186,25 @@ class GitHubConnectInput(BaseModel):
     repositories: list[str] = Field(min_length=1, max_length=20)
 
 
+class WordPressConnectInput(BaseModel):
+    site_url: str = Field(min_length=10, max_length=500)
+    username: str = Field(min_length=1, max_length=160)
+    app_password: str = Field(min_length=12, max_length=256)
+
+
+class BloggerConnectInput(BaseModel):
+    blog_id: str = Field(min_length=1, max_length=32)
+    client_id: str = Field(min_length=1, max_length=4096)
+    client_secret: str = Field(min_length=1, max_length=4096)
+    refresh_token: str = Field(min_length=1, max_length=4096)
+
+
+class FacebookPageConnectInput(BaseModel):
+    page_id: str = Field(min_length=5, max_length=30)
+    page_access_token: str = Field(min_length=30, max_length=4096)
+    graph_version: str = Field(default="v24.0", min_length=4, max_length=8)
+
+
 class MailboxEnableInput(BaseModel):
     confirmed: bool = False
 
@@ -286,6 +307,12 @@ class SovereignAPI:
         register_builtin_mailbox_plugin(self.plugins, self.plugin_runtime, self.mailbox_manager)
         self.github_manager = register_builtin_github_developer_plugin(
             self.plugins, self.plugin_runtime
+        )
+        self.publishing_manager = register_builtin_publishing_plugin(
+            self.plugins, self.plugin_runtime
+        )
+        register_builtin_extension_manager_plugin(
+            self.plugins, self.plugin_runtime, self.db_path
         )
         self.router = router
         # Model clients are comparatively expensive to construct. Multiple
