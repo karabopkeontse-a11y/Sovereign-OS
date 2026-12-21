@@ -489,6 +489,20 @@ test("workspace action cards are responsive and expose real chat or mission work
  assert.match(css,/@media\(max-width:760px\)/);
 });
 
+test("workspace recovery is exposed and restores archived workspaces without permanent deletion",async()=>{
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(html,/id="archived-workspace-list"/);
+ assert.match(html,/RECOVERY VAULT/);
+ assert.match(js,/async function loadArchivedWorkspaces\(\)/);
+ assert.match(js,/async function archiveWorkspace\(workspace,button\)/);
+ assert.match(js,/async function restoreWorkspace\(workspaceId,button\)/);
+ assert.match(js,/method:"DELETE"/);
+ assert.match(js,/\/restore/);
+ assert.match(js,/Nothing is permanently erased/);
+ assert.match(js,/workspace\.name\]\)/);
+});
+
 test("workspace creation is exposed in the command centre and activates a new isolated space",async()=>{
  const html=await readFile(new URL("index.html",root),"utf8");
  const js=await readFile(new URL("src/main.js",root),"utf8");
