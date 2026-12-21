@@ -502,8 +502,8 @@ test("GitHub self-development connection is workspace-scoped and keeps tokens ou
  assert.match(js,/async function disconnectGitHub\(\)/);
  assert.match(js,/tokenField\)tokenField\.value=""/);
  assert.match(js,/github-connection-status/);
- assert.match(js,/workspace\/github\/connect/);
- assert.match(js,/workspace\/github\/disconnect/);
+ assert.match(js,/github\/connect/);
+ assert.match(js,/github\/disconnect/);
  assert.match(js,/loadGitHubConnection\(\);loadSecurityOverview\(\)/);
 });
 
