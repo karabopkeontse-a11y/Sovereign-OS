@@ -682,6 +682,77 @@ class SovereignAPITests(unittest.TestCase):
                 root, launch=False, relative_path="../outside.bmp"
             )
 
+    def test_workspace_api_create_archive_and_restore_preserves_data(self):
+        created = self.client.post(
+            "/api/v1/workspaces",
+            headers=self.headers,
+            json={"name": "Recoverable API Project", "purpose": "Keep its records"},
+        )
+        self.assertEqual(created.status_code, 200, created.text)
+        workspace = created.json()["workspace"]
+        workspace_id = workspace["id"]
+        archived = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/archive",
+            headers=self.headers,
+            json={"confirm_name": workspace["name"]},
+        )
+        self.assertEqual(archived.status_code, 200, archived.text)
+        self.assertTrue(archived.json()["recoverable"])
+        self.assertTrue(archived.json()["data_retained"])
+        active_ids = {
+            item["id"] for item in self.client.get(
+                "/api/v1/workspaces", headers=self.headers
+            ).json()["workspaces"]
+        }
+        self.assertNotIn(workspace_id, active_ids)
+        archived_ids = {
+            item["id"] for item in self.client.get(
+                "/api/v1/workspaces/archived", headers=self.headers
+            ).json()["workspaces"]
+        }
+        self.assertIn(workspace_id, archived_ids)
+
+        restored = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/restore",
+            headers=self.headers,
+            json={"confirm_name": workspace["name"]},
+        )
+        self.assertEqual(restored.status_code, 200, restored.text)
+        self.assertEqual(restored.json()["status"], "active")
+        active_ids = {
+            item["id"] for item in self.client.get(
+                "/api/v1/workspaces", headers=self.headers
+            ).json()["workspaces"]
+        }
+        self.assertIn(workspace_id, active_ids)
+
+    def test_workspace_archive_requires_exact_name_and_rejects_core_workspace(self):
+        workspace = next(
+            item for item in self.client.get(
+                "/api/v1/workspaces", headers=self.headers
+            ).json()["workspaces"] if item["name"] == "SovereignOS"
+        )
+        denied = self.client.post(
+            f"/api/v1/workspaces/{workspace['id']}/archive",
+            headers=self.headers,
+            json={"confirm_name": "not the workspace name"},
+        )
+        self.assertEqual(denied.status_code, 409)
+        core = self.client.post(
+            f"/api/v1/workspaces/{workspace['id']}/archive",
+            headers=self.headers,
+            json={"confirm_name": "SovereignOS"},
+        )
+        self.assertEqual(core.status_code, 409)
+        self.assertIn(
+            workspace["id"],
+            {
+                item["id"] for item in self.client.get(
+                    "/api/v1/workspaces", headers=self.headers
+                ).json()["workspaces"]
+            },
+        )
+
     def test_workspace_files_api_lists_reads_and_scopes_workspace_documents(self):
         workspaces = self.client.get(
             "/api/v1/workspaces", headers=self.headers
