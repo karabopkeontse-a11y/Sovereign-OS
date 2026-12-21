@@ -455,3 +455,27 @@ test("Agent Council presents one continuous group chat and one Sovereign Lead jo
  assert.match(council,/snapshot\.checkpoints/);
  assert.match(council,/Resume unfinished stages/);
 });
+
+test("each named workspace loads a specialist action centre from its authenticated API",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ const api=await readFile(new URL("../../sovereign_core/workspace_capabilities.py",root),"utf8");
+ assert.match(js,/\/api\/v1\/workspaces\/"\+encodeURIComponent\(workspaceId\)\+"\/capabilities/);
+ assert.match(js,/function startWorkspaceAction\(action\)/);
+ assert.match(js,/action\.mode==="mission"/);
+ assert.match(js,/agent-plan-button/);
+ assert.match(js,/requestSubmit\(\)/);
+ for(const name of ["General","Nikolai Creative Studio","Yard Truths","SmartFlow BW","Opportunity Finder","Social Lead Hunter","Hustle Pack BW","SovereignOS"]){
+  assert.ok(api.includes('"'+name+'"'),"missing workspace profile: "+name);
+ }
+ assert.match(api,/external_side_effects/);
+ assert.match(api,/approval_required/);
+});
+test("workspace action cards are responsive and expose real chat or mission workflows",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ const css=await readFile(new URL("src/style.css",root),"utf8");
+ assert.match(js,/workspace-action-grid/);
+ assert.match(js,/Start with an outcome/);
+ assert.match(css,/\.workspace-action-card/);
+ assert.match(css,/grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+ assert.match(css,/@media\(max-width:760px\)/);
+});
