@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 
 from sovereign_core.local_developer import execute_local_developer_tool, _project_root
+from sovereign_core.agent_tools import validate_tool_input, verify_workspace_tool, workspace_root
 
 
 class LocalDeveloperToolTests(unittest.TestCase):
@@ -82,6 +83,75 @@ class LocalDeveloperToolTests(unittest.TestCase):
                 "developer.python.tests", {"project_path": "projects/sample"},
                 self.root, self.check,
             )
+
+
+
+
+class LocalDeveloperPluginTests(unittest.TestCase):
+    def test_agent_tool_validation_rejects_unsafe_paths_and_unknown_operations(self):
+        with self.assertRaises(ValueError):
+            validate_tool_input("developer.git.status", {"project_path": "../outside"})
+        with self.assertRaises(ValueError):
+            validate_tool_input("developer.node.syntax_check", {
+                "project_path": "projects/demo", "path": "../escape.js",
+            })
+        with self.assertRaises(ValueError):
+            validate_tool_input("developer.shell", {"command": "whoami"})
+
+    def test_git_status_verification_requires_read_only_no_network_receipt(self):
+        args = {"project_path": "projects/demo"}
+        result = {
+            "status": "ok", "project_path": "projects/demo",
+            "git_status": "## main", "exit_code": 0,
+            "read_only": True, "network_access": False,
+        }
+        passed, _criterion, _evidence = verify_workspace_tool(
+            "developer.git.status", args, result, self.root,
+        )
+        self.assertTrue(passed)
+        result["network_access"] = True
+        passed, _criterion, _evidence = verify_workspace_tool(
+            "developer.git.status", args, result, self.root,
+        )
+        self.assertFalse(passed)
+
+    def test_plugin_registers_real_workspace_scoped_adapters(self):
+        from sovereign_core.builtin_plugins import (
+            LOCAL_DEVELOPER_PLUGIN_ID, register_builtin_local_developer_plugin,
+        )
+        from sovereign_core.plugin_lifecycle import PluginLifecycleStore
+        from sovereign_core.plugin_runtime import PluginRuntime
+        from sovereign_core.workspaces import WorkspaceService
+
+        db_path = self.root / "state.sqlite3"
+        workspaces = WorkspaceService(db_path).ensure_default_workspaces()
+        workspace = next(item for item in workspaces if item.name == "SovereignOS")
+        lifecycle = PluginLifecycleStore(db_path)
+        runtime = PluginRuntime(lifecycle)
+        self.assertTrue(register_builtin_local_developer_plugin(lifecycle, runtime, db_path))
+        lifecycle.install(workspace.id, LOCAL_DEVELOPER_PLUGIN_ID)
+        for capability in (
+            "developer.git.status", "developer.python.syntax_check",
+            "developer.python.tests", "developer.node.syntax_check",
+        ):
+            lifecycle.set_permission(
+                workspace.id, LOCAL_DEVELOPER_PLUGIN_ID, capability, True,
+                note="Test workspace grant",
+            )
+        lifecycle.set_enabled(workspace.id, LOCAL_DEVELOPER_PLUGIN_ID, True)
+        root = workspace_root(db_path, workspace.id)
+        project = root / "projects" / "demo"
+        project.mkdir(parents=True)
+        (project / "sample.py").write_text("answer = 42\n", encoding="utf-8")
+        result = runtime.invoke(
+            workspace.id, LOCAL_DEVELOPER_PLUGIN_ID,
+            "developer.python.syntax_check", {"project_path": "projects/demo"},
+        )
+        self.assertEqual(result["status"], "passed")
+        self.assertEqual(result["files_checked"], 1)
+        plugin = lifecycle.get_workspace_plugin(workspace.id, LOCAL_DEVELOPER_PLUGIN_ID)
+        capabilities = {item["capability_id"]: item for item in plugin["capabilities"]}
+        self.assertEqual(capabilities["developer.python.tests"]["risk_level"], "high")
 
 
 if __name__ == "__main__":
