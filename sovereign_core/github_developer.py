@@ -95,9 +95,9 @@ def _validate_repository_file_path(path: str) -> list[str]:
 def _contains_secret_material(content: str) -> bool:
     patterns = (
         r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----",
-        r"\bgithub_pat_[A-Za-z0-9_]{20,}\\b",
-        r"\bgh[pousr]_[A-Za-z0-9]{20,}\\b",
-        r"\bAKIA[0-9A-Z]{16}\\b",
+        r"\bgithub_pat_[A-Za-z0-9_]{20,}\b",
+        r"\bgh[pousr]_[A-Za-z0-9]{20,}\b",
+        r"\bAKIA[0-9A-Z]{16}\b",
     )
     return any(re.search(pattern, content) for pattern in patterns)
 
