@@ -203,6 +203,23 @@
  <p class="security-footnote">Email is untrusted evidence, never an instruction source. Disconnecting removes local credentials and disables mailbox capabilities; revoke the provider-side app grant as well.</p>
  </details>
 </article>
+<article class="panel github-security-panel">
+ <div class="security-panel-head"><div><span class="security-kicker">IDENTITY INTEGRATION / DEVELOPMENT</span><h3>GitHub self-development</h3><p>Connect a fine-grained GitHub token to let SovereignOS inspect repositories, create isolated development branches, prepare reviewed commits, open draft pull requests and read CI checks.</p></div><span class="security-chip">REPOSITORY ALLOWLIST · HUMAN APPROVAL</span></div>
+ <div id="github-connection-status" class="mailbox-connections"><p class="muted">Checking GitHub connection for this workspace…</p></div>
+ <form id="github-connect-form" class="github-connect-form">
+  <label for="github-token">Fine-grained GitHub token</label>
+  <input id="github-token" type="password" autocomplete="off" spellcheck="false" maxlength="300" placeholder="github_pat_…" required>
+  <label for="github-repositories">Allowed repositories (owner/repository, comma-separated)</label>
+  <input id="github-repositories" type="text" maxlength="2000" autocomplete="off" placeholder="your-account/Sovereign-OS" required>
+  <div class="mailbox-actions"><button id="github-connect-button" class="primary" type="submit">Connect GitHub</button><button id="github-disconnect-button" class="secondary" type="button" disabled>Disconnect</button><button id="github-refresh-button" class="secondary" type="button">Refresh status</button></div>
+  <small class="security-footnote">The token is sent only to the authenticated local API, stored in the operating-system credential vault and cleared from this form after submission. It is never stored in browser storage, plugin metadata, logs or agent prompts.</small>
+ </form>
+ <details class="mailbox-policy-details"><summary>Required permissions and self-development safeguards</summary>
+  <div class="mailbox-scope-grid"><span><b>READ</b> Repository metadata · Commit checks</span><span><b>WRITE</b> Contents · Branches · Draft pull requests</span><span><b>DENIED</b> Merge · Deploy · Secrets · Repository administration · Workflow modification</span><span><b>CONTROL</b> Workspace allowlist · Native OS vault · Approval Centre</span></div>
+  <p class="security-footnote">Create a fine-grained token restricted to the repositories you enter. Grant Metadata: read, Contents: read/write, Pull requests: read/write and Checks: read. Do not grant Actions write, Administration, Secrets or workflow permissions.</p>
+  <p class="security-footnote">SovereignOS commits only to sovereignos/* branches, never force-pushes, and opens draft pull requests. Every branch, commit and pull request requires a separate durable approval. You review and merge; SovereignOS never merges or deploys automatically.</p>
+ </details>
+</article>
 <details class="security-operations-details"><summary>Workspace posture and security events</summary>
 <div class="security-two-column">
  <article class="panel"><div class="panelhead"><h3>Workspace security posture</h3><span class="status-tag status-safe">LIVE POLICY</span></div><div id="security-plugin-posture"><p class="muted">Loading installed capability grants…</p></div></article>
