@@ -218,7 +218,7 @@ class FakeDocumentPlanningRouter(FakeRouter):
                 '"steps":[{"action":"Create the approved business launch document",'
                 '"tool_name":"workspace.create_document",'
                 '"arguments":{"filename":"business-launch-kit.odt",'
-                '"content":"Business launch kit\\nTarget customer: local households.\\nOffer: weekly delivery."},'
+                '"content":"Business launch kit\nTarget customer: local households.\nOffer: weekly delivery."},'
                 '"verification_criterion":"The ODT package is valid and saved in the active workspace documents folder."},'
                 '{"action":"Verify the created document and report its workspace path",'
                 '"verification_criterion":"The saved document is present and readable."}]}'
@@ -240,7 +240,7 @@ class FakeToolPlanningRouter(FakeRouter):
                        '"verification_criterion":"The file list is returned from the scoped folder."},'
                        '{"action":"Create the approved Markdown draft",'
                        '"tool_name":"workspace.create_note",'
-                       '"arguments":{"filename":"approved-draft.md","content":"# Local draft\\nCreated by the approved agent tool."},'
+                       '"arguments":{"filename":"approved-draft.md","content":"# Local draft\nCreated by the approved agent tool."},'
                        '"verification_criterion":"Read the new note back and confirm its content."}]}')
         class Info:
             provider = "Test"
@@ -463,8 +463,8 @@ class SovereignAPITests(unittest.TestCase):
             )
         header = struct.pack(">IIBBBBB", 2, 3, 8, 2, 0, 0, 0)
         image_bytes = (
-            b"\\x89PNG\\r\\n\\x1a\\n" + chunk(b"IHDR", header)
-            + chunk(b"IDAT", zlib.compress(b"".join(b"\\x00" + bytes(6) for _ in range(3))))
+            b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header)
+            + chunk(b"IDAT", zlib.compress(b"".join(b"\x00" + bytes(6) for _ in range(3))))
             + chunk(b"IEND", b"")
         )
         asset.write_bytes(image_bytes)
@@ -1380,7 +1380,7 @@ class SovereignAPITests(unittest.TestCase):
             def __init__(self):
                 self.last_prompt = ""
             def invoke(self, messages, **kwargs):
-                self.last_prompt = "\\n".join(
+                self.last_prompt = "\n".join(
                     str(getattr(message, "content", message)) for message in messages
                 )
                 class Reply:
