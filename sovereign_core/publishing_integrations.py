@@ -125,10 +125,14 @@ class PublishingCredentialVault:
 def _validate_public_site(site_url: str) -> str:
     if not isinstance(site_url, str) or len(site_url) > 500 or site_url != site_url.strip():
         raise ValueError("Provide the public HTTPS address of the WordPress site.")
-    parsed = urllib.parse.urlsplit(site_url)
+    try:
+        parsed = urllib.parse.urlsplit(site_url)
+        port = parsed.port
+    except ValueError as exc:
+        raise ValueError("WordPress site URL is malformed.") from exc
     if (parsed.scheme.casefold() != "https" or not parsed.hostname
             or parsed.username is not None or parsed.password is not None
-            or parsed.query or parsed.fragment or parsed.port not in (None, 443)
+            or parsed.query or parsed.fragment or port not in (None, 443)
             or parsed.hostname.casefold() in {"localhost"}):
         raise ValueError("WordPress must use a public HTTPS site URL without credentials, query strings or custom ports.")
     host = parsed.hostname.encode("idna").decode("ascii").casefold()
@@ -393,7 +397,7 @@ class PublishingService:
         current = root
         for part in ("publishing", "drafts"):
             current = current / part
-            if current.exists() and current.is_symlink():
+            if current.is_symlink():
                 raise ValueError("Publishing draft folder cannot cross symbolic links.")
         folder.mkdir(parents=True, exist_ok=True)
         draft_id = "local-draft-" + uuid4().hex
