@@ -177,6 +177,54 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
         self.assertTrue((root / output["editable_copy_path"]).is_file())
         self.assertEqual(output["source_sha256"], output["editable_copy_sha256"])
 
+    def test_approved_document_update_runs_through_workspace_plugin_and_archives_old_version(self):
+        import hashlib
+        from sovereign_core.agent_tools import (
+            capture_document_version, execute_workspace_tool, workspace_root,
+        )
+        root = workspace_root(self.db_path, self.workspace.id)
+        created = execute_workspace_tool(
+            "workspace.create_document",
+            {"filename": "approved-update.odt", "content": "Original document"},
+            root,
+        )
+        expected = capture_document_version(root, created["path"])
+        self.enable_workspace_operation("workspace.update_document")
+        problem, step = self.create_task(
+            tool="workspace.update_document",
+            arguments={
+                "path": created["path"], "content": "Approved replacement",
+                "expected_sha256": expected,
+            },
+            permission="external_effect",
+        )
+        self.store.update_step_status(step.id, "approved")
+        self.store.record_approval_event(
+            self.workspace.id, problem.id, step.id, "approved",
+            "Owner approved this exact office document revision.",
+        )
+        result = self.run_step(
+            self.store, self.db_path, self.workspace.id, problem.id, step.id
+        )
+        self.assertTrue(result["verified"])
+        output = result["tool_result"]
+        self.assertTrue(output["updated"])
+        self.assertEqual(output["previous_sha256"], expected)
+        self.assertEqual(
+            hashlib.sha256((root / created["path"]).read_bytes()).hexdigest(),
+            output["sha256"],
+        )
+        self.assertTrue((root / output["backup_path"]).is_file())
+        approvals = self.store.list_plugin_approval_requests(
+            self.workspace.id, status="consumed"
+        )
+        self.assertTrue(any(
+            item["plugin_id"] == self.workspace_operations_plugin_id
+            and item["capability_id"] == "workspace.update_document"
+            and item["status"] == "consumed"
+            for item in approvals
+        ))
+
     def test_read_only_tool_uses_shared_workspace_execution_and_verification(self):
         problem, step = self.create_task()
         result = self.run_step(
