@@ -22,6 +22,18 @@ class WorkspaceServiceTests(unittest.TestCase):
         self.assertTrue({"General", "Nikolai Creative Studio", "Yard Truths",
                          "SmartFlow BW", "SovereignOS"}.issubset({w.name for w in second}))
 
+    def test_seeded_workspace_purposes_keep_opportunity_and_lead_hunter_distinct(self):
+        workspaces = {
+            item.name: item
+            for item in self.service.ensure_default_workspaces()
+        }
+        opportunity = workspaces["Opportunity Finder"].purpose.lower()
+        leads = workspaces["Social Lead Hunter"].purpose.lower()
+        self.assertIn("feasibility validation", opportunity)
+        self.assertIn("business prospect research", leads)
+        self.assertIn("lead qualification", leads)
+        self.assertNotEqual(opportunity, leads)
+
     def test_seeded_workspaces_keep_registry_kinds(self):
         workspaces = self.service.ensure_default_workspaces()
         by_name = {item.name: item.id for item in workspaces}
