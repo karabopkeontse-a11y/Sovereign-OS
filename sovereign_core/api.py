@@ -2199,7 +2199,9 @@ def create_app(
             )
             available_workspace_tools = sorted(
                 tool_name for tool_name in AGENT_TOOLS
-                if tool_name.startswith("workspace.")
+                if (
+                    tool_name.startswith("workspace.") or tool_name == "image.generate_cloud"
+                )
                 and _workspace_agent_tool_granted(state.plugins, workspace.id, tool_name)
             )
             planning_prompt += (
