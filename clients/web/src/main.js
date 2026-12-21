@@ -1268,6 +1268,9 @@ function renderPluginCapabilities(container,plugin,installed,allowRun=true){
      const themeSelect=pluginElement("select","plugin-path-input");
      themeSelect.setAttribute("aria-label","Local illustration colour theme");
      [["midnight","Midnight blue"],["sunrise","Warm sunrise"],["forest","Forest green"]].forEach(([value,label])=>{const option=document.createElement("option");option.value=value;option.textContent=label;themeSelect.append(option);});
+     const layoutSelect=pluginElement("select","plugin-path-input");
+     layoutSelect.setAttribute("aria-label","Local illustration layout");
+     [["landscape","Layered landscape"],["emblem","Orbital emblem"]].forEach(([value,label])=>{const option=document.createElement("option");option.value=value;option.textContent=label;layoutSelect.append(option);});
      const filenameInput=pluginElement("input","plugin-path-input");
      filenameInput.type="text";filenameInput.maxLength=84;filenameInput.value="local-art.bmp";
      filenameInput.setAttribute("aria-label","Local illustration filename");
@@ -1285,14 +1288,22 @@ function renderPluginCapabilities(container,plugin,installed,allowRun=true){
        forest:{background:"#102B2A",sun:"#E7C978",far:"#47745B",near:"#294B43",text:"#F4F5E8"}
       };
       const colors=palettes[themeSelect.value]||palettes.midnight;
-      return {filename,width:640,height:480,background:colors.background,shapes:[
+      const shapes=layoutSelect.value==="emblem"?[
+       {type:"circle",cx:320,cy:218,radius:148,stroke:colors.far,stroke_width:8},
+       {type:"circle",cx:320,cy:218,radius:112,stroke:colors.sun,stroke_width:4},
+       {type:"circle",cx:320,cy:218,radius:78,fill:colors.near},
+       {type:"line",x1:112,y1:218,x2:528,y2:218,color:colors.sun,thickness:3},
+       {type:"line",x1:320,y1:48,x2:320,y2:388,color:colors.sun,thickness:3},
+       {type:"text",x:28,y:210,text:title,color:colors.text,scale:3}
+      ]:[
        {type:"circle",cx:500,cy:112,radius:48,fill:colors.sun},
        {type:"polygon",points:[[0,410],[155,205],[305,410],[445,245],[640,430],[640,480],[0,480]],fill:colors.far},
        {type:"polygon",points:[[0,390],[170,300],[330,420],[485,320],[640,405],[640,480],[0,480]],fill:colors.near},
        {type:"text",x:28,y:30,text:title,color:colors.text,scale:3}
-      ]};
+      ];
+      return {filename,width:640,height:480,background:colors.background,shapes};
      };
-     row.append(titleInput,themeSelect,filenameInput,hint,pathInput);
+     row.append(titleInput,themeSelect,layoutSelect,filenameInput,hint,pathInput);
     }else if(cap.capability_id==="documents.open_workspace_odt"){
      pathInput=pluginElement("input","plugin-path-input");
      pathInput.type="text";pathInput.placeholder="documents/report.odt · .docx/.xlsx/.pptx also supported";pathInput.setAttribute("aria-label","Workspace ODT document path");
