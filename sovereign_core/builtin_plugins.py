@@ -748,6 +748,30 @@ IMAGE_EDITOR_SPECS = {
             "Krita/bin/krita.exe",
         ),
     },
+    "inkscape": {
+        "plugin_id": "sovereign.inkscape",
+        "plugin_name": "Sovereign Inkscape",
+        "capability_id": "inkscape.open_workspace_image",
+        "application": "Inkscape",
+        "executables": ("inkscape", "inkscape.exe"),
+        "relative_paths": ("Inkscape/bin/inkscape.exe", "Inkscape/inkscape.exe"),
+    },
+    "photoshop": {
+        "plugin_id": "sovereign.photoshop",
+        "plugin_name": "Sovereign Photoshop",
+        "capability_id": "photoshop.open_workspace_image",
+        "application": "Adobe Photoshop",
+        "executables": ("photoshop", "photoshop.exe", "Photoshop.exe"),
+        "relative_paths": (
+            "Adobe/Adobe Photoshop 2026/Photoshop.exe",
+            "Adobe/Adobe Photoshop 2025/Photoshop.exe",
+            "Adobe/Adobe Photoshop 2024/Photoshop.exe",
+            "Adobe/Adobe Photoshop 2023/Photoshop.exe",
+            "Adobe/Adobe Photoshop 2022/Photoshop.exe",
+            "Adobe/Adobe Photoshop 2021/Photoshop.exe",
+            "Adobe/Adobe Photoshop 2020/Photoshop.exe",
+        ),
+    },
 }
 
 
@@ -1014,3 +1038,11 @@ def register_builtin_gimp_plugin(lifecycle, runtime, db_path):
 
 def register_builtin_krita_plugin(lifecycle, runtime, db_path):
     return _register_image_editor_plugin(lifecycle, runtime, db_path, "krita")
+
+
+def register_builtin_inkscape_plugin(lifecycle, runtime, db_path):
+    return _register_image_editor_plugin(lifecycle, runtime, db_path, "inkscape")
+
+
+def register_builtin_photoshop_plugin(lifecycle, runtime, db_path):
+    return _register_image_editor_plugin(lifecycle, runtime, db_path, "photoshop")
