@@ -117,6 +117,7 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
         lifecycle = PluginLifecycleStore(self.db_path)
         runtime = PluginRuntime(lifecycle, approval_store=self.store)
         register_builtin_documents_plugin(lifecycle, runtime, self.db_path)
+        lifecycle.install(self.workspace.id, "sovereign.documents")
         lifecycle.set_permission(
             self.workspace.id, "sovereign.documents",
             "documents.open_workspace_odt", True,
