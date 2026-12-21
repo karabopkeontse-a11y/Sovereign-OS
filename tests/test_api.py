@@ -404,6 +404,51 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(profile.status_code, 200, profile.text)
         self.assertEqual(profile.json()["workspace_name"], "Research Lab")
 
+    def test_workspace_project_zip_import_is_authenticated_and_confined(self):
+        import io
+        import zipfile
+        workspace_response = self.client.post(
+            "/api/v1/workspaces",
+            json={"name": "Project Import Lab", "purpose": "Local source checks"},
+            headers=self.headers,
+        )
+        self.assertEqual(workspace_response.status_code, 200, workspace_response.text)
+        workspace_id = workspace_response.json()["workspace"]["id"]
+        payload = io.BytesIO()
+        with zipfile.ZipFile(payload, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("sample-main/README.md", "# Sample project\\n")
+            archive.writestr("sample-main/tests/test_ok.py", "def test_ok():\\n    assert True\\n")
+            archive.writestr("sample-main/src/main.js", "const value = 1;\\n")
+        response = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/projects/import",
+            headers={**self.headers, "X-Project-Name": "sample"},
+            content=payload.getvalue(),
+        )
+        self.assertEqual(response.status_code, 201, response.text)
+        self.assertEqual(response.json()["project_path"], "projects/sample")
+        self.assertEqual(response.json()["file_count"], 3)
+        self.assertFalse(response.json()["code_executed"])
+        files = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/files", headers=self.headers,
+        )
+        self.assertEqual(files.status_code, 200, files.text)
+        self.assertIn("projects/sample/src/main.js", files.json()["files"])
+        denied = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/projects/import",
+            headers={"X-Project-Name": "denied"}, content=payload.getvalue(),
+        )
+        self.assertEqual(denied.status_code, 401)
+
+        unsafe = io.BytesIO()
+        with zipfile.ZipFile(unsafe, "w") as archive:
+            archive.writestr("../escape.py", "pass")
+        rejected = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/projects/import",
+            headers={**self.headers, "X-Project-Name": "unsafe"},
+            content=unsafe.getvalue(),
+        )
+        self.assertEqual(rejected.status_code, 422, rejected.text)
+
     def test_workspace_creation_rejects_blank_or_invalid_names(self):
         response = self.client.post(
             "/api/v1/workspaces",
