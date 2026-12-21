@@ -194,8 +194,8 @@ class PluginLifecycleStore:
         plugin configuration and workspace enabled/disabled state are preserved.
         New capabilities receive no workspace permission by default.
         """
-        old_match = re.fullmatch(r"(\\d+)\\.(\\d+)\\.(\\d+)", expected_version or "")
-        new_match = re.fullmatch(r"(\\d+)\\.(\\d+)\\.(\\d+)", new_version or "")
+        old_match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", expected_version or "")
+        new_match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", new_version or "")
         if not old_match or not new_match or tuple(map(int, new_match.groups())) <= tuple(map(int, old_match.groups())):
             raise ValueError("Built-in plugin upgrades require a higher semantic version.")
         if not _PLUGIN_ID.fullmatch(plugin_id or "") or not isinstance(capabilities, list) or len(capabilities) > 32:
