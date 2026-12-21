@@ -717,7 +717,7 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
             if image_format == "PNG":
                 from .image_generation import _validated_png
                 dimensions = _validated_png(source_bytes)
-            elif image_format == "JPEG":
+            elif image_format in {"JPEG", "JPG"}:
                 from .image_generation import _validated_jpeg
                 dimensions = _validated_jpeg(source_bytes)
             elif image_format == "BMP" and source_bytes[:2] == b"BM" and len(source_bytes) >= 54:
@@ -740,7 +740,7 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
                 and source.suffix.casefold() == editable.suffix.casefold()
                 and editable.stem.startswith(source.stem + "-" + editor_id + "-edit-")
                 and dimensions == (image_dimensions.get("width"), image_dimensions.get("height"))
-                and result.get("image_format") == source.suffix.lstrip(".").upper().replace("JPG", "JPEG")
+                and result.get("image_format") == source.suffix.lstrip(".").upper()
                 and source_digest == editable_digest
                 and result.get("status") == "opened"
                 and result.get("source_path") == source_relative
