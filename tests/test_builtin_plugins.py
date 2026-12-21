@@ -352,6 +352,28 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
             )
         self.assertEqual(target.read_bytes(), current)
 
+        # A ZIP with the required DOCX members is still unsafe if it carries VBA.
+        import io
+        import zipfile
+        macro_buffer = io.BytesIO()
+        with zipfile.ZipFile(io.BytesIO(original), "r") as source_archive:
+            with zipfile.ZipFile(macro_buffer, "w", zipfile.ZIP_DEFLATED) as unsafe_archive:
+                for member in source_archive.infolist():
+                    unsafe_archive.writestr(member, source_archive.read(member.filename))
+                unsafe_archive.writestr("word/vbaProject.bin", b"macro payload")
+        macro_package = macro_buffer.getvalue()
+        historical.write_bytes(macro_package)
+        metadata["sha256"] = hashlib.sha256(macro_package).hexdigest()
+        metadata_path.write_text(json.dumps(metadata, sort_keys=True), encoding="utf-8")
+        macro_approval = capture_document_history_version(root, history_path)
+        with self.assertRaisesRegex(ValueError, "Macro-bearing"):
+            execute_workspace_tool(
+                "workspace.restore_document_version",
+                {"history_path": history_path, "expected_sha256": macro_approval},
+                root,
+            )
+        self.assertEqual(target.read_bytes(), current)
+
     def test_restore_document_version_rejects_changed_current_document_after_approval_capture(self):
         import hashlib
         from sovereign_core.agent_tools import (
