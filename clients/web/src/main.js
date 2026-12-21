@@ -834,7 +834,12 @@ function startWorkspaceAction(action){
   view("agent");
   const goal=el("agent-goal");
   if(goal){goal.value=action.prompt;goal.dispatchEvent(new Event("input",{bubbles:true}));}
-  el("agent-plan-button")?.click();
+  const launch=el("agent-plan-button");
+  if(!launch||launch.disabled){
+   notice("Mission planning is not ready yet. Check Model Health or wait for the active planning request to finish; your workspace prompt is still available.", "warning");
+   return;
+  }
+  launch.click();
   return;
  }
  view("chat");
