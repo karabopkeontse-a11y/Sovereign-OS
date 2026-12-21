@@ -444,6 +444,71 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(invalid.status_code, 422)
         self.assertFalse((Path(self.temp.name) / "agent_workspace" / workspace_id / "paint" / "bad.png").exists())
 
+    def test_image_provenance_history_is_authenticated_workspace_scoped_and_integrity_checked(self):
+        workspaces = self.client.get(
+            "/api/v1/workspaces", headers=self.headers
+        ).json()["workspaces"]
+        workspace_id = workspaces[0]["id"]
+        other_workspace_id = workspaces[-1]["id"]
+        root = Path(self.temp.name) / "agent_workspace" / workspace_id
+        folder = root / "paint" / "ai-generated"
+        folder.mkdir(parents=True, exist_ok=True)
+        import struct
+        import zlib
+        asset = folder / "history.png"
+        def chunk(kind, data):
+            return (
+                struct.pack(">I", len(data)) + kind + data
+                + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+            )
+        header = struct.pack(">IIBBBBB", 2, 3, 8, 2, 0, 0, 0)
+        image_bytes = (
+            b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header)
+            + chunk(b"IDAT", zlib.compress(b"".join(b"\x00" + bytes(6) for _ in range(3))))
+            + chunk(b"IEND", b"")
+        )
+        asset.write_bytes(image_bytes)
+        digest = __import__("hashlib").sha256(asset.read_bytes()).hexdigest()
+        manifest = {
+            "schema_version": 1, "asset_id": "asset-history-1", "version_number": 1,
+            "path": "paint/ai-generated/history.png", "provider": "Qwen",
+            "model": "Qwen-Image-2512", "runtime": "cloud", "format": "PNG",
+            "width": 2, "height": 3, "bytes": asset.stat().st_size, "sha256": digest,
+            "prompt": "A test illustration", "created_at": "2026-12-21T00:00:00+00:00",
+        }
+        (folder / "history.png.provenance.json").write_text(
+            json.dumps(manifest), encoding="utf-8"
+        )
+
+        denied = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/images/provenance"
+        )
+        self.assertEqual(denied.status_code, 401)
+        response = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/images/provenance",
+            headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["count"], 1)
+        self.assertTrue(response.json()["integrity_checked"])
+        self.assertTrue(response.json()["items"][0]["integrity_verified"])
+        self.assertEqual(response.json()["items"][0]["path"], manifest["path"])
+
+        foreign = self.client.get(
+            f"/api/v1/workspaces/{other_workspace_id}/images/provenance",
+            headers=self.headers,
+        )
+        self.assertEqual(foreign.status_code, 200)
+        self.assertEqual(foreign.json()["count"], 0)
+
+        asset.write_bytes(b"tampered-image-bytes")
+        after_tamper = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/images/provenance",
+            headers=self.headers,
+        )
+        self.assertEqual(after_tamper.status_code, 200)
+        self.assertEqual(after_tamper.json()["count"], 0)
+
     def test_local_tool_inventory_is_authenticated_and_inventory_only(self):
         denied = self.client.get("/api/v1/local-tools")
         self.assertEqual(denied.status_code, 401)
@@ -1315,7 +1380,7 @@ class SovereignAPITests(unittest.TestCase):
             def __init__(self):
                 self.last_prompt = ""
             def invoke(self, messages, **kwargs):
-                self.last_prompt = "\\n".join(
+                self.last_prompt = "\n".join(
                     str(getattr(message, "content", message)) for message in messages
                 )
                 class Reply:

@@ -12,6 +12,7 @@ from sovereign_core.image_generation import (
     OpenAIImageGenerationAdapter,
     QwenImageGenerationAdapter,
     _validated_png,
+    list_workspace_image_provenance,
     validate_image_request,
 )
 
@@ -150,7 +151,71 @@ class ImageGenerationTests(unittest.TestCase):
         self.assertEqual(result["provider"], "Qwen")
         self.assertEqual(result["runtime"], "cloud")
         self.assertTrue(result["read_back_verified"])
+        self.assertTrue(result["provenance_verified"])
+        self.assertEqual(result["version_number"], 1)
         self.assertFalse(result["paid_provider_contacted"])
+
+    def test_qwen_writes_verified_private_provenance_and_version_chain(self):
+        responses = [
+            _Response(json.dumps({"event_id": "event_12345678"}).encode()),
+            _Response(
+                b'event: complete\ndata: [{"url":"https://qwen-qwen-image-2512.hf.space/gradio_api/file=tmp/result.png","path":"/tmp/result.png"},42]\n\n'
+            ),
+            _Response(self.image),
+        ]
+        adapter = QwenImageGenerationAdapter(
+            self.db_path, opener=lambda request, timeout: responses.pop(0), environ={}
+        )
+        first = adapter.execute(_Context(), self.payload)
+        self.assertTrue(first["provenance_verified"])
+        self.assertEqual(first["version_number"], 1)
+        self.assertTrue(first["provenance_path"].endswith("concept.png.provenance.json"))
+        root = Path(self.temp.name) / "agent_workspace" / "workspace-a"
+        first_manifest = json.loads((root / first["provenance_path"]).read_text(encoding="utf-8"))
+        self.assertEqual(first_manifest["path"], first["path"])
+        self.assertEqual(first_manifest["prompt"], self.payload["prompt"])
+        self.assertEqual(first_manifest["sha256"], first["sha256"])
+        self.assertFalse(first_manifest["paid_provider_contacted"])
+
+        second_payload = dict(self.payload, filename="concept-v2.png", version_of=first["path"])
+        responses.extend([
+            _Response(json.dumps({"event_id": "event_12345678"}).encode()),
+            _Response(
+                b'event: complete\ndata: [{"url":"https://qwen-qwen-image-2512.hf.space/gradio_api/file=tmp/result.png","path":"/tmp/result.png"},42]\n\n'
+            ),
+            _Response(self.image),
+        ])
+        second = adapter.execute(_Context(), second_payload)
+        second_manifest = json.loads((root / second["provenance_path"]).read_text(encoding="utf-8"))
+        self.assertEqual(second["asset_id"], first["asset_id"])
+        self.assertEqual(second["version_number"], 2)
+        self.assertEqual(second_manifest["parent_asset_path"], first["path"])
+        self.assertEqual(second_manifest["parent_sha256"], first["sha256"])
+        history = list_workspace_image_provenance(self.db_path, "workspace-a")
+        self.assertEqual([item["version_number"] for item in history], [1, 2])
+        self.assertTrue(all(item["integrity_verified"] for item in history))
+
+    def test_version_parent_integrity_is_checked_before_provider_contact(self):
+        responses = [
+            _Response(json.dumps({"event_id": "event_12345678"}).encode()),
+            _Response(
+                b'event: complete\ndata: [{"url":"https://qwen-qwen-image-2512.hf.space/gradio_api/file=tmp/result.png","path":"/tmp/result.png"},42]\n\n'
+            ),
+            _Response(self.image),
+        ]
+        adapter = QwenImageGenerationAdapter(
+            self.db_path, opener=lambda request, timeout: responses.pop(0), environ={}
+        )
+        first = adapter.execute(_Context(), self.payload)
+        root = Path(self.temp.name) / "agent_workspace" / "workspace-a"
+        (root / first["path"]).write_bytes(b"tampered")
+        calls = []
+        blocked = QwenImageGenerationAdapter(
+            self.db_path, opener=lambda request, timeout: calls.append(request), environ={}
+        )
+        with self.assertRaisesRegex(ValueError, "failed provenance or integrity"):
+            blocked.execute(_Context(), dict(self.payload, filename="concept-v2.png", version_of=first["path"]))
+        self.assertEqual(calls, [])
 
     def test_pollinations_no_key_is_second_hosted_provider_and_saves_jpeg(self):
         image = _jpeg()
@@ -174,6 +239,8 @@ class ImageGenerationTests(unittest.TestCase):
         self.assertEqual(result["path"], "paint/ai-generated/concept.jpg")
         self.assertEqual(result["fallback_reason"], "qwen_unavailable")
         self.assertTrue(result["read_back_verified"])
+        self.assertTrue(result["provenance_verified"])
+        self.assertTrue((target.parent / (target.name + ".provenance.json")).is_file())
         self.assertFalse(result["paid_provider_contacted"])
         self.assertIn("image.pollinations.ai/prompt/", calls[1].full_url)
         self.assertNotIn("Authorization", calls[1].headers)
@@ -209,7 +276,14 @@ class ImageGenerationTests(unittest.TestCase):
         self.assertEqual(result["provider"], "SovereignOS Paint Renderer")
         self.assertEqual(result["runtime"], "local")
         self.assertEqual(result["fallback_reason"], "free_hosted_providers_unavailable")
+        self.assertTrue(result["provenance_verified"])
+        self.assertEqual(result["version_number"], 1)
         self.assertFalse(result["paid_provider_contacted"])
+        local_manifest = json.loads((
+            Path(self.temp.name) / "agent_workspace" / "workspace-a"
+            / result["provenance_path"]
+        ).read_text(encoding="utf-8"))
+        self.assertTrue(local_manifest["cloud_processing_confirmed"])
         self.assertEqual(result["next_manual_editors"], ["Microsoft Paint", "GIMP", "Krita"])
 
     def test_qwen_failure_without_local_fallback_fails_without_paid_generation(self):
@@ -263,6 +337,8 @@ class ImageGenerationTests(unittest.TestCase):
         self.assertEqual(result["height"], 3)
         self.assertEqual(result["sha256"], hashlib.sha256(self.image).hexdigest())
         self.assertTrue(result["read_back_verified"])
+        self.assertTrue(result["provenance_verified"])
+        self.assertEqual(result["version_number"], 1)
         self.assertTrue(result["cloud_processing_confirmed"])
         self.assertNotIn("test-secret-never-return-this", json.dumps(result))
         self.assertEqual(len(self.calls), 1)
@@ -309,6 +385,19 @@ class ImageGenerationTests(unittest.TestCase):
             self.adapter.execute(_Context(), self.payload)
         self.assertEqual(target.read_bytes(), b"keep-existing")
         self.assertEqual(self.calls, [])
+
+    def test_version_parent_must_be_a_workspace_paint_image_with_verified_history(self):
+        with self.assertRaises(ValueError):
+            validate_image_request(dict(self.payload, version_of="../outside.png"))
+        with self.assertRaises(ValueError):
+            validate_image_request(dict(self.payload, version_of="C:/outside.png"))
+        calls = []
+        adapter = QwenImageGenerationAdapter(
+            self.db_path, opener=lambda request, timeout: calls.append(request), environ={}
+        )
+        with self.assertRaisesRegex(ValueError, "does not exist in this workspace"):
+            adapter.execute(_Context(), dict(self.payload, version_of="paint/missing.png"))
+        self.assertEqual(calls, [])
 
     def test_prompt_and_filename_validation_reject_path_traversal(self):
         with self.assertRaises(ValueError):
