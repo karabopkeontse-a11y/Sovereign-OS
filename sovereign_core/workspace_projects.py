@@ -20,7 +20,6 @@ MAX_ARCHIVE_ENTRIES = 1000
 SKIP_DIRECTORIES = {
     ".git", ".venv", "venv", "node_modules", "__pycache__", ".tox",
     ".mypy_cache", ".pytest_cache", "dist", "build", "coverage",
-    ".env", ".ssh", ".aws", ".azure", ".secrets", "secrets", "credentials",
 }
 SENSITIVE_NAMES = {
     ".env", ".env.local", ".env.production", ".npmrc", ".pypirc",
@@ -97,6 +96,8 @@ def import_workspace_project(db_path, workspace_id: str, project_name: str, arch
             windows_reserved = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
             if any(part.split(".", 1)[0].casefold() in windows_reserved for part in relative.parts):
                 raise ValueError("The project archive contains a reserved operating-system path.")
+            if any(part.casefold() in {".env", ".ssh", ".aws", ".azure", ".secrets", "secrets", "credentials"} for part in relative.parts):
+                raise ValueError("The project archive contains a sensitive directory path.")
             if any(part.casefold() in SKIP_DIRECTORIES for part in relative.parts):
                 continue
             if any(any(word in part.casefold() for word in ("secret", "token", "credential")) for part in relative.parts):
