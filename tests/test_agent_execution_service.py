@@ -20,6 +20,36 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
         self.store = TaskStore(self.db_path)
         self.workspace = self.store.create_workspace("Workspace A", "Private test workspace")
         self.other_workspace = self.store.create_workspace("Workspace B", "Separate test workspace")
+        from sovereign_core.builtin_plugins import (
+            WORKSPACE_OPERATIONS_PLUGIN_ID, register_builtin_workspace_plugin,
+        )
+        self.workspace_operations_plugin_id = WORKSPACE_OPERATIONS_PLUGIN_ID
+        self.lifecycle = PluginLifecycleStore(self.db_path)
+        self.runtime = PluginRuntime(self.lifecycle, approval_store=self.store)
+        self.assertTrue(register_builtin_workspace_plugin(
+            self.lifecycle, self.runtime, self.db_path
+        ))
+        self.lifecycle.install(self.workspace.id, "sovereign.workspace-files")
+        for capability_id in ("workspace.list_files", "workspace.read_file"):
+            self.lifecycle.set_permission(
+                self.workspace.id, "sovereign.workspace-files", capability_id, True
+            )
+        self.lifecycle.set_enabled(self.workspace.id, "sovereign.workspace-files", True)
+        self.lifecycle.install(self.workspace.id, self.workspace_operations_plugin_id)
+        self.lifecycle.set_permission(
+            self.workspace.id, self.workspace_operations_plugin_id,
+            "workspace.search_files", True,
+        )
+        self.lifecycle.set_enabled(self.workspace.id, self.workspace_operations_plugin_id, True)
+
+    def run_step(self, *args, **kwargs):
+        kwargs.setdefault("plugin_runtime", self.runtime)
+        return execute_registered_step(*args, **kwargs)
+
+    def enable_workspace_operation(self, capability_id):
+        self.lifecycle.set_permission(
+            self.workspace.id, self.workspace_operations_plugin_id, capability_id, True
+        )
 
     def tearDown(self):
         self.temp.cleanup()
@@ -283,6 +313,7 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
         )
 
     def test_approved_note_is_created_and_readback_verified(self):
+        self.enable_workspace_operation("workspace.create_note")
         problem, step = self.create_task(
             tool="workspace.create_note",
             arguments={"filename": "approved.md", "content": "# Approved\nPersisted safely."},
@@ -310,6 +341,7 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
         self.assertEqual([event["decision"] for event in approvals], ["approved"])
 
     def test_task_deliverables_expose_only_verified_workspace_file_outputs(self):
+        self.enable_workspace_operation("workspace.create_note")
         problem, step = self.create_task(
             tool="workspace.create_note",
             arguments={"filename": "deliverable.md", "content": "Private body must not be returned."},
@@ -348,7 +380,7 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
                 self.store, self.db_path, self.workspace.id, problem.id, step.id
             )
 
-        with patch("sovereign_core.agent_execution.execute_workspace_tool", side_effect=blocking_tool):
+        with patch("sovereign_core.builtin_plugins.execute_workspace_tool", side_effect=blocking_tool):
             with ThreadPoolExecutor(max_workers=2) as pool:
                 first = pool.submit(execute)
                 self.assertTrue(entered_tool.wait(5), "first executor never entered the tool")
@@ -366,6 +398,7 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
         self.assertEqual(self.store.get_step(step.id).status, "verified")
 
     def test_crash_after_note_creation_is_reconciled_without_repeating_tool(self):
+        self.enable_workspace_operation("workspace.create_note")
         problem, step = self.create_task(
             tool="workspace.create_note",
             arguments={"filename": "recovered.md", "content": "# Recovered\\nCreated before crash."},
@@ -382,7 +415,7 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
             target.write_text(arguments["content"], encoding="utf-8")
             raise SystemExit("simulated process termination after side effect")
 
-        with patch("sovereign_core.agent_execution.execute_workspace_tool", side_effect=create_then_crash):
+        with patch("sovereign_core.builtin_plugins.execute_workspace_tool", side_effect=create_then_crash):
             with self.assertRaises(SystemExit):
                 execute_registered_step(
                     self.store, self.db_path, self.workspace.id, problem.id, step.id
@@ -406,6 +439,7 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
         )
 
     def test_receipt_conflict_never_overwrites_existing_file(self):
+        self.enable_workspace_operation("workspace.create_note")
         problem, step = self.create_task(
             tool="workspace.create_note",
             arguments={"filename": "conflict.md", "content": "Approved original"},
