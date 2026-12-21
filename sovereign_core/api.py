@@ -485,7 +485,9 @@ class SovereignAPI:
                     "Thothi, the customer-facing SmartFlow BW assistant powered by SovereignOS"
                     if workspace.name == "SmartFlow BW" else "SovereignOS"
                 )
-                workspace_directive = get_workspace_capabilities(workspace.name, workspace.purpose)["assistant_directive"]
+                workspace_profile = get_workspace_capabilities(workspace.name, workspace.purpose)
+                workspace_directive = workspace_profile["assistant_directive"]
+                workspace_tool_families = ", ".join(workspace_profile["tool_families"])
                 system = (
                     "You are " + assistant_name + " in the " + workspace.name + " workspace. Purpose: "
                     + workspace.purpose + ". Workspace operating directive: " + workspace_directive + ". Relevant tool families: " + workspace_tool_families + ". " + get_workspace_capabilities(workspace.name, workspace.purpose)["tool_availability_note"] + " Use only this workspace context. Never claim to execute "
