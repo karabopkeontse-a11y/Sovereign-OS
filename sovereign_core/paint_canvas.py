@@ -12,6 +12,7 @@ from uuid import uuid4
 MAX_WIDTH = 1000
 MAX_HEIGHT = 750
 MAX_SHAPES = 40
+MAX_TEXT_CHARS = 64
 _COLOR = re.compile(r"#[0-9a-fA-F]{6}")
 _FILENAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.bmp")
 
@@ -30,6 +31,32 @@ def _color(value, name):
 
 def _rgb(value):
     return tuple(int(value[index:index + 2], 16) for index in (1, 3, 5))
+
+
+# Compact 3x5 glyphs; no external fonts or dependencies.
+_GLYPHS = {
+"A":("010","101","111","101","101"),"B":("110","101","110","101","110"),
+"C":("011","100","100","100","011"),"D":("110","101","101","101","110"),
+"E":("111","100","110","100","111"),"F":("111","100","110","100","100"),
+"G":("011","100","101","101","011"),"H":("101","101","111","101","101"),
+"I":("111","010","010","010","111"),"J":("001","001","001","101","010"),
+"K":("101","101","110","101","101"),"L":("100","100","100","100","111"),
+"M":("101","111","111","101","101"),"N":("101","111","111","111","101"),
+"O":("010","101","101","101","010"),"P":("110","101","110","100","100"),
+"Q":("010","101","101","111","011"),"R":("110","101","110","101","101"),
+"S":("011","100","010","001","110"),"T":("111","010","010","010","010"),
+"U":("101","101","101","101","111"),"V":("101","101","101","101","010"),
+"W":("101","101","111","111","101"),"X":("101","101","010","101","101"),
+"Y":("101","101","010","010","010"),"Z":("111","001","010","100","111"),
+"0":("111","101","101","101","111"),"1":("010","110","010","010","111"),
+"2":("110","001","010","100","111"),"3":("110","001","010","001","110"),
+"4":("101","101","111","001","001"),"5":("111","100","110","001","110"),
+"6":("011","100","110","101","010"),"7":("111","001","010","010","010"),
+"8":("010","101","010","101","010"),"9":("010","101","011","001","110"),
+" ":("000","000","000","000","000"),".":("000","000","000","000","010"),
+"-":("000","000","111","000","000"),"!":("010","010","010","000","010"),
+":":("000","010","000","010","000"),"/":("001","001","010","100","100"),
+}
 
 
 def validate_drawing_spec(arguments):
@@ -94,6 +121,20 @@ def validate_drawing_spec(arguments):
             if "stroke" in shape:
                 item["stroke"] = _color(shape["stroke"], "circle stroke")
             item["stroke_width"] = _integer(shape.get("stroke_width", 2), "stroke width", 1, 20)
+        elif kind == "text":
+            if set(shape) - {"type", "x", "y", "text", "color", "scale"}:
+                raise ValueError("Text shape contains unsupported fields.")
+            x = _integer(shape.get("x"), "text x", 0, width - 1)
+            y = _integer(shape.get("y"), "text y", 0, height - 1)
+            value = shape.get("text")
+            if not isinstance(value, str) or not value or len(value) > MAX_TEXT_CHARS or any(ch.upper() not in _GLYPHS for ch in value):
+                raise ValueError("Text must contain 1 to 64 supported ASCII characters.")
+            value = value.upper()
+            scale = _integer(shape.get("scale", 3), "text scale", 1, 8)
+            if x + (len(value) * 4 - 1) * scale > width or y + 5 * scale > height:
+                raise ValueError("Text extends outside the canvas.")
+            item = {"type": kind, "x": x, "y": y, "text": value,
+                    "color": _color(shape.get("color"), "text color"), "scale": scale}
         elif kind == "polygon":
             if set(shape) - {"type", "points", "fill", "stroke", "stroke_width"}:
                 raise ValueError("Polygon shape contains unsupported fields.")
@@ -299,6 +340,16 @@ def render_workspace_illustration(root: Path, arguments: dict) -> dict:
                         put(px, py, _rgb(shape["fill"]))
                     if "stroke" in shape and inner <= distance <= outer:
                         put(px, py, _rgb(shape["stroke"]))
+        elif kind == "text":
+            color, scale = _rgb(shape["color"]), shape["scale"]
+            for index, character in enumerate(shape["text"]):
+                for gy, row in enumerate(_GLYPHS[character]):
+                    for gx, bit in enumerate(row):
+                        if bit == "1":
+                            for oy in range(scale):
+                                for ox in range(scale):
+                                    put(shape["x"] + (index * 4 + gx) * scale + ox,
+                                        shape["y"] + gy * scale + oy, color)
         elif kind == "polygon":
             points = shape["points"]
             if "fill" in shape:
