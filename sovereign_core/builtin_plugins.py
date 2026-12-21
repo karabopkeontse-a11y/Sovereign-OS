@@ -192,7 +192,7 @@ WORKSPACE_OPERATIONS_CAPABILITIES = [
         "execution_target": "local", "risk_level": "medium",
         "contract": {
             "input": "object", "required": ["filename", "width", "height", "background", "shapes"],
-            "description": "Create a bounded, deterministic BMP illustration in the active workspace paint folder.",
+            "description": "Create a bounded, deterministic BMP illustration with offline bitmap text labels in the active workspace paint folder.",
             "approval_required": True,
         },
     },
