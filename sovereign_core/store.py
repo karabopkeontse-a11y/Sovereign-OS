@@ -977,6 +977,8 @@ class TaskStore:
             raise ValueError("Agent role and name are required")
         now, identity_id = _now(), str(uuid4())
         with self._connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self._assert_workspace_active(db, workspace_id)
             db.execute("""
                 INSERT INTO agent_identities
                 (id, workspace_id, role, name, mission, provider, model,
@@ -1020,6 +1022,8 @@ class TaskStore:
             raise ValueError("Leader agent does not belong to this workspace")
         now, discussion_id = _now(), str(uuid4())
         with self._connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self._assert_workspace_active(db, workspace_id)
             db.execute("""
                 INSERT INTO agent_discussions
                 (id, workspace_id, title, leader_agent_id, conversation_id,
@@ -1379,10 +1383,7 @@ class TaskStore:
         now = _now()
         with self._connection() as db:
             db.execute("BEGIN IMMEDIATE")
-            if not db.execute(
-                "SELECT 1 FROM workspaces WHERE id=?", (workspace_id,)
-            ).fetchone():
-                raise ValueError("Workspace does not exist")
+            self._assert_workspace_active(db, workspace_id)
             existing = db.execute("""
                 SELECT * FROM mission_schedules
                 WHERE workspace_id=? AND idempotency_key=?
@@ -2003,10 +2004,7 @@ class TaskStore:
         mission_id = str(uuid4())
         with self._connection() as db:
             db.execute("BEGIN IMMEDIATE")
-            if not db.execute(
-                "SELECT 1 FROM workspaces WHERE id=?", (workspace_id,)
-            ).fetchone():
-                raise ValueError("Workspace does not exist")
+            self._assert_workspace_active(db, workspace_id)
             if key:
                 existing = db.execute("""
                     SELECT * FROM mission_jobs
@@ -2514,8 +2512,8 @@ class TaskStore:
         if not item.title or not item.description:
             raise ValueError("Problem title and description are required")
         with self._connection() as db:
-            if not db.execute("SELECT 1 FROM workspaces WHERE id=?", (workspace_id,)).fetchone():
-                raise ValueError("Workspace does not exist")
+            db.execute("BEGIN IMMEDIATE")
+            self._assert_workspace_active(db, workspace_id)
             db.execute("INSERT INTO problems VALUES (?, ?, ?, ?, ?, ?, ?, ?)", tuple(item.__dict__.values()))
             db.execute(
                 """INSERT INTO task_events
