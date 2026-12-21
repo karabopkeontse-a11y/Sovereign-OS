@@ -280,6 +280,47 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
             self.assertIsNone(installed["permissions"].get("workspace.restore_note"))
             self.assertIsNone(installed["permissions"].get("workspace.list_recovery_items"))
 
+    def test_workspace_operations_11_upgrade_adds_office_formats_without_grant_changes(self):
+        from sovereign_core.builtin_plugins import (
+            WORKSPACE_OPERATIONS_CAPABILITIES, WORKSPACE_OPERATIONS_PLUGIN_ID,
+            register_builtin_workspace_operations_plugin,
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            db_path = Path(temp) / "workspace-operations-11.sqlite3"
+            workspaces = WorkspaceService(db_path)
+            workspaces.ensure_default_workspaces()
+            lifecycle = PluginLifecycleStore(db_path)
+            tasks = TaskStore(db_path)
+            lifecycle.register(
+                plugin_id=WORKSPACE_OPERATIONS_PLUGIN_ID,
+                name="Sovereign Workspace Operations",
+                version="1.1.0",
+                source_type="builtin",
+                capabilities=WORKSPACE_OPERATIONS_CAPABILITIES,
+                manifest={"publisher": "SovereignOS", "trust": "first_party"},
+            )
+            workspace = workspaces.list_workspaces()[0]
+            lifecycle.install(workspace.id, WORKSPACE_OPERATIONS_PLUGIN_ID)
+            lifecycle.set_permission(
+                workspace.id, WORKSPACE_OPERATIONS_PLUGIN_ID,
+                "workspace.create_note", True,
+            )
+            runtime = PluginRuntime(lifecycle, approval_store=tasks)
+            self.assertTrue(register_builtin_workspace_operations_plugin(
+                lifecycle, runtime, db_path
+            ))
+            registry = lifecycle.get_registry_plugin(WORKSPACE_OPERATIONS_PLUGIN_ID)
+            installed = lifecycle.get_workspace_plugin(
+                workspace.id, WORKSPACE_OPERATIONS_PLUGIN_ID
+            )
+            self.assertEqual(registry["version"], "1.2.0")
+            self.assertEqual(installed["installed_version"], "1.2.0")
+            self.assertIs(installed["permissions"]["workspace.create_note"], True)
+            self.assertIsNone(installed["permissions"].get("workspace.create_document"))
+            self.assertTrue(runtime.has_adapter(
+                WORKSPACE_OPERATIONS_PLUGIN_ID, "workspace.create_document"
+            ))
+
     def test_document_creation_requires_workspace_grant_and_exact_plugin_approval(self):
         from sovereign_core.builtin_plugins import WORKSPACE_OPERATIONS_PLUGIN_ID
         from sovereign_core.plugin_runtime import PluginApprovalRequired
