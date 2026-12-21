@@ -115,7 +115,7 @@ def validate_github_tool_input(capability_id: str, arguments) -> dict:
             if not isinstance(item, dict) or set(item) != {"path", "content"}:
                 raise ValueError("Each commit file requires only path and text content.")
             file_path, content = item["path"], item["content"]
-            if not isinstance(file_path, str) or not file_path or len(file_path) > 240 or file_path.startswith("/") or "\\\\" in file_path or "\\x00" in file_path:
+            if not isinstance(file_path, str) or not file_path or len(file_path) > 240 or file_path.startswith("/") or chr(92) in file_path or chr(0) in file_path:
                 raise ValueError("Commit file paths must be safe relative repository paths.")
             parts = file_path.split("/")
             if any(part in {"", ".", ".."} for part in parts) or any("/".join(parts[:n]) in forbidden_parts for n in range(1, len(parts)+1)):
@@ -123,7 +123,7 @@ def validate_github_tool_input(capability_id: str, arguments) -> dict:
             lower = file_path.casefold()
             if lower.endswith(forbidden_suffixes) or lower in {".env", ".env.local", ".env.production"} or "secret" in lower:
                 raise ValueError("Credential, secret and database files cannot be committed by this integration.")
-            if file_path in seen or not isinstance(content, str) or "\\x00" in content or len(content.encode("utf-8")) > 100_000:
+            if file_path in seen or not isinstance(content, str) or chr(0) in content or len(content.encode("utf-8")) > 100_000:
                 raise ValueError("Commit paths must be unique and each text file must be no larger than 100 KB.")
             seen.add(file_path)
             total += len(content.encode("utf-8"))
@@ -225,7 +225,7 @@ class GitHubDeveloperService:
     def _request(token: str, method: str, path: str, payload: dict | None = None) -> dict:
         if not isinstance(path, str) or not path.startswith("/repos/") and path != "/user":
             raise GitHubSecurityError("The GitHub request path is not permitted.")
-        if "://" in path or "\\\\" in path or "\x00" in path:
+        if "://" in path or chr(92) in path or chr(0) in path:
             raise GitHubSecurityError("The GitHub request path is invalid.")
         body = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8") if payload is not None else None
         if body is not None and len(body) > 600_000:
