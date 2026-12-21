@@ -453,8 +453,21 @@ class SovereignAPITests(unittest.TestCase):
         root = Path(self.temp.name) / "agent_workspace" / workspace_id
         folder = root / "paint" / "ai-generated"
         folder.mkdir(parents=True, exist_ok=True)
+        import struct
+        import zlib
         asset = folder / "history.png"
-        asset.write_bytes(b"test-image-bytes")
+        def chunk(kind, data):
+            return (
+                struct.pack(">I", len(data)) + kind + data
+                + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+            )
+        header = struct.pack(">IIBBBBB", 2, 3, 8, 2, 0, 0, 0)
+        image_bytes = (
+            b"\\x89PNG\\r\\n\\x1a\\n" + chunk(b"IHDR", header)
+            + chunk(b"IDAT", zlib.compress(b"".join(b"\\x00" + bytes(6) for _ in range(3))))
+            + chunk(b"IEND", b"")
+        )
+        asset.write_bytes(image_bytes)
         digest = __import__("hashlib").sha256(asset.read_bytes()).hexdigest()
         manifest = {
             "schema_version": 1, "asset_id": "asset-history-1", "version_number": 1,
