@@ -1,0 +1,270 @@
+"""Approval-gated, workspace-isolated dependency environments for tool extensions.
+
+This installs hash-pinned binary wheels into a private virtual environment. It does
+not import or execute extension code, register adapters, or grant capabilities.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import venv
+from pathlib import Path
+
+from .agent_tools import workspace_root
+
+_PLUGIN = re.compile(r"[a-z][a-z0-9_.-]{1,79}\Z")
+_VERSION = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.+-]{0,63}\Z")
+_REQUIREMENT = re.compile(
+    r"([A-Za-z0-9][A-Za-z0-9_.-]{0,80})==([A-Za-z0-9][A-Za-z0-9_.+-]{0,63})"
+    r"\s+--hash=sha256:([a-fA-F0-9]{64})\Z"
+)
+_MAX_REQUIREMENTS = 12
+_MAX_LOCK_BYTES = 8_000
+_MAX_INSTALL_SECONDS = 360
+
+
+class ExtensionEnvironmentError(RuntimeError):
+    """A safe failure while preparing an extension's private dependencies."""
+
+
+def _extension_root(workspace_path: Path, plugin_id: str) -> Path:
+    if not isinstance(plugin_id, str) or not _PLUGIN.fullmatch(plugin_id):
+        raise ValueError("Extension ID must be a stable lowercase plugin identifier.")
+    base = (Path(workspace_path).resolve() / ".sovereign" / "extensions")
+    current = Path(workspace_path).resolve()
+    for part in (".sovereign", "extensions", plugin_id):
+        current = current / part
+        if current.exists() and current.is_symlink():
+            raise ValueError("Extension environments cannot cross symbolic links.")
+    base.mkdir(parents=True, exist_ok=True)
+    resolved = base.resolve()
+    if resolved != Path(workspace_path).resolve() / ".sovereign" / "extensions":
+        raise ValueError("Extension environment root is not a trusted workspace folder.")
+    return resolved / plugin_id
+
+
+def validate_requirements_lock(lock_text: str) -> list[str]:
+    if not isinstance(lock_text, str) or not lock_text.strip():
+        raise ValueError("Provide a hash-pinned dependency lock file.")
+    if len(lock_text.encode("utf-8")) > _MAX_LOCK_BYTES:
+        raise ValueError("Dependency lock file exceeds 8 KB.")
+    lines = [line.strip() for line in lock_text.splitlines()
+             if line.strip() and not line.lstrip().startswith("#")]
+    if not 1 <= len(lines) <= _MAX_REQUIREMENTS:
+        raise ValueError("A tool extension may declare between 1 and 12 pinned dependencies.")
+    normalized = []
+    seen = set()
+    for line in lines:
+        match = _REQUIREMENT.fullmatch(line)
+        if not match:
+            raise ValueError(
+                "Every dependency must be exactly pinned and include a SHA-256 wheel hash; "
+                "URLs, editable installs, extras and unpinned packages are not accepted."
+            )
+        name = re.sub(r"[-_.]+", "-", match.group(1)).casefold()
+        if name in seen:
+            raise ValueError("Dependency names must be unique in the lock file.")
+        seen.add(name)
+        normalized.append(line)
+    return normalized
+
+
+class WorkspaceExtensionEnvironmentManager:
+    def __init__(self, db_path: str | Path, *, python_executable: str | None = None,
+                 runner=None, disk_usage=None):
+        self.db_path = Path(db_path)
+        self.python_executable = str(python_executable or sys.executable)
+        self.runner = runner or subprocess.run
+        self.disk_usage = disk_usage or shutil.disk_usage
+
+    def _root(self, workspace_id: str, plugin_id: str) -> tuple[Path, Path]:
+        workspace = workspace_root(self.db_path, workspace_id)
+        plugin_root = _extension_root(workspace, plugin_id)
+        return workspace, plugin_root
+
+    def inspect(self, workspace_id: str, plugin_id: str, version: str) -> dict:
+        if not isinstance(version, str) or not _VERSION.fullmatch(version):
+            raise ValueError("Provide a valid extension version.")
+        workspace, plugin_root = self._root(workspace_id, plugin_id)
+        target = plugin_root / version
+        if target.is_symlink():
+            raise ValueError("Extension environment cannot be a symbolic link.")
+        metadata = target / "sovereign-extension.json"
+        if not target.is_dir() or not metadata.is_file():
+            return {"ready": False, "installed": False, "activated": False,
+                    "note": "No dependency environment is installed for this workspace and version."}
+        try:
+            data = json.loads(metadata.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise ExtensionEnvironmentError("Extension environment metadata is damaged.") from exc
+        if data.get("plugin_id") != plugin_id or data.get("version") != version:
+            raise ExtensionEnvironmentError("Extension environment identity does not match its folder.")
+        return {
+            "ready": True, "installed": True, "activated": False,
+            "workspace_relative_path": target.relative_to(workspace).as_posix(),
+            "package_count": len(data.get("requirements", [])),
+            "installed_at": data.get("installed_at"),
+            "note": "Dependencies are installed in isolation. Extension code is not loaded or activated.",
+        }
+
+    def install(self, workspace_id: str, plugin_id: str, version: str,
+                lock_text: str, *, approved: bool = False,
+                check_cancelled=None) -> dict:
+        if approved is not True:
+            raise PermissionError("A persisted human approval is required before installing extension dependencies.")
+        if not isinstance(version, str) or not _VERSION.fullmatch(version):
+            raise ValueError("Provide a valid extension version.")
+        requirements = validate_requirements_lock(lock_text)
+        check_cancelled = check_cancelled or (lambda: None)
+        workspace, plugin_root = self._root(workspace_id, plugin_id)
+        target = plugin_root / version
+        if target.exists() or target.is_symlink():
+            raise ValueError("This extension dependency environment already exists; remove it before replacing it.")
+        usage = self.disk_usage(workspace)
+        if usage.free < 512 * 1024 * 1024:
+            raise ExtensionEnvironmentError("At least 512 MB of free disk space is required for a safe extension install.")
+        plugin_root.mkdir(parents=True, exist_ok=True)
+        staging = Path(tempfile.mkdtemp(prefix=".install-", dir=str(plugin_root)))
+        lock_path = staging / "requirements.lock"
+        env_path = staging / "venv"
+        try:
+            lock_path.write_text("\n".join(requirements) + "\n", encoding="utf-8")
+            check_cancelled()
+            builder = venv.EnvBuilder(with_pip=True, clear=True, symlinks=(os.name != "nt"))
+            builder.create(env_path)
+            check_cancelled()
+            python = env_path / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+            if not python.is_file():
+                raise ExtensionEnvironmentError("The isolated Python environment could not be created.")
+            command = [
+                str(python), "-m", "pip", "install",
+                "--disable-pip-version-check", "--no-input", "--no-cache-dir",
+                "--only-binary=:all:", "--require-hashes",
+                "--retries", "1", "--timeout", "15", "-r", str(lock_path),
+            ]
+            result = self.runner(
+                command, cwd=str(workspace), stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                timeout=_MAX_INSTALL_SECONDS, check=False, shell=False,
+                env={
+                    key: value for key, value in os.environ.items()
+                    if key.upper() in {"PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP",
+                                        "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA"}
+                } | {"PYTHONNOUSERSITE": "1", "PIP_CONFIG_FILE": os.devnull},
+            )
+            check_cancelled()
+            output = (result.stdout or b"").decode("utf-8", errors="replace")[-12_000:]
+            if result.returncode != 0:
+                raise ExtensionEnvironmentError(
+                    "Dependency installation failed; the staging environment was discarded. "
+                    + output[-1200:]
+                )
+            verify = self.runner(
+                [str(python), "-m", "pip", "check"], cwd=str(workspace),
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT, timeout=30, check=False,
+                shell=False, env={
+                    key: value for key, value in os.environ.items()
+                    if key.upper() in {"PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP",
+                                        "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA"}
+                } | {"PYTHONNOUSERSITE": "1", "PIP_CONFIG_FILE": os.devnull},
+            )
+            if verify.returncode != 0:
+                raise ExtensionEnvironmentError("Installed dependencies failed pip check; staging was discarded.")
+            from datetime import datetime, timezone
+            metadata = {
+                "schema_version": 1, "plugin_id": plugin_id, "version": version,
+                "requirements": requirements,
+                "installed_at": datetime.now(timezone.utc).isoformat(),
+                "activation": "not_loaded",
+            }
+            (staging / "sovereign-extension.json").write_text(
+                json.dumps(metadata, sort_keys=True, indent=2), encoding="utf-8"
+            )
+            lock_path.unlink(missing_ok=True)
+            check_cancelled()
+            # Atomic promotion prevents a partially installed environment from appearing ready.
+            os.replace(staging, target)
+            return {
+                "ready": True, "installed": True, "activated": False,
+                "workspace_relative_path": target.relative_to(workspace).as_posix(),
+                "package_count": len(requirements),
+                "note": "Hash-verified binary dependencies installed and pip check passed. "
+                        "The extension is not loaded, trusted or enabled by this operation.",
+            }
+        except subprocess.TimeoutExpired as exc:
+            raise ExtensionEnvironmentError("Dependency installation exceeded its 6-minute time limit; staging was discarded.") from exc
+        finally:
+            if staging.exists():
+                shutil.rmtree(staging, ignore_errors=True)
+
+    def remove(self, workspace_id: str, plugin_id: str, version: str,
+               *, approved: bool = False) -> dict:
+        if approved is not True:
+            raise PermissionError("A persisted human approval is required before removing an extension environment.")
+        if not isinstance(version, str) or not _VERSION.fullmatch(version):
+            raise ValueError("Provide a valid extension version.")
+        workspace, plugin_root = self._root(workspace_id, plugin_id)
+        target = plugin_root / version
+        if target.is_symlink():
+            raise ValueError("Extension environment cannot be a symbolic link.")
+        if not target.is_dir():
+            return {"removed": False, "note": "No extension environment exists."}
+        metadata = target / "sovereign-extension.json"
+        if not metadata.is_file():
+            raise ExtensionEnvironmentError("Refusing to remove an environment without SovereignOS ownership metadata.")
+        data = json.loads(metadata.read_text(encoding="utf-8"))
+        if data.get("plugin_id") != plugin_id or data.get("version") != version:
+            raise ExtensionEnvironmentError("Refusing to remove an environment with a mismatched identity.")
+        shutil.rmtree(target)
+        return {"removed": True, "workspace_relative_path": target.relative_to(workspace).as_posix()}
+
+
+def validate_extension_manifest(manifest: object) -> dict:
+    """Validate declarative metadata; manifests never select executable Python imports."""
+    if not isinstance(manifest, dict) or set(manifest) - {
+        "schema_version", "plugin_id", "name", "version", "description",
+        "capabilities", "dependencies",
+    }:
+        raise ValueError("Extension manifest contains unsupported fields.")
+    if manifest.get("schema_version") != 1:
+        raise ValueError("Only extension manifest schema version 1 is supported.")
+    plugin_id, name, version = manifest.get("plugin_id"), manifest.get("name"), manifest.get("version")
+    if not isinstance(plugin_id, str) or not _PLUGIN.fullmatch(plugin_id):
+        raise ValueError("Extension manifest plugin_id is invalid.")
+    if not isinstance(name, str) or not name.strip() or len(name) > 120:
+        raise ValueError("Extension manifest name must contain 1 to 120 characters.")
+    if not isinstance(version, str) or not _VERSION.fullmatch(version):
+        raise ValueError("Extension manifest version is invalid.")
+    description = manifest.get("description", "")
+    if not isinstance(description, str) or len(description) > 1000:
+        raise ValueError("Extension description exceeds 1000 characters.")
+    capabilities = manifest.get("capabilities", [])
+    if not isinstance(capabilities, list) or len(capabilities) > 20:
+        raise ValueError("Extension manifest may declare at most 20 capabilities.")
+    normalized = []
+    seen = set()
+    for item in capabilities:
+        if not isinstance(item, dict) or set(item) - {"id", "description", "risk_level", "execution_target"}:
+            raise ValueError("Extension capability metadata contains unsupported fields.")
+        capability_id = item.get("id")
+        if not isinstance(capability_id, str) or not re.fullmatch(r"[a-z][a-z0-9_.-]{1,119}", capability_id) or capability_id in seen:
+            raise ValueError("Extension capability identifiers must be unique and stable.")
+        if item.get("risk_level", "low") not in {"low", "medium", "high", "critical"}:
+            raise ValueError("Extension capability risk level is invalid.")
+        if item.get("execution_target", "local") not in {"local", "cloud", "either"}:
+            raise ValueError("Extension capability execution target is invalid.")
+        description = item.get("description", "")
+        if not isinstance(description, str) or len(description) > 500:
+            raise ValueError("Extension capability description exceeds 500 characters.")
+        seen.add(capability_id)
+        normalized.append(dict(item))
+    dependencies = manifest.get("dependencies", [])
+    if not isinstance(dependencies, list) or len(dependencies) > _MAX_REQUIREMENTS:
+        raise ValueError("Extension manifest dependencies exceed the limit.")
+    return {**manifest, "capabilities": normalized, "dependencies": dependencies}
