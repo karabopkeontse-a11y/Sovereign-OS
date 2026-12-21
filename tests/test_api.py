@@ -586,6 +586,31 @@ class SovereignAPITests(unittest.TestCase):
         self.assertTrue(plugin["capabilities"][0]["adapter_registered"])
         self.assertTrue(plugin["capabilities"][0]["ready_for_execution"])
 
+    def test_workspace_capability_profile_blocks_missing_local_application(self):
+        from unittest.mock import patch
+        workspace_id = self._workspace_id("Nikolai Creative Studio")
+        plugin_store = PluginLifecycleStore(Path(self.temp.name) / "api.sqlite3")
+        plugin_id = "sovereign.gimp"
+        plugin_store.install(workspace_id, plugin_id)
+        capability_id = "gimp.open_workspace_image"
+        plugin_store.set_permission(workspace_id, plugin_id, capability_id, True)
+        plugin_store.set_enabled(workspace_id, plugin_id, True)
+        with patch(
+            "sovereign_core.builtin_plugins.WorkspaceImageEditorAdapter._executable",
+            side_effect=FileNotFoundError("GIMP executable was not found"),
+        ):
+            response = self.client.get(
+                f"/api/v1/workspaces/{workspace_id}/capabilities",
+                headers=self.headers,
+            )
+        self.assertEqual(response.status_code, 200, response.text)
+        plugin = next(item for item in response.json()["installed_plugins"] if item["plugin_id"] == plugin_id)
+        capability = plugin["capabilities"][0]
+        self.assertTrue(capability["adapter_registered"])
+        self.assertFalse(capability["adapter_health"]["available"])
+        self.assertIn("GIMP executable was not found", capability["adapter_health"]["reason"])
+        self.assertFalse(capability["ready_for_execution"])
+
     def test_workspace_capability_profile_rejects_unknown_workspace(self):
         response = self.client.get(
             "/api/v1/workspaces/not-a-real-workspace/capabilities",
