@@ -843,13 +843,13 @@ async function loadLocalTools(){
     identity.includes("inkscape")?{plugin:"sovereign.inkscape",cap:"inkscape.open_workspace_image",view:"image-studio",label:"Use Inkscape on a workspace image"}:
     identity.includes("photoshop")?{plugin:"sovereign.photoshop",cap:"photoshop.open_workspace_image",view:"image-studio",label:"Use Photoshop on a workspace image"}:
     item.category==="productivity"&&/libreoffice|soffice/.test(identity)?{plugin:"sovereign.documents",cap:"documents.open_workspace_odt",view:"files",label:"Open a workspace document in LibreOffice"}:
-    item.category==="productivity"&&/winword|microsoft word|\bword\b/.test(identity)?{plugin:"sovereign.documents",cap:"documents.open_workspace_odt",view:"files",label:"Open a workspace document in Microsoft Word",format:"DOCX"}:
-    item.category==="productivity"&&/microsoft excel|\bexcel\b/.test(identity)?{plugin:"sovereign.documents",cap:"documents.open_workspace_odt",view:"files",label:"Open a workspace spreadsheet in Microsoft Excel",format:"XLSX"}:
-    item.category==="productivity"&&/powerpnt|powerpoint/.test(identity)?{plugin:"sovereign.documents",cap:"documents.open_workspace_odt",view:"files",label:"Open a workspace presentation in Microsoft PowerPoint",format:"PPTX"}:null;
+    item.category==="productivity"&&/winword|microsoft word|\bword\b/.test(identity)?{plugin:"sovereign.documents",cap:"documents.open_workspace_odt",view:"files",label:"Open a workspace document in Microsoft Word",format:"DOCX",application:"Microsoft Word"}:
+    item.category==="productivity"&&/microsoft excel|\bexcel\b/.test(identity)?{plugin:"sovereign.documents",cap:"documents.open_workspace_odt",view:"files",label:"Open a workspace spreadsheet in Microsoft Excel",format:"XLSX",application:"Microsoft Excel"}:
+    item.category==="productivity"&&/powerpnt|powerpoint/.test(identity)?{plugin:"sovereign.documents",cap:"documents.open_workspace_odt",view:"files",label:"Open a workspace presentation in Microsoft PowerPoint",format:"PPTX",application:"Microsoft PowerPoint"}:null;
    const installed=integration&&installedPlugins.find(value=>value.plugin_id===integration.plugin);
    const capability=installed?.capabilities?.find(value=>value.capability_id===integration.cap);
    const availableFormats=capability?.adapter_health?.available_formats;
-   const formatReady=!integration?.format||!availableFormats||Object.prototype.hasOwnProperty.call(availableFormats,integration.format);
+   const formatReady=!integration?.format||!availableFormats||(Object.prototype.hasOwnProperty.call(availableFormats,integration.format)&&(!integration.application||availableFormats[integration.format]===integration.application));
    const ready=!!installed&&installed.status==="enabled"&&capability?.runtime_available===true&&installed.permissions?.[integration.cap]===true&&formatReady;
    status.textContent=ready?"CONNECTED · READY":!integration?"DETECTED · NO TRUSTED ADAPTER":!installed?"DETECTED · PLUGIN NOT INSTALLED":installed.status!=="enabled"?"PLUGIN DISABLED":!capability?.runtime_available||!formatReady?"ADAPTER UNAVAILABLE":"PERMISSION NOT GRANTED";
    status.className="status-tag "+(ready?"status-success":"status-idle");
