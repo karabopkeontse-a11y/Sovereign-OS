@@ -489,5 +489,30 @@ class AgentWorkspaceToolTests(unittest.TestCase):
         self.assertTrue((self.root / deleted["trash_path"]).is_file())
 
 
+    def test_restore_note_refuses_recovery_metadata_changed_after_approval(self):
+        original = self.root / "projects" / "brief.md"
+        original.parent.mkdir(parents=True)
+        original.write_text("recoverable original", encoding="utf-8")
+        deleted = execute_workspace_tool(
+            "workspace.delete_note",
+            {"path": "projects/brief.md", "expected_sha256": capture_file_version(self.root, "projects/brief.md")},
+            self.root,
+        )
+        restore_args = {
+            "trash_path": deleted["trash_path"],
+            "expected_sha256": capture_recovery_version(self.root, deleted["trash_path"]),
+        }
+        metadata_path = self.root / (deleted["trash_path"] + ".meta.json")
+        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+        metadata["original_path"] = "elsewhere/redirected.md"
+        metadata_path.write_text(json.dumps(metadata), encoding="utf-8")
+
+        with self.assertRaisesRegex(ValueError, "changed after approval"):
+            execute_workspace_tool("workspace.restore_note", restore_args, self.root)
+        self.assertFalse(original.exists())
+        self.assertFalse((self.root / "elsewhere" / "redirected.md").exists())
+        self.assertTrue((self.root / deleted["trash_path"]).is_file())
+
+
 if __name__ == "__main__":
     unittest.main()
