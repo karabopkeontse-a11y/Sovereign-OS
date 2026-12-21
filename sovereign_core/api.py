@@ -25,6 +25,7 @@ from .local_tool_discovery import discover_local_tools
 from .local_tool_requests import LocalToolIntegrationRequests
 from .mailbox_security import MailboxConnectionManager, MailboxSecurityError, register_builtin_mailbox_plugin
 from .github_developer import GitHubDeveloperService, GitHubSecurityError, register_builtin_github_developer_plugin
+from .publishing_integrations import PublishingService, PublishingSecurityError, register_builtin_publishing_plugin
 from .workspace_projects import import_workspace_project
 
 # Load local provider credentials from the project root without overriding
@@ -184,6 +185,25 @@ class GitHubConnectInput(BaseModel):
     repositories: list[str] = Field(min_length=1, max_length=20)
 
 
+class WordPressConnectInput(BaseModel):
+    site_url: str = Field(min_length=10, max_length=500)
+    username: str = Field(min_length=1, max_length=160)
+    app_password: str = Field(min_length=12, max_length=256)
+
+
+class BloggerConnectInput(BaseModel):
+    blog_id: str = Field(min_length=1, max_length=32)
+    client_id: str = Field(min_length=1, max_length=4096)
+    client_secret: str = Field(min_length=1, max_length=4096)
+    refresh_token: str = Field(min_length=1, max_length=4096)
+
+
+class FacebookPageConnectInput(BaseModel):
+    page_id: str = Field(min_length=5, max_length=30)
+    page_access_token: str = Field(min_length=30, max_length=4096)
+    graph_version: str = Field(default="v24.0", min_length=4, max_length=8)
+
+
 class MailboxEnableInput(BaseModel):
     confirmed: bool = False
 
@@ -284,6 +304,9 @@ class SovereignAPI:
         register_builtin_email_plugin(self.plugins, self.plugin_runtime)
         register_builtin_mailbox_plugin(self.plugins, self.plugin_runtime, self.mailbox_manager)
         self.github_manager = register_builtin_github_developer_plugin(
+            self.plugins, self.plugin_runtime
+        )
+        self.publishing_manager = register_builtin_publishing_plugin(
             self.plugins, self.plugin_runtime
         )
         self.router = router
@@ -1326,6 +1349,87 @@ def create_app(
             raise HTTPException(503, str(exc)) from exc
 
     @app.get(
+        "/api/v1/workspaces/{workspace_id}/publishing/status",
+        dependencies=[Depends(authorize)],
+    )
+    def publishing_connection_status(workspace_id: str):
+        try:
+            state.workspaces.get_workspace(workspace_id)
+            return state.publishing_manager.status(workspace_id)
+        except ValueError as exc:
+            raise HTTPException(404, "Workspace not found") from exc
+        except PublishingSecurityError as exc:
+            raise HTTPException(503, str(exc)) from exc
+
+    @app.post(
+        "/api/v1/workspaces/{workspace_id}/publishing/wordpress/connect",
+        dependencies=[Depends(authorize)],
+    )
+    def publishing_connect_wordpress(workspace_id: str, payload: WordPressConnectInput):
+        try:
+            state.workspaces.get_workspace(workspace_id)
+            return state.publishing_manager.connect_wordpress(
+                workspace_id, payload.site_url, payload.username, payload.app_password
+            )
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from exc
+        except PublishingSecurityError as exc:
+            raise HTTPException(503, str(exc)) from exc
+
+    @app.post(
+        "/api/v1/workspaces/{workspace_id}/publishing/blogger/connect",
+        dependencies=[Depends(authorize)],
+    )
+    def publishing_connect_blogger(workspace_id: str, payload: BloggerConnectInput):
+        try:
+            state.workspaces.get_workspace(workspace_id)
+            return state.publishing_manager.connect_blogger(
+                workspace_id, payload.blog_id, payload.client_id,
+                payload.client_secret, payload.refresh_token
+            )
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from exc
+        except PublishingSecurityError as exc:
+            raise HTTPException(503, str(exc)) from exc
+
+    @app.post(
+        "/api/v1/workspaces/{workspace_id}/publishing/facebook/connect",
+        dependencies=[Depends(authorize)],
+    )
+    def publishing_connect_facebook(workspace_id: str, payload: FacebookPageConnectInput):
+        try:
+            state.workspaces.get_workspace(workspace_id)
+            return state.publishing_manager.connect_facebook(
+                workspace_id, payload.page_id, payload.page_access_token,
+                payload.graph_version
+            )
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from exc
+        except PublishingSecurityError as exc:
+            raise HTTPException(503, str(exc)) from exc
+
+    @app.delete(
+        "/api/v1/workspaces/{workspace_id}/publishing/{provider}/disconnect",
+        dependencies=[Depends(authorize)],
+    )
+    def publishing_disconnect(workspace_id: str, provider: str):
+        try:
+            state.workspaces.get_workspace(workspace_id)
+            return state.publishing_manager.disconnect(workspace_id, provider)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from exc
+        except PublishingSecurityError as exc:
+            raise HTTPException(503, str(exc)) from exc
+
+    @app.get(
         "/api/v1/workspaces/{workspace_id}/capabilities",
         dependencies=[Depends(authorize)],
     )
@@ -2341,6 +2445,45 @@ def create_app(
                 planning_prompt += (
                     " No GitHub development tools are available in this workspace until the user connects a fine-grained GitHub token, "
                     "allowlists repositories in Security Centre, enables the plugin and grants the specific capabilities in Plugins."
+                )
+            publishing_status = state.publishing_manager.status(workspace.id)
+            publishing_plugin = state.plugins.get_workspace_plugin(
+                workspace.id, "sovereign.publishing"
+            )
+            publishing_grants = []
+            if publishing_plugin and publishing_plugin.get("status") == "enabled":
+                granted = publishing_plugin.get("permissions", {})
+                publishing_grants = [
+                    name for name in (
+                        "publishing.post.create_draft",
+                        "publishing.post.publish",
+                        "publishing.post.schedule",
+                    ) if granted.get(name) is True
+                ]
+            connected_destinations = [
+                name for name, details in publishing_status.get("providers", {}).items()
+                if details.get("connected")
+            ]
+            if publishing_grants and connected_destinations:
+                planning_prompt += (
+                    " Workspace publishing tools are available only for these connected destinations: "
+                    + ", ".join(connected_destinations) + ". Granted capabilities: "
+                    + ", ".join(publishing_grants) + ". "
+                    "Tool schemas: publishing.post.create_draft {provider,title,content,excerpt?,link?,labels?}; "
+                    "publishing.post.publish {provider,title,content,excerpt?,link?,labels?}; "
+                    "publishing.post.schedule {provider,title,content,excerpt?,link?,labels?,scheduled_at}. "
+                    "Prepare editorial and creative content as workspace drafts first. Publishing externally, including "
+                    "scheduling, requires a separate persisted human approval for the exact mission step. "
+                    "Use only a connected destination and a capability granted in this workspace. "
+                    "Yard Truths must preserve source attribution, fact/allegation distinctions, right of reply and editorial review. "
+                    "Nikolai Creative Studio must follow the workspace brand brief and approved assets. "
+                    "Never claim a post is live or scheduled unless the provider returns a verified remote post ID and state."
+                )
+            else:
+                planning_prompt += (
+                    " No external publishing action is available until this workspace connects a WordPress, Blogger or "
+                    "Facebook Page destination, installs Sovereign Publishing Studio, and grants the specific capability. "
+                    "Prepare local drafts only; never claim external publication."
                 )
             if council_context:
                 planning_prompt += (
