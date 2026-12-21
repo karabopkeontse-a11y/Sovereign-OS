@@ -21,9 +21,19 @@ def resolve_office_application(extension: str, *, windows: bool | None = None) -
     import os
 
     windows = os.name == "nt" if windows is None else bool(windows)
+    roots = [
+        Path(os.environ.get("PROGRAMFILES", r"C:\Program Files")),
+        Path(os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)")),
+        Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData/Local"))),
+    ] if windows else []
+    libreoffice_candidates = [shutil.which("soffice"), shutil.which("libreoffice")]
+    for root in roots:
+        libreoffice_candidates.extend([
+            str(root / "LibreOffice" / "program" / "soffice.exe"),
+            str(root / "Programs" / "LibreOffice" / "program" / "soffice.exe"),
+        ])
     libreoffice = next(
-        (item for item in (shutil.which("soffice"), shutil.which("libreoffice"))
-         if item and Path(item).is_file()),
+        (item for item in libreoffice_candidates if item and Path(item).is_file()),
         None,
     )
     if libreoffice:
@@ -44,11 +54,6 @@ def resolve_office_application(extension: str, *, windows: bool | None = None) -
         return None, None
     label, executable_name, command_name = office
     candidates = [shutil.which(command_name), shutil.which(executable_name)]
-    roots = [
-        Path(os.environ.get("PROGRAMFILES", r"C:\Program Files")),
-        Path(os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)")),
-        Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData/Local"))),
-    ]
     for root in roots:
         for version in ("16", "15", "14"):
             candidates.extend([
