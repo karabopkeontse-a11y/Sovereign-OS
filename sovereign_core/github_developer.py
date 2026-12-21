@@ -610,15 +610,16 @@ class GitHubDeveloperAdapter(PluginAdapter):
         if not workspace_id:
             return {"available": False, "application": "GitHub", "reason": "Workspace context is required."}
         status = self.service.status(workspace_id)
+        repositories = status.get("repositories") or []
         available = bool(
             status.get("connected") and status.get("vault_available")
-            and status.get("plugin_installed")
+            and status.get("plugin_installed") and repositories
         )
         return {
             "available": available,
             "application": "GitHub",
             "account": status.get("account"),
-            "allowlisted_repository_count": len(status.get("repositories") or []),
+            "allowlisted_repository_count": len(repositories),
             "reason": "" if available else (
                 "Connect GitHub and allowlist at least one repository in this workspace."
                 if status.get("vault_available") else
