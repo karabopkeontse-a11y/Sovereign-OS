@@ -211,6 +211,17 @@ WORKSPACE_OPERATIONS_CAPABILITIES = [
         },
     },
     {
+        "capability_id": "workspace.restore_document", "version": "1",
+        "execution_target": "local", "risk_level": "high",
+        "contract": {
+            "input": "object", "required": ["trash_path"],
+            "description": "Restore one approved office document from the workspace recovery area after checking its captured version; do not overwrite an existing file.",
+            "approval_required": True,
+            "recoverable": True,
+            "optimistic_concurrency": True,
+        },
+    },
+    {
         "capability_id": "workspace.draw_illustration", "version": "1",
         "execution_target": "local", "risk_level": "medium",
         "contract": {
