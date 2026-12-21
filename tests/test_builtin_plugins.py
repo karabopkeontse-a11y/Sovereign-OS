@@ -66,6 +66,7 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
                 "workspace.create_note", "workspace.create_document", "workspace.update_note",
                 "workspace.delete_note", "workspace.restore_note",
                 "workspace.update_document", "workspace.delete_document", "workspace.restore_document",
+                "workspace.restore_document_version",
                 "workspace.draw_illustration", "workspace.pencil_sketch",
             },
         )
