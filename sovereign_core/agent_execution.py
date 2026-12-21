@@ -337,7 +337,7 @@ def execute_registered_step(
     started_clock = None
     run_recorded = False
     input_summary = json.dumps({
-            key: (f"[{len(value)} characters]" if key == "content" and isinstance(value, str) else value)
+            key: (f"[{len(value)} characters]" if key in {"content", "prompt"} and isinstance(value, str) else value)
             for key, value in arguments.items()
         }, ensure_ascii=False)
     try:
