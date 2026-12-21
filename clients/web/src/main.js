@@ -873,7 +873,8 @@ async function loadLocalTools(){
    const availableFormats=capability?.adapter_health?.available_formats;
    const formatReady=!integration?.format||!availableFormats||(Object.prototype.hasOwnProperty.call(availableFormats,integration.format)&&(!integration.application||availableFormats[integration.format]===integration.application));
    const ready=!!installed&&installed.status==="enabled"&&capability?.runtime_available===true&&installed.permissions?.[integration.cap]===true&&formatReady;
-   status.textContent=ready?"CONNECTED · READY":!integration?"DETECTED · NO TRUSTED ADAPTER":!installed?"DETECTED · PLUGIN NOT INSTALLED":installed.status!=="enabled"?"PLUGIN DISABLED":!capability?.runtime_available||!formatReady?"ADAPTER UNAVAILABLE":"PERMISSION NOT GRANTED";
+   const preflightUnknown=!!capability?.adapter_registered&&capability?.adapter_health?.checked===false;
+   status.textContent=ready?"CONNECTED · READY":!integration?"DETECTED · NO TRUSTED ADAPTER":!installed?"DETECTED · PLUGIN NOT INSTALLED":installed.status!=="enabled"?"PLUGIN DISABLED":preflightUnknown?"ADAPTER REGISTERED · PREFLIGHT PENDING":!capability?.runtime_available||!formatReady?"ADAPTER UNAVAILABLE":"PERMISSION NOT GRANTED";
    status.className="status-tag "+(ready?"status-success":"status-idle");
    const footer=document.createElement("small");footer.className="muted";
    footer.textContent=!integration?"Inventory only · no trusted adapter is mapped":!installed?"Detected · install the matching trusted plugin in this workspace":installed.status!=="enabled"?"Plugin installed but disabled":!capability?.runtime_available?(capability?.adapter_health?.reason||"No trusted runtime adapter or required application is available"):!formatReady?"The matching Microsoft Office application is not available for "+integration.format :!ready?"Plugin enabled · capability permission not granted":"Connected to trusted workspace adapter · individual approval still applies";
@@ -985,9 +986,9 @@ function renderWorkspaceProfile(workspace,remoteProfile=null){
    (plugin.capabilities||[]).forEach(capability=>{
     const line=document.createElement("p");line.className="workspace-plugin-capability";
     const health=capability.adapter_health||{};
-    const ready=plugin.status==="enabled"&&capability.permission_granted&&capability.adapter_registered&&capability.ready_for_execution!==false;
-    const reason=!capability.adapter_registered?"Trusted adapter unavailable":health.available===false?(health.reason||"Required local application unavailable"):!capability.permission_granted?"Workspace permission not granted":plugin.status!=="enabled"?"Plugin disabled":"Adapter registered; runtime availability is checked when invoked";
-    const readyLabel=health.available_formats?"READY · "+Object.keys(health.available_formats).join(" / "):health.available===true?"READY · APPLICATION AVAILABLE":health.checked===false?"READY FOR POLICY CHECKS":"READY";
+    const ready=plugin.status==="enabled"&&capability.permission_granted&&capability.adapter_registered&&capability.ready_for_execution===true;
+    const reason=!capability.adapter_registered?"Trusted adapter unavailable":health.checked===false?"Adapter registered; no non-invasive preflight is available":health.available!==true?(health.reason||"Required local application or account connection unavailable"):!capability.permission_granted?"Workspace permission not granted":plugin.status!=="enabled"?"Plugin disabled":"Adapter preflight passed";
+    const readyLabel=health.handler_verified_on_invocation?"ADAPTER READY · HANDLER VERIFIED ON USE":health.public_network_checked_per_request?"READY · SAFE PUBLIC READER LOADED":health.workspace_root_available?"READY · WORKSPACE STORAGE AVAILABLE":health.inventory_only?"READY · INVENTORY SCANNER LOADED":health.available_formats?"READY · "+Object.keys(health.available_formats).join(" / "):health.available===true?"READY · APPLICATION AVAILABLE":health.checked===false?"PREFLIGHT NOT AVAILABLE":"READY";
     line.textContent=capability.capability_id+" · "+(ready?readyLabel:reason);
     item.append(line);
    });
@@ -1611,7 +1612,7 @@ function renderPluginCapabilities(container,plugin,installed,allowRun=true){
   const row=pluginElement("div","plugin-capability-row");
   const copy=pluginElement("div","plugin-capability-copy");
   const name=pluginElement("strong","",cap.capability_id);
-  const detail=pluginElement("small","",cap.risk_level.toUpperCase()+" · "+cap.execution_target.toUpperCase()+(cap.enabled===false?" · DISABLED IN REGISTRY":"")+(cap.runtime_available?" · TRUSTED ADAPTER READY":" · NO TRUSTED ADAPTER"));
+  const detail=pluginElement("small","",cap.risk_level.toUpperCase()+" · "+cap.execution_target.toUpperCase()+(cap.enabled===false?" · DISABLED IN REGISTRY":"")+(cap.runtime_available?" · PREFLIGHT PASSED":cap.adapter_registered?" · ADAPTER REGISTERED · PREFLIGHT PENDING":" · NO TRUSTED ADAPTER"));
   copy.append(name,detail);row.append(copy);
   if(installed){
    const granted=installed.permissions?.[cap.capability_id]===true;
@@ -1620,7 +1621,8 @@ function renderPluginCapabilities(container,plugin,installed,allowRun=true){
     ()=>api("/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins/"+encodeURIComponent(plugin.plugin_id)+"/permissions/"+encodeURIComponent(cap.capability_id),{method:"PUT",body:JSON.stringify({granted:!granted,note:"Changed by workspace owner in SovereignOS Plugins."})}),
     cap.capability_id+(granted?" permission revoked.":" permission granted.")
    ),{className:granted?"plugin-permission granted":"plugin-permission",disabled:!granted&&cap.enabled===false}));
-   const runnable=installed.status==="enabled"&&granted&&cap.enabled!==false&&cap.runtime_available&&["low","medium"].includes(cap.risk_level);
+   const preflightAllowsAttempt=cap.runtime_available||(cap.adapter_registered&&cap.adapter_health?.checked===false);
+   const runnable=installed.status==="enabled"&&granted&&cap.enabled!==false&&preflightAllowsAttempt&&["low","medium"].includes(cap.risk_level);
    if(runnable&&allowRun){
     let pathInput=null;
     if(cap.capability_id==="workspace.read_file"){
@@ -1813,7 +1815,7 @@ function renderPluginRegistry(registry,installed){
   card.append(pluginElement("h4","",plugin.name));
   card.append(pluginElement("small","plugin-meta",plugin.plugin_id+" · v"+plugin.version+" · "+plugin.source_type));
   card.append(pluginElement("span","status-tag "+(current?(current.status==="enabled"?"status-safe":"status-warn"):"status-idle"),current?"INSTALLED · "+current.status.toUpperCase():plugin.status.toUpperCase()));
-  card.append(pluginElement("span","status-tag "+(plugin.runtime_available?"status-safe":"status-idle"),plugin.runtime_available?"TRUSTED ADAPTER READY":"METADATA ONLY · NO ADAPTER"));
+  card.append(pluginElement("span","status-tag "+(plugin.runtime_available?"status-safe":"status-idle"),plugin.runtime_available?"WORKSPACE PREFLIGHT PASSED":plugin.adapter_registered?"TRUSTED ADAPTER REGISTERED":"METADATA ONLY · NO ADAPTER"));
   renderPluginCapabilities(card,plugin,current,false);
   if(!current)card.append(pluginAction("Install in active workspace",button=>pluginMutation(
    button,
@@ -1832,7 +1834,7 @@ function renderInstalledPlugins(installed,missions=[]){
   card.append(pluginElement("h4","",plugin.name||plugin.plugin_id));
   card.append(pluginElement("small","plugin-meta",plugin.plugin_id+" · installed v"+plugin.installed_version+" · current v"+plugin.version));
   card.append(pluginElement("span","status-tag "+(plugin.status==="enabled"?"status-safe":"status-warn"),plugin.status.toUpperCase()));
-  card.append(pluginElement("small","plugin-meta",plugin.runtime_available?"A trusted in-process adapter is registered for at least one declared capability.":"No trusted adapter is registered. Permissions can be staged, but this plugin cannot execute yet."));
+  card.append(pluginElement("small","plugin-meta",plugin.runtime_available?"At least one trusted capability passed workspace-specific preflight.":plugin.adapter_registered?"Trusted adapter is registered; connect required accounts or complete capability preflight before execution.":"No trusted adapter is registered. Permissions can be staged, but this plugin cannot execute yet."));
   renderPluginCapabilities(card,plugin,plugin);
   const recentMissions=missions.filter(job=>job.payload?.kind==="plugin_runtime_invocation"&&job.payload?.plugin_id===plugin.plugin_id).slice(-5).reverse();
   if(recentMissions.length){
@@ -1849,7 +1851,7 @@ function renderInstalledPlugins(installed,missions=[]){
   }
   const actions=pluginElement("div","plugin-action-row");
   const hasGrant=(plugin.capabilities||[]).some(cap=>cap.enabled!==false&&plugin.permissions?.[cap.capability_id]===true);
-  const canEnable=!!plugin.runtime_available&&hasGrant;
+  const canEnable=!!plugin.adapter_registered&&hasGrant;
   actions.append(pluginAction(plugin.status==="enabled"?"Disable":"Enable",button=>pluginMutation(
    button,
    ()=>api("/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins/"+encodeURIComponent(plugin.plugin_id)+"/"+(plugin.status==="enabled"?"disable":"enable"),{method:"POST"}),
