@@ -78,14 +78,28 @@ def _validate_repository_file_path(path: str) -> list[str]:
         raise ValueError("GitHub file paths cannot contain traversal segments.")
     lower_parts = [part.casefold() for part in parts]
     forbidden = {".git", ".ssh", "secrets", ".github"}
-    if any(part in forbidden for part in lower_parts):
+    sensitive_names = {
+        ".npmrc", ".pypirc", ".netrc", "credentials", "credentials.json",
+        "id_rsa", "id_ed25519", "id_ecdsa", "authorized_keys", "known_hosts",
+        "kubeconfig", "service-account.json",
+    }
+    if any(part in forbidden or part in sensitive_names or part.startswith(".env")
+           or "secret" in part or "credential" in part for part in lower_parts):
         raise ValueError("Credential, secret and workflow paths cannot be read by this integration.")
     lower = path.casefold()
-    if lower in {".env", ".env.local", ".env.production"} or "secret" in lower:
-        raise ValueError("Credential and secret files cannot be read by this integration.")
-    if lower.endswith((".pem", ".key", ".p12", ".pfx", ".sqlite", ".db", ".crt", ".cer", ".der", ".jks", ".keystore", ".ppk")):
+    if lower.endswith((".pem", ".key", ".p12", ".pfx", ".sqlite", ".db", ".crt", ".cer", ".der", ".jks", ".keystore", ".ppk", ".gpg", ".pgp")):
         raise ValueError("Credential and database files cannot be read by this integration.")
     return parts
+
+
+def _contains_secret_material(content: str) -> bool:
+    patterns = (
+        r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----",
+        r"\\bgithub_pat_[A-Za-z0-9_]{20,}\\b",
+        r"\\bgh[pousr]_[A-Za-z0-9]{20,}\\b",
+        r"\\bAKIA[0-9A-Z]{16}\\b",
+    )
+    return any(re.search(pattern, content) for pattern in patterns)
 
 
 def validate_github_tool_input(capability_id: str, arguments) -> dict:
@@ -158,9 +172,14 @@ def validate_github_tool_input(capability_id: str, arguments) -> dict:
             if any(part in {"", ".", ".."} for part in parts) or any("/".join(parts[:n]) in forbidden_parts for n in range(1, len(parts)+1)):
                 raise ValueError("This path is protected from automated self-development.")
             lower = file_path.casefold()
-            if lower.endswith(forbidden_suffixes) or lower in {".env", ".env.local", ".env.production"} or "secret" in lower:
+            lower_parts = [part.casefold() for part in parts]
+            sensitive_names = {".npmrc", ".pypirc", ".netrc", "credentials", "id_rsa", "id_ed25519", "id_ecdsa", "authorized_keys", "known_hosts", "kubeconfig"}
+            if (
+                lower.endswith(forbidden_suffixes)
+                or any(part.startswith(".env") or part in sensitive_names or "secret" in part or "credential" in part for part in lower_parts)
+            ):
                 raise ValueError("Credential, secret and database files cannot be committed by this integration.")
-            if file_path in seen or not isinstance(content, str) or chr(0) in content or len(content.encode("utf-8")) > 40_000:
+            if file_path in seen or not isinstance(content, str) or chr(0) in content or _contains_secret_material(content) or len(content.encode("utf-8")) > 40_000:
                 raise ValueError("Commit paths must be unique and each text file must be no larger than 40 KB.")
             seen.add(file_path)
             total += len(content.encode("utf-8"))
@@ -473,8 +492,8 @@ class GitHubDeveloperService:
                 content = raw.decode("utf-8")
             except (ValueError, UnicodeError) as exc:
                 raise GitHubSecurityError("The selected GitHub file is not bounded UTF-8 text.") from exc
-            if len(raw) != size or chr(0) in content:
-                raise GitHubSecurityError("The selected GitHub file failed its size or text validation.")
+            if len(raw) != size or chr(0) in content or _contains_secret_material(content):
+                raise GitHubSecurityError("The selected GitHub file failed its size, text or credential-content validation.")
             return {
                 "verified": True, "repository": repository, "ref": ref,
                 "path": path, "content": content, "size": size,
