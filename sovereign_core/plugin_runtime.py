@@ -148,7 +148,7 @@ class PluginRuntime:
         """Report whether trusted application code is registered for this capability."""
         return (plugin_id, capability_id) in self._adapters
 
-    def inspect_adapter(self, plugin_id: str, capability_id: str) -> dict[str, Any]:
+    def inspect_adapter(self, plugin_id: str, capability_id: str, workspace_id: str | None = None) -> dict[str, Any]:
         """Return a non-invasive adapter and optional local-application preflight."""
         adapter = self._adapters.get((plugin_id, capability_id))
         if adapter is None:
@@ -159,7 +159,7 @@ class PluginRuntime:
             return {"registered": True, "checked": False, "available": None,
                     "reason": "Adapter is registered; availability is verified when invoked."}
         try:
-            result = checker()
+            result = checker(workspace_id)
             if not isinstance(result, Mapping) or not isinstance(result.get("available"), bool):
                 return {"registered": True, "checked": True, "available": False,
                         "reason": "Adapter preflight returned an invalid health result."}
