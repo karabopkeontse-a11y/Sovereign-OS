@@ -2285,7 +2285,14 @@ def create_app(
                     )
             planning_messages = [
                 SystemMessage(content=planning_prompt),
-                HumanMessage(content="Workspace: " + workspace.name + "\nGoal: " + payload.goal),
+                HumanMessage(
+                    content=(
+                        "Workspace: " + workspace.name
+                        + "\nGoal: " + payload.goal
+                        + "\nHosted image-prompt processing consent: "
+                        + ("GRANTED" if payload.allow_image_prompt_cloud_processing else "NOT GRANTED")
+                    )
+                ),
             ]
 
             def validate_planner_response(response):
