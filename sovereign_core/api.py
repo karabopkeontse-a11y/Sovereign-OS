@@ -2205,11 +2205,11 @@ def create_app(
                 and _workspace_agent_tool_granted(state.plugins, workspace.id, tool_name)
             )
             planning_prompt += (
-                "\nWORKSPACE TOOL DISCOVERY (authoritative): The only workspace tools you may select "
+                "\nWORKSPACE TOOL DISCOVERY (authoritative): The only workspace and granted first-party plugin tools you may select "
                 "for this plan are the exact names in this JSON array: "
                 + json.dumps(available_workspace_tools)
                 + ". A registered schema above does not imply permission. If this array is empty, "
-                "do not select a workspace tool. The server independently validates every proposed tool."
+                "do not select a registered tool. The server independently validates every proposed tool."
             )
             mailbox_plugin = state.plugins.get_workspace_plugin(workspace.id, "sovereign.mailbox")
             connected_mailbox_providers = [
