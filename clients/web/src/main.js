@@ -736,6 +736,68 @@ el("connect-gmail")?.addEventListener("click",()=>connectMailboxProvider("gmail"
 el("connect-microsoft")?.addEventListener("click",()=>connectMailboxProvider("microsoft","connect-microsoft"));
 el("refresh-mailbox-connections")?.addEventListener("click",()=>{loadMailboxConnections();loadSecurityOverview();});
 el("enable-mailbox-agent-access")?.addEventListener("click",()=>el("enable-mailbox-agent-access")?.dataset.enabled==="true"?disableMailboxAgentAccess():enableMailboxAgentAccess());
+async function loadGitHubConnection(){
+ const host=el("github-connection-status"),disconnect=el("github-disconnect-button");
+ if(!host||!active||!apiConnected)return;
+ host.replaceChildren();
+ try{
+  const status=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/github/status");
+  const card=document.createElement("article");card.className="mailbox-identity";
+  const icon=document.createElement("span");icon.className="mailbox-provider-icon";icon.textContent="GH";
+  const details=document.createElement("div");details.className="mailbox-identity-details";
+  const title=document.createElement("b");title.textContent=status.connected?"Connected · "+(status.account||"GitHub account"):"GitHub not connected";
+  const description=document.createElement("small");description.textContent=status.connected?(status.repositories||[]).join(" · "):status.vault_available===false?"Native credential vault unavailable":"Connect a fine-grained token and allowlist repositories.";
+  const badge=document.createElement("span");badge.className="status-tag "+(status.connected?"status-safe":"status-idle");badge.textContent=status.connected?"AUTHENTICATED":"DISCONNECTED";
+  details.append(title,description);card.append(icon,details,badge);host.append(card);
+  const state=document.createElement("small");state.className="muted";
+  state.textContent=status.connected?"Plugin "+(status.plugin_status||"installed")+" · grant each capability in Plugins before using it.": "Token storage: native OS credential vault · no browser persistence.";
+  host.append(state);
+  if(disconnect)disconnect.disabled=!status.connected;
+ }catch(error){
+  const message=document.createElement("p");message.className="notice warning";message.textContent="GitHub connection status unavailable: "+error.message;host.append(message);
+  if(disconnect)disconnect.disabled=true;
+ }
+}
+async function connectGitHub(event){
+ event.preventDefault();
+ if(!active||!apiConnected){notice("Connect the local SovereignOS engine and select a workspace first.","warning");return;}
+ const tokenField=el("github-token"),repositoriesField=el("github-repositories"),button=el("github-connect-button");
+ const token=tokenField?.value||"";
+ const repositories=(repositoriesField?.value||"").split(",").map(value=>value.trim()).filter(Boolean);
+ if(!token||!repositories.length){notice("Provide a fine-grained token and at least one repository allowlist entry.","warning");return;}
+ if(repositories.length>20||new Set(repositories).size!==repositories.length){notice("Use up to 20 unique owner/repository entries.","warning");return;}
+ setBusy(button,true,"Verifying GitHub access…");
+ try{
+  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/github/connect",{
+   method:"POST",body:JSON.stringify({token,repositories})
+  });
+  if(tokenField)tokenField.value="";
+  if(repositoriesField)repositoriesField.value=(result.repositories||[]).join(", ");
+  notice("GitHub connected for "+result.account+". The plugin remains disabled until you grant its capabilities.");
+  await loadGitHubConnection();await loadSecurityOverview();
+ }catch(error){notice("GitHub connection failed: "+error.message,"error");}
+ finally{if(tokenField)tokenField.value="";setBusy(button,false);}
+}
+async function disconnectGitHub(){
+ if(!active)return;
+ const approved=await inAppConfirm({
+  title:"Disconnect GitHub from this workspace?",
+  message:"This removes the workspace's GitHub token from the operating-system vault, clears its repository allowlist, revokes all GitHub capability grants and disables the plugin. Existing repository branches and pull requests are not deleted.",
+  confirmLabel:"Disconnect GitHub"
+ });
+ if(!approved)return;
+ const button=el("github-disconnect-button");setBusy(button,true,"Disconnecting…");
+ try{
+  await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/github/disconnect",{method:"DELETE"});
+  notice("GitHub disconnected. Workspace permissions were revoked; remote branches and pull requests were left unchanged.");
+  await loadGitHubConnection();await loadSecurityOverview();
+ }catch(error){notice("GitHub disconnect failed: "+error.message,"error");}
+ finally{setBusy(button,false);}
+}
+el("github-connect-form")?.addEventListener("submit",connectGitHub);
+el("github-disconnect-button")?.addEventListener("click",disconnectGitHub);
+el("github-refresh-button")?.addEventListener("click",loadGitHubConnection);
+el("github-manage-tools")?.addEventListener("click",()=>view("plugins"));
 async function loadTrustedLocalAdapters(){
  const host=el("trusted-local-adapters");if(!host||!active)return;
  host.replaceChildren();
@@ -816,7 +878,7 @@ async function loadLocalTools(){
  await loadTrustedLocalAdapters();
 }
 el("refresh-local-tools")?.addEventListener("click",()=>loadLocalTools());
-function view(name){document.querySelectorAll(".view").forEach(x=>x.classList.add("hidden"));el("view-"+name).classList.remove("hidden");document.querySelectorAll(".nav").forEach(x=>x.classList.toggle("active",x.dataset.view===name));el("title").textContent=titles[name][0];el("header-sub").textContent=titles[name][1];if(name==="call")updateCallSupport();if(name==="files"){const focusPath=requestedWorkspaceFile,launch=launchRequestedWorkspaceFile;requestedWorkspaceFile=null;launchRequestedWorkspaceFile=false;loadWorkspaceFiles(focusPath,launch);}if(name==="agent"){loadAgentTasks();loadCollaborationHistory();loadAgentCouncil();if(!el("specialist-list").querySelector("input"))loadSpecialists();}if(name==="briefing")loadWorkspaceBriefing();if(name==="plugins"){delete workspaceCapabilitiesCache[active];loadPlugins().catch(error=>notice("Plugin catalogue unavailable: "+error.message,"error"));}if(name==="overview"&&active&&apiConnected){const selected=workspaces.find(item=>item.id===active);if(selected)loadWorkspaceCapabilities(selected);}if(name==="security"){loadMailboxConnections();loadSecurityOverview();}if(name==="tools")loadLocalTools();if(name==="image-studio"){refreshSavedWorkspaceImages().catch(error=>notice(error.message,"error"));refreshWorkspaceImageEditors().catch(error=>notice(error.message,"error"));}if(name==="approvals")approvals().catch(error=>notice(error.message,"error"));if(name==="iot")devices().catch(error=>notice("IoT telemetry unavailable: "+error.message,"error"));if(name==="settings")bindPreferences();}
+function view(name){document.querySelectorAll(".view").forEach(x=>x.classList.add("hidden"));el("view-"+name).classList.remove("hidden");document.querySelectorAll(".nav").forEach(x=>x.classList.toggle("active",x.dataset.view===name));el("title").textContent=titles[name][0];el("header-sub").textContent=titles[name][1];if(name==="call")updateCallSupport();if(name==="files"){const focusPath=requestedWorkspaceFile,launch=launchRequestedWorkspaceFile;requestedWorkspaceFile=null;launchRequestedWorkspaceFile=false;loadWorkspaceFiles(focusPath,launch);}if(name==="agent"){loadAgentTasks();loadCollaborationHistory();loadAgentCouncil();if(!el("specialist-list").querySelector("input"))loadSpecialists();}if(name==="briefing")loadWorkspaceBriefing();if(name==="plugins"){delete workspaceCapabilitiesCache[active];loadPlugins().catch(error=>notice("Plugin catalogue unavailable: "+error.message,"error"));}if(name==="overview"&&active&&apiConnected){const selected=workspaces.find(item=>item.id===active);if(selected)loadWorkspaceCapabilities(selected);}if(name==="security"){loadMailboxConnections();loadGitHubConnection();loadSecurityOverview();}if(name==="tools")loadLocalTools();if(name==="image-studio"){refreshSavedWorkspaceImages().catch(error=>notice(error.message,"error"));refreshWorkspaceImageEditors().catch(error=>notice(error.message,"error"));}if(name==="approvals")approvals().catch(error=>notice(error.message,"error"));if(name==="iot")devices().catch(error=>notice("IoT telemetry unavailable: "+error.message,"error"));if(name==="settings")bindPreferences();}
 document.querySelectorAll(".nav").forEach(b=>b.onclick=()=>view(b.dataset.view));
 document.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>view(b.dataset.go));
 const workspaceProfiles={
