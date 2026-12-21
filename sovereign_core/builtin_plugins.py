@@ -130,6 +130,15 @@ WORKSPACE_OPERATIONS_CAPABILITIES = [
         },
     },
     {
+        "capability_id": "workspace.list_recovery_items", "version": "1",
+        "execution_target": "local", "risk_level": "low",
+        "contract": {
+            "input": "empty_object",
+            "description": "List up to 100 recoverable Markdown notes in the active workspace trash without reading their contents.",
+            "read_only": True,
+        },
+    },
+    {
         "capability_id": "workspace.create_note", "version": "1",
         "execution_target": "local", "risk_level": "medium",
         "contract": {
