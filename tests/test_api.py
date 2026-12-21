@@ -476,6 +476,39 @@ class SovereignAPITests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 409, response.text)
 
+    def test_github_connection_status_is_workspace_scoped_and_token_input_is_validated(self):
+        workspace_id = self._workspace_id("SovereignOS")
+        status = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/github/status",
+            headers=self.headers,
+        )
+        self.assertEqual(status.status_code, 200, status.text)
+        self.assertFalse(status.json()["connected"])
+        self.assertNotIn("token", status.json())
+
+        invalid = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/github/connect",
+            headers=self.headers,
+            json={"token": "not-a-github-token", "repositories": ["example/project"]},
+        )
+        self.assertEqual(invalid.status_code, 422)
+
+    def test_archived_workspace_cannot_read_github_connection_status(self):
+        workspace = self.client.post(
+            "/api/v1/workspaces",
+            headers=self.headers,
+            json={"name": "GitHub Archive Test", "purpose": "Recovery boundary"},
+        ).json()["workspace"]
+        archived = self.client.delete(
+            f"/api/v1/workspaces/{workspace['id']}", headers=self.headers
+        )
+        self.assertEqual(archived.status_code, 200)
+        response = self.client.get(
+            f"/api/v1/workspaces/{workspace['id']}/github/status",
+            headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 404)
+
     def test_workspace_capability_profiles_are_specialist_and_workspace_scoped(self):
         workspace_id = self._workspace_id("Opportunity Finder")
         response = self.client.get(
