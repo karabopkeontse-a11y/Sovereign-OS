@@ -289,6 +289,11 @@ test("Sovereign Security Centre displays inventory-only local tool discovery",as
  assert.match(js,/async function loadLocalTools/);
  assert.match(js,/\/api\/v1\/local-tools\/scan/);
  assert.match(js,/UNKNOWN · DISABLED/);
+ assert.match(js,/sovereign\\.inkscape/);
+ assert.match(js,/inkscape\\.open_workspace_image/);
+ assert.match(js,/sovereign\\.photoshop/);
+ assert.match(js,/photoshop\\.open_workspace_image/);
+ assert.match(js,/Detected · unverified/i);
 });
 
 
