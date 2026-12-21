@@ -240,6 +240,8 @@ def _existing_note(root: Path, relative_path: str) -> Path:
     _validate_relative_path(relative_path)
     if Path(relative_path).suffix.casefold() != ".md":
         raise ValueError("Only Markdown notes can be updated or deleted.")
+    if any(part in {".trash", ".history"} for part in Path(relative_path).parts):
+        raise ValueError("Internal recovery and history folders cannot be edited or deleted directly.")
     candidate = Path(root) / relative_path
     current = Path(root)
     for part in Path(relative_path).parts:
@@ -535,8 +537,10 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
             raise ValueError("The recovery item has an invalid managed filename.")
         filename = match.group(1)
         metadata_path = source.with_name(source.name + ".meta.json")
-        if metadata_path.is_symlink():
-            raise ValueError("Recovery metadata cannot be a symbolic link.")
+        if metadata_path.is_symlink() or (
+            metadata_path.exists() and not metadata_path.is_file()
+        ):
+            raise ValueError("Recovery metadata must be a regular, non-linked file.")
         metadata_data = metadata_path.read_bytes() if metadata_path.is_file() else b""
         approval_hash = (
             hashlib.sha256(current + b"\0" + metadata_data).hexdigest()
@@ -557,8 +561,11 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
             ):
                 raise ValueError("Recovery metadata does not match the selected note.")
             _validate_relative_path(original_path)
-            if Path(original_path).suffix.casefold() != ".md":
-                raise ValueError("Recovery metadata does not identify a Markdown note.")
+            if (
+                Path(original_path).suffix.casefold() != ".md"
+                or any(part in {".trash", ".history"} for part in Path(original_path).parts)
+            ):
+                raise ValueError("Recovery metadata does not identify a user-owned Markdown note.")
         else:
             original_path = filename
         target = root / original_path
