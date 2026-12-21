@@ -152,7 +152,7 @@ WORKSPACE_OPERATIONS_CAPABILITIES = [
         "execution_target": "local", "risk_level": "medium",
         "contract": {
             "input": "object", "required": ["filename", "content"],
-            "description": "Generate a new ODT document inside the active workspace documents folder without overwriting an existing file.",
+            "description": "Generate a new ODT or DOCX document inside the active workspace documents folder without overwriting an existing file.",
             "approval_required": True,
         },
     },

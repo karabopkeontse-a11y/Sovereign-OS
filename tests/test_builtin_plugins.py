@@ -312,6 +312,60 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
         self.assertTrue(target.is_file())
         self.assertEqual(self.tasks.get_plugin_approval_request(self.workspace.id, approval_id)["status"], "consumed")
 
+    def test_docx_document_creation_is_approved_and_read_back_verified(self):
+        import zipfile
+        from sovereign_core.agent_tools import validate_tool_input
+        from sovereign_core.builtin_plugins import WORKSPACE_OPERATIONS_PLUGIN_ID
+        from sovereign_core.plugin_runtime import PluginApprovalRequired
+
+        plugin_id = WORKSPACE_OPERATIONS_PLUGIN_ID
+        self.lifecycle.install(self.workspace.id, plugin_id)
+        self.lifecycle.set_permission(
+            self.workspace.id, plugin_id, "workspace.create_document", True
+        )
+        self.lifecycle.set_enabled(self.workspace.id, plugin_id, True)
+        payload = {
+            "filename": "client-brief.docx",
+            "content": "First paragraph & safe XML\nSecond paragraph",
+        }
+        self.assertEqual(
+            validate_tool_input("workspace.create_document", payload), payload
+        )
+        with self.assertRaisesRegex(ValueError, "odt or .docx"):
+            validate_tool_input(
+                "workspace.create_document",
+                {"filename": "unsafe.docm", "content": "not macro-enabled"},
+            )
+        with self.assertRaises(PluginApprovalRequired) as pending:
+            self.runtime.invoke(
+                self.workspace.id, plugin_id, "workspace.create_document", payload,
+                actor="test",
+            )
+        approval_id = pending.exception.approval_id
+        self.tasks.decide_plugin_approval_request(
+            self.workspace.id, approval_id, "approved", decided_by="workspace_owner",
+            note="Approve this exact DOCX output.",
+        )
+        result = self.runtime.invoke(
+            self.workspace.id, plugin_id, "workspace.create_document", payload,
+            actor="test", approval_request_id=approval_id,
+        )
+        self.assertEqual(result["format"], "DOCX")
+        self.assertEqual(result["path"], "documents/client-brief.docx")
+        target = (
+            Path(self.temp.name) / "agent_workspace" / self.workspace.id
+            / "documents" / "client-brief.docx"
+        )
+        with zipfile.ZipFile(target) as archive:
+            document_xml = archive.read("word/document.xml").decode("utf-8")
+            self.assertIn("First paragraph &amp; safe XML", document_xml)
+            self.assertIn("Second paragraph", document_xml)
+            self.assertIsNone(archive.testzip())
+        self.assertEqual(
+            self.tasks.get_plugin_approval_request(self.workspace.id, approval_id)["status"],
+            "consumed",
+        )
+
     def test_workspace_file_listing_and_read_are_scoped_and_permissioned(self):
         from sovereign_core.agent_tools import workspace_root
 
