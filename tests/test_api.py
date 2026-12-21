@@ -1456,7 +1456,7 @@ class SovereignAPITests(unittest.TestCase):
             def __init__(self):
                 self.last_prompt = ""
             def invoke(self, messages, **kwargs):
-                self.last_prompt = "\\n".join(
+                self.last_prompt = "\n".join(
                     str(getattr(message, "content", message)) for message in messages
                 )
                 class Reply:
