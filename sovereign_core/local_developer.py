@@ -115,7 +115,7 @@ def execute_local_developer_tool(tool_name: str, arguments: dict, workspace_root
         if git_metadata.is_symlink() or not git_metadata.is_dir():
             raise ValueError("Git status requires a normal in-workspace .git directory; linked worktrees are not supported.")
         result = _run_fixed(
-            [git, "-C", str(project), "status", "--short", "--branch", "--untracked-files=no"],
+            [git, "-C", str(project), "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "status", "--short", "--branch", "--untracked-files=no"],
             project, check_cancelled, timeout=20, git=True,
         )
         return {
