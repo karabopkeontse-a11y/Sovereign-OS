@@ -841,13 +841,22 @@ def _verified_workspace_editor_image(db_path: str | Path, workspace_id: str, rel
     ):
         raise ValueError("Choose a valid workspace-relative image path.")
     relative = Path(relative_path)
+    allowed_workspace_image_path = (
+        len(relative.parts) == 2 and relative.parts[0] == "paint"
+    ) or (
+        len(relative.parts) == 3
+        and relative.parts[0] == "paint"
+        and relative.parts[1] == "ai-generated"
+    )
     if (
-        relative.is_absolute() or len(relative.parts) != 2
-        or relative.parts[0] != "paint"
+        relative.is_absolute() or not allowed_workspace_image_path
         or any(part in {"", ".", ".."} for part in relative.parts)
         or relative.suffix.casefold() not in {".bmp", ".png", ".jpg", ".jpeg"}
     ):
-        raise ValueError("Image editors can open only BMP, PNG or JPEG files in the active workspace paint folder.")
+        raise ValueError(
+            "Image editors can open BMP, PNG or JPEG files directly in the active workspace paint folder "
+            "or its ai-generated folder."
+        )
     root = workspace_root(db_path, workspace_id)
     folder = root / "paint"
     if folder.is_symlink() or not folder.is_dir():
