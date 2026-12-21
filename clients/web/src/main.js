@@ -899,6 +899,33 @@ async function loadWorkspaceCapabilities(workspace){
  }
 }
 function renderWorkspaces(){const s=el("workspace");s.replaceChildren();workspaces.forEach(w=>{const o=document.createElement("option");o.value=w.id;o.textContent=w.name;s.append(o)});s.value=active;const w=workspaces.find(x=>x.id===active);activeWorkspaceCapabilities=null;renderWorkspaceProfile(w);if(w&&apiConnected)loadWorkspaceCapabilities(w);el("active").textContent=w?.name||"Not connected";el("chat-title").textContent=w?.name==="SmartFlow BW"?"Thothi · SmartFlow BW":"SovereignOS · "+(w?.name||"Workspace");if(el("intel-presence"))el("intel-presence").textContent=w?w.purpose:"No active workspace selected";el("workspace-list").replaceChildren(...workspaces.map(w=>{const d=document.createElement("div");d.className="workspace-row";const b=document.createElement("b");b.textContent=w.name;const p=document.createElement("small");p.textContent=w.purpose;d.append(b,p);return d;}));}
+async function createWorkspace(event){
+ event.preventDefault();
+ const form=el("workspace-create-form"),name=el("workspace-create-name"),purpose=el("workspace-create-purpose");
+ const button=form?.querySelector('button[type="submit"]'),feedback=el("workspace-create-feedback");
+ const workspaceName=name?.value.trim()||"";
+ if(workspaceName.length<2){if(feedback)feedback.textContent="Choose a workspace name with at least two characters.";return;}
+ if(!apiConnected){if(feedback)feedback.textContent="Connect the local SovereignOS engine before creating a workspace.";return;}
+ setBusy(button,true,"Creating…");
+ try{
+  const result=await api("/api/v1/workspaces",{method:"POST",body:JSON.stringify({name:workspaceName,purpose:purpose?.value.trim()||""})});
+  const workspace=result.workspace;
+  const listing=await api("/api/v1/workspaces");
+  workspaces=listing.workspaces||[];
+  active=workspace.id;
+  restoreConversationContexts();
+  renderWorkspaces();
+  updateCallSupport();
+  if(name)name.value="";
+  if(purpose)purpose.value="";
+  if(feedback)feedback.textContent="Workspace ready · "+workspace.name+". Its conversations, files, memory and plugin permissions are scoped separately.";
+  notice("Created workspace: "+workspace.name);
+  await Promise.allSettled([conversations(),approvals(),loadAgentTasks(),loadCollaborationHistory(),loadAgentCouncil(),loadSpecialists()]);
+ }catch(error){
+  if(feedback)feedback.textContent="Workspace creation failed: "+error.message;
+  notice("Workspace creation failed: "+error.message,"error");
+ }finally{setBusy(button,false);}
+}
 async function autoConnectLocal(){
  const feedback=el("settings-feedback");
  const preferred=Number(new URLSearchParams(location.search).get("apiPort"))||8765;
@@ -2783,6 +2810,7 @@ async function sendMessage(msg,{voice=false,voiceSession=callSession,images=[],o
   setCoreState("error");throw error;
  }finally{if(voice&&voiceStreamController===streamController)voiceStreamController=null;}
 }
+el("workspace-create-form")?.addEventListener("submit",createWorkspace);
 el("workspace").onchange=async e=>{active=e.target.value;clearWorkspaceImagePreview();clearWorkspaceImageEditor();restoreConversationContexts();renderWorkspaces();updateCallSupport();try{await Promise.all([conversations(),approvals(),loadAgentTasks(),loadCollaborationHistory(),loadAgentCouncil(),loadSpecialists(),el("view-plugins").classList.contains("hidden")?Promise.resolve():loadPlugins(),el("view-briefing").classList.contains("hidden")?Promise.resolve():loadWorkspaceBriefing(),el("view-files").classList.contains("hidden")?Promise.resolve():loadWorkspaceFiles()]);}catch(err){notice(err.message,"error");}};
 el("connect").onclick=()=>{if(base&&token)connect();else view("settings");};
 el("save").onclick=autoConnectLocal;
