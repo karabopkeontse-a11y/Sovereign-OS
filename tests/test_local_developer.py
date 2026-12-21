@@ -88,6 +88,13 @@ class LocalDeveloperToolTests(unittest.TestCase):
 
 
 class LocalDeveloperPluginTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
     def test_agent_tool_validation_rejects_unsafe_paths_and_unknown_operations(self):
         with self.assertRaises(ValueError):
             validate_tool_input("developer.git.status", {"project_path": "../outside"})
@@ -152,6 +159,12 @@ class LocalDeveloperPluginTests(unittest.TestCase):
         plugin = lifecycle.get_workspace_plugin(workspace.id, LOCAL_DEVELOPER_PLUGIN_ID)
         capabilities = {item["capability_id"]: item for item in plugin["capabilities"]}
         self.assertEqual(capabilities["developer.python.tests"]["risk_level"], "high")
+        from sovereign_core.plugin_runtime import PluginApprovalRequired
+        with self.assertRaises(PluginApprovalRequired):
+            runtime.invoke(
+                workspace.id, LOCAL_DEVELOPER_PLUGIN_ID,
+                "developer.python.tests", {"project_path": "projects/demo"},
+            )
 
 
 if __name__ == "__main__":
