@@ -2451,9 +2451,15 @@ class TaskStore:
                AND status IN ('assigned','in_progress','blocked','failed') LIMIT 1""",
             (workspace_id,),
         ).fetchone()
+        unresolved_execution = db.execute(
+            """SELECT 1 FROM agent_execution_receipts WHERE workspace_id=?
+               AND status IN ('prepared','executing','effect_applied','unknown')
+               LIMIT 1""",
+            (workspace_id,),
+        ).fetchone()
         return bool(
             active_problem or active_job or active_schedule
-            or active_approval or active_assignment
+            or active_approval or active_assignment or unresolved_execution
         )
 
     def archive_workspace_safely(self, workspace_id: str) -> Workspace:
@@ -2474,7 +2480,7 @@ class TaskStore:
             if row["status"] != "active":
                 raise ValueError("Workspace is not active; restore it from Workspace Recovery first.")
             if self._workspace_has_active_work_in_db(db, workspace_id):
-                raise ValueError("Finish or cancel active tasks, scheduled missions and pending approvals before archiving this workspace.")
+                raise ValueError("Finish or cancel active tasks, reconcile unresolved execution receipts, and clear scheduled missions and pending approvals before archiving this workspace.")
             db.execute(
                 """INSERT INTO workspace_metadata
                    (workspace_id,kind,status,created_at,updated_at)
@@ -3291,6 +3297,30 @@ class TaskStore:
                 ]
                 result.append(item)
         return result
+
+
+    def list_unresolved_execution_receipts(self, workspace_id: str) -> list[dict]:
+        """List interrupted execution intents without exposing raw arguments/results.
+
+        These records are deliberately presented for human reconciliation only;
+        listing them never retries a tool or assumes whether its external effect ran.
+        """
+        with self._connection() as db:
+            rows = db.execute(
+                """SELECT r.id AS receipt_id, r.problem_id, r.step_id, r.tool_name,
+                          r.input_sha256, r.status AS receipt_status,
+                          r.evidence_reference, r.error, r.created_at, r.updated_at,
+                          p.title AS task_title, p.status AS task_status,
+                          s.step_number, s.action AS step_action, s.status AS step_status
+                   FROM agent_execution_receipts r
+                   JOIN problems p ON p.id=r.problem_id AND p.workspace_id=r.workspace_id
+                   JOIN plan_steps s ON s.id=r.step_id AND s.problem_id=p.id
+                   WHERE r.workspace_id=?
+                     AND r.status IN ('prepared','executing','effect_applied','unknown')
+                   ORDER BY r.updated_at, r.created_at""",
+                (workspace_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
 
 
     def _migrate_plugin_approvals(self, db) -> None:

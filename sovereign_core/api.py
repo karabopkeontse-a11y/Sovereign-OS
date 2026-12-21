@@ -2489,6 +2489,29 @@ def create_app(
                 "execution_history": tasks.list_step_execution_history(workspace.id, problem.id),
                 "deliverables": tasks.list_task_deliverables(workspace.id, problem.id)}
 
+    @app.get(
+        "/api/v1/workspaces/{workspace_id}/agent/execution-recovery",
+        dependencies=[Depends(authorize)],
+    )
+    def list_agent_execution_recovery(workspace_id: str):
+        """Expose interrupted execution intents for human review; never auto-retry."""
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        receipts = state.workspaces.tasks.list_unresolved_execution_receipts(workspace.id)
+        return {
+            "workspace_id": workspace.id,
+            "items": receipts,
+            "count": len(receipts),
+            "automatic_retry": False,
+            "note": (
+                "These executions were interrupted or have an uncertain outcome. "
+                "Inspect the external system before recording a result; SovereignOS "
+                "does not automatically repeat these actions."
+            ),
+        }
+
     @app.get("/api/v1/mission-worker/health", dependencies=[Depends(authorize)])
     def mission_worker_health():
         worker = mission_runtime.get("worker")
