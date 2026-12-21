@@ -1,34 +1,28 @@
 # Workspace AI image generation
 
-SovereignOS keeps deterministic Paint rendering separate from provider-backed image generation. The built-in `sovereign.ai-image-generation` plugin is cloud-only and is not installed or granted automatically in any workspace.
+SovereignOS uses the public Qwen-Image-2512 Hugging Face Space as its default hosted image generator. It requires no user API key, token, account setup, or per-image payment. The model is open-weight and the Space runs on shared ZeroGPU infrastructure.
 
-## Local provider configuration
+## Provider behaviour
 
-Set these values on the machine running the SovereignOS API, or place them in the local, untracked `.env.local` file beside the project entry point:
+- The default provider is Qwen-Image-2512 at the fixed public Gradio Space endpoint in application code.
+- Prompt enhancement is disabled. The demo's optional enhancement path calls DashScope and requires a separate API key; SovereignOS sends the user's prompt directly to image inference.
+- The public Space is a shared demo service, not a production SLA. It can queue, sleep, rate-limit, change its API, or become unavailable.
+- If Qwen is unavailable, the request fails with a clear free-provider message. SovereignOS does not silently switch to a paid provider.
+- The existing OpenAI adapter remains optional provider code but is not registered as the default and is never automatically invoked. Paid generation must be separately configured and explicitly selected in a future provider settings workflow.
 
-```dotenv
-OPENAI_API_KEY=your-project-api-key
-SOVEREIGN_OPENAI_IMAGE_GENERATION_ENABLED=true
-SOVEREIGN_OPENAI_IMAGE_MODEL=gpt-image-2.5-flare
-```
-
-Never commit `.env.local`, put the key in a workspace plugin configuration, or send it in a capability payload. The API loads `.env.local` at startup; restart SovereignOS after changing provider settings.
-
-Supported model values are `gpt-image-2.5-flare` and `gpt-image-2.5-sunburst`. The default is Flare. The provider endpoint is fixed in application code; callers cannot select a URL, model outside this allowlist, or credential.
-
-## Workspace authorization
+## Workspace authorization and privacy
 
 For each workspace that should use the feature:
 
-1. Install `Sovereign AI Image Generation` from the workspace plugin registry.
-2. Grant the `image.generate_cloud` capability and enable the plugin.
-3. Submit a generation request with a filename, prompt, and `confirm_cloud_processing: true`.
-4. Review and approve the exact request in the Approval Centre. Approval binds to the submitted payload; edits require a new approval.
+1. Install Sovereign AI Image Generation from the workspace plugin registry.
+2. Grant the high-risk image generation capability and enable the plugin.
+3. Submit a filename, prompt, and `confirm_cloud_processing: true`.
+4. Review and approve the exact request in the Approval Centre.
 
-The prompt is sent to OpenAI. This is a separately billed API service; ChatGPT plan access does not provide API credits. If provider opt-in or credentials are missing, the operation fails closed. Quota, timeout, and transport failures are not automatically retried.
+The confirmation means the prompt will be sent to a remote hosted service; it does not mean the user will be charged. The approval binds to the exact submitted payload. The prompt is sent to Hugging Face's hosted Qwen Space, not retained in SovereignOS receipts.
 
 ## Output and safety
 
-One PNG is written under `agent_workspace/<workspace-id>/paint/ai-generated/`. Existing files are never overwritten. The response is checked for PNG chunk integrity and safe dimensions, saved with restrictive file permissions where supported, then read back and SHA-256 verified. Receipts contain provider/model and file metadata, not the prompt or API key.
+One PNG is written under `agent_workspace/<workspace-id>/paint/ai-generated/`. Existing files are never overwritten. The response is checked for PNG chunk integrity and safe dimensions, saved with restrictive file permissions where supported, then read back and SHA-256 verified. Receipts contain provider/model and file metadata, not the prompt or credentials.
 
-This capability does not edit existing images. Deterministic Paint and image-editor plugins remain separate capabilities with their existing controls.
+The provider endpoint is fixed in code; callers cannot select arbitrary URLs. Result URLs are restricted to the official Qwen Space host and Gradio file routes. No Hugging Face token, DashScope key, or OpenAI key is required for the default provider.
