@@ -30,7 +30,12 @@ class WorkspaceService:
         self.memory = MemoryStore(db_path)
 
     def list_workspaces(self) -> list[Workspace]:
-        return self.tasks.list_workspaces()
+        """List active workspaces only; archived workspaces stay out of selectors."""
+        return self.tasks.list_workspaces_by_status("active")
+
+    def list_archived_workspaces(self) -> list[Workspace]:
+        """List recoverable workspaces without exposing them as active contexts."""
+        return self.tasks.list_workspaces_by_status("archived")
 
     def select_options(self) -> dict[str, str]:
         """Return NiceGUI select options as value -> display label."""
@@ -40,33 +45,70 @@ class WorkspaceService:
         item = self.tasks.get_workspace((workspace_id or "").strip())
         if item is None:
             raise ValueError("Workspace does not exist or is not available to this local store.")
+        metadata = self.tasks.get_workspace_metadata(item.id)
+        if metadata and metadata.get("status") != "active":
+            raise ValueError("Workspace is not active; restore it from Workspace Recovery first.")
+        return item
+
+    def get_archived_workspace(self, workspace_id: str) -> Workspace:
+        item = self.tasks.get_workspace((workspace_id or "").strip())
+        if item is None:
+            raise ValueError("Workspace does not exist or is not available to this local store.")
+        metadata = self.tasks.get_workspace_metadata(item.id)
+        if not metadata or metadata.get("status") != "archived":
+            raise ValueError("Workspace is not in the recovery archive.")
         return item
 
     def create_workspace(self, name: str, purpose: str = "") -> Workspace:
         name = (name or "").strip()
         if not name:
             raise ValueError("Workspace name is required.")
-        existing = next((w for w in self.list_workspaces()
+        existing = next((w for w in self.tasks.list_workspaces()
                          if w.name.casefold() == name.casefold()), None)
         if existing:
-            return existing
+            metadata = self.tasks.get_workspace_metadata(existing.id) or {}
+            if metadata.get("status") == "archived":
+                raise ValueError("A workspace with this name is in recovery; restore it instead of creating a duplicate.")
+            if metadata.get("status") == "active":
+                return existing
+            raise ValueError("A workspace with this name already exists but is not active.")
         try:
             return self.tasks.create_workspace(name, (purpose or "").strip())
         except Exception:
             # A second client may have created the same unique name concurrently.
-            existing = next((w for w in self.list_workspaces()
+            existing = next((w for w in self.tasks.list_workspaces()
                              if w.name.casefold() == name.casefold()), None)
             if existing:
-                return existing
+                metadata = self.tasks.get_workspace_metadata(existing.id) or {}
+                if metadata.get("status") == "active":
+                    return existing
             raise
 
+    def archive_workspace(self, workspace_id: str) -> Workspace:
+        item = self.get_workspace(workspace_id)
+        metadata = self.tasks.get_workspace_metadata(item.id) or {}
+        if metadata.get("kind") == "core":
+            raise ValueError("Core workspaces cannot be archived.")
+        if self.tasks.workspace_has_active_work(item.id):
+            raise ValueError("Finish or cancel active tasks and scheduled missions before archiving this workspace.")
+        self.tasks.set_workspace_status(item.id, "archived")
+        return item
+
+    def delete_workspace(self, workspace_id: str) -> Workspace:
+        """Soft-delete a workspace into the recoverable archive; never erase its data."""
+        return self.archive_workspace(workspace_id)
+
+    def restore_workspace(self, workspace_id: str) -> Workspace:
+        item = self.get_archived_workspace(workspace_id)
+        self.tasks.set_workspace_status(item.id, "active")
+        return item
+
     def ensure_default_workspaces(self) -> list[Workspace]:
-        # Seed a fresh database once. Never repopulate missing defaults when a
-        # user already has workspaces; defaults are starting points, not fixed
-        # system workspaces that reappear after the user customizes their set.
-        existing = self.list_workspaces()
+        # Archived workspaces still count as existing data. Never recreate defaults
+        # merely because the active selector is empty after an archive operation.
+        existing = self.tasks.list_workspaces()
         if existing:
-            return existing
+            return self.list_workspaces()
         for name, purpose in self.DEFAULT_WORKSPACES:
             self.create_workspace(name, purpose)
         return self.list_workspaces()
