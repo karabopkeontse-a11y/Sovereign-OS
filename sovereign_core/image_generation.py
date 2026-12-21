@@ -315,7 +315,7 @@ class QwenImageGenerationAdapter(PluginAdapter):
 
         try:
             image, model = self._generate(args["prompt"])
-        except RuntimeError:
+        except (RuntimeError, ValueError):
             context.check_cancelled()
             fallback = args.get("local_fallback")
             if fallback is None:
@@ -324,6 +324,15 @@ class QwenImageGenerationAdapter(PluginAdapter):
             # Its exact drawing specification is part of the approval-bound payload.
             local = render_workspace_illustration(root, fallback)
             context.check_cancelled()
+            local_path = root / local["path"]
+            local_bytes = local_path.read_bytes()
+            if (
+                len(local_bytes) != local["bytes"]
+                or hashlib.sha256(local_bytes).hexdigest() != local["sha256"]
+                or local_bytes[:2] != b"BM"
+            ):
+                local_path.unlink(missing_ok=True)
+                raise RuntimeError("Local Paint fallback failed workspace read-back verification.")
             return {
                 "status": "created",
                 "provider": "SovereignOS Paint Renderer",
