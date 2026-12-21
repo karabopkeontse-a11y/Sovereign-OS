@@ -284,7 +284,7 @@ class GitHubDeveloperTests(unittest.TestCase):
             },
         }
         with patch.object(
-            GitHubDeveloperService, "_request",
+            FakeGitHubService, "_request",
             side_effect=lambda token, method, path, payload=None: responses[(method, path)],
         ):
             self.service.connect(self.workspace.id, "github_pat_" + "1" * 40, ["example/project"])
@@ -356,7 +356,7 @@ class GitHubDeveloperTests(unittest.TestCase):
             },
         }
         with patch.object(
-            GitHubDeveloperService, "_request",
+            FakeGitHubService, "_request",
             side_effect=lambda token, method, path, payload=None: responses[(method, path)],
         ):
             self.service.connect(self.workspace.id, "github_pat_" + "3" * 40, ["example/project"])
