@@ -994,17 +994,27 @@ def _execute_collaboration_run(state, workspace_id: str, run_id: str) -> None:
 
 
 
-_AGENT_PLUGIN_TOOL_GRANTS = {
-    "mailbox.search_inbox": ("sovereign.mailbox", "mailbox.search_inbox"),
-    "mailbox.read_message": ("sovereign.mailbox", "mailbox.read_message"),
-    "browser.read_public_page": ("sovereign.browser.reader", "browser.read_public_page"),
-}
+def _agent_tool_plugin_grant(tool_name: str) -> tuple[str, str] | None:
+    """Resolve every registered agent tool to its exact workspace capability."""
+    if tool_name in {"workspace.list_files", "workspace.read_file"}:
+        return "sovereign.workspace-files", tool_name
+    if tool_name in {
+        "workspace.search_files", "workspace.create_note", "workspace.create_document",
+        "workspace.update_note", "workspace.delete_note", "workspace.draw_illustration",
+        "workspace.pencil_sketch",
+    }:
+        return "sovereign.workspace-operations", tool_name
+    if tool_name in {"mailbox.search_inbox", "mailbox.read_message"}:
+        return "sovereign.mailbox", tool_name
+    if tool_name == "browser.read_public_page":
+        return "sovereign.browser.reader", tool_name
+    return None
 
 
 def _workspace_agent_tool_granted(plugin_store, workspace_id: str, tool_name: str) -> bool:
-    grant = _AGENT_PLUGIN_TOOL_GRANTS.get(tool_name)
+    grant = _agent_tool_plugin_grant(tool_name)
     if grant is None:
-        return True
+        return False
     plugin_id, capability_id = grant
     plugin = plugin_store.get_workspace_plugin(workspace_id, plugin_id)
     return bool(
