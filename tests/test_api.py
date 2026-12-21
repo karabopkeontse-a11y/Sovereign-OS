@@ -1521,6 +1521,21 @@ class SovereignAPITests(unittest.TestCase):
             self.assertEqual(tasks[0]["tool_specs"][0]["tool_name"], "image.generate_cloud")
             self.assertEqual(tasks[0]["steps"][0]["permission_level"], "external_effect")
 
+            approvals = client.get(
+                "/api/v1/approvals?workspace_id=" + workspace["id"],
+                headers=self.headers,
+            ).json()["approvals"]
+            self.assertEqual(len(approvals), 1)
+            self.assertEqual(
+                approvals[0]["requested_details"]["prompt"], "A bold campaign visual"
+            )
+            self.assertEqual(
+                approvals[0]["requested_details"]["filename"], "campaign.png"
+            )
+            self.assertTrue(
+                approvals[0]["requested_details"]["confirm_cloud_processing"]
+            )
+
     def test_agent_planner_interviews_before_saving_an_underspecified_business_mission(self):
         client = TestClient(create_app(
             Path(self.temp.name) / "interview.sqlite3",
