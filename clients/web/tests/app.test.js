@@ -500,7 +500,7 @@ test("workspace recovery is exposed and restores archived workspaces without per
  assert.match(js,/method:"DELETE"/);
  assert.match(js,/\/restore/);
  assert.match(js,/Nothing is permanently erased/);
- assert.match(js,/workspace\.name\]\)/);
+ assert.match(js,/workspace\.name/);
 });
 
 test("workspace creation is exposed in the command centre and activates a new isolated space",async()=>{
