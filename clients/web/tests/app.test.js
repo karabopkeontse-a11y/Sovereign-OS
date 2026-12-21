@@ -324,6 +324,9 @@ test("free Qwen image generation UI requires remote-processing consent and durab
  assert.match(js,/that shared service is rate-limited/);
  assert.match(js,/Paid generation is never automatic/);
  assert.match(js,/Optional local Paint fallback drawing plan in JSON/);
+ assert.match(js,/api\("\/api\/v1\/system\/hardware-profile"\)/);
+ assert.match(js,/Local AI image models not recommended on this device/);
+ assert.match(js,/offline Paint renderer remain available/);
  assert.match(js,/workspace\.draw_illustration/);
  assert.match(js,/Request approval & draw locally/);
  assert.match(js,/payload\.local_fallback=JSON\.parse\(fallbackRaw\)/);
