@@ -124,11 +124,11 @@ class WorkspaceServiceTests(unittest.TestCase):
     def test_archived_workspace_pauses_queued_missions_until_restored(self):
         self.service.ensure_default_workspaces()
         workspace = self.service.create_workspace("Paused Mission Workspace")
-        mission = self.tasks.create_mission_job(
+        mission = self.service.tasks.create_mission_job(
             workspace.id, "Queued development task", {"kind": "agent_task"}
         )
         self.service.archive_workspace(workspace.id)
-        self.assertIsNone(self.tasks.claim_mission_job(workspace.id, "worker-paused"))
+        self.assertIsNone(self.service.tasks.claim_mission_job(workspace.id, "worker-paused"))
         self.service.restore_workspace(workspace.id)
         claimed = self.tasks.claim_mission_job(workspace.id, "worker-restored")
         self.assertEqual(claimed["id"], mission["id"])
