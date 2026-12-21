@@ -2030,7 +2030,7 @@ async function loadAgentTasks(){
      const facts=[];
      if(record.tool_name)facts.push(record.tool_name);
      if(record.receipt_status)facts.push("receipt "+record.receipt_status.replaceAll("_"," "));
-     if(record.input_sha256)facts.push("approved input SHA-256 "+record.input_sha256.slice(0,16)+"…");
+     if(record.input_sha256)facts.push("execution input SHA-256 "+record.input_sha256.slice(0,16)+"…");
      if(record.receipt_updated_at)facts.push("updated "+new Date(record.receipt_updated_at).toLocaleString());
      meta.textContent=facts.join(" · ")||"No tool execution receipt recorded";
      item.append(title,meta);
