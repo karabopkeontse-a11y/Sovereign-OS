@@ -119,12 +119,14 @@ This checklist groups the mission scheduler, authenticated inbox, Security Centr
 - Microsoft Word, Excel, PowerPoint, Photoshop, Inkscape, Outlook/Thunderbird, WhatsApp/Telegram, Git, Python, Node, Docker, OBS, FFmpeg and VLC may be detected on a host, but detection alone does not make them callable tools. Each needs a reviewed adapter, workspace grant and runtime verification.
 - Unknown or unsupported candidates remain disabled and should create an integration review request rather than launching arbitrary code.
 
-**GitHub self-development gate**
-- SovereignOS must connect directly to GitHub using a workspace-scoped credential held only in an approved native OS vault.
-- Restrict access to explicitly allowlisted repositories and fine-grained permissions; never store tokens in SQLite, manifests, browser storage, logs or mission payloads.
-- Read repository state and CI results without approval; branch creation, commits and pull-request creation require a durable human approval and are auditable.
-- Self-development must use isolated branches, non-force updates, tests and verification evidence. No automatic merge, release, secret access, workflow changes or deployment without separate explicit policy.
-- A failed or revoked connection must stop execution safely and preserve local work for recovery.
+**GitHub self-development (initial implementation)**
+- `sovereign.github.developer` is registered as a trusted first-party plugin with repository inspection, CI check reading, isolated branch creation, bounded commits and draft pull-request creation.
+- The Security Centre connects a fine-grained GitHub token and an explicit repository allowlist per workspace. The token is stored only in an approved native OS vault; plugin metadata stores account/allowlist only.
+- Read operations are low risk. Branch creation and draft pull requests require durable approval; commits require high-risk approval. The plugin is installed disabled and receives no capability grant automatically.
+- Mutations are restricted to `sovereignos/*` branches, non-force updates and bounded text files. Default-branch commits, credential/database files, workflow/action paths, merge, deployment and repository administration are not supported.
+- Disconnect removes the local token, clears the allowlist, revokes workspace grants and disables the plugin.
+- Live fine-grained token permissions, native vault availability and target-account acceptance remain external release checks. CI tests do not prove a live GitHub connection.
+- See `docs/GITHUB_SELF_DEVELOPMENT.md` for setup, capability contracts and acceptance steps.
 
 ## 9. Workspace-specific action centres
 
