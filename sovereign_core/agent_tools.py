@@ -654,9 +654,28 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
         from .image_generation import _validated_jpeg, _validated_png
         relative = result.get("path")
         try:
-            target = _inside_root(root, relative)
+            if (
+                not isinstance(relative, str) or not relative
+                or chr(92) in relative or relative.startswith("/")
+            ):
+                raise ValueError("Image path must be a workspace-relative Paint path.")
+            relative_parts = relative.split("/")
+            if (
+                len(relative_parts) not in {2, 3}
+                or relative_parts[0] != "paint"
+                or any(part in {"", ".", ".."} for part in relative_parts)
+                or Path(relative).suffix.casefold() not in {".png", ".jpg", ".jpeg", ".bmp"}
+            ):
+                raise ValueError("Image path is outside the supported workspace Paint layout.")
+            candidate = root.joinpath(*relative_parts)
+            current = root
+            for part in relative_parts:
+                current = current / part
+                if current.is_symlink():
+                    raise ValueError("Image path cannot contain symbolic links.")
+            target = candidate.resolve()
             paint_root = root / "paint"
-            target.resolve().relative_to(paint_root.resolve())
+            target.relative_to(paint_root.resolve())
             manifest_path = target.with_name(target.name + ".provenance.json")
             manifest_path.resolve().relative_to(paint_root.resolve())
             if (
