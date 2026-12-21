@@ -428,6 +428,17 @@ class PaintOpenWorkspaceImageAdapter(PluginAdapter):
     def __init__(self, db_path: str | Path):
         self.db_path = Path(db_path)
 
+    def health_check(self) -> dict:
+        import os
+        candidates = [
+            shutil.which("mspaint.exe"), shutil.which("mspaint"),
+            str(Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "WindowsApps" / "mspaint.exe"),
+            str(Path(os.environ.get("WINDIR", r"C:\Windows")) / "System32" / "mspaint.exe"),
+        ]
+        executable = next((item for item in candidates if item and Path(item).is_file()), None)
+        return {"available": bool(executable), "application": "Microsoft Paint",
+                "executable": executable, "reason": "" if executable else "Microsoft Paint executable was not found."}
+
     def execute(self, context: PluginExecutionContext, payload) -> dict:
         if not isinstance(payload, Mapping) or set(payload) != {"path"}:
             raise ValueError("paint.open_workspace_image requires exactly one path field.")
@@ -669,6 +680,21 @@ class OpenWorkspaceOdtAdapter(PluginAdapter):
 
     def __init__(self, db_path: str | Path):
         self.db_path = Path(db_path)
+
+    def health_check(self) -> dict:
+        import os
+        candidates = [shutil.which("soffice"), shutil.which("libreoffice")]
+        if os.name == "nt":
+            for variable in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"):
+                base = os.getenv(variable)
+                if base:
+                    candidates.extend([
+                        str(Path(base) / "LibreOffice" / "program" / "soffice.exe"),
+                        str(Path(base) / "Programs" / "LibreOffice" / "program" / "soffice.exe"),
+                    ])
+        executable = next((item for item in candidates if item and Path(item).is_file()), None)
+        return {"available": bool(executable), "application": "LibreOffice",
+                "executable": executable, "reason": "" if executable else "LibreOffice soffice executable was not found."}
 
     def execute(self, context: PluginExecutionContext, payload) -> dict:
         if not isinstance(payload, Mapping) or set(payload) != {"path"}:
@@ -943,6 +969,15 @@ class WorkspaceImageEditorAdapter(PluginAdapter):
             f"{self.spec['application']} was detected or requested, but its supported executable "
             "could not be resolved. Add its executable to PATH or install it in a supported location."
         )
+
+    def health_check(self) -> dict:
+        try:
+            executable = self._executable()
+            return {"available": True, "application": self.spec["application"],
+                    "executable": executable, "reason": ""}
+        except FileNotFoundError as exc:
+            return {"available": False, "application": self.spec["application"],
+                    "executable": None, "reason": str(exc)}
 
     def execute(self, context: PluginExecutionContext, payload) -> dict:
         if not isinstance(payload, Mapping) or set(payload) != {"path"}:
