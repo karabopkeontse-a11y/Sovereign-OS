@@ -40,9 +40,9 @@ class WorkspaceServiceTests(unittest.TestCase):
         self.service.tasks.create_problem(
             workspace.id, "Completed task", "Keep task history"
         )
-        self.service.tasks.set_problem_status(
-            self.service.tasks.list_problems(workspace.id)[0].id, "completed"
-        )
+        task_id = self.service.tasks.list_problems(workspace.id)[0].id
+        for status in ("diagnosing", "planned", "running", "verifying", "completed"):
+            self.service.tasks.set_problem_status(task_id, status)
 
         archived = self.service.delete_workspace(workspace.id)
         self.assertEqual(archived.id, workspace.id)
