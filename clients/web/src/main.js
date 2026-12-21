@@ -417,10 +417,11 @@ async function loadWorkspaceDocumentHistory(path){
  const panel=el("workspace-document-history"),list=el("workspace-document-history-list"),status=el("workspace-document-history-status");
  if(!panel||!list||!status)return;
  if(!active||!/\.(?:odt|docx|xlsx|pptx)$/i.test(path||"")){panel.hidden=true;return;}
+ const workspaceId=active;
  panel.hidden=false;list.replaceChildren();status.textContent="Checking verified history for this document…";
  try{
-  const data=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/documents/history?relative_path="+encodeURIComponent(path));
-  if(selectedWorkspaceFile?.path!==path)return;
+  const data=await api("/api/v1/workspaces/"+encodeURIComponent(workspaceId)+"/documents/history?relative_path="+encodeURIComponent(path));
+  if(active!==workspaceId||selectedWorkspaceFile?.path!==path)return;
   const versions=Array.isArray(data.versions)?data.versions:[];
   if(!versions.length){status.textContent="No previous versions have been saved for this document yet.";return;}
   status.textContent=versions.length+" verified previous version"+(versions.length===1?"":"s")+". Restoring one requires approval.";
@@ -447,7 +448,7 @@ async function loadWorkspaceDocumentHistory(path){
    row.append(details,restore);list.append(row);
   });
  }catch(error){
-  if(selectedWorkspaceFile?.path!==path)return;
+  if(active!==workspaceId||selectedWorkspaceFile?.path!==path)return;
   status.textContent="History unavailable: "+error.message+". Enable the workspace document-history permission in Security Centre.";
  }
 }
