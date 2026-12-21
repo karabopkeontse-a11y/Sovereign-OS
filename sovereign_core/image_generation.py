@@ -363,7 +363,7 @@ class QwenImageGenerationAdapter(PluginAdapter):
 
 
     def execute(self, context: PluginExecutionContext, payload) -> dict:
-        """Generate with Qwen first; use the approved local Paint renderer only if Qwen fails."""
+        """Route image generation through free hosted providers, then an approved local renderer."""
         args = validate_image_request(dict(payload))
         context.check_cancelled()
         root = workspace_root(self.db_path, context.workspace_id)
