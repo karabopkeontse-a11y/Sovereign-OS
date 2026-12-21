@@ -839,7 +839,9 @@ async function loadLocalTools(){
    const integration=identity.includes("paint")||identity.includes("mspaint")?{plugin:"sovereign.paint",cap:"paint.open_workspace_image",view:"image-studio",label:"Use Paint on a workspace image"}:
     identity.includes("gimp")?{plugin:"sovereign.gimp",cap:"gimp.open_workspace_image",view:"image-studio",label:"Use GIMP on a workspace image"}:
     identity.includes("krita")?{plugin:"sovereign.krita",cap:"krita.open_workspace_image",view:"image-studio",label:"Use Krita on a workspace image"}:
-    item.category==="productivity"?{plugin:"sovereign.documents",cap:"documents.open_workspace_odt",view:"files",label:"Open a workspace document"}:null;
+    identity.includes("inkscape")?{plugin:"sovereign.inkscape",cap:"inkscape.open_workspace_image",view:"image-studio",label:"Use Inkscape on a workspace image"}:
+    identity.includes("photoshop")?{plugin:"sovereign.photoshop",cap:"photoshop.open_workspace_image",view:"image-studio",label:"Use Photoshop on a workspace image"}:
+    item.category==="productivity"&&/libreoffice|soffice/.test(identity)?{plugin:"sovereign.documents",cap:"documents.open_workspace_odt",view:"files",label:"Open a workspace document in LibreOffice"}:null;
    const installed=integration&&installedPlugins.find(value=>value.plugin_id===integration.plugin);
    const capability=installed?.capabilities?.find(value=>value.capability_id===integration.cap);
    const ready=!!installed&&installed.status==="enabled"&&capability?.runtime_available===true&&installed.permissions?.[integration.cap]===true;
@@ -1922,7 +1924,9 @@ async function refreshWorkspaceImageEditors(){
   const editors=[
    {id:"sovereign.paint",name:"Microsoft Paint",match:/microsoft paint|mspaint|paint\.exe/,cap:"paint.open_workspace_image"},
    {id:"sovereign.gimp",name:"GIMP",match:/gimp/,cap:"gimp.open_workspace_image"},
-   {id:"sovereign.krita",name:"Krita",match:/krita/,cap:"krita.open_workspace_image"}
+   {id:"sovereign.krita",name:"Krita",match:/krita/,cap:"krita.open_workspace_image"},
+   {id:"sovereign.inkscape",name:"Inkscape",match:/inkscape/,cap:"inkscape.open_workspace_image"},
+   {id:"sovereign.photoshop",name:"Adobe Photoshop",match:/photoshop/,cap:"photoshop.open_workspace_image"}
   ];
   let readyCount=0;
   for(const editor of editors){
