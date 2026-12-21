@@ -688,6 +688,8 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
                 and result.get("provenance_verified") is True
                 and result.get("workspace_scoped") is True
                 and result.get("cloud_processing_confirmed") is True
+                and result.get("paid_provider_contacted") is False
+                and manifest.get("paid_provider_contacted") is False
                 and result.get("sha256") == digest
                 and result.get("bytes") == len(image_bytes)
                 and manifest.get("schema_version") == 1
