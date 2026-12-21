@@ -26,6 +26,7 @@ from .local_tool_requests import LocalToolIntegrationRequests
 from .mailbox_security import MailboxConnectionManager, MailboxSecurityError, register_builtin_mailbox_plugin
 from .github_developer import GitHubDeveloperService, GitHubSecurityError, register_builtin_github_developer_plugin
 from .publishing_integrations import PublishingService, PublishingSecurityError, register_builtin_publishing_plugin
+from .extension_environments import register_builtin_extension_manager_plugin
 from .workspace_projects import import_workspace_project
 
 # Load local provider credentials from the project root without overriding
@@ -308,6 +309,9 @@ class SovereignAPI:
         )
         self.publishing_manager = register_builtin_publishing_plugin(
             self.plugins, self.plugin_runtime
+        )
+        register_builtin_extension_manager_plugin(
+            self.plugins, self.plugin_runtime, self.db_path
         )
         self.router = router
         # Model clients are comparatively expensive to construct. Multiple
@@ -2445,6 +2449,37 @@ def create_app(
                 planning_prompt += (
                     " No GitHub development tools are available in this workspace until the user connects a fine-grained GitHub token, "
                     "allowlists repositories in Security Centre, enables the plugin and grants the specific capabilities in Plugins."
+                )
+            extension_plugin = state.plugins.get_workspace_plugin(
+                workspace.id, "sovereign.extensions.manager"
+            )
+            extension_grants = []
+            if extension_plugin and extension_plugin.get("status") == "enabled":
+                granted = extension_plugin.get("permissions", {})
+                extension_grants = [
+                    name for name in (
+                        "extensions.environment.inspect",
+                        "extensions.dependencies.install",
+                        "extensions.environment.remove",
+                    ) if granted.get(name) is True
+                ]
+            if extension_grants:
+                planning_prompt += (
+                    " Workspace extension environment tools are available with these exact grants: "
+                    + ", ".join(extension_grants) + ". Schemas: "
+                    "extensions.environment.inspect {plugin_id,version}; "
+                    "extensions.dependencies.install {plugin_id,version,requirements_lock}; "
+                    "extensions.environment.remove {plugin_id,version}. "
+                    "Dependency installation requires a pinned SHA-256 wheel lock, binary wheels only, "
+                    "a separate isolated virtual environment per workspace and persisted human approval. "
+                    "Never install unpinned packages, source distributions, arbitrary URLs, shell commands or "
+                    "run extension code. Installing dependencies does not activate or trust an extension; "
+                    "a separate reviewed adapter and capability grant are required."
+                )
+            else:
+                planning_prompt += (
+                    " No extension dependency installation is available until Sovereign Extension Manager "
+                    "is installed and the exact capability is granted in this workspace."
                 )
             publishing_status = state.publishing_manager.status(workspace.id)
             publishing_plugin = state.plugins.get_workspace_plugin(
