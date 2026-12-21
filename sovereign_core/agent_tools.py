@@ -54,6 +54,7 @@ TOOLS = {
     "developer.python.syntax_check": "read_only",
     "developer.python.tests": "external_effect",
     "developer.node.syntax_check": "read_only",
+    "developer.node.tests": "external_effect",
 }
 
 
@@ -132,7 +133,7 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
     if tool_name.startswith("developer."):
         allowed = {
             "developer.git.status", "developer.git.init", "developer.python.syntax_check",
-            "developer.python.tests", "developer.node.syntax_check",
+            "developer.python.tests", "developer.node.syntax_check", "developer.node.tests",
         }
         if tool_name not in allowed:
             raise ValueError("Local developer operation is not registered.")
@@ -657,8 +658,11 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
         passed = result.get("status") == "passed" and result.get("read_only") is True and result.get("code_executed") is False and isinstance(result.get("files_checked"), int) and result.get("error_count") == 0 and result.get("error_count") == len(result.get("errors", []))
         return passed, "Python source files were parsed without executing project code.", "python-syntax:" + str(result.get("files_checked"))
     if tool_name == "developer.python.tests":
-        passed = result.get("status") == "passed" and result.get("exit_code") == 0 and result.get("project_code_executed") is True and isinstance(result.get("output_tail"), str) and len(result.get("output_tail", "")) <= 12000
-        return passed, "The approved Python unittest suite completed within the selected workspace project.", "python-tests:" + str(result.get("exit_code"))
+        passed = result.get("status") == "passed" and result.get("exit_code") == 0 and result.get("project_code_executed") is True and isinstance(result.get("tests_discovered"), int) and result.get("tests_discovered") > 0 and isinstance(result.get("output_tail"), str) and len(result.get("output_tail", "")) <= 12000
+        return passed, "The approved Python unittest suite discovered and passed tests within the selected workspace project.", "python-tests:" + str(result.get("exit_code"))
+    if tool_name == "developer.node.tests":
+        passed = result.get("status") == "passed" and result.get("exit_code") == 0 and result.get("project_code_executed") is True and isinstance(result.get("tests_discovered"), int) and result.get("tests_discovered") > 0 and isinstance(result.get("output_tail"), str) and len(result.get("output_tail", "")) <= 12000
+        return passed, "The approved Node built-in test runner discovered and passed tests within the selected workspace project.", "node-tests:" + str(result.get("exit_code"))
     if tool_name == "developer.node.syntax_check":
         passed = result.get("status") == "passed" and result.get("exit_code") == 0 and result.get("read_only") is True and result.get("code_executed") is False and result.get("path") == arguments.get("path")
         return passed, "The selected JavaScript source file passed through Node's syntax-only check.", "node-syntax:" + str(result.get("exit_code"))
