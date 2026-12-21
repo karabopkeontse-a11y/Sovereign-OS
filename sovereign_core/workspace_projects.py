@@ -32,6 +32,12 @@ ALLOWED_SUFFIXES = {
     ".cs", ".php", ".rb", ".swift", ".dart", ".vue", ".svelte",
     ".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico", ".woff", ".woff2",
     ".ttf", ".otf", ".properties", ".gradle", ".lock", ".map",
+    ".gitignore", ".gitattributes", ".dockerignore", ".editorconfig",
+}
+ALLOWED_EXTENSIONLESS_NAMES = {
+    "dockerfile", "makefile", "license", "notice", "procfile",
+    "gemfile", "rakefile", "justfile", "readme", "changelog",
+    "copying", "authors", "contributors",
 }
 
 
@@ -87,7 +93,7 @@ def import_workspace_project(db_path, workspace_id: str, project_name: str, arch
             ):
                 raise ValueError("The project archive contains a credential or secret-like file: " + relative.name)
             suffix = Path(relative.name).suffix.casefold()
-            if suffix not in ALLOWED_SUFFIXES:
+            if suffix not in ALLOWED_SUFFIXES and relative.name.casefold() not in ALLOWED_EXTENSIONLESS_NAMES:
                 raise ValueError("Unsupported project file type: " + (suffix or "[no extension]"))
             if info.file_size < 0 or info.file_size > MAX_FILE_BYTES:
                 raise ValueError("Each imported project file is limited to 2 MB.")
