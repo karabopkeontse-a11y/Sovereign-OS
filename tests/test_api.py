@@ -1375,12 +1375,12 @@ class SovereignAPITests(unittest.TestCase):
         )
         self.assertEqual(task_detail.status_code, 200, task_detail.text)
         audit = task_detail.json()["execution_history"]
-        self.assertEqual(len(audit), 1)
-        self.assertEqual(audit[0]["receipt_status"], "verified")
-        self.assertRegex(audit[0]["input_sha256"], r"^[0-9a-f]{64}$")
-        self.assertTrue(audit[0]["verifications"][-1]["passed"])
-        self.assertNotIn("input_json", audit[0])
-        self.assertNotIn("result_json", audit[0])
+        self.assertEqual(len(audit), len(task_detail.json()["steps"]))
+        verified_audit = next(record for record in audit if record["receipt_status"] == "verified")
+        self.assertRegex(verified_audit["input_sha256"], r"^[0-9a-f]{64}$")
+        self.assertTrue(verified_audit["verifications"][-1]["passed"])
+        self.assertNotIn("input_json", verified_audit)
+        self.assertNotIn("result_json", verified_audit)
         listed = client.get(
             "/api/v1/workspaces/"+workspace["id"]+"/agent/tasks",
             headers=self.headers,
