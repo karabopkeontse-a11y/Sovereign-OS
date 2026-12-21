@@ -148,6 +148,26 @@ class PluginRuntime:
         """Report whether trusted application code is registered for this capability."""
         return (plugin_id, capability_id) in self._adapters
 
+    def inspect_adapter(self, plugin_id: str, capability_id: str) -> dict[str, Any]:
+        """Return a non-invasive adapter and optional local-application preflight."""
+        adapter = self._adapters.get((plugin_id, capability_id))
+        if adapter is None:
+            return {"registered": False, "checked": True, "available": False,
+                    "reason": "No trusted adapter is registered."}
+        checker = getattr(adapter, "health_check", None)
+        if not callable(checker):
+            return {"registered": True, "checked": False, "available": None,
+                    "reason": "Adapter is registered; availability is verified when invoked."}
+        try:
+            result = checker()
+            if not isinstance(result, Mapping) or not isinstance(result.get("available"), bool):
+                return {"registered": True, "checked": True, "available": False,
+                        "reason": "Adapter preflight returned an invalid health result."}
+            return {"registered": True, "checked": True, **dict(result)}
+        except Exception as exc:
+            return {"registered": True, "checked": True, "available": False,
+                    "reason": "Adapter preflight failed: " + type(exc).__name__}
+
     @staticmethod
     def _context(policy: dict, actor: str, request_id: str,
                  cancellation_check: Callable[[], None] | None = None,
