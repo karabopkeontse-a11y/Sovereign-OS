@@ -788,8 +788,9 @@ async function disconnectGitHub(){
  if(!approved)return;
  const button=el("github-disconnect-button");setBusy(button,true,"Disconnecting…");
  try{
-  await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/github/disconnect",{method:"DELETE"});
-  notice("GitHub disconnected. Workspace permissions were revoked; remote branches and pull requests were left unchanged.");
+  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/github/disconnect",{method:"DELETE"});
+  if(result.credential_deleted===false)notice(result.warning||"GitHub was disabled and permissions revoked, but the vault could not confirm token deletion.","warning");
+  else notice("GitHub disconnected. Workspace permissions were revoked; remote branches and pull requests were left unchanged.");
   await loadGitHubConnection();await loadSecurityOverview();
  }catch(error){notice("GitHub disconnect failed: "+error.message,"error");}
  finally{setBusy(button,false);}
