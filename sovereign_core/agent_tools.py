@@ -501,11 +501,16 @@ def _existing_trash_document(root: Path, trash_path: str) -> Path:
         raise ValueError("The recoverable ODT document exceeds the 5 MB limit.")
     from .document_generation import ODT_MIMETYPE
     import zipfile
+    from xml.etree import ElementTree
     try:
         with zipfile.ZipFile(resolved, "r") as archive:
+            if not {"mimetype", "content.xml", "META-INF/manifest.xml"}.issubset(set(archive.namelist())):
+                raise ValueError("The recovery ODT package is incomplete.")
             if archive.read("mimetype") != ODT_MIMETYPE.encode("ascii") or archive.testzip() is not None:
                 raise ValueError("The recovery item is not a valid ODT document.")
-    except (OSError, KeyError, zipfile.BadZipFile) as exc:
+            ElementTree.fromstring(archive.read("content.xml"))
+            ElementTree.fromstring(archive.read("META-INF/manifest.xml"))
+    except (OSError, KeyError, zipfile.BadZipFile, ElementTree.ParseError) as exc:
         raise ValueError("The recovery ODT package could not be verified.") from exc
     return resolved
 
@@ -890,10 +895,10 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
         target = root / arguments["path"]
         source = root / arguments["trash_path"]
         try:
-            target.resolve().relative_to((root / "documents").resolve())
+            _existing_document(root, arguments["path"])
             source.resolve().relative_to((root / ".trash").resolve())
-        except ValueError:
-            return False, "The restored document or recovery receipt escaped its approved workspace folder.", ""
+        except (ValueError, FileNotFoundError):
+            return False, "The restored document or recovery receipt escaped its approved workspace folder or failed package validation.", ""
         passed = (
             target.is_file() and not target.is_symlink()
             and hashlib.sha256(target.read_bytes()).hexdigest() == result.get("sha256")
