@@ -752,7 +752,7 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
                 and result.get("original_preserved") is True
                 and result.get("workspace_file_access_granted") is False
             )
-        except (OSError, ValueError, TypeError, KeyError):
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
             passed = False
         return passed, "The original workspace image and separate editable copy were read back and hash-verified before reporting the approved editor launch.", str(result.get("editable_copy_path", ""))
     if tool_name == "image.generate_cloud":
