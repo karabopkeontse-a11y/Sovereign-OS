@@ -1119,6 +1119,12 @@ body:has(#view-chat:not(.hidden)) header {
 
 .plugin-path-input{width:min(240px,100%);min-width:120px;border:1px solid #35516f;border-radius:8px;padding:7px 9px;color:#e6f2ff;background:#071221;font:inherit;font-size:11px}
 .plugin-run-action{font-size:11px;padding:7px 12px;white-space:nowrap}
+.plugin-image-history{display:grid;gap:8px;flex:1 1 100%;min-width:0;margin-top:8px;padding:10px;border:1px solid rgba(99,145,185,.24);border-radius:10px;background:rgba(5,16,31,.45)}
+.plugin-image-history-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid rgba(99,145,185,.16)}
+.plugin-image-history-item>div{display:grid;gap:3px;min-width:0}
+.plugin-image-history-item strong{font-size:11px;overflow-wrap:anywhere}
+.plugin-image-history-item small{font-size:10px;overflow-wrap:anywhere}
+.plugin-image-history-item button{flex:0 0 auto;font-size:10px}
 .plugin-mission-history{display:grid;gap:5px;padding:10px;border:1px solid rgba(99,145,185,.18);border-radius:9px;background:rgba(5,16,31,.35)}
 .plugin-mission-history strong{font-size:11px;color:#c7d9ec}
 .plugin-mission-history small{font-size:10px;color:#91a9c2;overflow-wrap:anywhere}
