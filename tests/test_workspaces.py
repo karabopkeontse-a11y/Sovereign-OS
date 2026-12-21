@@ -120,6 +120,13 @@ class WorkspaceServiceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Core workspaces"):
             self.service.archive_workspace(general.id)
 
+    def test_last_active_workspace_cannot_be_archived(self):
+        isolated = WorkspaceService(Path(self.temp.name) / "single.sqlite3")
+        only = isolated.create_workspace("Only Workspace")
+        with self.assertRaisesRegex(ValueError, "last active workspace"):
+            isolated.archive_workspace(only.id)
+        self.assertEqual([item.id for item in isolated.list_workspaces()], [only.id])
+
     def test_archived_workspace_name_cannot_be_recreated_until_restored(self):
         workspace = self.service.create_workspace("Archived Name")
         self.service.archive_workspace(workspace.id)
