@@ -63,8 +63,8 @@ class AgentWorkspaceToolTests(unittest.TestCase):
 
         header = struct.pack(">IIBBBBB", 2, 3, 8, 2, 0, 0, 0)
         image_bytes = (
-            b"\\x89PNG\\r\\n\\x1a\\n" + chunk(b"IHDR", header)
-            + chunk(b"IDAT", zlib.compress(b"".join(b"\\x00" + bytes(6) for _ in range(3))))
+            b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header)
+            + chunk(b"IDAT", zlib.compress(b"".join(b"\x00" + bytes(6) for _ in range(3))))
             + chunk(b"IEND", b"")
         )
         asset.write_bytes(image_bytes)
