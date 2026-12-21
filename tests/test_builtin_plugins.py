@@ -1049,7 +1049,11 @@ class LocalApplicationPreflightTests(unittest.TestCase):
             def which(name):
                 return str(word) if name == "winword" else None
 
-            with patch("sovereign_core.builtin_plugins.shutil.which", side_effect=which):
+            with patch.dict("os.environ", {
+                "PROGRAMFILES": directory,
+                "PROGRAMFILES(X86)": directory,
+                "LOCALAPPDATA": directory,
+            }), patch("sovereign_core.builtin_plugins.shutil.which", side_effect=which):
                 application, executable = resolve_office_application(".docx", windows=True)
                 unsupported_application, unsupported_executable = resolve_office_application(".xlsx", windows=True)
 
