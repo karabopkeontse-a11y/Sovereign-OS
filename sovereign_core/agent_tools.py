@@ -299,8 +299,10 @@ def capture_recovery_version(root: Path, trash_path: str) -> str:
     if len(data) > 50_000:
         raise ValueError("The recovery item is larger than the 50 KB restore limit.")
     metadata_path = target.with_name(target.name + ".meta.json")
-    if metadata_path.is_symlink():
-        raise ValueError("Recovery metadata cannot be a symbolic link.")
+    if metadata_path.is_symlink() or (
+        metadata_path.exists() and not metadata_path.is_file()
+    ):
+        raise ValueError("Recovery metadata must be a regular, non-linked file.")
     metadata_data = metadata_path.read_bytes() if metadata_path.is_file() else b""
     return (
         hashlib.sha256(data + b"\0" + metadata_data).hexdigest()
