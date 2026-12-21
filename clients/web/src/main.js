@@ -2005,7 +2005,7 @@ async function loadAgentTasks(){
       sourceButton.type="button";sourceButton.className="secondary";
       sourceButton.textContent="Open source Council mission ↗";
       sourceButton.addEventListener("click",()=>openSavedLeaderReport(event.detail,sourceButton));
-      item.append(label,sourceButton);
+      item.append(sourceButton);
      }
      const meta=document.createElement("small");
      const when=event.created_at?new Date(event.created_at).toLocaleString():"";
