@@ -427,7 +427,8 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
             if item.is_symlink() or not item.is_file():
                 continue
             match = re.fullmatch(
-                r"([0-9]{1,30})-([a-f0-9]{8})-(.+\.md)", item.name
+                r"([0-9]{1,30})-([a-f0-9]{8})-(.+\.(?:md|odt|docx|xlsx|pptx))", item.name,
+                flags=re.IGNORECASE,
             )
             if not match:
                 continue
@@ -448,6 +449,7 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
                 "trash_path": ".trash/" + item.name,
                 "original_filename": Path(original_path).name,
                 "original_path": original_path,
+                "kind": "office_document" if Path(original_path).suffix.casefold() in {".odt", ".docx", ".xlsx", ".pptx"} else "note",
                 "bytes": stat.st_size,
                 "deleted_at": stat.st_mtime,
             })
@@ -1045,7 +1047,7 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
                 and isinstance(item.get("trash_path"), str)
                 and item["trash_path"].startswith(".trash/")
                 and isinstance(item.get("original_filename"), str)
-                and item["original_filename"].endswith(".md")
+                and Path(item["original_filename"]).suffix.casefold() in {".md", ".odt", ".docx", ".xlsx", ".pptx"}
                 and isinstance(item.get("bytes"), int)
                 and isinstance(item.get("deleted_at"), (int, float))
                 for item in items
