@@ -1508,6 +1508,11 @@ class TaskStore:
         promoted = []
         with self._connection() as db:
             db.execute("BEGIN IMMEDIATE")
+            if not db.execute(
+                "SELECT 1 FROM workspace_metadata WHERE workspace_id=? AND status='active'",
+                (workspace_id,),
+            ).fetchone():
+                return []
             schedules = db.execute("""
                 SELECT * FROM mission_schedules
                 WHERE workspace_id=? AND status='scheduled' AND run_at_utc<=?
@@ -1888,6 +1893,11 @@ class TaskStore:
         max_items = max(1, min(int(limit), 200))
         with self._connection() as db:
             db.execute("BEGIN IMMEDIATE")
+            if not db.execute(
+                "SELECT 1 FROM workspace_metadata WHERE workspace_id=? AND status='active'",
+                (workspace_id,),
+            ).fetchone():
+                return []
             schedules = db.execute("""
                 SELECT * FROM mission_recurring_schedules
                 WHERE workspace_id=? AND status='enabled' AND next_run_utc<=?
