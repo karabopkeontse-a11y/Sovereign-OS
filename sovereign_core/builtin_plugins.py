@@ -1069,7 +1069,7 @@ def register_builtin_krita_plugin(lifecycle, runtime, db_path):
 
 
 def register_builtin_ai_image_generation_plugin(lifecycle, runtime, db_path):
-    """Register the explicit, cloud-only AI image generation capability."""
+    """Register the approval-gated free-hosted/local Image Studio capability."""
     from .image_generation import (
         CAPABILITY_ID, PLUGIN_ID, PLUGIN_NAME, PLUGIN_VERSION,
         QwenImageGenerationAdapter,
@@ -1112,7 +1112,7 @@ def register_builtin_ai_image_generation_plugin(lifecycle, runtime, db_path):
             manifest={
                 "publisher": "SovereignOS",
                 "trust": "first_party",
-                "execution": "approved_workspace_scoped_free_qwen_image_generation",
+                "execution": "approved_workspace_scoped_free_image_studio",
                 "provider": "Qwen, Pollinations",
                 "paid_fallback": "disabled",
             },
