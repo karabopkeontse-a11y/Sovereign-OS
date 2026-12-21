@@ -23,6 +23,17 @@ def _chunk(kind, data):
     )
 
 
+def _jpeg(width=2, height=3):
+    sof_payload = (
+        bytes([8]) + struct.pack(">HHB", height, width, 3)
+        + bytes([1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0])
+    )
+    sof = bytes([0xFF, 0xC0]) + struct.pack(">H", len(sof_payload) + 2) + sof_payload
+    sos_payload = bytes([3, 1, 0, 2, 0, 3, 0, 0, 63, 0])
+    sos = bytes([0xFF, 0xDA]) + struct.pack(">H", len(sos_payload) + 2) + sos_payload
+    return bytes([0xFF, 0xD8]) + sof + sos + bytes([0, 1, 2, 3, 0xFF, 0xD9])
+
+
 def _png(width=2, height=3):
     header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
     return (
@@ -141,7 +152,43 @@ class ImageGenerationTests(unittest.TestCase):
         self.assertTrue(result["read_back_verified"])
         self.assertFalse(result["paid_provider_contacted"])
 
-    def test_qwen_failure_uses_approved_local_paint_renderer_before_paid_provider(self):
+    def test_pollinations_no_key_is_second_hosted_provider_and_saves_jpeg(self):
+        image = _jpeg()
+        calls = []
+        def opener(request, timeout):
+            calls.append(request)
+            if "qwen-qwen-image-2512.hf.space" in request.full_url:
+                raise OSError("Qwen unavailable")
+            return _Response(image)
+        adapter = QwenImageGenerationAdapter(self.db_path, opener=opener, environ={})
+        result = adapter.execute(_Context(), self.payload)
+        target = (
+            Path(self.temp.name) / "agent_workspace" / "workspace-a"
+            / "paint" / "ai-generated" / "concept.jpg"
+        )
+        self.assertTrue(target.is_file())
+        self.assertEqual(target.read_bytes(), image)
+        self.assertEqual(result["provider"], "Pollinations")
+        self.assertEqual(result["model"], "Sana (Pollinations Free API Classic)")
+        self.assertEqual(result["format"], "JPEG")
+        self.assertEqual(result["path"], "paint/ai-generated/concept.jpg")
+        self.assertEqual(result["fallback_reason"], "qwen_unavailable")
+        self.assertTrue(result["read_back_verified"])
+        self.assertFalse(result["paid_provider_contacted"])
+        self.assertIn("image.pollinations.ai/prompt/", calls[1].full_url)
+        self.assertNotIn("Authorization", calls[1].headers)
+
+    def test_pollinations_jpeg_validator_rejects_bad_signature_and_dimensions(self):
+        image = bytearray(_jpeg())
+        image[0] = 0
+        with self.assertRaises(ValueError):
+            from sovereign_core.image_generation import _validated_jpeg
+            _validated_jpeg(bytes(image))
+        oversized = _jpeg(width=8192, height=8192)
+        with self.assertRaises(ValueError):
+            _validated_jpeg(oversized)
+
+    def test_both_free_hosted_providers_failing_uses_local_paint_renderer_before_paid_provider(self):
         def unavailable(request, timeout):
             raise OSError("network unavailable")
         adapter = QwenImageGenerationAdapter(self.db_path, opener=unavailable, environ={})
