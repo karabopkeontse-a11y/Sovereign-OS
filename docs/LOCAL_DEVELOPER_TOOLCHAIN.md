@@ -31,4 +31,4 @@ The first-party `sovereign.local.developer` plugin exposes a small set of real l
 6. Deny the approval and confirm no test process starts. Approve a separate test mission and confirm its output, exit code and verification receipt are recorded.
 7. Repeat from another workspace and confirm the first workspace's project files and plugin grants are not visible.
 
-A project import/checkout workflow and broader package/build operations remain separate follow-on work; they must not be implied by these four capabilities.
+The Workspace Files surface can import a bounded ZIP archive into `projects/<name>` in the active workspace. The importer rejects traversal, symbolic links, secrets and unsupported file types, skips dependency/build caches, and never executes code or installs dependencies. Git metadata is intentionally not imported; a separate approved Git initialization/clone workflow is still needed for Git status on ZIP-imported projects. Broader package/build operations remain separate follow-on work.
