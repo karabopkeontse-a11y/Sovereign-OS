@@ -16,6 +16,13 @@ test("chat and voice send server-verifiable cloud consent",async()=>{
  assert.match(js,/voiceModelCloudConsentSession===voiceSession/);
  assert.match(js,/voiceModelCloudConsentSession=cloudConsent\?callSession:0/);
 });
+test("Agent planner asks separately before hosted image-prompt processing",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(js,/function goalMayGenerateHostedImage/);
+ assert.match(js,/title:"Hosted image generation"/);
+ assert.match(js,/Allow hosted image-prompt processing for this plan/);
+ assert.match(js,/allow_image_prompt_cloud_processing:allowImagePromptCloudProcessing/);
+});
 test("voice settings expose Southern African and Mandarin recognition with visible fallback",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
  const html=await readFile(new URL("index.html",root),"utf8");
