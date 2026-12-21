@@ -63,7 +63,7 @@ def validate_image_request(payload):
         raise ValueError("Image prompt must contain 1 to 4000 safe characters.")
     if confirmed is not True:
         raise PermissionError(
-            "Remote Qwen image generation requires explicit prompt-transmission confirmation."
+            "Hosted image generation requires explicit prompt-transmission confirmation."
         )
     result = {
         "filename": filename,
@@ -416,7 +416,7 @@ class QwenImageGenerationAdapter(PluginAdapter):
                     raise RuntimeError(
                         "Free Qwen and Pollinations generation were unavailable. "
                         + pollinations_error
-                        + " No paid provider was contacted."
+                        + " no paid provider was contacted."
                     ) from None
                 # This is a deterministic local renderer, not another hosted provider.
                 # Its exact drawing specification is part of the approval-bound payload.
