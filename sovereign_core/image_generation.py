@@ -200,15 +200,14 @@ class OpenAIImageGenerationAdapter(PluginAdapter):
     def execute(self, context: PluginExecutionContext, payload) -> dict:
         args = validate_image_request(dict(payload))
         context.check_cancelled()
-        image, model = self._generate(args["prompt"])
-        context.check_cancelled()
 
+        # Resolve and reserve the workspace destination before any billable API call.
         root = workspace_root(self.db_path, context.workspace_id)
-        folder = root / "paint" / "ai-generated"
         paint_root = root / "paint"
         if paint_root.is_symlink():
             raise ValueError("Workspace Paint folder cannot be a symbolic link.")
         paint_root.mkdir(parents=True, exist_ok=True)
+        folder = paint_root / "ai-generated"
         if folder.is_symlink():
             raise ValueError("AI image output folder cannot be a symbolic link.")
         folder.mkdir(parents=True, exist_ok=True)
@@ -220,6 +219,9 @@ class OpenAIImageGenerationAdapter(PluginAdapter):
         target = resolved_folder / args["filename"]
         if target.exists() or target.is_symlink():
             raise FileExistsError("An image with that filename already exists in this workspace.")
+
+        image, model = self._generate(args["prompt"])
+        context.check_cancelled()
         width, height = _validated_png(image)
         digest = hashlib.sha256(image).hexdigest()
         try:
