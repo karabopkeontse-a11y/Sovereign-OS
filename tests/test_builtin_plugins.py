@@ -114,6 +114,29 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
                 actor="test",
             )
 
+    def test_office_document_restore_rejects_symlinked_documents_directory(self):
+        from pathlib import Path
+        from unittest.mock import patch
+        from sovereign_core.agent_tools import (
+            _inside_workspace_office_document, workspace_root,
+        )
+
+        root = workspace_root(self.db_path, self.workspace.id)
+        documents = root / "documents"
+        documents.mkdir(exist_ok=True)
+        target = documents / "brief.docx"
+        target.write_bytes(b"workspace document")
+        original_is_symlink = Path.is_symlink
+
+        def report_documents_symlink(path):
+            if path == documents:
+                return True
+            return original_is_symlink(path)
+
+        with patch.object(Path, "is_symlink", report_documents_symlink):
+            with self.assertRaisesRegex(ValueError, "documents folder cannot be a symbolic link"):
+                _inside_workspace_office_document(root, "documents/brief.docx")
+
     def test_document_history_inventory_is_workspace_scoped_integrity_checked_and_metadata_only(self):
         import hashlib
         import json
