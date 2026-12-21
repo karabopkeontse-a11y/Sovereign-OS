@@ -3220,9 +3220,14 @@ def create_app(
             {
                 "plugin_id": "sovereign.documents",
                 "capability_id": "documents.open_workspace_odt",
-                "name": "LibreOffice Writer",
-                "supported_app_names": {"libreoffice", "soffice", "libreoffice writer"},
-                "description": "Open one integrity-checked ODT from the active workspace in Writer. The original is opened directly; no broader file access is granted.",
+                "name": "Office document editor",
+                "supported_app_names": {
+                    "libreoffice", "soffice", "libreoffice writer",
+                    "microsoft word", "winword", "word",
+                    "microsoft excel", "excel",
+                    "microsoft powerpoint", "powerpnt", "powerpoint",
+                },
+                "description": "Open one integrity-checked ODT, DOCX, XLSX or PPTX document in LibreOffice or the matching Microsoft Office app. Macro-enabled and legacy formats are rejected.",
                 "risk_level": "medium",
                 "human_approval_required": True,
                 "workspace_confined": True,
