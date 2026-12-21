@@ -48,6 +48,8 @@ Adapters must:
 - return evidence that the requested effect occurred;
 - fail closed if the runtime, grant, adapter or dependency health check is unavailable.
 
+Node dependencies are installed with npm ci and npm ls verification. The lock file must match package.json, resolve packages only from registry.npmjs.org and include integrity hashes. npm lifecycle scripts, audit and automatic funding prompts are disabled. Python uses binary wheels only and requires hashes.
+
 The current SDK is a trusted-adapter extension point, not an unrestricted arbitrary-code sandbox. A virtual environment isolates Python packages but does not by itself isolate filesystem access, network access or operating-system privileges. Do not claim otherwise. Untrusted third-party code requires a platform sandbox backend before it can be activated.
 
 ## Local developer workflow
