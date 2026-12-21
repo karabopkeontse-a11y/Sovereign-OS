@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 from sovereign_core.agent_tools import (
-    capture_file_version, execute_workspace_tool, validate_tool_input,
+    capture_file_version, capture_recovery_version, execute_workspace_tool, validate_tool_input,
     verify_workspace_tool, workspace_root,
 )
 
@@ -424,6 +424,70 @@ class AgentWorkspaceToolTests(unittest.TestCase):
                 {"url": "https://example.com"},
                 self.root,
             )
+
+
+    def test_restore_note_restores_original_path_and_verifies_recovery_receipt(self):
+        original = self.root / "projects" / "brief.md"
+        original.parent.mkdir(parents=True)
+        original.write_text("recoverable original", encoding="utf-8")
+        delete_args = {
+            "path": "projects/brief.md",
+            "expected_sha256": capture_file_version(self.root, "projects/brief.md"),
+        }
+        deleted = execute_workspace_tool("workspace.delete_note", delete_args, self.root)
+        self.assertTrue(deleted["recoverable"])
+        self.assertFalse(original.exists())
+
+        restore_args = {
+            "trash_path": deleted["trash_path"],
+            "expected_sha256": capture_recovery_version(self.root, deleted["trash_path"]),
+        }
+        restored = execute_workspace_tool("workspace.restore_note", restore_args, self.root)
+        self.assertTrue(restored["restored"])
+        self.assertEqual(restored["path"], "projects/brief.md")
+        self.assertEqual(original.read_text(encoding="utf-8"), "recoverable original")
+        self.assertFalse((self.root / deleted["trash_path"]).exists())
+        self.assertTrue(verify_workspace_tool(
+            "workspace.restore_note", restore_args, restored, self.root
+        )[0])
+
+    def test_restore_note_refuses_recovery_item_changed_after_approval(self):
+        original = self.root / "brief.md"
+        original.write_text("recoverable original", encoding="utf-8")
+        deleted = execute_workspace_tool(
+            "workspace.delete_note",
+            {"path": "brief.md", "expected_sha256": capture_file_version(self.root, "brief.md")},
+            self.root,
+        )
+        restore_args = {
+            "trash_path": deleted["trash_path"],
+            "expected_sha256": capture_recovery_version(self.root, deleted["trash_path"]),
+        }
+        moved = self.root / deleted["trash_path"]
+        moved.write_text("changed after approval", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "changed after approval"):
+            execute_workspace_tool("workspace.restore_note", restore_args, self.root)
+        self.assertFalse(original.exists())
+        self.assertEqual(moved.read_text(encoding="utf-8"), "changed after approval")
+
+    def test_restore_note_never_overwrites_an_existing_original_path(self):
+        original = self.root / "brief.md"
+        original.write_text("recoverable original", encoding="utf-8")
+        deleted = execute_workspace_tool(
+            "workspace.delete_note",
+            {"path": "brief.md", "expected_sha256": capture_file_version(self.root, "brief.md")},
+            self.root,
+        )
+        original.write_text("newer user content", encoding="utf-8")
+        restore_args = {
+            "trash_path": deleted["trash_path"],
+            "expected_sha256": capture_recovery_version(self.root, deleted["trash_path"]),
+        }
+        with self.assertRaisesRegex(FileExistsError, "already exists"):
+            execute_workspace_tool("workspace.restore_note", restore_args, self.root)
+        self.assertEqual(original.read_text(encoding="utf-8"), "newer user content")
+        self.assertTrue((self.root / deleted["trash_path"]).is_file())
+
 
 if __name__ == "__main__":
     unittest.main()
