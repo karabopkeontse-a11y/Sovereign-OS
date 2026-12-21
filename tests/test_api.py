@@ -610,6 +610,13 @@ class SovereignAPITests(unittest.TestCase):
         self.assertFalse(capability["adapter_health"]["available"])
         self.assertIn("GIMP executable was not found", capability["adapter_health"]["reason"])
         self.assertFalse(capability["ready_for_execution"])
+        workspace_plugins = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/plugins",
+            headers=self.headers,
+        )
+        installed = next(item for item in workspace_plugins.json()["plugins"] if item["plugin_id"] == plugin_id)
+        self.assertFalse(installed["runtime_available"])
+        self.assertFalse(installed["capabilities"][0]["runtime_available"])
 
     def test_workspace_capability_profile_blocks_unconnected_github_self_development(self):
         from unittest.mock import patch
