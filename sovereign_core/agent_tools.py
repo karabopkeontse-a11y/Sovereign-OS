@@ -778,6 +778,19 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
             generated = execute_workspace_tool("workspace.create_document",
                 {"filename": target.name, "content": args["content"]}, stage_root)
             replacement = stage_root / "documents" / target.name
+            import zipfile
+            try:
+                with zipfile.ZipFile(replacement, "r") as archive:
+                    required = {
+                        ".odt": {"mimetype", "content.xml", "META-INF/manifest.xml"},
+                        ".docx": {"[Content_Types].xml", "_rels/.rels", "word/document.xml"},
+                        ".xlsx": {"[Content_Types].xml", "xl/workbook.xml", "xl/worksheets/sheet1.xml"},
+                        ".pptx": {"[Content_Types].xml", "ppt/presentation.xml", "ppt/slides/slide1.xml"},
+                    }[target.suffix.casefold()]
+                    if not required.issubset(set(archive.namelist())) or archive.testzip() is not None:
+                        raise ValueError("The generated replacement office package failed integrity validation.")
+            except (OSError, KeyError, zipfile.BadZipFile) as exc:
+                raise ValueError("The generated replacement office package is invalid.") from exc
             history = _managed_folder(root, ".history")
             backup = history / (str(time.time_ns()) + "-" + uuid4().hex[:8] + "-" + target.name)
             backup_meta = backup.with_name(backup.name + ".meta.json")
@@ -1119,6 +1132,7 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
         )
         return passed, "The " + str(result.get("format", "office")) + " document package was read back and verified inside the active workspace.", relative
     if tool_name == "workspace.update_document":
+        import zipfile
         target = _inside_root(root, arguments["path"])
         backup = (root / result.get("backup_path", "")).resolve()
         try:
@@ -1130,6 +1144,17 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
             and backup.is_file()
             and hashlib.sha256(backup.read_bytes()).hexdigest() == arguments.get("expected_sha256")
             and result.get("previous_version_preserved") is True)
+        try:
+            with zipfile.ZipFile(target, "r") as archive:
+                required = {
+                    ".odt": {"mimetype", "content.xml", "META-INF/manifest.xml"},
+                    ".docx": {"[Content_Types].xml", "_rels/.rels", "word/document.xml"},
+                    ".xlsx": {"[Content_Types].xml", "xl/workbook.xml", "xl/worksheets/sheet1.xml"},
+                    ".pptx": {"[Content_Types].xml", "ppt/presentation.xml", "ppt/slides/slide1.xml"},
+                }[target.suffix.casefold()]
+                passed = passed and required.issubset(set(archive.namelist())) and archive.testzip() is None
+        except (OSError, KeyError, zipfile.BadZipFile):
+            passed = False
         return passed, "The office document was updated and its previous version was preserved.", arguments["path"]
     if tool_name == "workspace.delete_document":
         original = _inside_root(root, arguments["path"])
