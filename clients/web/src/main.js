@@ -842,7 +842,10 @@ async function loadLocalTools(){
     identity.includes("krita")?{plugin:"sovereign.krita",cap:"krita.open_workspace_image",view:"image-studio",label:"Use Krita on a workspace image"}:
     identity.includes("inkscape")?{plugin:"sovereign.inkscape",cap:"inkscape.open_workspace_image",view:"image-studio",label:"Use Inkscape on a workspace image"}:
     identity.includes("photoshop")?{plugin:"sovereign.photoshop",cap:"photoshop.open_workspace_image",view:"image-studio",label:"Use Photoshop on a workspace image"}:
-    item.category==="productivity"&&/libreoffice|soffice/.test(identity)?{plugin:"sovereign.documents",cap:"documents.open_workspace_odt",view:"files",label:"Open a workspace document in LibreOffice"}:null;
+    item.category==="productivity"&&/libreoffice|soffice/.test(identity)?{plugin:"sovereign.documents",cap:"documents.open_workspace_odt",view:"files",label:"Open a workspace document in LibreOffice"}:
+    item.category==="productivity"&&/winword|microsoft word|\\bword\\b/.test(identity)?{plugin:"sovereign.documents",cap:"documents.open_workspace_odt",view:"files",label:"Open a workspace document in Microsoft Word"}:
+    item.category==="productivity"&&/microsoft excel|\\bexcel\\b/.test(identity)?{plugin:"sovereign.documents",cap:"documents.open_workspace_odt",view:"files",label:"Open a workspace spreadsheet in Microsoft Excel"}:
+    item.category==="productivity"&&/powerpnt|powerpoint/.test(identity)?{plugin:"sovereign.documents",cap:"documents.open_workspace_odt",view:"files",label:"Open a workspace presentation in Microsoft PowerPoint"}:null;
    const installed=integration&&installedPlugins.find(value=>value.plugin_id===integration.plugin);
    const capability=installed?.capabilities?.find(value=>value.capability_id===integration.cap);
    const ready=!!installed&&installed.status==="enabled"&&capability?.runtime_available===true&&installed.permissions?.[integration.cap]===true;
