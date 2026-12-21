@@ -792,6 +792,7 @@ _AGENT_PLUGIN_TOOL_GRANTS = {
     "developer.python.syntax_check": ("sovereign.local.developer", "developer.python.syntax_check"),
     "developer.python.tests": ("sovereign.local.developer", "developer.python.tests"),
     "developer.node.syntax_check": ("sovereign.local.developer", "developer.node.syntax_check"),
+    "developer.node.tests": ("sovereign.local.developer", "developer.node.tests"),
 }
 
 
@@ -2222,7 +2223,7 @@ def create_app(
                 "developer.git.init (same project_path; initializes local Git metadata and requires a separately approved mission step), "
                 "developer.python.syntax_check (same project_path), developer.python.tests (same project_path; runs the "
                 "fixed unittest discovery command and requires a separately approved mission step), and "
-                "developer.node.syntax_check (arguments: {\"project_path\":\"projects/my-project\",\"path\":\"src/app.js\"}). "
+                "developer.node.syntax_check (arguments: {\"project_path\":\"projects/my-project\",\"path\":\"src/app.js\"}), and developer.node.tests (same project_path; runs the fixed Node --test runner and requires a separately approved mission step). "
                 "These operate only in an existing project folder inside this workspace's agent_workspace directory. "
                 "Use project_path \".\" only when the project is placed at the workspace root. Git status, Python syntax "
                 "and Node syntax checks are read-only; Python tests execute project test code, run with a bounded timeout "
