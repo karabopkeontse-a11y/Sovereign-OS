@@ -2807,8 +2807,12 @@ class TaskStore:
                 raise ValueError("Execution receipt is no longer unresolved")
             if row["step_status"] not in {"running", "verifying"}:
                 raise ValueError("Only an interrupted running step can be reconciled")
-            if row["problem_status"] in {"completed", "cancelled"}:
-                raise ValueError("A completed or cancelled task cannot be reconciled")
+            if row["problem_status"] == "completed":
+                raise ValueError("A completed task cannot be reconciled")
+            # Cancellation does not prove that an in-flight external effect did
+            # not happen. Permit evidence-based reconciliation while preserving
+            # the terminal task status; this clears the unresolved receipt without
+            # silently reopening work or allowing a retry.
 
             # A queued mission may still retry this exact registered step. Serialize
             # against workers and refuse reconciliation while a live lease is held.
