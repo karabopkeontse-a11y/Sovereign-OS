@@ -383,14 +383,12 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
         ))
 
     def test_approved_image_generation_step_uses_free_plugin_and_verifies_provenance(self):
-        import base64
         import hashlib
         import struct
         import zlib
         from sovereign_core.agent_tools import workspace_root
-        from sovereign_core.image_generation import _write_provenance_manifest
+        from sovereign_core.image_generation import _write_provenance_manifest, CAPABILITY_ID, PLUGIN_ID
         from sovereign_core.builtin_plugins import register_builtin_ai_image_generation_plugin
-        from sovereign_core.image_generation import CAPABILITY_ID, PLUGIN_ID
 
         class FakeImageAdapter:
             execution_targets = frozenset({"cloud"})
