@@ -1979,6 +1979,84 @@ class SovereignAPITests(unittest.TestCase):
         backup = root / executed.json()["tool_result"]["backup_path"]
         self.assertEqual(backup.read_text(encoding="utf-8"), "Original approved source.")
 
+    def test_agent_planner_restores_deleted_note_with_server_captured_version(self):
+        from sovereign_core.agent_tools import (
+            capture_file_version, execute_workspace_tool, workspace_root,
+        )
+
+        db_path = Path(self.temp.name) / "restore-plan.sqlite3"
+
+        class RestorePlanningRouter(FakeRouter):
+            trash_path = ""
+
+            def invoke(self, messages, **kwargs):
+                class Reply:
+                    content = json.dumps({
+                        "title": "Restore a deleted workspace note",
+                        "description": "Restore the selected note from workspace recovery.",
+                        "steps": [{
+                            "action": "Restore the approved Markdown note",
+                            "tool_name": "workspace.restore_note",
+                            "arguments": {
+                                "path": "brief.md",
+                                "trash_path": self.trash_path,
+                            },
+                            "verification_criterion": "The note is restored with its original content.",
+                        }],
+                    })
+                class Info:
+                    provider = "Test"
+                    model = "restore-planner"
+                    runtime = "local"
+                return Reply(), Info(), 0
+
+        router = RestorePlanningRouter()
+        client = TestClient(create_app(db_path, router=router, token="test-secret"))
+        workspaces = client.get(
+            "/api/v1/workspaces", headers=self.headers
+        ).json()["workspaces"]
+        workspace = next(w for w in workspaces if w["name"] == "SovereignOS")
+        root = workspace_root(db_path, workspace["id"])
+        target = root / "brief.md"
+        target.write_text("Original recoverable content.", encoding="utf-8")
+        expected = capture_file_version(root, "brief.md")
+        deleted = execute_workspace_tool(
+            "workspace.delete_note",
+            {"path": "brief.md", "expected_sha256": expected},
+            root,
+        )
+        router.trash_path = deleted["trash_path"]
+
+        created = client.post(
+            f"/api/v1/workspaces/{workspace['id']}/agent/plan",
+            headers=self.headers,
+            json={"goal": "Restore brief.md from the workspace trash."},
+        )
+        self.assertEqual(created.status_code, 200, created.text)
+        task_id = created.json()["task"]["id"]
+        pending = client.get(
+            "/api/v1/approvals?workspace_id=" + workspace["id"],
+            headers=self.headers,
+        ).json()["approvals"]
+        self.assertEqual(len(pending), 1)
+        self.assertEqual(pending[0]["tool_name"], "workspace.restore_note")
+
+        decision = client.post(
+            f"/api/v1/workspaces/{workspace['id']}/agent/tasks/{task_id}/steps/{pending[0]['step_id']}/decision",
+            headers=self.headers,
+            json={"approved": True, "note": "Approve recovery of the exact deleted note."},
+        )
+        self.assertEqual(decision.status_code, 200, decision.text)
+        executed = client.post(
+            f"/api/v1/workspaces/{workspace['id']}/agent/tasks/{task_id}/execute-next",
+            headers=self.headers,
+            json={},
+        )
+        self.assertEqual(executed.status_code, 200, executed.text)
+        self.assertTrue(executed.json()["verified"])
+        self.assertEqual(target.read_text(encoding="utf-8"), "Original recoverable content.")
+        self.assertFalse((root / deleted["trash_path"]).exists())
+
     def test_agent_planner_creates_approved_paint_illustration_in_workspace(self):
         from sovereign_core.api import open_latest_paint_image
 
