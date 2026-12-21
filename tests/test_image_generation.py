@@ -179,3 +179,49 @@ class ImageGenerationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ImageGenerationPluginRegistrationTests(unittest.TestCase):
+    def test_cloud_plugin_is_not_auto_installed_and_requires_high_risk_approval(self):
+        from sovereign_core.builtin_plugins import register_builtin_ai_image_generation_plugin
+        from sovereign_core.image_generation import CAPABILITY_ID, PLUGIN_ID
+        from sovereign_core.plugin_lifecycle import PluginLifecycleStore
+        from sovereign_core.plugin_runtime import PluginApprovalRequired, PluginRuntime
+        from sovereign_core.store import TaskStore
+        from sovereign_core.workspaces import WorkspaceService
+
+        with tempfile.TemporaryDirectory() as folder:
+            db_path = Path(folder) / "sovereign.sqlite3"
+            workspaces = WorkspaceService(db_path)
+            workspaces.ensure_default_workspaces()
+            workspace = workspaces.list_workspaces()[0]
+            lifecycle = PluginLifecycleStore(db_path)
+            tasks = TaskStore(db_path)
+            runtime = PluginRuntime(lifecycle, approval_store=tasks)
+
+            self.assertTrue(
+                register_builtin_ai_image_generation_plugin(lifecycle, runtime, db_path)
+            )
+            metadata = lifecycle.get_registry_plugin(PLUGIN_ID)
+            capability = metadata["capabilities"][0]
+            self.assertEqual(capability["capability_id"], CAPABILITY_ID)
+            self.assertEqual(capability["execution_target"], "cloud")
+            self.assertEqual(capability["risk_level"], "high")
+            self.assertIsNone(lifecycle.get_workspace_plugin(workspace.id, PLUGIN_ID))
+
+            lifecycle.install(workspace.id, PLUGIN_ID)
+            lifecycle.set_permission(workspace.id, PLUGIN_ID, CAPABILITY_ID, True)
+            lifecycle.set_enabled(workspace.id, PLUGIN_ID, True)
+            payload = {
+                "filename": "approved.png",
+                "prompt": "A test image",
+                "confirm_cloud_processing": True,
+            }
+            with self.assertRaises(PluginApprovalRequired) as pending:
+                runtime.invoke(workspace.id, PLUGIN_ID, CAPABILITY_ID, payload, actor="test")
+            approval = tasks.get_plugin_approval_request(
+                workspace.id, pending.exception.approval_id
+            )
+            self.assertEqual(approval["risk_level"], "high")
+            self.assertEqual(approval["status"], "pending")
+            self.assertIn("separately billed OpenAI cloud image API", approval["contract"]["description"])
