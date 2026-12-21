@@ -1258,7 +1258,7 @@ function renderPluginCapabilities(container,plugin,installed,allowRun=true){
      row.append(pathInput);
     }else if(cap.capability_id==="workspace.draw_illustration"){
      pathInput=pluginElement("textarea","plugin-path-input");
-     pathInput.rows=5;pathInput.placeholder='{"filename":"local-art.bmp","width":640,"height":480,"background":"#10243A","shapes":[{"type":"circle","cx":500,"cy":100,"radius":45,"fill":"#F2C078"},{"type":"polygon","points":[[0,479],[160,200],[320,479]],"fill":"#28617A"}]}';
+     pathInput.rows=5;pathInput.placeholder='{"filename":"local-art.bmp","width":640,"height":480,"background":"#10243A","shapes":[{"type":"circle","cx":500,"cy":100,"radius":45,"fill":"#F2C078"},{"type":"polygon","points":[[0,479],[160,200],[320,479]],"fill":"#28617A"},{"type":"text","x":24,"y":24,"text":"SOVEREIGN OS 2030","color":"#FFFFFF","scale":3}]}';
      pathInput.setAttribute("aria-label","Local Paint-compatible drawing plan in JSON");
      row.append(pathInput);
     }else if(cap.capability_id==="documents.open_workspace_odt"){
@@ -1273,7 +1273,7 @@ function renderPluginCapabilities(container,plugin,installed,allowRun=true){
      prompt.rows=3;prompt.maxLength=4000;prompt.placeholder="Describe the image you want SovereignOS to generate…";
      prompt.setAttribute("aria-label","AI image generation prompt");
      const fallbackPlan=pluginElement("textarea","plugin-path-input");
-     fallbackPlan.rows=4;fallbackPlan.placeholder='Optional local fallback JSON: {"filename":"local-art.bmp","width":640,"height":480,"background":"#10243A","shapes":[{"type":"circle","cx":500,"cy":100,"radius":45,"fill":"#F2C078"},{"type":"polygon","points":[[0,479],[160,200],[320,479]],"fill":"#28617A"}]}';
+     fallbackPlan.rows=4;fallbackPlan.placeholder='Optional local fallback JSON: {"filename":"local-art.bmp","width":640,"height":480,"background":"#10243A","shapes":[{"type":"circle","cx":500,"cy":100,"radius":45,"fill":"#F2C078"},{"type":"polygon","points":[[0,479],[160,200],[320,479]],"fill":"#28617A"},{"type":"text","x":24,"y":24,"text":"SOVEREIGN OS 2030","color":"#FFFFFF","scale":3}]}';
      fallbackPlan.setAttribute("aria-label","Optional local Paint fallback drawing plan in JSON");
      pathInput={filename,prompt,fallbackPlan};
      row.append(filename,prompt,fallbackPlan);
