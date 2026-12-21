@@ -1536,6 +1536,15 @@ class SovereignAPITests(unittest.TestCase):
                 approvals[0]["requested_details"]["confirm_cloud_processing"]
             )
 
+            unscoped_approvals = client.get(
+                "/api/v1/approvals", headers=self.headers
+            ).json()["approvals"]
+            unscoped_image = next(
+                item for item in unscoped_approvals
+                if item.get("tool_name") == "image.generate_cloud"
+            )
+            self.assertNotIn("prompt", unscoped_image["requested_details"])
+
     def test_agent_planner_interviews_before_saving_an_underspecified_business_mission(self):
         client = TestClient(create_app(
             Path(self.temp.name) / "interview.sqlite3",
