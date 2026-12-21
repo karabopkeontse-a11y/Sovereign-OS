@@ -850,6 +850,14 @@ class SovereignAPITests(unittest.TestCase):
         )
         self.assertEqual(foreign_status.status_code, 404)
 
+        cross_workspace_plan = client.post(
+            f"/api/v1/workspaces/{other_workspace_id}/agent/plan",
+            headers=self.headers,
+            json={"goal": "Prepare a practical workspace launch plan",
+                  "source_collaboration_run_id": run_id},
+        )
+        self.assertEqual(cross_workspace_plan.status_code, 404)
+
         replay = client.post(
             f"/api/v1/workspaces/{workspace_id}/orchestrate",
             headers=headers, json=payload,
