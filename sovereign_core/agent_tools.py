@@ -181,7 +181,7 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
         _validate_relative_path(path)
         if Path(path).suffix.casefold() != ".md":
             raise ValueError("Only Markdown notes can be moved to the workspace trash.")
-        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\\.md", Path(path).name):
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.md", Path(path).name):
             raise ValueError("The note must have a portable filename before it can be moved to recovery.")
         expected = arguments.get("expected_sha256")
         if expected is not None and (
