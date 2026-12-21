@@ -201,6 +201,119 @@ class AgentWorkspaceToolTests(unittest.TestCase):
             last_tool, {"path": source_path}, last_result, self.root
         )[0])
 
+    def test_office_document_update_archive_and_restore_are_version_checked(self):
+        from sovereign_core.agent_tools import (
+            capture_document_version, capture_document_recovery_version,
+            execute_workspace_tool, verify_workspace_tool,
+        )
+        created = execute_workspace_tool(
+            "workspace.create_document",
+            {"filename": "controlled-crud.odt", "content": "Version one"},
+            self.root,
+        )
+        path = created["path"]
+        first_hash = capture_document_version(self.root, path)
+        updated = execute_workspace_tool(
+            "workspace.update_document",
+            {
+                "path": path, "content": "Version two",
+                "expected_sha256": first_hash,
+            },
+            self.root,
+        )
+        self.assertTrue(updated["updated"])
+        self.assertEqual(updated["previous_sha256"], first_hash)
+        self.assertTrue((self.root / updated["backup_path"]).is_file())
+        self.assertTrue(verify_workspace_tool(
+            "workspace.update_document",
+            {"path": path, "content": "Version two", "expected_sha256": first_hash},
+            updated, self.root,
+        )[0])
+
+        current_hash = capture_document_version(self.root, path)
+        archived = execute_workspace_tool(
+            "workspace.archive_document",
+            {"path": path, "expected_sha256": current_hash},
+            self.root,
+        )
+        self.assertTrue(archived["recoverable"])
+        self.assertFalse((self.root / path).exists())
+        self.assertTrue(verify_workspace_tool(
+            "workspace.archive_document",
+            {"path": path, "expected_sha256": current_hash},
+            archived, self.root,
+        )[0])
+        recovery = execute_workspace_tool("workspace.list_recovery_items", {}, self.root)
+        self.assertTrue(any(
+            item["kind"] == "document" and item["trash_path"] == archived["trash_path"]
+            for item in recovery["items"]
+        ))
+        recovery_hash = capture_document_recovery_version(
+            self.root, archived["trash_path"]
+        )
+
+        competing = execute_workspace_tool(
+            "workspace.create_document",
+            {"filename": "controlled-crud.odt", "content": "A newer independent file"},
+            self.root,
+        )
+        with self.assertRaisesRegex(FileExistsError, "will not overwrite"):
+            execute_workspace_tool(
+                "workspace.restore_document",
+                {"trash_path": archived["trash_path"], "expected_sha256": recovery_hash},
+                self.root,
+            )
+        (self.root / competing["path"]).unlink()
+
+        restored = execute_workspace_tool(
+            "workspace.restore_document",
+            {"trash_path": archived["trash_path"], "expected_sha256": recovery_hash},
+            self.root,
+        )
+        self.assertTrue(restored["restored"])
+        self.assertEqual(restored["path"], path)
+        self.assertTrue(verify_workspace_tool(
+            "workspace.restore_document",
+            {"trash_path": archived["trash_path"], "expected_sha256": recovery_hash},
+            restored, self.root,
+        )[0])
+        self.assertTrue((self.root / path).is_file())
+        self.assertFalse((self.root / archived["trash_path"]).exists())
+
+    def test_office_document_mutation_rejects_stale_version_and_unsafe_paths(self):
+        from sovereign_core.agent_tools import (
+            capture_document_version, execute_workspace_tool, validate_tool_input,
+        )
+        created = execute_workspace_tool(
+            "workspace.create_document",
+            {"filename": "stale.odt", "content": "Original"},
+            self.root,
+        )
+        path = created["path"]
+        expected = capture_document_version(self.root, path)
+        with self.assertRaises(ValueError):
+            validate_tool_input(
+                "workspace.update_document",
+                {"path": "documents/../outside.odt", "content": "No"},
+            )
+        with self.assertRaises(ValueError):
+            validate_tool_input(
+                "workspace.archive_document", {"path": "documents/../../outside.odt"}
+            )
+        (self.root / path).write_bytes(b"changed after approval")
+        with self.assertRaisesRegex(ValueError, "changed after approval"):
+            execute_workspace_tool(
+                "workspace.update_document",
+                {"path": path, "content": "Must not overwrite", "expected_sha256": expected},
+                self.root,
+            )
+        with self.assertRaisesRegex(ValueError, "changed after approval"):
+            execute_workspace_tool(
+                "workspace.archive_document",
+                {"path": path, "expected_sha256": expected},
+                self.root,
+            )
+
     def test_workspace_roots_are_isolated(self):
         other = workspace_root(self.database, "workspace-b")
         self.assertNotEqual(self.root, other)
