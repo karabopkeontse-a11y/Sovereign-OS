@@ -121,6 +121,29 @@ class LocalDeveloperPluginTests(unittest.TestCase):
             "developer.git.status", args, result, self.root,
         )
         self.assertFalse(passed)
+        result.update({"network_access": False, "status": "failed", "exit_code": 128})
+        passed, _criterion, _evidence = verify_workspace_tool(
+            "developer.git.status", args, result, self.root,
+        )
+        self.assertFalse(passed)
+
+    def test_failed_source_checks_are_not_verified_as_success(self):
+        passed, _criterion, _evidence = verify_workspace_tool(
+            "developer.python.syntax_check",
+            {"project_path": "projects/demo"},
+            {"status": "failed", "read_only": True, "code_executed": False,
+             "files_checked": 2, "error_count": 1, "errors": [{"path": "bad.py"}]},
+            self.root,
+        )
+        self.assertFalse(passed)
+        passed, _criterion, _evidence = verify_workspace_tool(
+            "developer.node.syntax_check",
+            {"project_path": "projects/demo", "path": "app.js"},
+            {"status": "failed", "read_only": True, "code_executed": False,
+             "path": "app.js", "exit_code": 1},
+            self.root,
+        )
+        self.assertFalse(passed)
 
     def test_plugin_registers_real_workspace_scoped_adapters(self):
         from sovereign_core.builtin_plugins import (
