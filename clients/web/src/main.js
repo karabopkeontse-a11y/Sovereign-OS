@@ -1828,6 +1828,15 @@ async function approvals(){
   }else if(a.tool_name==="workspace.read_file"){
    preview=document.createElement("pre");preview.className="approval-tool-preview";
    preview.textContent="Read-only file scope: "+(details.path||"unspecified");
+  }else if(a.tool_name==="image.generate_cloud"){
+   preview=document.createElement("pre");preview.className="approval-tool-preview";
+   preview.textContent=
+    "Hosted image generation · exact prompt to be sent to free providers:\n"+
+    (details.prompt||"[No prompt supplied]")+"\n\n"+
+    "Output filename: "+(details.filename||"unspecified")+"\n"+
+    "Version parent: "+(details.version_of||"New image")+"\n"+
+    "Hosted prompt transmission: this exact prompt will be sent to free providers if you approve this step.\n"+
+    "Paid provider fallback: never automatic. Approval authorizes this exact step only.";
   }
   const actions=document.createElement("div");actions.className="approval-actions";
   const reject=document.createElement("button");reject.type="button";reject.className="danger";reject.textContent="Reject";

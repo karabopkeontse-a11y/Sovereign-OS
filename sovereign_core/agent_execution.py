@@ -38,10 +38,13 @@ WORKSPACE_PLUGIN_TOOLS = frozenset({
     "workspace.create_note", "workspace.create_document", "workspace.update_note",
     "workspace.delete_note", "workspace.restore_note",
     "workspace.draw_illustration", "workspace.pencil_sketch",
+    "image.generate_cloud",
 })
 
 
 def _plugin_id_for_tool(tool_name: str) -> str | None:
+    if tool_name == "image.generate_cloud":
+        return "sovereign.ai-image-generation-free"
     if tool_name in WORKSPACE_PLUGIN_TOOLS:
         return (
             "sovereign.workspace-files"
@@ -86,6 +89,11 @@ def _tool_output_summary(tool_name: str, result: dict) -> str:
         return f"Created workspace illustration {result.get('path')}"
     if tool_name == "workspace.pencil_sketch":
         return f"Created verified pencil sketch {result.get('path')}"
+    if tool_name == "image.generate_cloud":
+        return (
+            f"Generated {result.get('format')} image {result.get('path')} "
+            f"with {result.get('provider')} · version {result.get('version_number')}"
+        )
     return "Completed registered workspace operation"
 
 
@@ -297,7 +305,7 @@ def execute_registered_step(
             capability_label = (
                 "Workspace operation" if plugin_id.startswith("sovereign.workspace-")
                 else "Mailbox" if plugin_id == "sovereign.mailbox"
-                else "Public web reader"
+                else "Image generation" if plugin_id == "sovereign.ai-image-generation-free" else "Public web reader"
             )
             raise AgentStepExecutionError(
                 403,
@@ -329,7 +337,7 @@ def execute_registered_step(
     started_clock = None
     run_recorded = False
     input_summary = json.dumps({
-            key: (f"[{len(value)} characters]" if key == "content" and isinstance(value, str) else value)
+            key: (f"[{len(value)} characters]" if key in {"content", "prompt"} and isinstance(value, str) else value)
             for key, value in arguments.items()
         }, ensure_ascii=False)
     try:
@@ -378,7 +386,7 @@ def execute_registered_step(
                 capability_label = (
                     "Workspace operation" if plugin_id.startswith("sovereign.workspace-")
                     else "Mailbox" if plugin_id == "sovereign.mailbox"
-                    else "Public web reader"
+                    else "Image generation" if plugin_id == "sovereign.ai-image-generation-free" else "Public web reader"
                 )
                 raise PermissionError(
                     capability_label + " access was denied by workspace plugin policy or approval state."
