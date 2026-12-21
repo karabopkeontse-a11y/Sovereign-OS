@@ -1256,6 +1256,11 @@ function renderPluginCapabilities(container,plugin,installed,allowRun=true){
      pathInput=pluginElement("input","plugin-path-input");
      pathInput.type="text";pathInput.placeholder="paint/image-name.png";pathInput.setAttribute("aria-label","Workspace Paint image path");
      row.append(pathInput);
+    }else if(cap.capability_id==="workspace.draw_illustration"){
+     pathInput=pluginElement("textarea","plugin-path-input");
+     pathInput.rows=5;pathInput.placeholder='{"filename":"local-art.bmp","width":640,"height":480,"background":"#10243A","shapes":[...]}';
+     pathInput.setAttribute("aria-label","Local Paint-compatible drawing plan in JSON");
+     row.append(pathInput);
     }else if(cap.capability_id==="documents.open_workspace_odt"){
      pathInput=pluginElement("input","plugin-path-input");
      pathInput.type="text";pathInput.placeholder="documents/report.odt · .docx/.xlsx/.pptx also supported";pathInput.setAttribute("aria-label","Workspace ODT document path");
@@ -1267,10 +1272,13 @@ function renderPluginCapabilities(container,plugin,installed,allowRun=true){
      const prompt=pluginElement("textarea","plugin-path-input");
      prompt.rows=3;prompt.maxLength=4000;prompt.placeholder="Describe the image you want SovereignOS to generate…";
      prompt.setAttribute("aria-label","AI image generation prompt");
-     pathInput={filename,prompt};
-     row.append(filename,prompt);
+     const fallbackPlan=pluginElement("textarea","plugin-path-input");
+     fallbackPlan.rows=4;fallbackPlan.placeholder='Optional local fallback JSON: {"filename":"local-art.bmp","width":640,"height":480,"background":"#10243A","shapes":[...]}';
+     fallbackPlan.setAttribute("aria-label","Optional local Paint fallback drawing plan in JSON");
+     pathInput={filename,prompt,fallbackPlan};
+     row.append(filename,prompt,fallbackPlan);
     }
-    const actionLabel=cap.capability_id==="image.generate_cloud"?"Generate with free Qwen & request approval":cap.risk_level==="medium"?(cap.capability_id==="email.compose_draft"?"Request approval & create draft":cap.capability_id==="browser.open_url"?(pathInput?.browserModeSelect?.value==="read_only"?"Request approval & read page":"Request approval & open"):cap.capability_id==="paint.open_workspace_image"?"Request approval & edit copy":cap.capability_id==="documents.open_workspace_odt"?"Request approval & open document":"Request approval & run"):cap.risk_level==="high"?"Request approval":"Run";
+    const actionLabel=cap.capability_id==="image.generate_cloud"?"Generate with free Qwen & local Paint fallback":cap.risk_level==="medium"?(cap.capability_id==="email.compose_draft"?"Request approval & create draft":cap.capability_id==="browser.open_url"?(pathInput?.browserModeSelect?.value==="read_only"?"Request approval & read page":"Request approval & open"):cap.capability_id==="paint.open_workspace_image"?"Request approval & edit copy":cap.capability_id==="workspace.draw_illustration"?"Request approval & draw locally":cap.capability_id==="documents.open_workspace_odt"?"Request approval & open document":"Request approval & run"):cap.risk_level==="high"?"Request approval":"Run";
     row.append(pluginAction(actionLabel,button=>queuePluginCapability(plugin,cap,pathInput,button),{className:"primary plugin-run-action"}));
     if(cap.risk_level==="low"){
      const scheduleFields=pluginElement("div","plugin-schedule-fields");
@@ -1313,6 +1321,11 @@ async function queuePluginCapability(plugin,cap,pathInput,button){
   const path=pathInput?.value.trim();
   if(!path){notice(cap.capability_id==="documents.open_workspace_odt"?"Enter a workspace-relative ODT document path first.":"Enter an image path from this workspace's paint folder first.","warning");pathInput?.focus();return;}
   payload.path=path;
+ }else if(cap.capability_id==="workspace.draw_illustration"){
+  const raw=pathInput?.value.trim();
+  if(!raw){notice("Enter a local drawing plan in JSON first.","warning");pathInput?.focus();return;}
+  try{const spec=JSON.parse(raw);if(!spec||typeof spec!=="object"||Array.isArray(spec))throw new Error("Expected a JSON object.");Object.assign(payload,spec);}
+  catch(error){notice("The local drawing plan is not valid JSON: "+error.message,"warning");pathInput?.focus();return;}
  }else if(cap.capability_id==="image.generate_cloud"){
   const filename=pathInput?.filename?.value.trim(),prompt=pathInput?.prompt?.value.trim();
   if(!filename||!prompt){notice("Enter a PNG filename and an image description first.","warning");(!filename?pathInput?.filename:pathInput?.prompt)?.focus();return;}
@@ -1320,11 +1333,13 @@ async function queuePluginCapability(plugin,cap,pathInput,button){
   if(prompt.length>4000){notice("Image description must be 4000 characters or fewer.","warning");pathInput.prompt.focus();return;}
   const confirmed=await inAppConfirm({
    title:"Send this prompt to the free hosted Qwen image service?",
-   message:"This uses the free public Qwen-Image-2512 service. Your prompt will be sent to Qwen. The service is shared and may queue or be temporarily unavailable. SovereignOS will not switch to a paid provider automatically. The generated PNG will be saved only in the active workspace. Nothing is generated until you approve the exact request in the Approval Centre.\n\nPrompt: "+prompt,
+   message:"This uses the free public Qwen-Image-2512 service. Your prompt will be sent to Qwen. The service is shared and may queue or be temporarily unavailable. If you provide a local drawing plan below, SovereignOS can render that plan offline in a Paint-compatible BMP if Qwen fails. Paint, GIMP and Krita can then open verified workspace copies for manual editing. SovereignOS will never switch to paid generation automatically. Nothing is generated until you approve the exact request in the Approval Centre.\\n\\nPrompt: "+prompt,
    confirmLabel:"Send prompt to Qwen"
   });
   if(!confirmed)return;
   payload.filename=filename;payload.prompt=prompt;payload.confirm_cloud_processing=true;
+  const fallbackRaw=pathInput?.fallbackPlan?.value.trim();
+  if(fallbackRaw){try{payload.local_fallback=JSON.parse(fallbackRaw);}catch(error){notice("The local fallback plan is not valid JSON: "+error.message,"warning");pathInput.fallbackPlan.focus();return;}}
  }
  setBusy(button,true,"Queueing…");
  try{
