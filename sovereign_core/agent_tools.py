@@ -272,6 +272,24 @@ def capture_file_version(root: Path, relative_path: str) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def capture_recovery_version(root: Path, trash_path: str) -> str:
+    """Capture one managed trashed note version before a restore approval."""
+    args = validate_tool_input("workspace.restore_note", {"trash_path": trash_path})
+    root = Path(root).resolve()
+    trash = _managed_folder(root, ".trash")
+    target = (root / args["trash_path"]).resolve()
+    try:
+        target.relative_to(trash)
+    except ValueError as exc:
+        raise ValueError("Recovery item escaped the active workspace trash folder.") from exc
+    if target.parent != trash or target.is_symlink() or not target.is_file():
+        raise FileNotFoundError("The selected recovery item is no longer available.")
+    data = target.read_bytes()
+    if len(data) > 50_000:
+        raise ValueError("The recovery item is larger than the 50 KB restore limit.")
+    return hashlib.sha256(data).hexdigest()
+
+
 def _inside_root(root: Path, relative_path: str) -> Path:
     _validate_relative_path(relative_path)
     target = (root / relative_path).resolve()
