@@ -64,7 +64,7 @@ class WorkspaceCapabilityProfileTests(unittest.TestCase):
         profile = get_workspace_capabilities("My New Workspace", "My own work")
         self.assertEqual(profile["workspace_name"], "My New Workspace")
         self.assertIn("project-neutral", profile["assistant_directive"])
-        self.assertEqual(profile["summary"], "A clean, project-neutral home for personal work. Nothing is preloaded or forced into a business workflow.")
+        self.assertEqual(profile["summary"], "My own work")
 
     def test_specialist_prompt_includes_workspace_operating_rules(self):
         specialist = {
