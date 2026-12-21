@@ -662,6 +662,11 @@ class TaskStore:
                 SET status='running', updated_at=?
                 WHERE id=? AND workspace_id=?
                   AND status IN ('queued', 'retryable')
+                  AND EXISTS (
+                      SELECT 1 FROM workspace_metadata m
+                      WHERE m.workspace_id=agent_collaboration_runs.workspace_id
+                        AND m.status='active'
+                  )
             """, (_now(), run_id, workspace_id))
             return cursor.rowcount == 1
 
@@ -2178,6 +2183,11 @@ class TaskStore:
             sql = """
                 SELECT * FROM mission_jobs
                 WHERE workspace_id=? AND attempts < max_attempts
+                  AND EXISTS (
+                      SELECT 1 FROM workspace_metadata m
+                      WHERE m.workspace_id=mission_jobs.workspace_id
+                        AND m.status='active'
+                  )
                   AND (
                     (status IN ('queued','retryable') AND scheduled_at <= ?)
                     OR (status='scheduled' AND scheduled_at <= ?)
@@ -2448,6 +2458,22 @@ class TaskStore:
             ).fetchone()[0]
             if active_count <= 1:
                 raise ValueError("The last active workspace cannot be archived.")
+            active_jobs = db.execute(
+                "SELECT COUNT(*) FROM mission_jobs WHERE workspace_id=? AND status='running'",
+                (workspace_id,),
+            ).fetchone()[0]
+            active_collaboration = db.execute(
+                "SELECT COUNT(*) FROM agent_collaboration_runs WHERE workspace_id=? AND status='running'",
+                (workspace_id,),
+            ).fetchone()[0]
+            active_steps = db.execute(
+                """SELECT COUNT(*) FROM plan_steps s
+                   JOIN problems p ON p.id=s.problem_id
+                   WHERE p.workspace_id=? AND s.status IN ('running','verifying')""",
+                (workspace_id,),
+            ).fetchone()[0]
+            if active_jobs or active_collaboration or active_steps:
+                raise ValueError("Workspace has active execution. Finish or stop its running work before archiving.")
             db.execute(
                 "UPDATE workspace_metadata SET status='archived', updated_at=? WHERE workspace_id=? AND status='active'",
                 (_now(), workspace_id),
@@ -2759,7 +2785,9 @@ class TaskStore:
         with self._connection() as db:
             row = db.execute(
                 """SELECT p.workspace_id, s.problem_id FROM plan_steps s
-                   JOIN problems p ON p.id=s.problem_id WHERE s.id=?""",
+                   JOIN problems p ON p.id=s.problem_id
+                   JOIN workspace_metadata m ON m.workspace_id=p.workspace_id AND m.status='active'
+                   WHERE s.id=?""",
                 (step_id,),
             ).fetchone()
             if not row or row["workspace_id"] != workspace_id or row["problem_id"] != problem_id:
@@ -2851,7 +2879,10 @@ class TaskStore:
         with self._connection() as db:
             cursor = db.execute(
                 f"UPDATE plan_steps SET status='running' "
-                f"WHERE id=? AND status IN ({placeholders})",
+                f"WHERE id=? AND status IN ({placeholders}) "
+                "AND EXISTS (SELECT 1 FROM problems p JOIN workspace_metadata m "
+                "ON m.workspace_id=p.workspace_id AND m.status='active' "
+                "WHERE p.id=plan_steps.problem_id)",
                 (step_id, *statuses),
             )
             return cursor.rowcount == 1
@@ -3433,6 +3464,12 @@ class TaskStore:
     ) -> dict | None:
         """Fetch one approval request without crossing workspace boundaries."""
         with self._connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if not db.execute(
+                "SELECT 1 FROM workspace_metadata WHERE workspace_id=? AND status='active'",
+                (workspace_id,),
+            ).fetchone():
+                error = "Workspace is archived or unavailable."
             row = db.execute(
                 "SELECT * FROM plugin_approval_requests WHERE id=? AND workspace_id=?",
                 (request_id, workspace_id),
