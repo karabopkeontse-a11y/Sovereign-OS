@@ -273,6 +273,24 @@ class PluginLifecycleStore:
             # Configuration is intentionally never returned: it may contain private values.
             return result
 
+    def get_workspace_plugin_config(self, workspace_id: str, plugin_id: str) -> dict:
+        """Return non-secret plugin configuration for a single workspace installation."""
+        with self._db() as db:
+            row = db.execute(
+                "SELECT config_json FROM workspace_plugins WHERE workspace_id=? AND plugin_id=?",
+                (workspace_id, plugin_id),
+            ).fetchone()
+        if not row:
+            return {}
+        try:
+            config = json.loads(row["config_json"] or "{}")
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Workspace plugin configuration is unreadable.") from exc
+        if not isinstance(config, dict):
+            raise ValueError("Workspace plugin configuration must be an object.")
+        _reject_secret_fields(config)
+        return config
+
     def list_workspace_plugins(self, workspace_id: str) -> list[dict]:
         with self._db() as db:
             ids = [row["plugin_id"] for row in db.execute(
