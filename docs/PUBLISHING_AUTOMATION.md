@@ -16,11 +16,13 @@ Yard Truths and Nikolai Creative Studio keep separate connections, credentials, 
 
 ### Google Blogger
 - Connect the numeric blog ID and OAuth client ID, client secret and refresh token.
+- The Google OAuth grant must include the Blogger scope: https://www.googleapis.com/auth/blogger.
 - The refresh token is kept in the native OS credential vault. SovereignOS obtains short-lived access tokens as needed.
 - Draft and publish requests are sent to Blogger API v3. Scheduled requests include a future publication date and are reported as scheduled only if Blogger returns a verifiable future publication timestamp.
 
 ### Facebook Pages
 - Connect a Facebook Page ID and Page access token. Personal profiles are not supported.
+- The Meta app/user grant needs the Page permissions required by the chosen operations, including pages_manage_posts; Page discovery/identity checks may also require pages_show_list and pages_read_engagement.
 - Page identity is checked before saving the connection.
 - Publishing and scheduling target the Page feed. Scheduled posts must be within Meta's supported time window and at least ten minutes in the future.
 - Facebook does not expose a private post-draft endpoint through this adapter. Facebook drafts are therefore saved locally in the workspace; they are not represented as remote Facebook drafts.
