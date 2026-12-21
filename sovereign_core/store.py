@@ -2444,7 +2444,15 @@ class TaskStore:
                AND status IN ('pending','approved','executing') LIMIT 1""",
             (workspace_id,),
         ).fetchone()
-        return bool(active_problem or active_job or active_schedule or active_approval)
+        active_assignment = db.execute(
+            """SELECT 1 FROM agent_assignments WHERE workspace_id=?
+               AND status IN ('assigned','in_progress') LIMIT 1""",
+            (workspace_id,),
+        ).fetchone()
+        return bool(
+            active_problem or active_job or active_schedule
+            or active_approval or active_assignment
+        )
 
     def archive_workspace_safely(self, workspace_id: str) -> Workspace:
         """Atomically archive a non-core workspace only when no work is actionable."""
