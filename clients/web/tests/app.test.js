@@ -618,3 +618,16 @@ test("background runtime supervises schedule promotion and durable mission/plugi
  assert.match(api,/SovereignOS-Plugin-Worker/);
  assert.match(api,/api\/v1\/runtime\/workers/);
 });
+
+
+test("Morning Intelligence reports actual scheduler and mission/plugin worker health",async()=>{
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ const api=await readFile(new URL("../../sovereign_core/api.py",root),"utf8");
+ assert.match(html,/id="briefing-workers"/);
+ assert.match(js,/async function loadBriefingWorkerHealth\(\)/);
+ assert.match(js,/renderBriefingWorkerHealth\(data\)/);
+ assert.match(js,/api\("\/api\/v1\/runtime\/workers"\)/);
+ assert.match(js,/Background execution is not enabled/);
+ assert.match(api,/SovereignOS-Mission-Scheduler/);
+});
