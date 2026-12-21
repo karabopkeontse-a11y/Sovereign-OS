@@ -1415,6 +1415,26 @@ def create_app(
         )
 
     @app.get(
+        "/api/v1/workspaces/{workspace_id}/images/provenance",
+        dependencies=[Depends(authorize)],
+    )
+    def list_workspace_image_versions(workspace_id: str):
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        try:
+            items = list_workspace_image_provenance(state.db_path, workspace.id)
+        except (OSError, ValueError) as exc:
+            raise HTTPException(400, "Workspace image history could not be read.") from exc
+        return {
+            "workspace_id": workspace.id,
+            "items": items,
+            "count": len(items),
+            "integrity_checked": True,
+        }
+
+    @app.get(
         "/api/v1/workspaces/{workspace_id}/images/{relative_path:path}",
         dependencies=[Depends(authorize)],
     )
@@ -1587,26 +1607,6 @@ def create_app(
             "format": verified["format"],
             "dimensions": {"width": verified["width"], "height": verified["height"]},
             "note": "Stored in this workspace only. Opening it in an editor still requires an installed, permitted adapter and individual approval.",
-        }
-
-    @app.get(
-        "/api/v1/workspaces/{workspace_id}/images/provenance",
-        dependencies=[Depends(authorize)],
-    )
-    def list_workspace_image_versions(workspace_id: str):
-        try:
-            workspace = state.workspaces.get_workspace(workspace_id)
-        except ValueError:
-            raise HTTPException(404, "Workspace not found")
-        try:
-            items = list_workspace_image_provenance(state.db_path, workspace.id)
-        except (OSError, ValueError) as exc:
-            raise HTTPException(400, "Workspace image history could not be read.") from exc
-        return {
-            "workspace_id": workspace.id,
-            "items": items,
-            "count": len(items),
-            "integrity_checked": True,
         }
 
     @app.get("/api/v1/workspaces/{workspace_id}/files",
