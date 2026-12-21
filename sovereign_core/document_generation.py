@@ -109,20 +109,21 @@ def create_verified_odt(root: Path, filename: str, content: str) -> dict:
         raise ValueError("A workspace document cannot be a symbolic link.")
     temporary = folder / ("." + filename + "." + uuid4().hex + ".tmp")
     document_content = _document_xml(content)
-    created = False
     try:
         with zipfile.ZipFile(temporary, "x") as archive:
             archive.writestr("mimetype", ODT_MIMETYPE, compress_type=zipfile.ZIP_STORED)
             archive.writestr("content.xml", document_content, compress_type=zipfile.ZIP_DEFLATED)
             archive.writestr("META-INF/manifest.xml", _manifest_xml(), compress_type=zipfile.ZIP_DEFLATED)
-        with temporary.open("rb") as handle:
-            os.fsync(handle.fileno())
+        descriptor = os.open(temporary, os.O_RDWR)
+        try:
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
         _verify_package(temporary, document_content)
         data = temporary.read_bytes()
         # A same-volume hard link gives atomic create-if-absent semantics on
         # supported local filesystems; it cannot replace a file created in a race.
         os.link(temporary, target)
-        created = True
         temporary.unlink()
         return {
             "tool": "workspace.create_document",
@@ -134,6 +135,3 @@ def create_verified_odt(root: Path, filename: str, content: str) -> dict:
         }
     finally:
         temporary.unlink(missing_ok=True)
-        if not created and target.exists():
-            # Do not remove a pre-existing target; only this call's temp is owned.
-            pass
