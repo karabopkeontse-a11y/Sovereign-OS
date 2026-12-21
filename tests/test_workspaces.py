@@ -101,6 +101,7 @@ class WorkspaceServiceTests(unittest.TestCase):
         self.assertEqual(options[next(w.id for w in workspaces if w.name == "SovereignOS")], "SovereignOS")
 
     def test_workspace_archive_hides_but_preserves_data_and_restore_recovers_identity(self):
+        self.service.ensure_default_workspaces()
         workspace = self.service.create_workspace("Recoverable Project", "Keep this work safe")
         saved = self.service.remember(workspace.id, "A private project decision")
         archived = self.service.archive_workspace(workspace.id)
@@ -128,6 +129,7 @@ class WorkspaceServiceTests(unittest.TestCase):
         self.assertEqual([item.id for item in isolated.list_workspaces()], [only.id])
 
     def test_archived_workspace_name_cannot_be_recreated_until_restored(self):
+        self.service.ensure_default_workspaces()
         workspace = self.service.create_workspace("Archived Name")
         self.service.archive_workspace(workspace.id)
         with self.assertRaisesRegex(ValueError, "in recovery"):
