@@ -309,6 +309,9 @@ class GitHubDeveloperTests(unittest.TestCase):
             ("GET", "/repos/example/project/git/commits/" + "a" * 40): {
                 "tree": {"sha": "b" * 40},
             },
+            ("GET", "/repos/example/project/git/commits/" + "e" * 40): {
+                "tree": {"sha": "d" * 40},
+            },
             ("POST", "/repos/example/project/git/blobs"): {"sha": "c" * 40},
             ("POST", "/repos/example/project/git/trees"): {"sha": "d" * 40},
             ("POST", "/repos/example/project/git/commits"): {"sha": "e" * 40},
