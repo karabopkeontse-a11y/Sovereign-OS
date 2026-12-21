@@ -16,6 +16,7 @@ from sovereign_core.store import TaskStore
 class FakeVault:
     def __init__(self):
         self.tokens = {}
+        self.fail_delete = False
 
     def put(self, workspace_id, token):
         self.tokens[workspace_id] = token
@@ -24,6 +25,8 @@ class FakeVault:
         return self.tokens.get(workspace_id)
 
     def delete(self, workspace_id):
+        if self.fail_delete:
+            raise GitHubSecurityError("vault unavailable")
         self.tokens.pop(workspace_id, None)
 
 
@@ -219,6 +222,40 @@ class GitHubDeveloperTests(unittest.TestCase):
         result = self.service.disconnect(self.workspace.id)
         self.assertFalse(result["connected"])
         self.assertIsNone(self.vault.get(self.workspace.id))
+        installation = self.lifecycle.get_workspace_plugin(
+            self.workspace.id, "sovereign.github.developer"
+        )
+        self.assertEqual(installation["status"], "disabled")
+        self.assertFalse(installation["permissions"].get("github.repository.inspect", False))
+
+    def test_reconnecting_revokes_previous_grants_and_disables_plugin(self):
+        self.service.connect(self.workspace.id, "github_pat_" + "c" * 40, ["example/project"])
+        self.lifecycle.set_permission(
+            self.workspace.id, "sovereign.github.developer",
+            "github.repository.inspect", True,
+        )
+        self.lifecycle.set_enabled(self.workspace.id, "sovereign.github.developer", True)
+        self.service.connect(self.workspace.id, "github_pat_" + "d" * 40, ["example/project"])
+        status = self.service.status(self.workspace.id)
+        self.assertTrue(status["connected"])
+        self.assertEqual(status["plugin_status"], "disabled")
+        installation = self.lifecycle.get_workspace_plugin(
+            self.workspace.id, "sovereign.github.developer"
+        )
+        self.assertFalse(installation["permissions"].get("github.repository.inspect", False))
+
+    def test_disconnect_revokes_grants_even_when_native_vault_delete_fails(self):
+        self.service.connect(self.workspace.id, "github_pat_" + "e" * 40, ["example/project"])
+        self.lifecycle.set_permission(
+            self.workspace.id, "sovereign.github.developer",
+            "github.repository.inspect", True,
+        )
+        self.lifecycle.set_enabled(self.workspace.id, "sovereign.github.developer", True)
+        self.vault.fail_delete = True
+        result = self.service.disconnect(self.workspace.id)
+        self.assertFalse(result["credential_deleted"])
+        self.assertTrue(result["permissions_revoked"])
+        self.assertTrue(result["plugin_disabled"])
         installation = self.lifecycle.get_workspace_plugin(
             self.workspace.id, "sovereign.github.developer"
         )
