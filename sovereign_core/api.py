@@ -3535,9 +3535,11 @@ def create_app(
         plugins = state.plugins.list_workspace_plugins(workspace_id)
         for plugin in plugins:
             for capability in plugin.get("capabilities", []):
-                capability["runtime_available"] = state.plugin_runtime.has_adapter(
-                    plugin["plugin_id"], capability["capability_id"]
+                health = state.plugin_runtime.inspect_adapter(
+                    plugin["plugin_id"], capability["capability_id"], workspace_id
                 )
+                capability["adapter_health"] = health
+                capability["runtime_available"] = health.get("available") is not False
             plugin["runtime_available"] = any(
                 capability["runtime_available"] for capability in plugin.get("capabilities", [])
             )
