@@ -686,8 +686,15 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
         return passed, "VLC opened the selected workspace media file and its visible window was verified.", "vlc-window:" + str(result.get("process_id"))
     if tool_name == "media.ffmpeg.convert_video":
         output_path = result.get("output_path", "")
+        output_file = (root / output_path).resolve() if isinstance(output_path, str) else root / "__invalid__"
+        try:
+            output_file.relative_to((root / "media").resolve())
+            output_exists = output_file.is_file() and not (root / output_path).is_symlink()
+        except ValueError:
+            output_exists = False
         passed = (
-            result.get("status") == "converted"
+            output_exists
+            and result.get("status") == "converted"
             and result.get("output_verified") is True
             and result.get("path") == arguments.get("path")
             and isinstance(output_path, str) and output_path.startswith("media/")
