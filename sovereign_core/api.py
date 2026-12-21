@@ -820,6 +820,9 @@ _AGENT_PLUGIN_TOOL_GRANTS = {
     "extensions.environment.inspect": ("sovereign.extensions.manager", "extensions.environment.inspect"),
     "extensions.dependencies.install": ("sovereign.extensions.manager", "extensions.dependencies.install"),
     "extensions.environment.remove": ("sovereign.extensions.manager", "extensions.environment.remove"),
+    "extensions.node.environment.inspect": ("sovereign.extensions.manager", "extensions.node.environment.inspect"),
+    "extensions.node.dependencies.install": ("sovereign.extensions.manager", "extensions.node.dependencies.install"),
+    "extensions.node.environment.remove": ("sovereign.extensions.manager", "extensions.node.environment.remove"),
     "developer.git.status": ("sovereign.local.developer", "developer.git.status"),
     "developer.git.init": ("sovereign.local.developer", "developer.git.init"),
     "developer.python.syntax_check": ("sovereign.local.developer", "developer.python.syntax_check"),
@@ -2500,6 +2503,9 @@ def create_app(
                         "extensions.environment.inspect",
                         "extensions.dependencies.install",
                         "extensions.environment.remove",
+                        "extensions.node.environment.inspect",
+                        "extensions.node.dependencies.install",
+                        "extensions.node.environment.remove",
                     ) if granted.get(name) is True
                 ]
             if extension_grants:
@@ -2508,8 +2514,12 @@ def create_app(
                     + ", ".join(extension_grants) + ". Schemas: "
                     "extensions.environment.inspect {plugin_id,version}; "
                     "extensions.dependencies.install {plugin_id,version,requirements_lock}; "
-                    "extensions.environment.remove {plugin_id,version}. "
-                    "Dependency installation requires a pinned SHA-256 wheel lock, binary wheels only, "
+                    "extensions.environment.remove {plugin_id,version}; "
+                    "extensions.node.environment.inspect {plugin_id,version}; "
+                    "extensions.node.dependencies.install {plugin_id,version,package_json,package_lock}; "
+                    "extensions.node.environment.remove {plugin_id,version}. "
+                    "Python dependency installation requires a pinned SHA-256 wheel lock and binary wheels only. "
+                    "Node dependency installation requires an integrity-verified package-lock file and disables lifecycle scripts. "
                     "a separate isolated virtual environment per workspace and persisted human approval. "
                     "Never install unpinned packages, source distributions, arbitrary URLs, shell commands or "
                     "run extension code. Installing dependencies does not activate or trust an extension; "
