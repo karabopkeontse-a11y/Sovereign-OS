@@ -510,6 +510,7 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
             return {"tool": tool_name, "path": args["path"], "versions": [], "count": 0}
         history = _managed_folder(root, ".history")
         versions = []
+        scanned_bytes = 0
         for item in sorted(history.iterdir(), key=lambda entry: entry.name, reverse=True):
             if len(versions) >= 100:
                 break
@@ -527,8 +528,9 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
             if metadata.get("format") != "sovereign-workspace-document-history-v1" or metadata.get("original_path") != args["path"]:
                 continue
             size = item.stat().st_size
-            if size > 50 * 1024 * 1024:
+            if size > 50 * 1024 * 1024 or scanned_bytes + size > 100 * 1024 * 1024:
                 continue
+            scanned_bytes += size
             digest_state = hashlib.sha256()
             with item.open("rb") as source:
                 for chunk in iter(lambda: source.read(1024 * 1024), b""):
