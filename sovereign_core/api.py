@@ -200,6 +200,7 @@ class PluginScheduleInput(BaseModel):
 class AgentPlanInput(BaseModel):
     goal: str = Field(min_length=10, max_length=4000)
     allow_cloud_processing: bool = False
+    allow_image_prompt_cloud_processing: bool = False
     intake_only: bool = False
     source_collaboration_run_id: str | None = Field(default=None, max_length=80)
 
@@ -2193,7 +2194,7 @@ def create_app(
                 "new Markdown draft in that folder; it requires approval and never overwrites. Set tool_name to null "
                 "when no listed tool fits. Never invent a path, shell command, code, script, network request, publishing "
                 "action, payment, transfer, permanent deletion or physical control. "
-                "For image.generate_cloud, only select this high-risk capability when the user explicitly authorizes sending the image prompt to hosted providers; a general request to create an image is not cloud-processing consent. If consent is unclear, ask one concise clarification question and return no steps. The selected workspace must have Sovereign AI Image Generation (Free) installed, enabled and granted. The user must approve the exact image step before execution. Never include API keys or credentials. "
+                "For image.generate_cloud, only select this high-risk capability when the request includes the separate server-verified allow_image_prompt_cloud_processing consent flag. This flag is distinct from consent to use a cloud planning model. A general request to create an image is not hosted image-prompt consent. If the flag is false, do not select image.generate_cloud; ask one concise clarification question and return no steps. The selected workspace must have Sovereign AI Image Generation (Free) installed, enabled and granted. The user must approve the exact image step before execution. Never include API keys or credentials. "
                 "The image tool tries free Qwen, then free Pollinations, then only an explicitly supplied local drawing fallback; paid generation is never an automatic fallback. A local fallback still follows a confirmed hosted attempt, so cloud prompt consent remains required. Use version_of only for a previously generated image path with verified provenance, and always choose a new output filename. Verify the generated image and provenance sidecar. "
                 "Include verification_criterion for every tool step. The server assigns permissions independently."
             )
@@ -2343,6 +2344,14 @@ def create_app(
                         if not isinstance(tool_name, str):
                             raise ValueError("The planner returned an invalid tool name.")
                         arguments = validate_tool_input(tool_name, arguments)
+                        if (
+                            tool_name == "image.generate_cloud"
+                            and not payload.allow_image_prompt_cloud_processing
+                        ):
+                            raise HTTPException(
+                                403,
+                                "This plan includes hosted image generation. Explicitly allow sending the exact image prompt to hosted image providers; cloud planning consent does not grant this permission. No task or tool steps were saved.",
+                            )
                         if not _workspace_agent_tool_granted(state.plugins, workspace.id, tool_name):
                             raise HTTPException(403, "This agent tool is not enabled for the active workspace in Security Centre.")
                         if tool_name in {"workspace.update_note", "workspace.delete_note"}:
