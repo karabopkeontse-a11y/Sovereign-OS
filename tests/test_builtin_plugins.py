@@ -163,6 +163,38 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
             self.workspace.id, approval_id
         )["status"], "consumed")
 
+    def test_restore_note_rejects_changed_recovery_metadata_after_approval_capture(self):
+        import hashlib
+        import json
+        from sovereign_core.agent_tools import (
+            capture_recovery_version, execute_workspace_tool, workspace_root,
+        )
+
+        root = workspace_root(self.db_path, self.workspace.id)
+        source = root / "Reports" / "metadata-brief.md"
+        source.parent.mkdir()
+        source.write_text("approved bytes", encoding="utf-8")
+        digest = hashlib.sha256(source.read_bytes()).hexdigest()
+        deleted = execute_workspace_tool(
+            "workspace.delete_note",
+            {"path": "Reports/metadata-brief.md", "expected_sha256": digest},
+            root,
+        )
+        expected = capture_recovery_version(root, deleted["trash_path"])
+        trash_file = root / deleted["trash_path"]
+        metadata_file = trash_file.with_name(trash_file.name + ".meta.json")
+        metadata = json.loads(metadata_file.read_text(encoding="utf-8"))
+        metadata["original_path"] = "Other/redirected.md"
+        metadata_file.write_text(json.dumps(metadata, sort_keys=True), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "metadata changed after approval"):
+            execute_workspace_tool(
+                "workspace.restore_note",
+                {"trash_path": deleted["trash_path"], "expected_sha256": expected},
+                root,
+            )
+        self.assertFalse((root / "Other" / "redirected.md").exists())
+        self.assertTrue(trash_file.is_file())
+
     def test_restore_note_refuses_to_overwrite_existing_file(self):
         import hashlib
         from sovereign_core.agent_tools import (
