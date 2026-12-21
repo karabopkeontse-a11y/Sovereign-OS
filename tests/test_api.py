@@ -631,6 +631,34 @@ class SovereignAPITests(unittest.TestCase):
         self.assertTrue(plugin["capabilities"][0]["adapter_registered"])
         self.assertTrue(plugin["capabilities"][0]["ready_for_execution"])
 
+    def test_vlc_and_ffmpeg_capabilities_report_real_adapter_preflight(self):
+        workspace_id = self._workspace_id("General")
+        plugin_store = PluginLifecycleStore(Path(self.temp.name) / "api.sqlite3")
+        for plugin_id, capability_id in (
+            ("sovereign.vlc", "media.vlc.open_workspace_video"),
+            ("sovereign.ffmpeg", "media.ffmpeg.convert_video"),
+        ):
+            plugin_store.install(workspace_id, plugin_id)
+            plugin_store.set_permission(workspace_id, plugin_id, capability_id, True)
+            plugin_store.set_enabled(workspace_id, plugin_id, True)
+        response = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/capabilities",
+            headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        installed = {item["plugin_id"]: item for item in response.json()["installed_plugins"]}
+        for plugin_id, capability_id in (
+            ("sovereign.vlc", "media.vlc.open_workspace_video"),
+            ("sovereign.ffmpeg", "media.ffmpeg.convert_video"),
+        ):
+            capability = next(item for item in installed[plugin_id]["capabilities"] if item["capability_id"] == capability_id)
+            self.assertTrue(capability["adapter_registered"])
+            self.assertTrue(capability["adapter_health"]["checked"])
+            self.assertEqual(
+                capability["ready_for_execution"],
+                capability["adapter_health"]["available"] is True,
+            )
+
     def test_mailbox_capability_is_not_ready_until_workspace_account_is_connected(self):
         workspace_id = self._workspace_id("General")
         plugin_store = PluginLifecycleStore(Path(self.temp.name) / "api.sqlite3")
