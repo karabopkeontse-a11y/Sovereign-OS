@@ -844,7 +844,10 @@ class SovereignAPITests(unittest.TestCase):
         )
         history = self.client.get(history_url, headers=self.headers)
         self.assertEqual(history.status_code, 200, history.text)
+        self.assertEqual(history.headers["cache-control"], "private, no-store")
         self.assertEqual(history.json()["count"], 1)
+        unauthenticated = self.client.get(history_url)
+        self.assertEqual(unauthenticated.status_code, 401)
         history_path = history.json()["versions"][0]["history_path"]
         self.assertEqual(history_path, updated["backup_path"])
 
@@ -861,6 +864,7 @@ class SovereignAPITests(unittest.TestCase):
             json={"path": "documents/history-brief.docx", "history_path": history_path},
         )
         self.assertEqual(request.status_code, 202, request.text)
+        self.assertEqual(request.headers["cache-control"], "private, no-store")
         self.assertEqual(request.json()["status"], "awaiting_approval")
         self.assertEqual(request.json()["capability_id"], "workspace.restore_document_version")
         self.assertEqual(target.read_bytes(), current)
