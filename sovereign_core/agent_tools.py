@@ -6,6 +6,7 @@ No shell, process, network, or arbitrary host-filesystem tools are registered he
 from __future__ import annotations
 
 import hashlib
+import json
 from collections.abc import Mapping
 import os
 import re
@@ -344,9 +345,22 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
             if not match:
                 continue
             stat = item.stat()
+            original_path = match.group(3)
+            metadata_path = item.with_name(item.name + ".meta.json")
+            if metadata_path.is_file() and not metadata_path.is_symlink():
+                try:
+                    metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+                    candidate_path = metadata.get("original_path")
+                    if isinstance(candidate_path, str):
+                        _validate_relative_path(candidate_path)
+                        if Path(candidate_path).suffix.casefold() == ".md":
+                            original_path = candidate_path
+                except (OSError, ValueError, TypeError):
+                    pass
             items.append({
                 "trash_path": ".trash/" + item.name,
-                "original_filename": match.group(3),
+                "original_filename": Path(original_path).name,
+                "original_path": original_path,
                 "bytes": stat.st_size,
                 "deleted_at": stat.st_mtime,
             })
@@ -477,7 +491,21 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
             raise ValueError("The note changed after approval was prepared; no changes were made. Read it again and create a new approval.")
         trash = _managed_folder(root, ".trash")
         moved = trash / (str(time.time_ns()) + "-" + uuid4().hex[:8] + "-" + target.name)
-        target.replace(moved)
+        metadata_path = moved.with_name(moved.name + ".meta.json")
+        metadata = {
+            "original_path": args["path"],
+            "sha256": current_hash,
+            "format": "sovereign-workspace-recovery-v1",
+        }
+        with metadata_path.open("x", encoding="utf-8") as handle:
+            json.dump(metadata, handle, sort_keys=True)
+            handle.flush()
+            os.fsync(handle.fileno())
+        try:
+            target.replace(moved)
+        except OSError:
+            metadata_path.unlink(missing_ok=True)
+            raise
         return {"tool": tool_name, "path": args["path"],
                 "trash_path": moved.relative_to(root).as_posix(),
                 "sha256": current_hash, "deleted": True, "recoverable": True}
@@ -497,11 +525,37 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
         current_hash = hashlib.sha256(current).hexdigest()
         if not args.get("expected_sha256") or current_hash != args["expected_sha256"]:
             raise ValueError("The recovery item changed after approval was prepared; no changes were made.")
-        match = re.fullmatch(r"[0-9]{1,30}-[a-f0-9]{8}-(.+\.md)", source.name)
+        match = re.fullmatch(r"[0-9]{1,30}-[a-f0-9]{8}-(.+\\.md)", source.name)
         if not match:
             raise ValueError("The recovery item has an invalid managed filename.")
         filename = match.group(1)
-        target = root / filename
+        metadata_path = source.with_name(source.name + ".meta.json")
+        if metadata_path.is_symlink():
+            raise ValueError("Recovery metadata cannot be a symbolic link.")
+        if metadata_path.is_file():
+            try:
+                metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                raise ValueError("Recovery metadata is invalid; the note was not restored.") from exc
+            original_path = metadata.get("original_path")
+            if (
+                metadata.get("format") != "sovereign-workspace-recovery-v1"
+                or metadata.get("sha256") != current_hash
+                or not isinstance(original_path, str)
+            ):
+                raise ValueError("Recovery metadata does not match the selected note.")
+            _validate_relative_path(original_path)
+            if Path(original_path).suffix.casefold() != ".md":
+                raise ValueError("Recovery metadata does not identify a Markdown note.")
+        else:
+            original_path = filename
+        target = root / original_path
+        current_parent = root
+        for part in Path(original_path).parts[:-1]:
+            current_parent = current_parent / part
+            if current_parent.is_symlink():
+                raise ValueError("A symbolic link blocks restoration to the original folder.")
+            current_parent.mkdir(exist_ok=True)
         if target.exists() or target.is_symlink():
             raise FileExistsError("A file with the original name already exists; nothing was restored.")
         with target.open("xb") as handle:
@@ -513,7 +567,8 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
         except OSError:
             target.unlink(missing_ok=True)
             raise
-        return {"tool": tool_name, "path": filename, "trash_path": args["trash_path"],
+        metadata_path.unlink(missing_ok=True)
+        return {"tool": tool_name, "path": original_path, "trash_path": args["trash_path"],
                 "sha256": current_hash, "restored": True, "recoverable": True}
     if tool_name == "workspace.draw_illustration":
         return render_workspace_illustration(root, args)
