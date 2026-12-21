@@ -184,6 +184,7 @@ class PluginInvokeInput(BaseModel):
 class WorkspaceDocumentHistoryRestoreInput(BaseModel):
     path: str = Field(min_length=1, max_length=260)
     history_path: str = Field(min_length=1, max_length=260)
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
 class MailboxConnectInput(BaseModel):
@@ -1681,11 +1682,17 @@ def create_app(
             inventory = execute_workspace_tool(
                 "workspace.list_document_versions", arguments, root
             )
-            if not any(
-                item.get("history_path") == payload.history_path
-                for item in inventory.get("versions", [])
-            ):
+            selected_version = next(
+                (
+                    item for item in inventory.get("versions", [])
+                    if item.get("history_path") == payload.history_path
+                ),
+                None,
+            )
+            if selected_version is None:
                 raise HTTPException(404, "The selected historical version does not belong to this document in the active workspace.")
+            if selected_version.get("sha256") != payload.sha256:
+                raise HTTPException(409, "The selected historical version changed after it was displayed. Refresh history before requesting restoration.")
             restore_arguments = validate_tool_input(
                 "workspace.restore_document_version",
                 {"history_path": payload.history_path},
