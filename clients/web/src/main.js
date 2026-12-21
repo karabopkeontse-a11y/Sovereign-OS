@@ -96,7 +96,7 @@ function stopVoicePlayback(){
 
 function notificationSound(){if(!prefs.sound)return;try{const Ctx=window.AudioContext||window.webkitAudioContext;if(!Ctx)return;audioContext=audioContext||new Ctx();if(audioContext.state==="suspended")audioContext.resume();const now=audioContext.currentTime;[660,880].forEach((hz,i)=>{const osc=audioContext.createOscillator(),gain=audioContext.createGain();osc.type="sine";osc.frequency.value=hz;gain.gain.setValueAtTime(0.0001,now+i*.13);gain.gain.exponentialRampToValueAtTime(.075,now+i*.13+.025);gain.gain.exponentialRampToValueAtTime(.0001,now+i*.13+.18);osc.connect(gain);gain.connect(audioContext.destination);osc.start(now+i*.13);osc.stop(now+i*.13+.2);});}catch(e){/* audio is optional */}}
 const providers=["Ollama","llama.cpp","LocalAI","vLLM","Groq","OpenRouter Free","Cloudflare Workers AI","Z.AI","SambaNova","NVIDIA NIM","Mistral API (paid opt-in)"];
-const titles={briefing:["Morning Intelligence","Evidence-backed workspace activity, outcomes and next actions."],plugins:["Plugin ecosystem","Manage trusted capabilities and workspace-local permissions."],security:["Sovereign Security Centre","Inspect local tools, trust boundaries and workspace protection."],agent:["Agent Collaboration","Mission Control, Agent Council, durable tasks and verified progress."],files:["Workspace files","Find, preview and save documents created in this workspace."],overview:["Command centre","Your intelligence. Your devices. Your control."],chat:["Workspace intelligence","A private intelligence workspace."],call:["Call your agent","Talk naturally. Hear Sovereign respond."],models:["Model health","Know which intelligence is ready and why."],iot:["IoT operations","Observe connected systems safely."],approvals:["Approval centre","Your permission is required for consequential actions."],settings:["Settings","Configure your local intelligence connection."]};
+const titles={workspaces:["Workspaces","Create, archive and restore isolated workspaces."],briefing:["Morning Intelligence","Evidence-backed workspace activity, outcomes and next actions."],plugins:["Plugin ecosystem","Manage trusted capabilities and workspace-local permissions."],security:["Sovereign Security Centre","Inspect local tools, trust boundaries and workspace protection."],agent:["Agent Collaboration","Mission Control, Agent Council, durable tasks and verified progress."],files:["Workspace files","Find, preview and save documents created in this workspace."],overview:["Command centre","Your intelligence. Your devices. Your control."],chat:["Workspace intelligence","A private intelligence workspace."],call:["Call your agent","Talk naturally. Hear Sovereign respond."],models:["Model health","Know which intelligence is ready and why."],iot:["IoT operations","Observe connected systems safely."],approvals:["Approval centre","Your permission is required for consequential actions."],settings:["Settings","Configure your local intelligence connection."]};
 function notice(msg,kind="info"){const stack=el("notification-stack");if(!stack)return;const card=document.createElement("article");card.className="toast toast-"+(kind==="error"?"error":kind==="warning"?"warning":"info");const icon=document.createElement("span");icon.className="toast-icon";icon.textContent=kind==="error"?"!":kind==="warning"?"△":"✦";const copy=document.createElement("div");copy.className="toast-copy";const title=document.createElement("b");title.textContent=kind==="error"?"Needs attention":kind==="warning"?"System notice":"SovereignOS";const body=document.createElement("p");body.textContent=msg;copy.append(title,body);const close=document.createElement("button");close.className="toast-close";close.type="button";close.setAttribute("aria-label","Dismiss notification");close.textContent="×";close.onclick=()=>card.remove();card.append(icon,copy,close);stack.append(card);notificationSound();const duration=Math.max(6,Number(prefs.noticeSeconds)||10)*1000;window.setTimeout(()=>{card.classList.add("toast-leaving");window.setTimeout(()=>card.remove(),350);},kind==="error"?Math.max(duration,16000):duration);while(stack.children.length>5)stack.firstElementChild.remove();}
 function setBusy(button,busy,label){if(!button)return;button.disabled=busy;if(busy){button.dataset.label=button.textContent;button.textContent=label||"Working…";}else if(button.dataset.label){button.textContent=button.dataset.label;delete button.dataset.label;}}
 async function api(path,options={}){if(!base||!token)throw Error("The local SovereignOS session has not been established. Restart the desktop launcher and reconnect.");const {timeoutMs=45000,...request}=options;const signal=request.signal||AbortSignal.timeout(timeoutMs);const r=await fetch(base.replace(/\/$/,"")+path,{...request,signal,headers:{"Content-Type":"application/json","Authorization":"Bearer "+token,...request.headers}});const d=await r.json().catch(()=>({detail:"Invalid response"}));if(!r.ok)throw Error(d.detail||("HTTP "+r.status));return d;}
@@ -601,7 +601,7 @@ async function loadLocalTools(){
  await loadTrustedLocalAdapters();
 }
 el("refresh-local-tools")?.addEventListener("click",()=>loadLocalTools());
-function view(name){document.querySelectorAll(".view").forEach(x=>x.classList.add("hidden"));el("view-"+name).classList.remove("hidden");document.querySelectorAll(".nav").forEach(x=>x.classList.toggle("active",x.dataset.view===name));el("title").textContent=titles[name][0];el("header-sub").textContent=titles[name][1];if(name==="call")updateCallSupport();if(name==="files"){const focusPath=requestedWorkspaceFile,launch=launchRequestedWorkspaceFile;requestedWorkspaceFile=null;launchRequestedWorkspaceFile=false;loadWorkspaceFiles(focusPath,launch);}if(name==="agent"){loadAgentTasks();loadCollaborationHistory();loadAgentCouncil();if(!el("specialist-list").querySelector("input"))loadSpecialists();}if(name==="briefing")loadWorkspaceBriefing();if(name==="plugins")loadPlugins().catch(error=>notice("Plugin catalogue unavailable: "+error.message,"error"));if(name==="security"){loadLocalTools();loadMailboxConnections();loadSecurityOverview();refreshSavedWorkspaceImages().catch(error=>notice(error.message,"error"));refreshWorkspaceImageEditors().catch(error=>notice(error.message,"error"));}if(name==="approvals")approvals().catch(error=>notice(error.message,"error"));if(name==="settings")bindPreferences();}
+function view(name){document.querySelectorAll(".view").forEach(x=>x.classList.add("hidden"));el("view-"+name).classList.remove("hidden");document.querySelectorAll(".nav").forEach(x=>x.classList.toggle("active",x.dataset.view===name));el("title").textContent=titles[name][0];el("header-sub").textContent=titles[name][1];if(name==="call")updateCallSupport();if(name==="files"){const focusPath=requestedWorkspaceFile,launch=launchRequestedWorkspaceFile;requestedWorkspaceFile=null;launchRequestedWorkspaceFile=false;loadWorkspaceFiles(focusPath,launch);}if(name==="agent"){loadAgentTasks();loadCollaborationHistory();loadAgentCouncil();if(!el("specialist-list").querySelector("input"))loadSpecialists();}if(name==="briefing")loadWorkspaceBriefing();if(name==="plugins")loadPlugins().catch(error=>notice("Plugin catalogue unavailable: "+error.message,"error"));if(name==="security"){loadLocalTools();loadMailboxConnections();loadSecurityOverview();refreshSavedWorkspaceImages().catch(error=>notice(error.message,"error"));refreshWorkspaceImageEditors().catch(error=>notice(error.message,"error"));}if(name==="approvals")approvals().catch(error=>notice(error.message,"error"));if(name==="settings")bindPreferences();if(name==="workspaces")loadWorkspaceManagement().catch(error=>notice("Workspace management unavailable: "+error.message,"error"));}
 document.querySelectorAll(".nav").forEach(b=>b.onclick=()=>view(b.dataset.view));
 document.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>view(b.dataset.go));
 const workspaceProfiles={
@@ -634,6 +634,96 @@ function renderWorkspaceProfile(workspace){
  host.append(controls);
 }
 function renderWorkspaces(){const s=el("workspace");s.replaceChildren();workspaces.forEach(w=>{const o=document.createElement("option");o.value=w.id;o.textContent=w.name;s.append(o)});s.value=active;const w=workspaces.find(x=>x.id===active);renderWorkspaceProfile(w);el("active").textContent=w?.name||"Not connected";el("chat-title").textContent=w?.name==="SmartFlow BW"?"Thothi · SmartFlow BW":"SovereignOS · "+(w?.name||"Workspace");if(el("intel-presence"))el("intel-presence").textContent=w?w.purpose:"No active workspace selected";el("workspace-list").replaceChildren(...workspaces.map(w=>{const d=document.createElement("div");d.className="workspace-row";const b=document.createElement("b");b.textContent=w.name;const p=document.createElement("small");p.textContent=w.purpose;d.append(b,p);return d;}));}
+async function refreshWorkspaceCatalog(preferredActive=active){
+ const previous=active;
+ const result=await api("/api/v1/workspaces");
+ workspaces=result.workspaces||[];
+ active=workspaces.some(item=>item.id===preferredActive)?preferredActive:(workspaces[0]?.id||"");
+ renderWorkspaces();
+ if(active!==previous){
+  restoreConversationContexts();
+  updateCallSupport();
+  el("workspace").dispatchEvent(new Event("change"));
+ }
+}
+function workspaceManagementRow(item,archived=false){
+ const row=document.createElement("div");row.className="workspace-management-row";
+ const details=document.createElement("div");
+ const name=document.createElement("b");name.textContent=item.name;
+ const purpose=document.createElement("small");purpose.textContent=item.purpose||"No purpose supplied";
+ details.append(name,purpose);
+ const actions=document.createElement("div");actions.className="workspace-management-actions";
+ const button=document.createElement("button");button.type="button";button.className="secondary";
+ if(archived){
+  button.textContent="Restore";
+  button.addEventListener("click",()=>restoreWorkspaceFromManagement(item));
+ }else{
+  const core=["General","SovereignOS"].includes(item.name);
+  button.textContent=core?"Core workspace":"Archive";
+  button.disabled=core;
+  button.title=core?"Core workspaces are protected.":"Move this workspace into recoverable archive.";
+  if(!core)button.addEventListener("click",()=>archiveWorkspaceFromManagement(item));
+ }
+ actions.append(button);row.append(details,actions);return row;
+}
+async function loadWorkspaceManagement(){
+ const activeHost=el("workspace-management-active"),archivedHost=el("workspace-management-archived");
+ if(!activeHost||!archivedHost)return;
+ const [activeResult,archivedResult]=await Promise.all([
+  api("/api/v1/workspaces"),api("/api/v1/workspaces/archived")
+ ]);
+ workspaces=activeResult.workspaces||[];
+ if(!workspaces.some(item=>item.id===active))active=workspaces[0]?.id||"";
+ renderWorkspaces();
+ const archived=archivedResult.workspaces||[];
+ el("workspace-active-count").textContent=workspaces.length+" ACTIVE";
+ el("workspace-archived-count").textContent=archived.length+" ARCHIVED";
+ activeHost.replaceChildren();
+ if(!workspaces.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="No active workspaces. Restore one from recovery or create a new workspace.";activeHost.append(empty);}
+ else workspaces.forEach(item=>activeHost.append(workspaceManagementRow(item,false)));
+ archivedHost.replaceChildren();
+ if(!archived.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="No archived workspaces. Archived data will remain here until restored.";archivedHost.append(empty);}
+ else archived.forEach(item=>archivedHost.append(workspaceManagementRow(item,true)));
+}
+async function createWorkspaceFromManagement(){
+ const button=el("create-workspace"),name=el("new-workspace-name").value.trim(),purpose=el("new-workspace-purpose").value.trim();
+ const feedback=el("workspace-management-feedback");
+ if(!name){feedback.textContent="Enter a workspace name first.";return;}
+ setBusy(button,true,"Creating…");
+ try{
+  const result=await api("/api/v1/workspaces",{method:"POST",body:JSON.stringify({name,purpose})});
+  el("new-workspace-name").value="";el("new-workspace-purpose").value="";
+  await refreshWorkspaceCatalog(result.workspace.id);
+  await loadWorkspaceManagement();
+  feedback.textContent="Workspace created. It starts isolated with no plugins automatically installed.";
+  notice("Created workspace "+result.workspace.name+".");
+ }catch(error){feedback.textContent=error.message;notice("Workspace creation failed: "+error.message,"error");}
+ finally{setBusy(button,false);}
+}
+async function archiveWorkspaceFromManagement(item){
+ const typed=window.prompt("Archiving keeps all workspace data in recovery. Type the exact workspace name to continue:",item.name);
+ if(typed===null)return;
+ if(typed.trim()!==item.name){notice("Workspace name did not match. Nothing was archived.","warning");return;}
+ try{
+  await api("/api/v1/workspaces/"+encodeURIComponent(item.id)+"/archive",{method:"POST",body:JSON.stringify({confirm_name:typed.trim()})});
+  const previous=active;
+  await refreshWorkspaceCatalog(active);
+  await loadWorkspaceManagement();
+  notice("Archived "+item.name+". Its data remains recoverable.");
+ }catch(error){notice("Workspace could not be archived: "+error.message,"error");}
+}
+async function restoreWorkspaceFromManagement(item){
+ const typed=window.prompt("Restore this workspace and return its data to active use. Type the exact workspace name:",item.name);
+ if(typed===null)return;
+ if(typed.trim()!==item.name){notice("Workspace name did not match. Nothing was restored.","warning");return;}
+ try{
+  await api("/api/v1/workspaces/"+encodeURIComponent(item.id)+"/restore",{method:"POST",body:JSON.stringify({confirm_name:typed.trim()})});
+  await refreshWorkspaceCatalog(active);
+  await loadWorkspaceManagement();
+  notice("Restored "+item.name+". Its conversations, files, memory and settings are available again.");
+ }catch(error){notice("Workspace could not be restored: "+error.message,"error");}
+}
+el("create-workspace")?.addEventListener("click",createWorkspaceFromManagement);
 async function autoConnectLocal(){
  const feedback=el("settings-feedback");
  const preferred=Number(new URLSearchParams(location.search).get("apiPort"))||8765;
