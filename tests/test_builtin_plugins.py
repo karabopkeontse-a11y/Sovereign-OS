@@ -829,6 +829,7 @@ class BuiltinImageEditorPluginTests(unittest.TestCase):
     def setUp(self):
         from sovereign_core.builtin_plugins import (
             register_builtin_gimp_plugin, register_builtin_krita_plugin,
+            register_builtin_inkscape_plugin, register_builtin_photoshop_plugin,
         )
         self.temp = tempfile.TemporaryDirectory()
         self.db_path = Path(self.temp.name) / "image-editors.sqlite3"
@@ -845,6 +846,12 @@ class BuiltinImageEditorPluginTests(unittest.TestCase):
         self.assertTrue(register_builtin_krita_plugin(
             self.lifecycle, self.runtime, self.db_path
         ))
+        self.assertTrue(register_builtin_inkscape_plugin(
+            self.lifecycle, self.runtime, self.db_path
+        ))
+        self.assertTrue(register_builtin_photoshop_plugin(
+            self.lifecycle, self.runtime, self.db_path
+        ))
 
     def tearDown(self):
         self.temp.cleanup()
@@ -853,6 +860,8 @@ class BuiltinImageEditorPluginTests(unittest.TestCase):
         for plugin_id, capability_id in (
             ("sovereign.gimp", "gimp.open_workspace_image"),
             ("sovereign.krita", "krita.open_workspace_image"),
+            ("sovereign.inkscape", "inkscape.open_workspace_image"),
+            ("sovereign.photoshop", "photoshop.open_workspace_image"),
         ):
             with self.subTest(plugin_id=plugin_id):
                 metadata = self.lifecycle.get_registry_plugin(plugin_id)
@@ -862,6 +871,42 @@ class BuiltinImageEditorPluginTests(unittest.TestCase):
                 self.assertIsNone(self.lifecycle.get_workspace_plugin(
                     self.workspace.id, plugin_id
                 ))
+
+    def test_inkscape_and_photoshop_adapters_open_verified_workspace_copies(self):
+        import struct
+        from unittest.mock import patch
+        from sovereign_core.builtin_plugins import WorkspaceImageEditorAdapter
+        from sovereign_core.plugin_runtime import PluginExecutionContext
+        from sovereign_core.agent_tools import workspace_root
+        root = workspace_root(self.db_path, self.workspace.id)
+        folder = root / "paint"
+        folder.mkdir(parents=True, exist_ok=True)
+        original = folder / "sample.bmp"
+        bmp_header = struct.pack("<2sIHHI", b"BM", 58, 0, 0, 54)
+        dib_header = struct.pack("<IiiHHIIiiII", 40, 1, 1, 1, 24, 0, 4, 2835, 2835, 0, 0)
+        original_bytes = bmp_header + dib_header + bytes(4)
+        original.write_bytes(original_bytes)
+        for editor_id, plugin_id, capability_id, executable in (
+            ("inkscape", "sovereign.inkscape", "inkscape.open_workspace_image", "C:/Program Files/Inkscape/bin/inkscape.exe"),
+            ("photoshop", "sovereign.photoshop", "photoshop.open_workspace_image", "C:/Program Files/Adobe/Photoshop.exe"),
+        ):
+            with self.subTest(editor_id=editor_id):
+                context = PluginExecutionContext(
+                    workspace_id=self.workspace.id, plugin_id=plugin_id,
+                    capability_id=capability_id, actor="test", request_id="test",
+                    version="1", execution_target="local", risk_level="medium", contract={},
+                )
+                fake_process = type("Process", (), {"pid": 321})()
+                with patch.object(WorkspaceImageEditorAdapter, "_executable", return_value=executable):
+                    with patch("subprocess.Popen", return_value=fake_process) as launch:
+                        result = WorkspaceImageEditorAdapter(self.db_path, editor_id).execute(
+                            context, {"path": "paint/sample.bmp"}
+                        )
+                self.assertEqual(result["status"], "opened")
+                self.assertTrue(result["original_preserved"])
+                self.assertEqual(original.read_bytes(), original_bytes)
+                self.assertTrue((root / result["editable_copy_path"]).is_file())
+                self.assertFalse(launch.call_args.kwargs["shell"])
 
     def test_gimp_adapter_opens_only_verified_workspace_copy_and_preserves_original(self):
         from unittest.mock import patch
