@@ -1195,7 +1195,7 @@ async function runSpecialistGroup(){
     if(active!==missionWorkspaceId){notice("Switch back to the workspace that owns this mission before creating its plan.","warning");return;}
     councilPlanButton.disabled=true;councilPlanButton.textContent="Preparing workspace plan…";
     try{
-     const created=await createAgentPlanFromCouncil(mission,leaderCheckpoint.result,councilPlanButton,missionWorkspaceId);
+     const created=await createAgentPlanFromCouncil(mission,leaderCheckpoint.result,missionWorkspaceId);
      if(created){councilPlanButton.textContent="Plan saved · review in Approval Centre";councilPlanButton.disabled=true;}
      else{councilPlanButton.textContent="Try creating the approved workspace plan again ↗";councilPlanButton.disabled=false;}
     }catch(error){
@@ -2193,7 +2193,7 @@ async function createAgentPlan(){
  }catch(error){feedback.textContent="Plan creation failed: "+error.message;notice("Agent planner failed: "+error.message,"error");return false;}
  finally{setBusy(button,false);}
 }
-async function createAgentPlanFromCouncil(mission,leaderReport,sourceButton,workspaceId){
+async function createAgentPlanFromCouncil(mission,leaderReport,workspaceId){
  if(active!==workspaceId)throw Error("The active workspace changed. Reopen the mission in its owning workspace.");
  const field=el("agent-goal");
  if(!field)throw Error("The workspace agent planner is unavailable.");
