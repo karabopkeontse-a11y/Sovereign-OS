@@ -1082,7 +1082,7 @@ def register_builtin_ai_image_generation_plugin(lifecycle, runtime, db_path):
                 "The image is saved only inside this workspace's Paint/AI Generated folder."
             ),
             "provider": "Qwen",
-                "paid_fallback": "disabled",
+            "paid_fallback": "disabled",
             "runtime": "cloud",
             "approval_required": True,
             "explicit_remote_processing_confirmation_required": True,
