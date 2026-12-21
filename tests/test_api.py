@@ -775,7 +775,9 @@ class SovereignAPITests(unittest.TestCase):
         self.client.app.state.sovereign.local_tool_inventory = {
             "tools": [
                 {"id": "local.paint.1", "name": "Microsoft Paint"},
-                {"id": "local.unknown.2", "name": "Unknown Studio"},
+                {"id": "local.inkscape.2", "name": "Inkscape"},
+                {"id": "local.photoshop.3", "name": "Adobe Photoshop"},
+                {"id": "local.unknown.4", "name": "Unknown Studio"},
             ]
         }
         response = self.client.get(
@@ -794,6 +796,15 @@ class SovereignAPITests(unittest.TestCase):
         ])
         self.assertTrue(paint["human_approval_required"])
         self.assertFalse(paint["execution_enabled"])
+        for capability_id, candidate_id in (
+            ("inkscape.open_workspace_image", "local.inkscape.2"),
+            ("photoshop.open_workspace_image", "local.photoshop.3"),
+        ):
+            adapter = next(item for item in body["adapters"] if item["capability_id"] == capability_id)
+            self.assertTrue(adapter["adapter_available"])
+            self.assertEqual(adapter["matched_local_apps"][0]["candidate_id"], candidate_id)
+            self.assertTrue(adapter["human_approval_required"])
+            self.assertFalse(adapter["execution_enabled"])
         self.assertNotIn("Unknown Studio", str(body))
 
     def test_elevated_browser_plugin_uses_approval_centre_before_launch(self):
