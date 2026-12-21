@@ -876,13 +876,21 @@ def _verified_workspace_editor_image(db_path: str | Path, workspace_id: str, rel
     if folder.is_symlink() or not folder.is_dir():
         raise FileNotFoundError("The active workspace paint folder does not exist.")
     source = root / relative
-    if source.is_symlink() or not source.is_file():
+    current = root
+    for part in relative.parts:
+        current = current / part
+        if current.is_symlink():
+            raise ValueError("Symbolic links are not accepted for workspace Paint images or their parent folders.")
+    if not source.is_file():
         raise ValueError("The selected workspace image is not a regular file.")
     resolved = source.resolve()
+    allowed_parent = (folder / "ai-generated") if len(relative.parts) == 3 else folder
+    if len(relative.parts) == 3 and not allowed_parent.is_dir():
+        raise FileNotFoundError("The workspace AI-generated image folder does not exist.")
     try:
-        resolved.relative_to(folder.resolve())
+        resolved.relative_to(allowed_parent.resolve())
     except ValueError as exc:
-        raise ValueError("The selected image resolves outside the active workspace paint folder.") from exc
+        raise ValueError("The selected image resolves outside its approved workspace Paint folder.") from exc
     data = resolved.read_bytes()
     if not data or len(data) > 25 * 1024 * 1024:
         raise ValueError("Workspace images must be between 1 byte and 25 MB.")
