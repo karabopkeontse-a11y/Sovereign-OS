@@ -61,6 +61,89 @@ class _NoRedirect(HTTPRedirectHandler):
         return None
 
 
+def validate_github_tool_input(capability_id: str, arguments) -> dict:
+    """Validate every agent/plugin GitHub payload before it reaches the network adapter."""
+    if not isinstance(arguments, dict):
+        raise ValueError("GitHub tool arguments must be an object.")
+    payload = dict(arguments)
+    schemas = {
+        "github.repository.inspect": {"repository"},
+        "github.checks.read": {"repository", "ref"},
+        "github.branch.create": {"repository", "branch", "base_ref"},
+        "github.commit.create": {"repository", "branch", "message", "files"},
+        "github.pull_request.create": {"repository", "head", "base", "title", "body"},
+    }
+    required = {
+        "github.repository.inspect": {"repository"},
+        "github.checks.read": {"repository", "ref"},
+        "github.branch.create": {"repository", "branch", "base_ref"},
+        "github.commit.create": {"repository", "branch", "message", "files"},
+        "github.pull_request.create": {"repository", "head", "base", "title"},
+    }
+    if capability_id not in schemas:
+        raise ValueError("GitHub capability is not registered.")
+    if not required[capability_id].issubset(payload) or set(payload) - schemas[capability_id]:
+        raise ValueError("GitHub capability arguments do not match the registered contract.")
+    repository = payload.get("repository")
+    if not isinstance(repository, str) or not _REPO.fullmatch(repository):
+        raise ValueError("Provide a valid owner/repository identifier.")
+    owner, name = repository.split("/", 1)
+    if owner in {"", ".", ".."} or name in {"", ".", ".."}:
+        raise ValueError("Repository identifiers cannot contain traversal segments.")
+    if capability_id == "github.checks.read":
+        ref = payload["ref"]
+        if not isinstance(ref, str) or not re.fullmatch(r"[A-Za-z0-9._/-]{1,180}", ref) or ".." in ref or "//" in ref:
+            raise ValueError("Provide a valid branch or commit reference.")
+    if capability_id == "github.branch.create":
+        branch, base_ref = payload["branch"], payload["base_ref"]
+        if not isinstance(branch, str) or not _BRANCH.fullmatch(branch) or ".." in branch or "//" in branch or branch.endswith("/"):
+            raise ValueError("New branches must use a safe sovereignos/<task-name> name.")
+        if not isinstance(base_ref, str) or not re.fullmatch(r"[A-Za-z0-9._/-]{1,180}", base_ref) or ".." in base_ref or "//" in base_ref:
+            raise ValueError("Provide a valid base branch or commit reference.")
+    if capability_id == "github.commit.create":
+        branch, message, files = payload["branch"], payload["message"], payload["files"]
+        if not isinstance(branch, str) or not _BRANCH.fullmatch(branch) or ".." in branch or "//" in branch or branch.endswith("/"):
+            raise ValueError("Commits are restricted to sovereignos/* development branches.")
+        if not isinstance(message, str) or not message.strip() or len(message) > 200:
+            raise ValueError("Provide a commit message up to 200 characters.")
+        if not isinstance(files, list) or not 1 <= len(files) <= 30:
+            raise ValueError("A commit must contain between one and thirty text files.")
+        forbidden_parts = {".github/workflows", ".github/actions", ".git", ".ssh", "secrets", "node_modules", ".venv"}
+        forbidden_suffixes = (".pem", ".key", ".p12", ".pfx", ".sqlite", ".db", ".crt", ".cer", ".der", ".jks", ".keystore", ".ppk")
+        seen, total = set(), 0
+        for item in files:
+            if not isinstance(item, dict) or set(item) != {"path", "content"}:
+                raise ValueError("Each commit file requires only path and text content.")
+            file_path, content = item["path"], item["content"]
+            if not isinstance(file_path, str) or not file_path or len(file_path) > 240 or file_path.startswith("/") or "\\\\" in file_path or "\\x00" in file_path:
+                raise ValueError("Commit file paths must be safe relative repository paths.")
+            parts = file_path.split("/")
+            if any(part in {"", ".", ".."} for part in parts) or any("/".join(parts[:n]) in forbidden_parts for n in range(1, len(parts)+1)):
+                raise ValueError("This path is protected from automated self-development.")
+            lower = file_path.casefold()
+            if lower.endswith(forbidden_suffixes) or lower in {".env", ".env.local", ".env.production"} or "secret" in lower:
+                raise ValueError("Credential, secret and database files cannot be committed by this integration.")
+            if file_path in seen or not isinstance(content, str) or "\\x00" in content or len(content.encode("utf-8")) > 100_000:
+                raise ValueError("Commit paths must be unique and each text file must be no larger than 100 KB.")
+            seen.add(file_path)
+            total += len(content.encode("utf-8"))
+            if total > 512_000:
+                raise ValueError("The total self-development commit is limited to 512 KB.")
+    if capability_id == "github.pull_request.create":
+        head, base, title = payload["head"], payload["base"], payload["title"]
+        body = payload.get("body", "")
+        if not isinstance(head, str) or not _BRANCH.fullmatch(head) or ".." in head or "//" in head:
+            raise ValueError("Pull requests must use a sovereignos/* development branch.")
+        if not isinstance(base, str) or not re.fullmatch(r"[A-Za-z0-9._/-]{1,180}", base) or ".." in base or "//" in base:
+            raise ValueError("Provide a valid base branch.")
+        if not isinstance(title, str) or not title.strip() or len(title) > 256:
+            raise ValueError("Pull request title must contain 1 to 256 characters.")
+        if not isinstance(body, str) or len(body) > 8000:
+            raise ValueError("Pull request body exceeds the 8 KB limit.")
+        payload["body"] = body
+    return payload
+
+
 class GitHubTokenVault:
     """Store fine-grained GitHub tokens only in an approved native credential vault."""
 
@@ -277,6 +360,7 @@ class GitHubDeveloperService:
         return token, repository
 
     def execute(self, context: PluginExecutionContext, payload: dict) -> dict:
+        payload = validate_github_tool_input(context.capability_id, payload)
         token, repository = self._token_and_repo(context.workspace_id, payload)
         encoded_repo = "/repos/" + "/".join(urllib.parse.quote(part, safe="") for part in repository.split("/"))
         capability = context.capability_id
