@@ -966,10 +966,10 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
         target = _inside_root(root, original_path)
         if not target.is_file():
             raise FileNotFoundError("The current workspace document is unavailable.")
-        current = target.read_bytes()
+        current = current_for_approval
         if len(current) > 50 * 1024 * 1024:
             raise ValueError("Current documents larger than 50 MB cannot be replaced.")
-        if current != current_for_approval:
+        if target.read_bytes() != current:
             raise ValueError("The current document changed during restore validation; no changes were made.")
         try:
             with zipfile.ZipFile(io.BytesIO(historical), "r") as archive:
