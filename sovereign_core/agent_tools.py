@@ -428,6 +428,8 @@ def capture_document_history_version(root: Path, history_path: str) -> str:
         metadata = json.loads(metadata_data.decode("utf-8"))
     except (UnicodeDecodeError, ValueError) as exc:
         raise ValueError("Historical document metadata is invalid.") from exc
+    if not isinstance(metadata, dict):
+        raise ValueError("Historical document metadata must be an object.")
     original_path = metadata.get("original_path")
     if (
         metadata.get("format") != "sovereign-workspace-document-history-v1"
@@ -516,6 +518,8 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
             try:
                 metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
             except (OSError, ValueError, TypeError):
+                continue
+            if not isinstance(metadata, dict):
                 continue
             if metadata.get("format") != "sovereign-workspace-document-history-v1" or metadata.get("original_path") != args["path"]:
                 continue
@@ -907,6 +911,8 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
             approval_metadata = json.loads(metadata_data.decode("utf-8"))
         except (UnicodeDecodeError, ValueError) as exc:
             raise ValueError("Historical document metadata is invalid.") from exc
+        if not isinstance(approval_metadata, dict):
+            raise ValueError("Historical document metadata must be an object.")
         target_path_from_metadata = approval_metadata.get("original_path")
         if not isinstance(target_path_from_metadata, str):
             raise ValueError("Historical document metadata does not identify the current document.")
@@ -932,6 +938,8 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
             metadata = json.loads(metadata_data.decode("utf-8"))
         except (UnicodeDecodeError, ValueError) as exc:
             raise ValueError("Historical document metadata is invalid.") from exc
+        if not isinstance(metadata, dict):
+            raise ValueError("Historical document metadata must be an object.")
         historical_hash = hashlib.sha256(historical).hexdigest()
         original_path = metadata.get("original_path")
         if (
@@ -1332,7 +1340,7 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
             and isinstance(result.get("sha256"), str)
             and re.fullmatch(r"[0-9a-f]{64}", result["sha256"]) is not None
             and isinstance(result.get("backup_path"), str)
-            and Path(result["backup_path"]).parts[0] == ".history"
+            and Path(result["backup_path"]).parts[:1] == (".history",)
         )
         return passed, "Restored the selected verified office version and preserved the replaced version.", "document-version-restored"
     if tool_name == "workspace.list_document_versions":
