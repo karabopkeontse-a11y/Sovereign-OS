@@ -42,7 +42,7 @@ class AgentWorkspaceToolTests(unittest.TestCase):
             })["path"],
             "sovereign_core/api.py",
         )
-        for path in (".env", ".github/workflows/ci.yml", "../outside.py", "secrets/token.txt"):
+        for path in (".env", ".env.production.local", ".github/workflows/ci.yml", "../outside.py", "secrets/token.txt", "id_rsa", ".npmrc"):
             with self.assertRaises(ValueError):
                 validate_tool_input("github.file.read", {
                     "repository": "example/project", "path": path, "ref": "main",
@@ -55,6 +55,13 @@ class AgentWorkspaceToolTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_tool_input("github.branch.create", {
                 "repository": "example/project", "branch": "main", "base_ref": "main",
+            })
+        with self.assertRaises(ValueError):
+            validate_tool_input("github.commit.create", {
+                "repository": "example/project", "branch": "sovereignos/task",
+                "message": "reject credential", "files": [{
+                    "path": "README.md", "content": "github_pat_" + "A" * 40,
+                }],
             })
 
     def test_workspace_roots_are_isolated(self):
