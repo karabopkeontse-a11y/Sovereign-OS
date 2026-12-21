@@ -37,18 +37,22 @@ class WorkspaceServiceTests(unittest.TestCase):
     def test_workspace_archive_is_recoverable_and_preserves_all_scoped_data(self):
         workspace = self.service.create_workspace("Recoverable Project", "Keep this data")
         saved = self.service.remember(workspace.id, "Important project memory")
-        self.service.tasks.create_problem(
+        task = self.service.tasks.create_problem(
             workspace.id, "Completed task", "Keep task history"
         )
-        task_id = self.service.tasks.list_problems(workspace.id)[0].id
-        step = self.service.tasks.add_plan_step(task_id, 1, "Preserve workspace history")
+        task_id = task.id
+        for status in ("diagnosing", "planned", "running"):
+            self.service.tasks.set_problem_status(task_id, status)
+        step = self.service.tasks.add_plan_step(
+            task_id, 1, "Preserve workspace history"
+        )
         self.service.tasks.update_step_status(step.id, "running")
         self.service.tasks.update_step_status(step.id, "verifying")
         self.service.tasks.record_verification(
             step.id, "Workspace history is retained", "Inspect stored task and workspace records",
             True, "workspace-archive-test"
         )
-        for status in ("diagnosing", "planned", "running", "verifying", "completed"):
+        for status in ("verifying", "completed"):
             self.service.tasks.set_problem_status(task_id, status)
 
         archived = self.service.delete_workspace(workspace.id)
