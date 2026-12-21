@@ -320,7 +320,9 @@ test("workspace document opening reports approval, execution and verified missio
  const js=await readFile(new URL("src/main.js",root),"utf8");
  assert.match(html,/id="workspace-file-action-status"/);
  assert.match(js,/Document opening awaits your decision in the Approval Centre/);
- assert.match(js,/async function watchWorkspaceDocumentMission/);
+ assert.match(js,/async function watchWorkspaceDocumentMission\(missionId,workspaceId,documentPath\)/);
+ assert.match(js,/selectedWorkspaceFile\?\.path!==documentPath/);
+ assert.match(js,/selectedWorkspaceFile\?\.path===requestedPath/);
  assert.match(js,/\/missions\/"\+encodeURIComponent\(missionId\)/);
  assert.match(js,/LibreOffice launch mission/);
  assert.match(js,/launch confirmed by SovereignOS/);
