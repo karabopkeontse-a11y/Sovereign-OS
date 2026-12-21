@@ -760,6 +760,7 @@ el("refresh-mailbox-connections")?.addEventListener("click",()=>{loadMailboxConn
 el("enable-mailbox-agent-access")?.addEventListener("click",()=>el("enable-mailbox-agent-access")?.dataset.enabled==="true"?disableMailboxAgentAccess():enableMailboxAgentAccess());
 async function loadGitHubConnection(){
  const host=el("github-connection-status"),disconnect=el("github-disconnect-button");
+ loadPublishingConnections();
  if(!host||!active||!apiConnected)return;
  host.replaceChildren();
  try{
@@ -817,10 +818,74 @@ async function disconnectGitHub(){
  }catch(error){notice("GitHub disconnect failed: "+error.message,"error");}
  finally{setBusy(button,false);}
 }
+async function loadPublishingConnections(){
+ const host=el("publishing-connection-status");if(!host||!active||!apiConnected)return;
+ host.replaceChildren();
+ try{
+  const status=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/publishing/status");
+  Object.entries(status.providers||{}).forEach(([provider,item])=>{
+   const card=document.createElement("article");card.className="mailbox-identity";
+   const icon=document.createElement("span");icon.className="mailbox-provider-icon";
+   icon.textContent=provider==="wordpress"?"WP":provider==="blogger"?"B":"FB";
+   const details=document.createElement("div");details.className="mailbox-identity-details";
+   const title=document.createElement("b");title.textContent=(item.connected?"Connected · ":"Not connected · ")+provider;
+   const description=document.createElement("small");description.textContent=item.connected?(item.account||item.destination||"Destination verified"):item.reason||"Connect this destination below.";
+   const badge=document.createElement("span");badge.className="status-tag "+(item.connected?"status-safe":"status-idle");badge.textContent=item.connected?"CONNECTED":"DISCONNECTED";
+   details.append(title,description);card.append(icon,details,badge);
+   if(item.connected){
+    const disconnect=document.createElement("button");disconnect.type="button";disconnect.className="secondary";
+    disconnect.textContent="Disconnect";disconnect.addEventListener("click",()=>disconnectPublishing(provider));
+    card.append(disconnect);
+   }
+   host.append(card);
+  });
+  const note=document.createElement("small");note.className="muted";
+  note.textContent="Connection status is isolated to the active workspace. Plugins and individual publish permissions are managed separately.";
+  host.append(note);
+ }catch(error){
+  const p=document.createElement("p");p.className="notice warning";p.textContent="Publishing connection status unavailable: "+error.message;host.append(p);
+ }
+}
+async function connectPublishing(event,provider){
+ event.preventDefault();
+ if(!active||!apiConnected){notice("Connect the local SovereignOS engine and select a workspace first.","warning");return;}
+ const value=id=>el(id)?.value||"";
+ let path="",payload={},secretIds=[];
+ if(provider==="wordpress"){
+  path="wordpress";payload={site_url:value("publishing-wp-url"),username:value("publishing-wp-user"),app_password:value("publishing-wp-password")};secretIds=["publishing-wp-password"];
+ }else if(provider==="blogger"){
+  path="blogger";payload={blog_id:value("publishing-blogger-id"),client_id:value("publishing-blogger-client"),client_secret:value("publishing-blogger-secret"),refresh_token:value("publishing-blogger-refresh")};secretIds=["publishing-blogger-client","publishing-blogger-secret","publishing-blogger-refresh"];
+ }else{
+  path="facebook";payload={page_id:value("publishing-facebook-page"),page_access_token:value("publishing-facebook-token"),graph_version:value("publishing-facebook-version")};secretIds=["publishing-facebook-token"];
+ }
+ const button=event.submitter;setBusy(button,true,"Verifying destination…");
+ try{
+  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/publishing/"+path+"/connect",{method:"POST",body:JSON.stringify(payload)});
+  notice("Connected "+provider+" destination: "+(result.account||result.blog_name||result.page_name||result.site_url||result.url||result.page_id)+". Plugin permissions remain disabled until granted.");
+  await loadPublishingConnections();await loadSecurityOverview();
+ }catch(error){notice("Publishing connection failed: "+error.message,"error");}
+ finally{secretIds.forEach(id=>{if(el(id))el(id).value="";});setBusy(button,false);}
+}
+async function disconnectPublishing(provider){
+ const approved=await inAppConfirm({
+  title:"Disconnect "+provider+" from this workspace?",
+  message:"This deletes the workspace credential from the native OS vault, revokes publishing capability grants and disables the publishing plugin. Existing posts on the website or Facebook Page are not deleted.",
+  confirmLabel:"Disconnect destination"
+ });
+ if(!approved)return;
+ try{
+  await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/publishing/"+encodeURIComponent(provider)+"/disconnect",{method:"DELETE"});
+  notice(provider+" disconnected. Workspace publishing permissions were revoked.");
+  await loadPublishingConnections();await loadSecurityOverview();
+ }catch(error){notice("Publishing disconnect failed: "+error.message,"error");}
+}
 el("github-connect-form")?.addEventListener("submit",connectGitHub);
 el("github-disconnect-button")?.addEventListener("click",disconnectGitHub);
 el("github-refresh-button")?.addEventListener("click",loadGitHubConnection);
 el("github-manage-tools")?.addEventListener("click",()=>view("plugins"));
+el("publishing-wordpress-form")?.addEventListener("submit",event=>connectPublishing(event,"wordpress"));
+el("publishing-blogger-form")?.addEventListener("submit",event=>connectPublishing(event,"blogger"));
+el("publishing-facebook-form")?.addEventListener("submit",event=>connectPublishing(event,"facebook"));
 async function loadTrustedLocalAdapters(){
  const host=el("trusted-local-adapters");if(!host||!active)return;
  host.replaceChildren();
