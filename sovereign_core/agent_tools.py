@@ -462,52 +462,8 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
         return {"tool": tool_name, "path": args["filename"],
                 "bytes": target.stat().st_size, "created": True}
     if tool_name == "workspace.create_document":
-        import zipfile
-        from xml.sax.saxutils import escape
-        folder = root / "documents"
-        if folder.is_symlink():
-            raise ValueError("The workspace documents folder cannot be a symbolic link.")
-        folder.mkdir(parents=True, exist_ok=True)
-        folder = folder.resolve()
-        folder.relative_to(root)
-        target = folder / args["filename"]
-        if target.is_symlink():
-            raise ValueError("A workspace document cannot be a symbolic link.")
-        paragraphs = "".join(
-            "<text:p>" + escape(line) + "</text:p>"
-            for line in (args["content"].splitlines() or [args["content"]])
-        )
-        document_xml = (
-            '<?xml version="1.0" encoding="UTF-8"?>'
-            '<office:document-content '
-            'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
-            'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" '
-            'office:version="1.2"><office:body><office:text>'
-            + paragraphs + '</office:text></office:body></office:document-content>'
-        )
-        manifest_xml = (
-            '<?xml version="1.0" encoding="UTF-8"?>'
-            '<manifest:manifest '
-            'xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" '
-            'manifest:version="1.2">'
-            '<manifest:file-entry manifest:full-path="/" '
-            'manifest:media-type="application/vnd.oasis.opendocument.text"/>'
-            '<manifest:file-entry manifest:full-path="content.xml" '
-            'manifest:media-type="text/xml"/></manifest:manifest>'
-        )
-        with zipfile.ZipFile(target, "x") as archive:
-            archive.writestr(
-                "mimetype", "application/vnd.oasis.opendocument.text",
-                compress_type=zipfile.ZIP_STORED,
-            )
-            archive.writestr("content.xml", document_xml, compress_type=zipfile.ZIP_DEFLATED)
-            archive.writestr("META-INF/manifest.xml", manifest_xml, compress_type=zipfile.ZIP_DEFLATED)
-        data = target.read_bytes()
-        return {
-            "tool": tool_name, "path": "documents/" + target.name,
-            "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest(),
-            "created": True, "format": "ODT",
-        }
+        from .document_generation import create_verified_odt
+        return create_verified_odt(root, args["filename"], args["content"])
     if tool_name == "workspace.update_note":
         target = _existing_note(root, args["path"])
         current = target.read_bytes()
