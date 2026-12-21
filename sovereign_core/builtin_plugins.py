@@ -6,6 +6,7 @@ Python modules or imports third-party packages.
 from __future__ import annotations
 
 from pathlib import Path
+from collections.abc import Mapping
 import hashlib
 from uuid import uuid4
 import shutil
@@ -353,7 +354,7 @@ class BrowserOpenUrlAdapter(PluginAdapter):
         import webbrowser
         from urllib.parse import urlsplit
 
-        if not isinstance(payload, dict) or set(payload) not in ({"url"}, {"url", "mode"}):
+        if not isinstance(payload, Mapping) or set(payload) not in ({"url"}, {"url", "mode"}):
             raise ValueError("browser.open_url accepts url and optional mode only.")
         url = payload.get("url")
         mode = payload.get("mode", "open")
@@ -433,7 +434,7 @@ class EmailComposeDraftAdapter(PluginAdapter):
         from email.utils import getaddresses
         from urllib.parse import quote, urlencode
 
-        if not isinstance(payload, dict) or set(payload) != {"to", "subject", "body"}:
+        if not isinstance(payload, Mapping) or set(payload) != {"to", "subject", "body"}:
             raise ValueError("email.compose_draft requires exactly to, subject and body.")
         recipients, subject, body = payload.get("to"), payload.get("subject"), payload.get("body")
         if not all(isinstance(value, str) for value in (recipients, subject, body)):
@@ -530,7 +531,7 @@ class PaintOpenWorkspaceImageAdapter(PluginAdapter):
         self.db_path = Path(db_path)
 
     def execute(self, context: PluginExecutionContext, payload) -> dict:
-        if not isinstance(payload, dict) or set(payload) != {"path"}:
+        if not isinstance(payload, Mapping) or set(payload) != {"path"}:
             raise ValueError("paint.open_workspace_image requires exactly one path field.")
         relative_path = payload.get("path")
         if not isinstance(relative_path, str) or not relative_path:
@@ -751,7 +752,7 @@ class OpenWorkspaceOdtAdapter(PluginAdapter):
         self.db_path = Path(db_path)
 
     def execute(self, context: PluginExecutionContext, payload) -> dict:
-        if not isinstance(payload, dict) or set(payload) != {"path"}:
+        if not isinstance(payload, Mapping) or set(payload) != {"path"}:
             raise ValueError("documents.open_workspace_odt requires exactly one path field.")
         relative_path = payload.get("path")
         if not isinstance(relative_path, str) or not relative_path:
@@ -982,7 +983,7 @@ class WorkspaceImageEditorAdapter(PluginAdapter):
         )
 
     def execute(self, context: PluginExecutionContext, payload) -> dict:
-        if not isinstance(payload, dict) or set(payload) != {"path"}:
+        if not isinstance(payload, Mapping) or set(payload) != {"path"}:
             raise ValueError(f"{self.spec['capability_id']} requires exactly one path field.")
         context.check_cancelled()
         source = _verified_workspace_editor_image(
