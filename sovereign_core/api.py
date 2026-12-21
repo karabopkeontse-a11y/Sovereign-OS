@@ -1709,8 +1709,6 @@ def create_app(
             raise
         except FileNotFoundError as exc:
             raise HTTPException(404, str(exc)) from exc
-        except PermissionError as exc:
-            raise HTTPException(403, str(exc)) from exc
         except PluginApprovalRequired as exc:
             return {
                 "status": "awaiting_approval",
@@ -1720,6 +1718,8 @@ def create_app(
                 "capability_id": "workspace.restore_document_version",
                 "note": "No document was changed. Review this exact historical restore in the Approval Centre.",
             }
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from exc
         except ValueError as exc:
             status = 404 if "not installed" in str(exc).lower() or "workspace not found" in str(exc).lower() else 409
             raise HTTPException(status, str(exc)) from exc
