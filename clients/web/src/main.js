@@ -1268,7 +1268,7 @@ function renderPluginCapabilities(container,plugin,installed,allowRun=true){
     }else if(cap.capability_id==="image.generate_cloud"){
      const filename=pluginElement("input","plugin-path-input");
      filename.type="text";filename.value="concept.png";filename.maxLength=84;filename.placeholder="concept.png";
-     filename.setAttribute("aria-label","Generated PNG filename");
+     filename.setAttribute("aria-label","Generated image filename stem; Qwen saves PNG and Pollinations saves JPEG");
      const prompt=pluginElement("textarea","plugin-path-input");
      prompt.rows=3;prompt.maxLength=4000;prompt.placeholder="Describe the image you want SovereignOS to generate…";
      prompt.setAttribute("aria-label","AI image generation prompt");
@@ -1328,12 +1328,12 @@ async function queuePluginCapability(plugin,cap,pathInput,button){
   catch(error){notice("The local drawing plan is not valid JSON: "+error.message,"warning");pathInput?.focus();return;}
  }else if(cap.capability_id==="image.generate_cloud"){
   const filename=pathInput?.filename?.value.trim(),prompt=pathInput?.prompt?.value.trim();
-  if(!filename||!prompt){notice("Enter a PNG filename and an image description first.","warning");(!filename?pathInput?.filename:pathInput?.prompt)?.focus();return;}
-  if(!/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.png$/i.test(filename)){notice("Use a simple PNG filename, for example concept.png.","warning");pathInput.filename.focus();return;}
+  if(!filename||!prompt){notice("Enter a base image filename ending in .png and an image description first.","warning");(!filename?pathInput?.filename:pathInput?.prompt)?.focus();return;}
+  if(!/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.png$/i.test(filename)){notice("Use a simple .png base filename, for example concept.png; Pollinations may save the result as .jpg.","warning");pathInput.filename.focus();return;}
   if(prompt.length>4000){notice("Image description must be 4000 characters or fewer.","warning");pathInput.prompt.focus();return;}
   const confirmed=await inAppConfirm({
    title:"Use free hosted image services for this prompt?",
-   message:"SovereignOS tries free hosted Qwen first. If Qwen is unavailable, it may send the prompt to Pollinations' free Sana service as a second option; that shared service is rate-limited and may add its own wordmark. If both hosted services fail and you supplied a local drawing plan, SovereignOS can render that plan offline as a Paint-compatible BMP. Paint, GIMP and Krita can open verified workspace copies for manual editing. Paid generation is never automatic. Nothing is generated until you approve the exact request in the Approval Centre.\n\nPrompt: "+prompt,
+   message:"SovereignOS tries free hosted Qwen first. If Qwen is unavailable, it may send the prompt to Pollinations' free Sana service as a second option; that shared service is rate-limited and may add its own wordmark. Qwen returns PNG and Pollinations returns JPEG. If both hosted services fail and you supplied a local drawing plan, SovereignOS can render that plan offline as a Paint-compatible BMP. Paint, GIMP and Krita can open verified workspace copies for manual editing. Paid generation is never automatic. Nothing is generated until you approve the exact request in the Approval Centre.\n\nPrompt: "+prompt,
    confirmLabel:"Use free image providers"
   });
   if(!confirmed)return;
