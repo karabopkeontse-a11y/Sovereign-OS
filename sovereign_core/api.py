@@ -2422,6 +2422,10 @@ def create_app(
                         else:
                             remaining = remaining[1:]
                 if selected_plan is None:
+                    logging.getLogger(__name__).warning(
+                        "agent_planner_validation_failed workspace=%s error_types=%s",
+                        workspace.id, validation_failures,
+                    )
                     raise HTTPException(
                         503,
                         "No permitted model could produce a valid structured plan. Your goal was not saved or executed. Check Model health and retry; Sovereign preserved your request.",
