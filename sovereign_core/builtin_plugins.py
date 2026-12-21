@@ -168,6 +168,17 @@ WORKSPACE_OPERATIONS_CAPABILITIES = [
         },
     },
     {
+        "capability_id": "workspace.restore_note", "version": "1",
+        "execution_target": "local", "risk_level": "high",
+        "contract": {
+            "input": "object", "required": ["trash_path"],
+            "description": "Restore one Markdown note from the active workspace trash after checking its server-captured content version; never overwrite an existing file.",
+            "approval_required": True,
+            "recoverable": True,
+            "optimistic_concurrency": True,
+        },
+    },
+    {
         "capability_id": "workspace.draw_illustration", "version": "1",
         "execution_target": "local", "risk_level": "medium",
         "contract": {
