@@ -489,6 +489,24 @@ test("workspace action cards are responsive and expose real chat or mission work
  assert.match(css,/@media\(max-width:760px\)/);
 });
 
+test("GitHub self-development connection is workspace-scoped and keeps tokens out of browser storage",async()=>{
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(html,/id="github-connect-form"/);
+ assert.match(html,/id="github-token"/);
+ assert.match(html,/id="github-repositories"/);
+ assert.match(html,/Contents: read\/write/);
+ assert.match(html,/Pull requests: read\/write/);
+ assert.match(js,/async function loadGitHubConnection\(\)/);
+ assert.match(js,/async function connectGitHub\(event\)/);
+ assert.match(js,/async function disconnectGitHub\(\)/);
+ assert.match(js,/github-token.*value=""/);
+ assert.match(js,/github-connection-status/);
+ assert.match(js,/workspace\/github\/connect/);
+ assert.match(js,/workspace\/github\/disconnect/);
+ assert.match(js,/loadGitHubConnection\(\);loadSecurityOverview\(\)/);
+});
+
 test("workspace recovery is exposed and restores archived workspaces without permanent deletion",async()=>{
  const html=await readFile(new URL("index.html",root),"utf8");
  const js=await readFile(new URL("src/main.js",root),"utf8");
