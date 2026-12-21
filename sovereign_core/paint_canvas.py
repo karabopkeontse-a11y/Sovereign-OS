@@ -336,20 +336,17 @@ def render_workspace_illustration(root: Path, arguments: dict) -> dict:
                        len(bitmap), 2835, 2835, 0, 0)
     data = header + info + bitmap
 
-    target = (folder / spec["filename"]).resolve()
-    try:
-        target.relative_to(folder)
-    except ValueError as exc:
-        raise ValueError("Illustration path escaped the active workspace.") from exc
-    if target.exists():
+    target = folder / spec["filename"]
+    if target.is_symlink() or target.exists():
         raise FileExistsError("That illustration already exists; choose a new filename to avoid overwriting.")
-    temporary = target.with_name("." + target.name + "." + uuid4().hex + ".tmp")
+    temporary = folder / ("." + target.name + "." + uuid4().hex + ".tmp")
     try:
         with temporary.open("xb") as handle:
             handle.write(data)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temporary, target)
+        # Atomic hard-link creation is no-overwrite even when two workers race.
+        os.link(temporary, target)
     finally:
         temporary.unlink(missing_ok=True)
     return {
