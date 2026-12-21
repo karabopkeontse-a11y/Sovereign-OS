@@ -25,6 +25,10 @@ The web capability also offers a guided local Paint Studio: choose an artwork ti
 
 For offline-only work, install and enable the workspace's **Sovereign Workspace Operations** plugin and use its `workspace.draw_illustration` capability. That path does not contact Qwen, Pollinations or any other hosted service; it creates the validated BMP locally and still requires the workspace's normal approval.
 
+## Agent execution evidence in Mission Control
+
+Workspace task APIs expose a per-step execution history for the owning workspace: receipt state, the SHA-256 fingerprint of the approved tool input, bounded tool-run summaries, and every recorded verification criterion, method, result and evidence reference. The history deliberately excludes raw tool arguments and result payloads. Mission Control renders this audit trail beside task progress and verified file outputs. Cross-workspace task lookups remain not-found.
+
 ## Agent Council to approved creative plans
 
 After a multi-agent mission completes, Agent Collaboration can pass the persisted Sovereign Lead synthesis to the workspace agent planner. The synthesis is treated as untrusted reference data; it cannot override the user's original mission or the planner's safety rules.
