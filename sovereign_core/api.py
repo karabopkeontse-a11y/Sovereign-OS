@@ -3010,7 +3010,7 @@ def create_app(
                                    "content": arguments.get("content", "")}
                     elif item.get("tool_name") == "workspace.read_file":
                         details = {"path": arguments.get("path", "")}
-                    elif item.get("tool_name") == "image.generate_cloud":
+                    elif item.get("tool_name") == "image.generate_cloud" and workspace_id == item["workspace_id"]:
                         details = {
                             key: arguments[key]
                             for key in ("filename", "prompt", "confirm_cloud_processing", "version_of", "local_fallback")
@@ -3026,6 +3026,11 @@ def create_app(
                     details = json.loads(request["payload_json"])
                 except (TypeError, ValueError):
                     details = {}
+                if (
+                    request["plugin_id"] == "sovereign.ai-image-generation-free"
+                    and workspace_id != request["workspace_id"]
+                ):
+                    details.pop("prompt", None)
                 items.append({
                     "approval_type": "plugin_runtime",
                     "approval_id": request["id"],
