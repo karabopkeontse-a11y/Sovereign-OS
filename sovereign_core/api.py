@@ -1035,6 +1035,8 @@ def _agent_tool_plugin_grant(tool_name: str) -> tuple[str, str] | None:
         return "sovereign.workspace-operations", tool_name
     if tool_name in {"mailbox.search_inbox", "mailbox.read_message"}:
         return "sovereign.mailbox", tool_name
+    if tool_name == "image.generate_cloud":
+        return "sovereign.ai-image-generation-free", tool_name
     if tool_name == "browser.read_public_page":
         return "sovereign.browser.reader", tool_name
     return None
@@ -2175,6 +2177,7 @@ def create_app(
                 "\"shapes\":[{\"type\":\"circle\",\"cx\":400,\"cy\":150,\"radius\":60,\"fill\":\"#F4C078\"},"
                 "{\"type\":\"polygon\",\"points\":[[0,600],[300,280],[600,600]],\"fill\":\"#24556F\"}]}). "
                 "and workspace.pencil_sketch (arguments: {\"path\":\"paint/source.bmp\",\"filename\":\"source-sketch.bmp\"}). "
+                "image.generate_cloud (arguments: {\"filename\":\"concept.png\",\"prompt\":\"complete visual brief\",\"confirm_cloud_processing\":true,\"version_of\":\"paint/ai-generated/prior.png\"}). "
                 "Pencil sketch accepts only a bounded, uncompressed 24-bit BMP in the active workspace paint folder; "
                 "it creates a separate monochrome edge-sketch BMP, verifies its checksum and never overwrites the source. "
                 "Create documents as complete, copy-ready ODT work products in the active workspace documents folder; "
@@ -2190,6 +2193,8 @@ def create_app(
                 "new Markdown draft in that folder; it requires approval and never overwrites. Set tool_name to null "
                 "when no listed tool fits. Never invent a path, shell command, code, script, network request, publishing "
                 "action, payment, transfer, permanent deletion or physical control. Include verification_criterion for "
+                "For image.generate_cloud, only select this high-risk capability when the user explicitly authorizes sending the image prompt to hosted providers; a general request to create an image is not cloud-processing consent. If consent is unclear, ask one concise clarification question and return no steps. The selected workspace must have Sovereign AI Image Generation (Free) installed, enabled and granted. The user must approve the exact image step before execution. Never include API keys or credentials. "
+                "The image tool tries free Qwen, then free Pollinations, then only an explicitly supplied local drawing fallback; paid generation is never an automatic fallback. A local fallback still follows a confirmed hosted attempt, so cloud prompt consent remains required. Use version_of only for a previously generated image path with verified provenance, and always choose a new output filename. Verify the generated image and provenance sidecar. "
                 "every tool step. The server assigns permissions independently."
             )
             available_workspace_tools = sorted(
