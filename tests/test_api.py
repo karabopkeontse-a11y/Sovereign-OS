@@ -236,6 +236,24 @@ class FakeUpdatePlanningRouter(FakeRouter):
         return Reply(), Info(), 0
 
 
+class FakeDocumentUpdatePlanningRouter(FakeRouter):
+    def invoke(self, messages, **kwargs):
+        class Reply:
+            content = (
+                '{"title":"Update a workspace document",'
+                '"description":"Revise an existing ODT with explicit approval.",'
+                '"steps":[{"action":"Update the approved ODT document",'
+                '"tool_name":"workspace.update_document",'
+                '"arguments":{"path":"documents/brief.odt","content":"# Revised\\nApproved revised document content."},'
+                '"verification_criterion":"The updated ODT is valid and its previous version is preserved."}]}'
+            )
+        class Info:
+            provider = "Test"
+            model = "odt-update-planner"
+            runtime = "local"
+        return Reply(), Info(), 0
+
+
 class FakeDocumentPlanningRouter(FakeRouter):
     def invoke(self, messages, **kwargs):
         class Reply:
@@ -1966,6 +1984,51 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(target.read_text(encoding="utf-8"), "Approved revised content.")
         backup = root / executed.json()["tool_result"]["backup_path"]
         self.assertEqual(backup.read_text(encoding="utf-8"), "Original approved source.")
+
+    def test_agent_planner_updates_odt_with_server_captured_version_and_approval(self):
+        from sovereign_core.agent_tools import execute_workspace_tool, workspace_root
+
+        db_path = Path(self.temp.name) / "odt-update-plan.sqlite3"
+        client = TestClient(create_app(
+            db_path, router=FakeDocumentUpdatePlanningRouter(), token="test-secret"
+        ))
+        workspaces = client.get(
+            "/api/v1/workspaces", headers=self.headers
+        ).json()["workspaces"]
+        workspace = next(w for w in workspaces if w["name"] == "SovereignOS")
+        root = workspace_root(db_path, workspace["id"])
+        execute_workspace_tool("workspace.create_document", {
+            "filename": "brief.odt", "content": "# Original\\nOriginal document content.",
+        }, root)
+
+        created = client.post(
+            f"/api/v1/workspaces/{workspace['id']}/agent/plan",
+            headers=self.headers,
+            json={"goal": "Update documents/brief.odt with the approved revised content."},
+        )
+        self.assertEqual(created.status_code, 200, created.text)
+        step = created.json()["steps"][0]
+        self.assertEqual(step["status"], "awaiting_approval")
+        self.assertEqual(step["tool_name"], "workspace.update_document")
+        task_id = created.json()["task"]["id"]
+        decision = client.post(
+            f"/api/v1/workspaces/{workspace['id']}/agent/tasks/{task_id}/steps/{step['id']}/decision",
+            headers=self.headers,
+            json={"approved": True, "note": "Approve the exact ODT update."},
+        )
+        self.assertEqual(decision.status_code, 200, decision.text)
+        executed = client.post(
+            f"/api/v1/workspaces/{workspace['id']}/agent/tasks/{task_id}/execute-next",
+            headers=self.headers,
+            json={},
+        )
+        self.assertEqual(executed.status_code, 200, executed.text)
+        self.assertTrue(executed.json()["verified"])
+        self.assertTrue((root / "documents/brief.odt").is_file())
+        backup = root / executed.json()["tool_result"]["backup_path"]
+        self.assertTrue(backup.is_file())
+        self.assertTrue(backup.relative_to(root / ".history"))
+
 
     def test_agent_planner_restores_deleted_note_with_server_captured_version(self):
         from sovereign_core.agent_tools import (
