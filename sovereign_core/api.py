@@ -2828,6 +2828,9 @@ def create_app(
                 if any(step.status == "awaiting_approval" for step in steps):
                     tasks.set_problem_status(problem.id, "awaiting_approval")
                 revised = False
+            problem = tasks.get_problem(problem.id)
+            if problem is None:
+                raise RuntimeError("The saved agent task could not be reloaded.")
             return {"task": problem.__dict__,
                     "steps": [step.__dict__ for step in steps],
                     "planner": {"provider": info.provider, "model": info.model},
@@ -3103,8 +3106,11 @@ def create_app(
         if step_index is None:
             raise HTTPException(404, "Plan step not found in this task")
         step = ordered_steps[step_index]
-        if any(item.status != "verified" for item in ordered_steps[:step_index]):
-            raise HTTPException(409, "Earlier plan steps must be verified before this step can be scheduled.")
+        if any(
+            item.status not in {"verified", "cancelled"}
+            for item in ordered_steps[:step_index]
+        ):
+            raise HTTPException(409, "Earlier plan steps must be verified or cancelled before this step can be scheduled.")
         if problem.status in {"blocked", "failed", "completed", "cancelled"}:
             raise HTTPException(409, "This task is closed to further execution.")
         if step.permission_level != "read_only":
