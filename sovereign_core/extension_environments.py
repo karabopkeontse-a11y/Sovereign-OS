@@ -218,6 +218,7 @@ class WorkspaceNodeExtensionManager:
             return {
                 "ready": True, "installed": True, "activated": False,
                 "package_count": len(lock["packages"]) - 1,
+                "lifecycle_scripts": "disabled",
                 "workspace_relative_path": target.relative_to(workspace).as_posix(),
                 "note": "npm ci and npm ls passed; lifecycle scripts were disabled and extension code was not loaded.",
             }
