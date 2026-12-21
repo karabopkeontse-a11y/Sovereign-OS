@@ -159,6 +159,9 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
         )
         self.assertEqual(result["count"], 1)
         self.assertEqual(result["versions"][0]["history_path"], ".history/" + backup.name)
+        malformed = history / (stamp + "-facefeed-malformed.docx")
+        malformed.write_bytes(prior_bytes)
+        (history / (malformed.name + ".meta.json")).write_text("[]", encoding="utf-8")
         self.assertEqual(result["versions"][0]["sha256"], hashlib.sha256(prior_bytes).hexdigest())
         self.assertNotIn("content", result["versions"][0])
         self.assertNotIn("data", result["versions"][0])
@@ -297,8 +300,8 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
         self.assertEqual(target.read_bytes(), current)
         historical.write_bytes(original)
         metadata_path = historical.with_name(historical.name + ".meta.json")
-        metadata_path.write_text("{}", encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, "metadata does not match"):
+        metadata_path.write_text("[]", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "must be an object"):
             capture_document_history_version(root, history_path)
         self.assertEqual(target.read_bytes(), current)
         bad_package = b"not a valid office package"
