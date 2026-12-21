@@ -69,6 +69,7 @@ def build_hardware_profile(
     available_memory_bytes: int | None = None,
     free_disk_bytes: int | None = None,
     accelerator: str | None = None,
+    collect_missing: bool = True,
 ) -> dict:
     """Build a deterministic profile; omitted values are collected read-only."""
     system_name = system_name or platform.system() or "unknown"
@@ -76,13 +77,13 @@ def build_hardware_profile(
     cpu_name = cpu_name or platform.processor() or "unknown"
     cpu_count = cpu_count if cpu_count is not None else (os.cpu_count() or 0)
 
-    if total_memory_bytes is None or available_memory_bytes is None:
+    if collect_missing and (total_memory_bytes is None or available_memory_bytes is None):
         detected_total, detected_available = _memory_bytes()
         if total_memory_bytes is None:
             total_memory_bytes = detected_total
         if available_memory_bytes is None:
             available_memory_bytes = detected_available
-    if free_disk_bytes is None:
+    if collect_missing and free_disk_bytes is None:
         try:
             free_disk_bytes = shutil.disk_usage(Path.home()).free
         except (OSError, RuntimeError):
