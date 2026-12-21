@@ -135,6 +135,8 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
         if set(arguments) != {"path"} or not isinstance(arguments.get("path"), str):
             raise ValueError("workspace.read_file requires only a relative path.")
         _validate_relative_path(arguments["path"])
+        if Path(arguments["path"]).suffix.casefold() not in ALLOWED_READ_EXTENSIONS:
+            raise ValueError("Only Markdown, text, JSON and CSV files can be read.")
         if any(part in {".trash", ".history"} for part in Path(arguments["path"]).parts):
             raise ValueError("Internal recovery and history folders cannot be read directly.")
         return {"path": arguments["path"]}
@@ -284,8 +286,6 @@ def _validate_relative_path(relative_path: str) -> None:
     candidate = Path(relative_path)
     if candidate.is_absolute() or any(part in {"", ".", ".."} for part in candidate.parts):
         raise ValueError("Absolute paths and parent-directory traversal are not allowed.")
-    if candidate.suffix.casefold() not in ALLOWED_READ_EXTENSIONS:
-        raise ValueError("Only Markdown, text, JSON and CSV files can be read.")
 
 
 def _existing_note(root: Path, relative_path: str) -> Path:
