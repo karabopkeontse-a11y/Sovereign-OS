@@ -49,6 +49,8 @@ test("completed Agent Council can hand its Leader synthesis to the approval-gate
  assert.match(js,/agent\/plan/);
  assert.match(js,/No tool or artwork is executed/);
  assert.match(js,/active!==missionWorkspaceId/);
+ assert.match(js,/field\.dataset\.councilPlanButtonId/);
+ assert.match(js,/Plan saved · review in Approval Centre/);
  const start=js.indexOf("async function createAgentPlanFromCouncil");
  const end=js.indexOf("\nfunction cleanAssistantText",start);
  const bridge=js.slice(start,end);
