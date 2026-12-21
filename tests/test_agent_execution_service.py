@@ -480,6 +480,9 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
             for item in approvals
         ))
 
+        activity = self.store.list_task_activity(self.workspace.id, problem.id)
+        self.assertNotIn("A blue glass greenhouse", json.dumps(activity))
+        self.assertIn("[23 characters]", json.dumps(activity))
     def test_task_deliverables_expose_only_verified_workspace_file_outputs(self):
         self.enable_workspace_operation("workspace.create_note")
         problem, step = self.create_task(
