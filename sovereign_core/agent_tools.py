@@ -31,7 +31,7 @@ TOOLS = {
     "workspace.create_note": "external_effect",
     "workspace.create_document": "external_effect",
     "workspace.update_document": "external_effect",
-    "workspace.delete_document": "external_effect",
+    "workspace.archive_document": "external_effect",
     "workspace.restore_document": "external_effect",
     "workspace.update_note": "external_effect",
     "workspace.delete_note": "external_effect",
@@ -225,9 +225,9 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
         if expected is not None:
             result["expected_sha256"] = expected
         return result
-    if tool_name == "workspace.delete_document":
+    if tool_name == "workspace.archive_document":
         if set(arguments) - {"path", "expected_sha256"} or "path" not in arguments:
-            raise ValueError("workspace.delete_document requires a path; expected_sha256 is supplied by the server.")
+            raise ValueError("workspace.archive_document requires a path; expected_sha256 is supplied by the server.")
         path = arguments["path"]
         if not isinstance(path, str) or not path or len(path) > 240 or "\\" in path or "\x00" in path:
             raise ValueError("Document path must be a safe workspace-relative path.")
@@ -749,7 +749,7 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
             "updated": True, "workspace_scoped": True,
             "workspace_file_access_granted": False,
         }
-    if tool_name == "workspace.delete_document":
+    if tool_name == "workspace.archive_document":
         target = _existing_document(root, args["path"])
         if target.stat().st_size > MAX_DOCUMENT_BYTES:
             raise ValueError("The document is larger than the 25 MB recovery limit.")
