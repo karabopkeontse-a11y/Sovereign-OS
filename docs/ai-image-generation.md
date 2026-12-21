@@ -32,6 +32,7 @@ A task can enter **completed** only through a single transactional status change
 ## Interrupted execution recovery
 
 The workspace Agent API exposes a read-only execution recovery queue for receipts left in **prepared**, **executing**, **effect_applied**, or **unknown** states. Each entry identifies its task, step, tool, receipt fingerprint and current state, while excluding raw arguments and result payloads. The queue is workspace-scoped. It does not retry actions or assume that an external effect did or did not happen. An operator must inspect the external system and reconcile the outcome before any retry is considered.
+A workspace with an unresolved execution receipt cannot be archived, even if its task has been cancelled or otherwise moved to a terminal state. Reconcile the external outcome first so the recovery item remains visible and actionable.
 
 ## Council source provenance in Mission Control
 
