@@ -154,6 +154,21 @@ class AgentWorkspaceToolTests(unittest.TestCase):
         listing = execute_workspace_tool("workspace.list_files", {}, self.root)
         self.assertEqual(listing["files"], [".gitignore", "module.py"])
 
+    def test_workspace_media_files_are_listed_but_not_read_as_text(self):
+        media = self.root / "media"
+        media.mkdir()
+        (media / "clip.mp4").write_bytes(b"video")
+        listing = execute_workspace_tool("workspace.list_files", {}, self.root)
+        self.assertIn("media/clip.mp4", listing["files"])
+        with self.assertRaises(ValueError):
+            validate_tool_input("workspace.read_file", {"path": "media/clip.mp4"})
+        self.assertEqual(
+            validate_tool_input("media.vlc.open_workspace_video", {"path": "media/clip.mp4"}),
+            {"path": "media/clip.mp4"},
+        )
+        with self.assertRaises(ValueError):
+            validate_tool_input("media.vlc.open_workspace_video", {"path": "media/../outside.mp4"})
+
     def test_create_note_is_new_only_and_readback_verified(self):
         args = {"filename": "approved-draft.md", "content": "# Approved draft\nLocal only."}
         result = execute_workspace_tool("workspace.create_note", args, self.root)
