@@ -1321,7 +1321,7 @@ async function queuePluginCapability(plugin,cap,pathInput,button){
   const confirmed=await inAppConfirm({
    title:"Send this prompt to the free hosted Qwen image service?",
    message:"This uses the free public Qwen-Image-2512 service. Your prompt will be sent to Qwen. The service is shared and may queue or be temporarily unavailable. SovereignOS will not switch to a paid provider automatically. The generated PNG will be saved only in the active workspace. Nothing is generated until you approve the exact request in the Approval Centre.\n\nPrompt: "+prompt,
-   confirmLabel:"Confirm cloud processing"
+   confirmLabel:"Send prompt to Qwen"
   });
   if(!confirmed)return;
   payload.filename=filename;payload.prompt=prompt;payload.confirm_cloud_processing=true;
