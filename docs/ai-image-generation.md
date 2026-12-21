@@ -25,6 +25,17 @@ The web capability also offers a guided local Paint Studio: choose an artwork ti
 
 For offline-only work, install and enable the workspace's **Sovereign Workspace Operations** plugin and use its `workspace.draw_illustration` capability. That path does not contact Qwen, Pollinations or any other hosted service; it creates the validated BMP locally and still requires the workspace's normal approval.
 
+## Controlled office-document lifecycle
+
+Agent Collaboration supports version-checked document maintenance in the active workspace:
+
+- `workspace.create_document` creates a new ODT or DOCX without overwriting an existing file.
+- `workspace.update_document` updates one existing ODT or DOCX only when its server-captured version still matches. The previous bytes are archived in workspace history before atomic replacement.
+- `workspace.archive_document` moves one selected office document into recoverable workspace trash. It is not a permanent erase.
+- `workspace.restore_document` restores one selected recovery item only when its captured document and metadata version still match, and only when the original path is free.
+
+The owner approves the exact filename/path and content or recovery action in the Approval Centre. The server captures the version hash before approval; if the file changes before execution, the operation is rejected and must be reviewed again. Recovery inventory lists notes and office documents without exposing their contents. Restores never overwrite an existing file.
+
 ## Approved desktop editor handoffs
 
 Agent Collaboration can also open an existing workspace document or image in a fixed, installed desktop editor when the active workspace has the corresponding plugin installed, enabled and granted:
