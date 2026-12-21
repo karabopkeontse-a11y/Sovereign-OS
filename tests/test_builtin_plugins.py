@@ -366,6 +366,30 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
             "consumed",
         )
 
+    def test_xlsx_spreadsheet_creation_is_approved_and_verified(self):
+        import zipfile
+        from sovereign_core.agent_tools import validate_tool_input
+        from sovereign_core.builtin_plugins import WORKSPACE_OPERATIONS_PLUGIN_ID
+        from sovereign_core.plugin_runtime import PluginApprovalRequired
+        plugin_id = WORKSPACE_OPERATIONS_PLUGIN_ID
+        self.lifecycle.install(self.workspace.id, plugin_id)
+        self.lifecycle.set_permission(self.workspace.id, plugin_id, "workspace.create_document", True)
+        self.lifecycle.set_enabled(self.workspace.id, plugin_id, True)
+        payload = {"filename": "monthly-report.xlsx", "content": "Metric,Value\\nRevenue,1250\\nCosts,430"}
+        self.assertEqual(validate_tool_input("workspace.create_document", payload), payload)
+        with self.assertRaises(PluginApprovalRequired) as pending:
+            self.runtime.invoke(self.workspace.id, plugin_id, "workspace.create_document", payload, actor="test")
+        approval_id = pending.exception.approval_id
+        self.tasks.decide_plugin_approval_request(self.workspace.id, approval_id, "approved", decided_by="workspace_owner", note="Approve this exact spreadsheet output.")
+        result = self.runtime.invoke(self.workspace.id, plugin_id, "workspace.create_document", payload, actor="test", approval_request_id=approval_id)
+        self.assertEqual(result["format"], "XLSX")
+        target = Path(self.temp.name) / "agent_workspace" / self.workspace.id / "documents" / "monthly-report.xlsx"
+        with zipfile.ZipFile(target) as archive:
+            self.assertIsNone(archive.testzip())
+            sheet = archive.read("xl/worksheets/sheet1.xml").decode("utf-8")
+            self.assertIn("Revenue", sheet)
+            self.assertIn("1250", sheet)
+
     def test_workspace_file_listing_and_read_are_scoped_and_permissioned(self):
         from sovereign_core.agent_tools import workspace_root
 
