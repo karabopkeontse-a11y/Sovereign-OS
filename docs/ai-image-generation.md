@@ -27,7 +27,7 @@ For offline-only work, install and enable the workspace's **Sovereign Workspace 
 
 ## Image provenance and version history
 
-Every successfully generated image is accompanied by a private `.provenance.json` sidecar beside the image. The manifest records the workspace-relative asset path, provider, model, local/cloud runtime, prompt and prompt hash, format, dimensions, byte count, SHA-256 digest, timestamp, fallback reason, and cloud-processing/paid-provider flags. The sidecar is written exclusively, flushed, and read back; if provenance cannot be verified, the newly written image is removed rather than reported as a completed asset.
+Every successfully generated image is accompanied by a private `.provenance.json` sidecar beside the image. SovereignOS treats these records as append-only in its application workflows and never overwrites an existing image or sidecar. The manifest records the workspace-relative asset path, provider, model, local/cloud runtime, prompt and prompt hash, format, dimensions, byte count, SHA-256 digest, timestamp, fallback reason, and cloud-processing/paid-provider flags. The sidecar is written exclusively, flushed, and read back; if provenance cannot be verified, the newly written image is removed rather than reported as a completed asset. SHA-256 checks detect asset changes against the recorded manifest, but this is not a cryptographic signature: a person with direct write access to workspace files can alter both files.
 
 Image Studio exposes an authenticated workspace-scoped history endpoint:
 
