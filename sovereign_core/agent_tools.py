@@ -274,7 +274,7 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
                 or relative.parts[0] != "documents"
                 or any(part in {"", ".", ".."} for part in relative.parts)
                 or relative.suffix.casefold() not in DOCUMENT_EXTENSIONS
-                or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\\.(?:odt|docx|xlsx|pptx)", relative.name, re.IGNORECASE)
+                or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.(?:odt|docx|xlsx|pptx)", relative.name, re.IGNORECASE)
             ):
                 raise ValueError("The captured restore destination must be a safe office document path.")
             result["original_path"] = relative.as_posix()
