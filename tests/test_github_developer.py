@@ -329,7 +329,7 @@ class GitHubDeveloperTests(unittest.TestCase):
             if method == "POST" and path.endswith("/git/commits"):
                 return responses[(method, path)]
             return responses[(method, path)]
-        with patch.object(GitHubDeveloperService, "_request", side_effect=fake_request):
+        with patch.object(FakeGitHubService, "_request", side_effect=fake_request):
             self.service.connect(self.workspace.id, "github_pat_" + "2" * 40, ["example/project"])
             context = PluginExecutionContext(
                 workspace_id=self.workspace.id, plugin_id="sovereign.github.developer",
