@@ -2414,7 +2414,7 @@ class TaskStore:
         with self._connection() as db:
             active_problem = db.execute(
                 """SELECT 1 FROM problems WHERE workspace_id=?
-                   AND status NOT IN ('completed','failed','blocked','cancelled')
+                   AND status NOT IN ('completed','cancelled')
                    LIMIT 1""",
                 (workspace_id,),
             ).fetchone()
