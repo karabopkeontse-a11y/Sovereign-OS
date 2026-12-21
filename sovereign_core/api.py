@@ -15,6 +15,7 @@ from fastapi.responses import Response, StreamingResponse, HTMLResponse, Redirec
 from pydantic import BaseModel, Field, field_validator
 from dotenv import load_dotenv
 from .workspaces import WorkspaceService
+from .workspace_capabilities import get_workspace_capabilities
 from .specialists import specialist_for, specialist_prompt
 from .agent_tools import TOOLS as AGENT_TOOLS, capture_file_version, execute_workspace_tool, validate_tool_input, verify_workspace_tool, workspace_root
 from .plugin_lifecycle import PluginLifecycleStore, _reject_secret_fields
@@ -1167,6 +1168,18 @@ def create_app(
     def list_workspaces():
         return {"workspaces": [{"id": w.id, "name": w.name, "purpose": w.purpose}
                                 for w in state.workspaces.list_workspaces()]}
+
+    @app.get(
+        "/api/v1/workspaces/{workspace_id}/capabilities",
+        dependencies=[Depends(authorize)],
+    )
+    def get_workspace_capability_profile(workspace_id: str):
+        """Return the selected workspace's specialist action centre."""
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+        except ValueError as exc:
+            raise HTTPException(404, "Workspace not found") from exc
+        return get_workspace_capabilities(workspace.name, workspace.purpose)
 
     @app.post(
         "/api/v1/workspaces/{workspace_id}/images",
