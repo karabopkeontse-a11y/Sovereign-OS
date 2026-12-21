@@ -87,7 +87,7 @@ class WorkspaceService:
     def archive_workspace(self, workspace_id: str) -> Workspace:
         item = self.get_workspace(workspace_id)
         metadata = self.tasks.get_workspace_metadata(item.id) or {}
-        if metadata.get("kind") == "core":
+        if metadata.get("kind") == "core" or item.name in {"General", "SovereignOS"}:
             raise ValueError("Core workspaces cannot be archived.")
         if self.tasks.workspace_has_active_work(item.id):
             raise ValueError("Finish or cancel active tasks and scheduled missions before archiving this workspace.")
