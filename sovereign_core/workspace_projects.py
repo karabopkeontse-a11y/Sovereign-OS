@@ -16,6 +16,7 @@ MAX_ARCHIVE_BYTES = 12 * 1024 * 1024
 MAX_PROJECT_BYTES = 20 * 1024 * 1024
 MAX_FILE_BYTES = 2 * 1024 * 1024
 MAX_FILES = 500
+MAX_ARCHIVE_ENTRIES = 1000
 SKIP_DIRECTORIES = {
     ".git", ".venv", "venv", "node_modules", "__pycache__", ".tox",
     ".mypy_cache", ".pytest_cache", "dist", "build", "coverage",
@@ -71,6 +72,8 @@ def import_workspace_project(db_path, workspace_id: str, project_name: str, arch
         raise ValueError("The selected file is not a valid ZIP project archive.") from exc
 
     with archive:
+        if len(archive.infolist()) > MAX_ARCHIVE_ENTRIES:
+            raise ValueError("A project archive may contain no more than 1,000 ZIP entries.")
         entries = []
         total_declared = 0
         for info in archive.infolist():
@@ -126,7 +129,6 @@ def import_workspace_project(db_path, workspace_id: str, project_name: str, arch
         # GitHub-style ZIPs commonly wrap the repository in one top-level folder.
         first_parts = {relative.parts[0] for _info, relative in entries}
         if len(first_parts) == 1 and all(len(relative.parts) > 1 for _info, relative in entries):
-            wrapper = next(iter(first_parts))
             entries = [(info, PurePosixPath(*relative.parts[1:])) for info, relative in entries]
 
         seen = set()
