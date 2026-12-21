@@ -2448,7 +2448,7 @@ class TaskStore:
         ).fetchone()
         active_assignment = db.execute(
             """SELECT 1 FROM agent_assignments WHERE workspace_id=?
-               AND status IN ('assigned','in_progress') LIMIT 1""",
+               AND status IN ('assigned','in_progress','blocked','failed') LIMIT 1""",
             (workspace_id,),
         ).fetchone()
         return bool(
