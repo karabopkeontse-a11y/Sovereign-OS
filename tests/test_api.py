@@ -1530,6 +1530,7 @@ class SovereignAPITests(unittest.TestCase):
             )
             self.assertEqual(allowed.status_code, 200, allowed.text)
             self.assertIn("only select this high-risk capability", router.last_prompt)
+            self.assertIn("Hosted image-prompt processing consent: GRANTED", router.last_prompt)
             self.assertIn("image.generate_cloud", router.last_prompt)
             tasks = client.get(
                 f"/api/v1/workspaces/{workspace['id']}/agent/tasks",
