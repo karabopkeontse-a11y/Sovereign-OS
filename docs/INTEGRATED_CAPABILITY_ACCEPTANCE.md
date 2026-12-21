@@ -163,7 +163,8 @@ See `docs/WORKSPACE_ACTION_CENTRES.md` for the full capability and acceptance co
 - [ ] Confirm Git status is read-only, disables prompts/config hooks and rejects linked Git worktrees.
 - [ ] Confirm Python syntax checks parse bounded source files without executing project code.
 - [ ] Confirm Node syntax checks use only `node --check` on one workspace-relative JS/MJS/CJS file.
-- [ ] Confirm Python test execution is high risk, creates a persisted Approval Centre request and does not start before approval.
+- [ ] Confirm Git initialization and Python test execution are high risk, create persisted Approval Centre requests and do not start before approval.
+- [ ] Confirm Git initialization creates only local .git metadata; it does not add a remote, commit, push or access the network.
 - [ ] Confirm Python test execution uses fixed unittest discovery, a reduced environment without inherited provider credentials, cancellation, a 180-second timeout and a 2 MB output ceiling. Network isolation is not guaranteed and must be disclosed.
 - [ ] Confirm all project paths resolve under the active workspace agent folder; absolute paths, traversal, symlinks and out-of-workspace paths are rejected.
 - [ ] Confirm results are verified before a mission step is marked complete and failed checks remain failed rather than being reported as successful.
