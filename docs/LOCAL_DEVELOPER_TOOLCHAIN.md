@@ -26,10 +26,10 @@ The first-party `sovereign.local.developer` plugin exposes a small set of real l
 
 1. Install **Sovereign Local Developer Tools** in the SovereignOS workspace.
 2. Grant only the required capabilities and enable the plugin.
-3. Place a project folder inside that workspace's agent files and confirm its path.
+3. Import a project ZIP from Workspace Files and confirm its path is `projects/<name>`. The importer accepts up to 12 MB compressed, 20 MB expanded, 500 files and 2 MB per file; it filters secrets, symlinks, dependency caches and unsupported binaries.
 4. Initialize local Git metadata through an approved mission, then run Git status, Python syntax, and Node syntax checks. Confirm the returned result matches the selected project.
 5. Request Python tests and confirm an Approval Centre decision is required before any test process starts.
 6. Deny the approval and confirm no test process starts. Approve a separate test mission and confirm its output, exit code and verification receipt are recorded.
 7. Repeat from another workspace and confirm the first workspace's project files and plugin grants are not visible.
 
-The Workspace Files surface can import a bounded ZIP archive into `projects/<name>` in the active workspace. The importer rejects traversal, symbolic links, secrets and unsupported file types, skips dependency/build caches, and never executes code or installs dependencies. Git metadata is intentionally not imported; a separate approved Git initialization/clone workflow is still needed for Git status on ZIP-imported projects. Broader package/build operations remain separate follow-on work.
+The Workspace Files surface imports a bounded ZIP archive into `projects/<name>` in the active workspace. The importer rejects traversal, symbolic links, secrets and unsupported file types, skips dependency/build caches, and never executes code or installs dependencies. Git metadata is intentionally not imported; the approved `developer.git.init` capability can initialize a local repository afterward, but does not configure a remote or clone/push. Package installation and Node build/test scripts remain separate follow-on work.
