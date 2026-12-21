@@ -301,7 +301,7 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
         if Path(path).suffix.casefold() != ".md":
             raise ValueError("Only Markdown notes can be restored.")
         if not isinstance(trash_path, str) or not re.fullmatch(
-            r"\\.trash/[0-9]+-[0-9a-f]{8}-[A-Za-z0-9][A-Za-z0-9._-]{0,79}\\.md",
+            r"\.trash/[0-9]+-[0-9a-f]{8}-[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.md",
             trash_path,
         ):
             raise ValueError("The recovery path must identify one note created by SovereignOS in this workspace trash.")
@@ -405,7 +405,7 @@ def capture_file_version(root: Path, relative_path: str) -> str:
 def _existing_trash_note(root: Path, trash_path: str) -> Path:
     """Resolve one generated Markdown recovery item without following links."""
     if not isinstance(trash_path, str) or not re.fullmatch(
-        r"\\.trash/[0-9]+-[0-9a-f]{8}-[A-Za-z0-9][A-Za-z0-9._-]{0,79}\\.md",
+        r"\.trash/[0-9]+-[0-9a-f]{8}-[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.md",
         trash_path,
     ):
         raise ValueError("The recovery path is not a valid workspace note trash item.")
