@@ -702,6 +702,117 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
             "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest(),
             "created": True, "format": document_format,
         }
+    if tool_name == "workspace.update_document":
+        target = _existing_document(root, args["path"])
+        current = target.read_bytes()
+        current_hash = hashlib.sha256(current).hexdigest()
+        if not args.get("expected_sha256") or current_hash != args["expected_sha256"]:
+            raise ValueError("The document changed after approval was prepared; no changes were made. Read it again and create a new approval.")
+        temp_name = "update-" + uuid4().hex + target.suffix
+        temp_target = target.parent / temp_name
+        try:
+            execute_workspace_tool(
+                "workspace.create_document",
+                {"filename": temp_name, "content": args["content"]},
+                root,
+            )
+            new_data = temp_target.read_bytes()
+        finally:
+            temp_target.unlink(missing_ok=True)
+        history = _managed_folder(root, ".history")
+        backup = history / (str(time.time_ns()) + "-" + uuid4().hex[:8] + "-" + target.name + ".bak")
+        with backup.open("xb") as handle:
+            handle.write(current)
+            handle.flush()
+            os.fsync(handle.fileno())
+        temporary = target.with_name("." + target.name + "." + uuid4().hex + ".tmp")
+        try:
+            with temporary.open("xb") as handle:
+                handle.write(new_data)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary, target)
+        finally:
+            temporary.unlink(missing_ok=True)
+        return {
+            "tool": tool_name, "path": args["path"], "bytes": len(new_data),
+            "sha256": hashlib.sha256(new_data).hexdigest(),
+            "previous_sha256": current_hash,
+            "backup_path": backup.relative_to(root).as_posix(),
+            "updated": True, "workspace_scoped": True,
+            "workspace_file_access_granted": False,
+        }
+    if tool_name == "workspace.delete_document":
+        target = _existing_document(root, args["path"])
+        current = target.read_bytes()
+        if len(current) > MAX_DOCUMENT_BYTES:
+            raise ValueError("The document is larger than the 25 MB recovery limit.")
+        current_hash = hashlib.sha256(current).hexdigest()
+        if not args.get("expected_sha256") or current_hash != args["expected_sha256"]:
+            raise ValueError("The document changed after approval was prepared; no changes were made. Read it again and create a new approval.")
+        trash = _managed_folder(root, ".trash")
+        moved = trash / (str(time.time_ns()) + "-" + uuid4().hex[:8] + "-" + target.name)
+        metadata_path = moved.with_name(moved.name + ".meta.json")
+        metadata = {
+            "original_path": args["path"], "sha256": current_hash,
+            "format": "sovereign-workspace-document-recovery-v1",
+        }
+        metadata_data = json.dumps(metadata, sort_keys=True).encode("utf-8")
+        with metadata_path.open("xb") as handle:
+            handle.write(metadata_data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        try:
+            target.replace(moved)
+        except OSError:
+            metadata_path.unlink(missing_ok=True)
+            raise
+        return {
+            "tool": tool_name, "path": args["path"],
+            "trash_path": moved.relative_to(root).as_posix(),
+            "sha256": current_hash, "deleted": True, "recoverable": True,
+            "workspace_scoped": True, "workspace_file_access_granted": False,
+        }
+    if tool_name == "workspace.restore_document":
+        trash = _managed_folder(root, ".trash")
+        source_candidate = root / args["trash_path"]
+        if source_candidate.parent != trash or source_candidate.is_symlink():
+            raise ValueError("Recovery item must be a regular file directly inside workspace trash.")
+        source = source_candidate.resolve()
+        try:
+            source.relative_to(trash)
+        except ValueError as exc:
+            raise ValueError("Recovery item escaped the active workspace trash folder.") from exc
+        if source.parent != trash or not source.is_file():
+            raise FileNotFoundError("The selected recovery document is no longer available.")
+        current = source.read_bytes()
+        if len(current) > MAX_DOCUMENT_BYTES:
+            raise ValueError("The recovery document is larger than the 25 MB restore limit.")
+        current_hash = hashlib.sha256(current).hexdigest()
+        metadata_path = source.with_name(source.name + ".meta.json")
+        if metadata_path.is_symlink() or (metadata_path.exists() and not metadata_path.is_file()):
+            raise ValueError("Recovery metadata must be a regular, non-linked file.")
+        metadata_data = metadata_path.read_bytes() if metadata_path.is_file() else b""
+        expected_version = hashlib.sha256(current + b"\\0" + metadata_data).hexdigest()
+        if not metadata_data or not args.get("expected_sha256") or expected_version != args["expected_sha256"]:
+            raise ValueError("The recovery document changed after approval was prepared; no restore was made.")
+        metadata = json.loads(metadata_data.decode("utf-8"))
+        if (
+            not isinstance(metadata, dict)
+            or metadata.get("format") != "sovereign-workspace-document-recovery-v1"
+            or metadata.get("sha256") != current_hash
+        ):
+            raise ValueError("Recovery document metadata does not match the saved document.")
+        target = _document_target(root, metadata.get("original_path"), must_exist=False)
+        if target.exists() or target.is_symlink():
+            raise FileExistsError("A document already exists at the original path; restore will not overwrite it.")
+        source.replace(target)
+        metadata_path.unlink(missing_ok=True)
+        return {
+            "tool": tool_name, "path": metadata["original_path"],
+            "sha256": current_hash, "restored": True,
+            "workspace_scoped": True, "workspace_file_access_granted": False,
+        }
     if tool_name == "workspace.update_note":
         target = _existing_note(root, args["path"])
         current = target.read_bytes()
