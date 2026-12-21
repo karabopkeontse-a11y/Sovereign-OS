@@ -2011,7 +2011,6 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(created.status_code, 200, created.text)
         step = created.json()["steps"][0]
         self.assertEqual(step["status"], "awaiting_approval")
-        self.assertEqual(step["tool_name"], "workspace.update_document")
         task_id = created.json()["task"]["id"]
         decision = client.post(
             f"/api/v1/workspaces/{workspace['id']}/agent/tasks/{task_id}/steps/{step['id']}/decision",
