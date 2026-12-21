@@ -118,7 +118,7 @@ def register_builtin_workspace_plugin(
 
 
 WORKSPACE_OPERATIONS_PLUGIN_ID = "sovereign.workspace-operations"
-WORKSPACE_OPERATIONS_PLUGIN_VERSION = "1.2.0"
+WORKSPACE_OPERATIONS_PLUGIN_VERSION = "1.3.0"
 WORKSPACE_OPERATIONS_CAPABILITIES = [
     {
         "capability_id": "workspace.search_files", "version": "1",
@@ -134,7 +134,7 @@ WORKSPACE_OPERATIONS_CAPABILITIES = [
         "execution_target": "local", "risk_level": "low",
         "contract": {
             "input": "empty_object",
-            "description": "List up to 100 recoverable Markdown notes in the active workspace trash without reading their contents.",
+            "description": "List up to 100 recoverable Markdown notes and supported office documents in the active workspace trash without reading their contents.",
             "read_only": True,
         },
     },
@@ -184,6 +184,36 @@ WORKSPACE_OPERATIONS_CAPABILITIES = [
             "description": "Restore one Markdown note from the active workspace trash after checking its server-captured content version; never overwrite an existing file.",
             "approval_required": True,
             "recoverable": True,
+            "optimistic_concurrency": True,
+        },
+    },
+    {
+        "capability_id": "workspace.update_document", "version": "1",
+        "execution_target": "local", "risk_level": "high",
+        "contract": {
+            "input": "object", "required": ["path", "content"],
+            "description": "Replace one supported office document in the active workspace. The previous exact file is preserved in workspace history; the operation uses a server-captured version check.",
+            "approval_required": True, "optimistic_concurrency": True,
+            "previous_version_preserved": True,
+        },
+    },
+    {
+        "capability_id": "workspace.delete_document", "version": "1",
+        "execution_target": "local", "risk_level": "high",
+        "contract": {
+            "input": "object", "required": ["path"],
+            "description": "Move one supported office document to recoverable workspace trash; never permanently delete it.",
+            "approval_required": True, "recoverable": True,
+            "optimistic_concurrency": True,
+        },
+    },
+    {
+        "capability_id": "workspace.restore_document", "version": "1",
+        "execution_target": "local", "risk_level": "high",
+        "contract": {
+            "input": "object", "required": ["trash_path"],
+            "description": "Restore one office document from active workspace trash after a server-captured version check; never overwrite an existing file.",
+            "approval_required": True, "recoverable": True,
             "optimistic_concurrency": True,
         },
     },
@@ -242,6 +272,25 @@ def register_builtin_workspace_operations_plugin(
             version=WORKSPACE_OPERATIONS_PLUGIN_VERSION,
             capabilities=WORKSPACE_OPERATIONS_CAPABILITIES,
             expected_capability_ids=legacy_capability_ids,
+        )
+    version_12_ids = {
+        "workspace.search_files", "workspace.list_recovery_items",
+        "workspace.create_note", "workspace.create_document",
+        "workspace.update_note", "workspace.delete_note", "workspace.restore_note",
+        "workspace.update_document", "workspace.delete_document", "workspace.restore_document",
+        "workspace.draw_illustration", "workspace.pencil_sketch",
+    }
+    if existing.get("version") == "1.2.0" and actual_ids == version_12_ids - {
+        "workspace.update_document", "workspace.delete_document", "workspace.restore_document"
+    }:
+        existing = lifecycle.upgrade_builtin_additive(
+            plugin_id=WORKSPACE_OPERATIONS_PLUGIN_ID,
+            expected_version="1.2.0",
+            version=WORKSPACE_OPERATIONS_PLUGIN_VERSION,
+            capabilities=WORKSPACE_OPERATIONS_CAPABILITIES,
+            expected_capability_ids=version_12_ids - {
+                "workspace.update_document", "workspace.delete_document", "workspace.restore_document"
+            },
         )
     version_11_ids = {
         "workspace.search_files", "workspace.list_recovery_items",
