@@ -329,6 +329,8 @@ test("free Qwen image generation UI requires remote-processing consent and durab
  assert.match(js,/offline Paint renderer remain available/);
  assert.match(js,/workspace\.draw_illustration/);
  assert.match(js,/Request approval & draw locally/);
+ assert.match(js,/"type":"text"/);
+ assert.match(js,/SOVEREIGN OS 2030/);
  assert.match(js,/payload\.local_fallback=JSON\.parse\(fallbackRaw\)/);
  assert.match(js,/const endpoint=elevated\?"request-approval":"invoke"/);
  assert.match(js,/\["low","medium","high"\]\.includes\(cap\.risk_level\)/);
