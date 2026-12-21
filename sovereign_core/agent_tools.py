@@ -28,7 +28,7 @@ ALLOWED_READ_EXTENSIONS = {
     ".php", ".rb", ".swift", ".dart", ".vue", ".svelte",
 }
 ALLOWED_SPECIAL_FILENAMES = {".gitignore", ".gitattributes", ".dockerignore", ".editorconfig", ".npmignore", ".prettierrc"}
-ALLOWED_LIST_EXTENSIONS = ALLOWED_READ_EXTENSIONS | ALLOWED_SPECIAL_FILENAMES | {".bmp", ".png", ".jpg", ".jpeg", ".odt", ".docx", ".xlsx", ".pptx"}
+ALLOWED_LIST_EXTENSIONS = ALLOWED_READ_EXTENSIONS | ALLOWED_SPECIAL_FILENAMES | {".bmp", ".png", ".jpg", ".jpeg", ".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v", ".ogv", ".mpeg", ".mpg", ".odt", ".docx", ".xlsx", ".pptx"}
 TOOLS = {
     "workspace.list_files": "read_only",
     "workspace.search_files": "read_only",
@@ -55,6 +55,8 @@ TOOLS = {
     "developer.python.tests": "external_effect",
     "developer.node.syntax_check": "read_only",
     "developer.node.tests": "external_effect",
+    "media.vlc.open_workspace_video": "external_effect",
+    "media.ffmpeg.convert_video": "external_effect",
 }
 
 
@@ -130,6 +132,19 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
         if not isinstance(message_id, str) or not re.fullmatch(r"[A-Za-z0-9_+=/-]{1,512}", message_id):
             raise ValueError("Mailbox message ID is invalid.")
         return {"provider": provider, "message_id": message_id}
+    if tool_name in {"media.vlc.open_workspace_video", "media.ffmpeg.convert_video"}:
+        if set(arguments) != {"path"} or not isinstance(arguments.get("path"), str):
+            raise ValueError("Workspace media tools require exactly one workspace-relative media path.")
+        relative = PurePosixPath(arguments["path"])
+        if (
+            len(arguments["path"]) > 1024 or relative.is_absolute()
+            or any(part in {"", ".", ".."} for part in relative.parts)
+            or len(relative.parts) < 2 or relative.parts[0].casefold() != "media"
+            or "\\" in arguments["path"] or "\x00" in arguments["path"]
+            or relative.suffix.casefold() not in {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v", ".ogv", ".mpeg", ".mpg"}
+        ):
+            raise ValueError("Media tools can access only supported video files inside the active workspace media folder.")
+        return {"path": arguments["path"]}
     if tool_name.startswith("developer."):
         allowed = {
             "developer.git.status", "developer.git.init", "developer.python.syntax_check",
@@ -660,6 +675,29 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
     if tool_name == "developer.python.tests":
         passed = result.get("status") == "passed" and result.get("exit_code") == 0 and result.get("project_code_executed") is True and isinstance(result.get("tests_discovered"), int) and result.get("tests_discovered") > 0 and isinstance(result.get("output_tail"), str) and len(result.get("output_tail", "")) <= 12000
         return passed, "The approved Python unittest suite discovered and passed tests within the selected workspace project.", "python-tests:" + str(result.get("exit_code"))
+    if tool_name == "media.vlc.open_workspace_video":
+        passed = (
+            result.get("status") == "opened"
+            and result.get("window_verified") is True
+            and result.get("path") == arguments.get("path")
+            and result.get("network_access") is False
+            and isinstance(result.get("process_id"), int)
+        )
+        return passed, "VLC opened the selected workspace media file and its visible window was verified.", "vlc-window:" + str(result.get("process_id"))
+    if tool_name == "media.ffmpeg.convert_video":
+        output_path = result.get("output_path", "")
+        passed = (
+            result.get("status") == "converted"
+            and result.get("output_verified") is True
+            and result.get("path") == arguments.get("path")
+            and isinstance(output_path, str) and output_path.startswith("media/")
+            and result.get("network_access") is False
+            and isinstance(result.get("output_bytes"), int)
+            and 16 <= result.get("output_bytes", 0) <= 512 * 1024 * 1024
+            and isinstance(result.get("output_sha256"), str)
+            and re.fullmatch(r"[a-f0-9]{64}", result.get("output_sha256", "")) is not None
+        )
+        return passed, "FFmpeg created and verified a new bounded MP4 inside the active workspace without network access or overwriting the source.", "ffmpeg-output:" + str(output_path)
     if tool_name == "developer.node.tests":
         passed = result.get("status") == "passed" and result.get("exit_code") == 0 and result.get("project_code_executed") is True and isinstance(result.get("tests_discovered"), int) and result.get("tests_discovered") > 0 and isinstance(result.get("output_tail"), str) and len(result.get("output_tail", "")) <= 12000
         return passed, "The approved Node built-in test runner discovered and passed tests within the selected workspace project.", "node-tests:" + str(result.get("exit_code"))
