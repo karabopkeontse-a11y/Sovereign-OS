@@ -77,6 +77,27 @@ class LocalDeveloperToolTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             _project_root(self.root, "linked")
 
+    def test_git_init_is_fixed_approval_gated_local_operation(self):
+        import unittest.mock as mock
+        def initialize(argv, cwd, check_cancelled, timeout, git):
+            (cwd / ".git").mkdir()
+            return {
+                "exit_code": 0, "output_tail": "Initialized empty Git repository",
+                "duration_seconds": 0.01, "output_truncated": False,
+            }
+        with mock.patch("sovereign_core.local_developer.shutil.which", return_value="git"):
+            with mock.patch("sovereign_core.local_developer._run_fixed", side_effect=initialize) as run:
+                result = execute_local_developer_tool(
+                    "developer.git.init", {"project_path": "projects/sample"},
+                    self.root, self.check,
+                )
+        self.assertEqual(result["status"], "initialized")
+        self.assertEqual(run.call_args.args[0][-1], "init")
+        passed, _criterion, _evidence = verify_workspace_tool(
+            "developer.git.init", {"project_path": "projects/sample"}, result, self.root,
+        )
+        self.assertTrue(passed)
+
     def test_python_tests_require_tests_folder(self):
         with self.assertRaises(ValueError):
             execute_local_developer_tool(
@@ -161,7 +182,7 @@ class LocalDeveloperPluginTests(unittest.TestCase):
         self.assertTrue(register_builtin_local_developer_plugin(lifecycle, runtime, db_path))
         lifecycle.install(workspace.id, LOCAL_DEVELOPER_PLUGIN_ID)
         for capability in (
-            "developer.git.status", "developer.python.syntax_check",
+            "developer.git.status", "developer.git.init", "developer.python.syntax_check",
             "developer.python.tests", "developer.node.syntax_check",
         ):
             lifecycle.set_permission(
@@ -182,6 +203,7 @@ class LocalDeveloperPluginTests(unittest.TestCase):
         plugin = lifecycle.get_workspace_plugin(workspace.id, LOCAL_DEVELOPER_PLUGIN_ID)
         capabilities = {item["capability_id"]: item for item in plugin["capabilities"]}
         self.assertEqual(capabilities["developer.python.tests"]["risk_level"], "high")
+        self.assertEqual(capabilities["developer.git.init"]["risk_level"], "high")
         from sovereign_core.plugin_runtime import PluginApprovalRequired
         with self.assertRaises(PluginApprovalRequired):
             runtime.invoke(
