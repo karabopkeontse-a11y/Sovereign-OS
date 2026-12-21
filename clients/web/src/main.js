@@ -846,6 +846,8 @@ async function loadLocalTools(){
    const installed=integration&&installedPlugins.find(value=>value.plugin_id===integration.plugin);
    const capability=installed?.capabilities?.find(value=>value.capability_id===integration.cap);
    const ready=!!installed&&installed.status==="enabled"&&capability?.runtime_available===true&&installed.permissions?.[integration.cap]===true;
+   status.textContent=ready?"CONNECTED · READY":!integration?"DETECTED · NO TRUSTED ADAPTER":!installed?"DETECTED · PLUGIN NOT INSTALLED":installed.status!=="enabled"?"PLUGIN DISABLED":!capability?.runtime_available?"ADAPTER UNAVAILABLE":"PERMISSION NOT GRANTED";
+   status.className="status-tag "+(ready?"status-success":"status-idle");
    const footer=document.createElement("small");footer.className="muted";
    footer.textContent=!integration?"Inventory only · no trusted adapter is mapped":!installed?"Detected · install the matching trusted plugin in this workspace":installed.status!=="enabled"?"Plugin installed but disabled":!capability?.runtime_available?"No trusted runtime adapter available":!ready?"Plugin enabled · capability permission not granted":"Connected to trusted workspace adapter · individual approval still applies";
    card.append(heading,status,category,path,caps,footer);
