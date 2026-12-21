@@ -1357,7 +1357,7 @@ def create_app(
                         "ready_for_execution": (
                             plugin.get("status") == "enabled"
                             and plugin.get("permissions", {}).get(capability["capability_id"]) is True
-                            and adapter_health.get("available") is not False
+                            and adapter_health.get("available") is True
                         ),
                     }
                     for capability in plugin.get("capabilities", [])
@@ -3603,7 +3603,11 @@ def create_app(
                     plugin["plugin_id"], capability["capability_id"], workspace_id
                 )
                 capability["adapter_health"] = health
-                capability["runtime_available"] = health.get("available") is not False
+                capability["adapter_registered"] = health.get("registered") is True
+                capability["runtime_available"] = health.get("available") is True
+            plugin["adapter_registered"] = any(
+                capability["adapter_registered"] for capability in plugin.get("capabilities", [])
+            )
             plugin["runtime_available"] = any(
                 capability["runtime_available"] for capability in plugin.get("capabilities", [])
             )
