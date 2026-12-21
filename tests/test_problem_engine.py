@@ -136,7 +136,7 @@ class ProblemEngineTests(unittest.TestCase):
                 self.ncs.id, problem.id, step.id, "failed",
                 "Action did not occur", "Inspect external system", "",
             )
-        with self.assertRaisesRegex(ValueError, "does not belong"):
+        with self.assertRaisesRegex(ValueError, "not found"):
             self.store.reconcile_execution_receipt(
                 self.smartflow.id, problem.id, step.id, "failed",
                 "Action did not occur", "Inspect external system", "evidence://audit/failure",
