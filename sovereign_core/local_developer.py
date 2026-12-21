@@ -190,7 +190,7 @@ def execute_local_developer_tool(tool_name: str, arguments: dict, workspace_root
             [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "test*.py", "-v"],
             project, check_cancelled, timeout=180,
         )
-        summary = re.search(r"\\bRan\\s+(\\d+)\\s+tests?\\b", result["output_tail"])
+        summary = re.search(r"\bRan\s+(\d+)\s+tests?\b", result["output_tail"])
         tests_discovered = int(summary.group(1)) if summary else 0
         test_run_passed = result["exit_code"] == 0 and tests_discovered > 0
         return {
@@ -208,7 +208,7 @@ def execute_local_developer_tool(tool_name: str, arguments: dict, workspace_root
         if not node:
             raise FileNotFoundError("Node.js is not installed or is not available on PATH.")
         result = _run_fixed([node, "--test"], project, check_cancelled, timeout=180)
-        summary = re.search(r"(?:ℹ\\s+|#\\s*)tests\\s+(\\d+)", result["output_tail"])
+        summary = re.search(r"(?:ℹ\s+|#\s*)tests\s+(\d+)", result["output_tail"])
         tests_discovered = int(summary.group(1)) if summary else 0
         test_run_passed = result["exit_code"] == 0 and tests_discovered > 0
         return {
