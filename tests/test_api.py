@@ -218,7 +218,7 @@ class FakeDocumentPlanningRouter(FakeRouter):
                 '"steps":[{"action":"Create the approved business launch document",'
                 '"tool_name":"workspace.create_document",'
                 '"arguments":{"filename":"business-launch-kit.odt",'
-                '"content":"Business launch kit\nTarget customer: local households.\nOffer: weekly delivery."},'
+                '"content":"Business launch kit\\nTarget customer: local households.\\nOffer: weekly delivery."},'
                 '"verification_criterion":"The ODT package is valid and saved in the active workspace documents folder."},'
                 '{"action":"Verify the created document and report its workspace path",'
                 '"verification_criterion":"The saved document is present and readable."}]}'
