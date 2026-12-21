@@ -21,6 +21,7 @@ The first-party `sovereign.local.developer` plugin exposes a small set of real l
 - Node syntax checks parse one source file; they do not run it.
 - Results are verified server-side before an Agent Collaboration step can be marked complete.
 - Plugin installation, enabling and capability grants are workspace-specific. A detected Git/Python/Node executable is not treated as an installed or approved integration.
+- The local developer plugin is version 1.1.0. Its additive upgrade from 1.0.0 preserves existing workspace enablement, configuration and permissions; the new Git initialization capability is deliberately not granted to any workspace automatically.
 
 ## Acceptance checks
 
