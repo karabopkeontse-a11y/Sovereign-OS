@@ -1414,6 +1414,27 @@ def create_app(
         )
 
     @app.get(
+        "/api/v1/workspaces/{workspace_id}/images/provenance",
+        dependencies=[Depends(authorize)],
+    )
+    def list_workspace_image_versions(workspace_id: str):
+        from .image_generation import list_workspace_image_provenance
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        try:
+            items = list_workspace_image_provenance(state.db_path, workspace.id)
+        except (OSError, ValueError) as exc:
+            raise HTTPException(400, "Workspace image history could not be read.") from exc
+        return {
+            "workspace_id": workspace.id,
+            "items": items,
+            "count": len(items),
+            "integrity_checked": True,
+        }
+
+    @app.get(
         "/api/v1/workspaces/{workspace_id}/images/{relative_path:path}",
         dependencies=[Depends(authorize)],
     )
@@ -2394,6 +2415,10 @@ def create_app(
                         else:
                             remaining = remaining[1:]
                 if selected_plan is None:
+                    logging.getLogger(__name__).warning(
+                        "agent_planner_validation_failed workspace=%s error_types=%s",
+                        workspace.id, validation_failures,
+                    )
                     raise HTTPException(
                         503,
                         "No permitted model could produce a valid structured plan. Your goal was not saved or executed. Check Model health and retry; Sovereign preserved your request.",

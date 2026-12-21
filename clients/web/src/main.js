@@ -1336,11 +1336,46 @@ function renderPluginCapabilities(container,plugin,installed,allowRun=true){
      const prompt=pluginElement("textarea","plugin-path-input");
      prompt.rows=3;prompt.maxLength=4000;prompt.placeholder="Describe the image you want SovereignOS to generate…";
      prompt.setAttribute("aria-label","AI image generation prompt");
+     const versionOf=pluginElement("input","plugin-path-input");
+     versionOf.type="text";versionOf.maxLength=240;
+     versionOf.placeholder="Optional prior image path · e.g. paint/ai-generated/concept.png";
+     versionOf.setAttribute("aria-label","Prior workspace image to create a new version from");
      const fallbackPlan=pluginElement("textarea","plugin-path-input");
      fallbackPlan.rows=4;fallbackPlan.placeholder='Optional local fallback JSON: {"filename":"local-art.bmp","width":640,"height":480,"background":"#10243A","shapes":[{"type":"circle","cx":500,"cy":100,"radius":45,"fill":"#F2C078"},{"type":"polygon","points":[[0,479],[160,200],[320,479]],"fill":"#28617A"},{"type":"text","x":24,"y":24,"text":"SOVEREIGN OS 2030","color":"#FFFFFF","scale":3}]}';
      fallbackPlan.setAttribute("aria-label","Optional local Paint fallback drawing plan in JSON");
-     pathInput={filename,prompt,fallbackPlan};
-     row.append(filename,prompt,fallbackPlan);
+     pathInput={filename,prompt,versionOf,fallbackPlan};
+     row.append(filename,prompt,versionOf,fallbackPlan);
+     const history=pluginElement("div","plugin-image-history");
+     const historyHeading=pluginElement("strong","","Image versions in this workspace");
+     history.append(historyHeading);
+     const historyStatus=pluginElement("p","muted","Loading verified image history…");
+     history.append(historyStatus);
+     api("/api/v1/workspaces/"+encodeURIComponent(active)+"/images/provenance").then(data=>{
+      const items=data.items||[];
+      history.replaceChildren(historyHeading);
+      if(!items.length){
+       history.append(pluginElement("p","muted","No verified generated image history yet."));
+       return;
+      }
+      items.slice().reverse().forEach(item=>{
+       const entry=pluginElement("div","plugin-image-history-item");
+       const details=pluginElement("div","");
+       const label=pluginElement("strong","", "v"+(item.version_number||1)+" · "+item.path);
+       const meta=pluginElement("small","muted",(item.provider||"Unknown provider")+" · "+(item.model||"unknown model")+" · "+(item.integrity_verified?"integrity verified":"integrity unavailable"));
+       details.append(label,meta);
+       const use=pluginElement("button","secondary","Use as version parent");
+       use.type="button";
+       use.addEventListener("click",()=>{
+        versionOf.value=item.path;
+        versionOf.focus();
+        notice("Selected "+item.path+" as the parent for the next image version.");
+       });
+       entry.append(details,use);history.append(entry);
+      });
+     }).catch(()=>{
+      history.replaceChildren(historyHeading,pluginElement("p","muted","Image version history could not be loaded."));
+     });
+     row.append(history);
      const hardwareStatus=pluginElement("p","plugin-capability-description");
      hardwareStatus.textContent="Checking whether this device can support an optional local image model…";
      hardwareStatus.setAttribute("role","status");
@@ -1416,6 +1451,8 @@ async function queuePluginCapability(plugin,cap,pathInput,button){
   });
   if(!confirmed)return;
   payload.filename=filename;payload.prompt=prompt;payload.confirm_cloud_processing=true;
+  const versionOf=pathInput?.versionOf?.value.trim();
+  if(versionOf)payload.version_of=versionOf;
   const fallbackRaw=pathInput?.fallbackPlan?.value.trim();
   if(fallbackRaw){try{payload.local_fallback=JSON.parse(fallbackRaw);}catch(error){notice("The local fallback plan is not valid JSON: "+error.message,"warning");pathInput.fallbackPlan.focus();return;}}
  }

@@ -25,6 +25,20 @@ The web capability also offers a guided local Paint Studio: choose an artwork ti
 
 For offline-only work, install and enable the workspace's **Sovereign Workspace Operations** plugin and use its `workspace.draw_illustration` capability. That path does not contact Qwen, Pollinations or any other hosted service; it creates the validated BMP locally and still requires the workspace's normal approval.
 
+## Image provenance and version history
+
+Every successfully generated image is accompanied by a private `.provenance.json` sidecar beside the image. SovereignOS treats these records as append-only in its application workflows and never overwrites an existing image or sidecar. The manifest records the workspace-relative asset path, provider, model, local/cloud runtime, prompt and prompt hash, format, dimensions, byte count, SHA-256 digest, timestamp, fallback reason, and cloud-processing/paid-provider flags. The sidecar is written exclusively, flushed, and read back; if provenance cannot be verified, the newly written image is removed rather than reported as a completed asset. SHA-256 checks detect asset changes against the recorded manifest, but this is not a cryptographic signature: a person with direct write access to workspace files can alter both files.
+
+Image Studio exposes an authenticated workspace-scoped history endpoint:
+
+`GET /api/v1/workspaces/{workspace_id}/images/provenance`
+
+The endpoint lists only images whose sidecar path and SHA-256 digest still match the saved bytes. Tampered, missing, malformed, symlinked, or cross-workspace files are not presented as verified history.
+
+To create a new version, provide `version_of` with the workspace-relative path of a previously generated image that has a valid provenance sidecar. Choose a new output filename. SovereignOS verifies the parent image and its manifest before contacting any provider, reuses the parent's asset ID, increments the version number, and records the parent path and digest. Existing image files and sidecars are never overwritten. Uploaded images without SovereignOS provenance can still be edited, but they cannot be used as a version parent until an explicit provenance workflow is established.
+
+The Image Studio history panel lets the operator select a verified prior asset as the next version's parent. This history is workspace-local; the prompt and generation details are not exposed to other workspaces.
+
 ## Verified task completion and recovery
 
 A task can enter **completed** only through a single transactional status change that checks every plan step has a passing verification record. If a step has an execution receipt, that receipt must also be in the **verified** state. The checks and status update share the same SQLite write transaction, preventing a stale step state or a concurrent update from bypassing verification. Failed or incomplete work remains recoverable through the existing blocked/failed task lifecycle; it is never relabelled as a verified outcome.
