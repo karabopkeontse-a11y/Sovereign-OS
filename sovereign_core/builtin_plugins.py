@@ -376,6 +376,14 @@ class BrowserOpenUrlAdapter(PluginAdapter):
 
     execution_targets = frozenset({"local"})
 
+    def health_check(self, workspace_id: str | None = None) -> dict:
+        import webbrowser
+        return {
+            "available": callable(webbrowser.open_new_tab),
+            "handler_verified_on_invocation": True,
+            "reason": "The URL adapter is loaded; the operating-system browser handler is verified only when the approved URL is opened.",
+        }
+
     def execute(self, context: PluginExecutionContext, payload) -> dict:
         import webbrowser
         from urllib.parse import urlsplit
@@ -454,6 +462,14 @@ class EmailComposeDraftAdapter(PluginAdapter):
     """Compose a draft in the default mail application; never sends it."""
 
     execution_targets = frozenset({"local"})
+
+    def health_check(self, workspace_id: str | None = None) -> dict:
+        import webbrowser
+        return {
+            "available": callable(webbrowser.open),
+            "handler_verified_on_invocation": True,
+            "reason": "The draft adapter is loaded; the operating-system mailto handler is verified only when a draft is opened. No message is sent.",
+        }
 
     def execute(self, context: PluginExecutionContext, payload) -> dict:
         import webbrowser
