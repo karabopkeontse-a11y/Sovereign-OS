@@ -39,6 +39,20 @@ WORKSPACE_PLUGIN_TOOLS = frozenset({
 })
 
 
+def _plugin_id_for_tool(tool_name: str) -> str | None:
+    if tool_name in WORKSPACE_PLUGIN_TOOLS:
+        return (
+            "sovereign.workspace-files"
+            if tool_name in {"workspace.list_files", "workspace.read_file"}
+            else "sovereign.workspace-operations"
+        )
+    if tool_name.startswith("mailbox."):
+        return "sovereign.mailbox"
+    if tool_name.startswith("browser."):
+        return "sovereign.browser.reader"
+    return None
+
+
 def _tool_output_summary(tool_name: str, result: dict) -> str:
     if tool_name == "mailbox.search_inbox":
         return f"Searched connected mailbox; found {result.get('count', 0)} messages"
@@ -248,6 +262,25 @@ def execute_registered_step(
         }:
             raise AgentStepExecutionError(409, "This execution receipt requires manual reconciliation; the tool will not be repeated.")
 
+    tool_name = spec["tool_name"]
+    plugin_id = _plugin_id_for_tool(tool_name)
+    plugin_policy = None
+    if plugin_id:
+        if plugin_runtime is None:
+            raise AgentStepExecutionError(
+                503, "The authenticated workspace plugin runtime is unavailable; no action was executed."
+            )
+        try:
+            plugin_policy = plugin_runtime.lifecycle.authorize_capability(
+                workspace.id, plugin_id, tool_name
+            )
+        except Exception as exc:
+            raise AgentStepExecutionError(
+                403,
+                "The required workspace plugin capability is not installed, enabled and granted. "
+                "No action was executed; grant the exact capability and retry.",
+            ) from exc
+
     if problem.status in {"blocked", "failed", "completed", "cancelled"} and not receipt:
         raise AgentStepExecutionError(409, "This task is not in an executable state.")
 
@@ -295,25 +328,10 @@ def execute_registered_step(
         started_at = _timestamp()
         started_clock = time.perf_counter()
 
-        tool_name = spec["tool_name"]
-        if tool_name.startswith(("mailbox.", "browser.")) or tool_name in WORKSPACE_PLUGIN_TOOLS:
-            if plugin_runtime is None:
-                raise RuntimeError("The authenticated workspace plugin runtime is unavailable.")
-            if tool_name in WORKSPACE_PLUGIN_TOOLS:
-                plugin_id = (
-                    "sovereign.workspace-files"
-                    if tool_name in {"workspace.list_files", "workspace.read_file"}
-                    else "sovereign.workspace-operations"
-                )
-            elif tool_name.startswith("mailbox."):
-                plugin_id = "sovereign.mailbox"
-            else:
-                plugin_id = "sovereign.browser.reader"
+        if plugin_id:
             try:
                 approval_request_id = None
-                policy = plugin_runtime.lifecycle.authorize_capability(
-                    workspace.id, plugin_id, tool_name
-                )
+                policy = plugin_policy
                 if policy["risk_level"] != "low":
                     if selected.permission_level == "read_only":
                         raise PermissionError(
