@@ -130,6 +130,7 @@ class ProblemEngineTests(unittest.TestCase):
         self.store.claim_step_execution(
             self.ncs.id, problem.id, step.id, "social.publish", "{}", "planned",
         )
+        self.store.set_problem_status(problem.id, "running")
         self.store.update_step_execution_receipt(self.ncs.id, step.id, "unknown")
         with self.assertRaisesRegex(ValueError, "evidence reference are required"):
             self.store.reconcile_execution_receipt(
@@ -150,6 +151,8 @@ class ProblemEngineTests(unittest.TestCase):
         self.assertEqual(result["step_status"], "failed")
         self.assertFalse(result["verification"]["passed"])
         self.assertEqual(self.store.get_step(step.id).status, "failed")
+        self.assertEqual(self.store.get_problem(problem.id).status, "failed")
+        self.assertEqual(result["task_status"], "failed")
 
     def test_startup_reconciles_legacy_approvals_on_terminal_tasks(self):
         problem = self.engine.intake(self.ncs.id, "Legacy task", "Repair old pending approval")
