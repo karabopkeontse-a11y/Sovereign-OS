@@ -1369,6 +1369,30 @@ class SovereignAPITests(unittest.TestCase):
         )
         self.assertEqual(executed.status_code, 200, executed.text)
         self.assertTrue(executed.json()["verified"])
+        task_detail = client.get(
+            "/api/v1/workspaces/"+workspace["id"]+"/agent/tasks/"+task_id,
+            headers=self.headers,
+        )
+        self.assertEqual(task_detail.status_code, 200, task_detail.text)
+        audit = task_detail.json()["execution_history"]
+        self.assertEqual(len(audit), len(task_detail.json()["steps"]))
+        verified_audit = next(record for record in audit if record["receipt_status"] == "verified")
+        self.assertRegex(verified_audit["input_sha256"], r"^[0-9a-f]{64}$")
+        self.assertTrue(verified_audit["verifications"][-1]["passed"])
+        self.assertNotIn("input_json", verified_audit)
+        self.assertNotIn("result_json", verified_audit)
+        listed = client.get(
+            "/api/v1/workspaces/"+workspace["id"]+"/agent/tasks",
+            headers=self.headers,
+        )
+        self.assertEqual(listed.status_code, 200, listed.text)
+        self.assertEqual(listed.json()["tasks"][0]["execution_history"][0]["receipt_status"], "verified")
+        other_workspace = next(w for w in workspaces if w["id"] != workspace["id"])
+        cross_workspace = client.get(
+            "/api/v1/workspaces/"+other_workspace["id"]+"/agent/tasks/"+task_id,
+            headers=self.headers,
+        )
+        self.assertEqual(cross_workspace.status_code, 404)
         root = Path(db_path).parent / "agent_workspace" / workspace["id"]
         opened = open_latest_paint_image(root, launch=False)
         self.assertEqual(opened["file_name"], "mountain-sunrise.bmp")
