@@ -17,7 +17,7 @@ from dotenv import load_dotenv
 from .workspaces import WorkspaceService
 from .workspace_capabilities import get_workspace_capabilities
 from .specialists import specialist_for, specialist_prompt
-from .agent_tools import TOOLS as AGENT_TOOLS, capture_file_version, capture_trash_file_version, execute_workspace_tool, validate_tool_input, verify_workspace_tool, workspace_root
+from .agent_tools import TOOLS as AGENT_TOOLS, capture_file_version, capture_trash_file_version, capture_document_version, capture_trash_document_version, execute_workspace_tool, validate_tool_input, verify_workspace_tool, workspace_root
 from .plugin_lifecycle import PluginLifecycleStore, _reject_secret_fields
 from .plugin_runtime import PluginRuntime, PluginApprovalRequired
 from .builtin_plugins import register_builtin_workspace_plugin, register_builtin_local_tool_plugin, register_builtin_local_developer_plugin, register_builtin_workspace_media_plugins, register_builtin_browser_plugin, register_builtin_browser_reader_plugin, register_builtin_paint_plugin, register_builtin_documents_plugin, register_builtin_gimp_plugin, register_builtin_krita_plugin, register_builtin_inkscape_plugin, register_builtin_photoshop_plugin, register_builtin_email_plugin, _verified_workspace_editor_image, resolve_office_application, _wait_for_editor_document_window
@@ -2357,7 +2357,9 @@ def create_app(
                 "(arguments: {\"filename\":\"draft.md\",\"content\":\"draft text\"}), workspace.create_document "
                 "(arguments: {\"filename\":\"business-plan.odt\",\"content\":\"# Business Plan\\n## Executive Summary\\n- First priority\\n1. First action\\nUse **bold** for emphasis\"}), "
                 "workspace.update_note (arguments: {\"path\":\"draft.md\",\"content\":\"revised text\"}), "
-                "workspace.delete_note (arguments: {\"path\":\"obsolete.md\"}), workspace.restore_note (arguments: {\"path\":\"obsolete.md\",\"trash_path\":\".trash/123456789-abcdef12-obsolete.md\"}), and workspace.draw_illustration "
+                "workspace.delete_note (arguments: {\"path\":\"obsolete.md\"}), workspace.restore_note (arguments: {\"path\":\"obsolete.md\",\"trash_path\":\".trash/123456789-abcdef12-obsolete.md\"}), "
+                "workspace.update_document (arguments: {\"path\":\"documents/business-plan.odt\",\"content\":\"# Revised Plan\\nComplete revised content\"}), "
+                "workspace.delete_document (arguments: {\"path\":\"documents/obsolete.odt\"}), workspace.restore_document (arguments: {\"path\":\"documents/obsolete.odt\",\"trash_path\":\".trash/123456789-abcdef12-obsolete.odt\"}), and workspace.draw_illustration "
                 "(arguments: {\"filename\":\"landscape.bmp\",\"width\":800,\"height\":600,\"background\":\"#0B172A\","
                 "\"shapes\":[{\"type\":\"circle\",\"cx\":400,\"cy\":150,\"radius\":60,\"fill\":\"#F4C078\"},"
                 "{\"type\":\"polygon\",\"points\":[[0,600],[300,280],[600,600]],\"fill\":\"#24556F\"}]}). "
@@ -2367,9 +2369,11 @@ def create_app(
                 "Create documents as complete, copy-ready ODT work products in the active workspace documents folder; "
                 "document creation requires human approval. Draw only with bounded line, rectangle, circle and polygon "
                 "shapes; save the original BMP in the active workspace paint folder. Drawing requires human approval. "
-                "Update, delete and restore only Markdown notes in this workspace, require human approval, and use a "
-                "server-captured file version so changed files are never overwritten. Delete moves notes to recoverable "
-                "trash; restore uses the exact trash_path from a prior delete receipt and never overwrites an existing file. "
+                "Update, delete and restore Markdown notes and generated ODT documents only in this workspace; all require "
+                "human approval and a server-captured file version so changed files are never overwritten. Updates preserve "
+                "the prior version in workspace history. Deletes move files to recoverable trash; restore uses the exact "
+                "trash_path from a prior delete receipt and never overwrites an existing file. ODT operations are restricted "
+                "to simple files directly inside documents/ and verify package integrity before and after changes. "
                 "Use list_files, search_files or read_file only inside the selected workspace agent folder. "
                 "search_files matches filenames only and never reads file contents. Use create_note only to create a "
                 "new Markdown draft in that folder; it requires approval and never overwrites. Set tool_name to null "
@@ -2691,8 +2695,18 @@ def create_app(
                                 workspace_root(state.db_path, workspace.id),
                                 arguments["path"],
                             )
+                        elif tool_name in {"workspace.update_document", "workspace.delete_document"}:
+                            arguments["expected_sha256"] = capture_document_version(
+                                workspace_root(state.db_path, workspace.id),
+                                arguments["path"],
+                            )
                         elif tool_name == "workspace.restore_note":
                             arguments["expected_sha256"] = capture_trash_file_version(
+                                workspace_root(state.db_path, workspace.id),
+                                arguments["trash_path"],
+                            )
+                        elif tool_name == "workspace.restore_document":
+                            arguments["expected_sha256"] = capture_trash_document_version(
                                 workspace_root(state.db_path, workspace.id),
                                 arguments["trash_path"],
                             )
