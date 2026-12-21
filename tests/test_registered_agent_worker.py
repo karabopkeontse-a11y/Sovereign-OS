@@ -32,6 +32,11 @@ class RegisteredAgentWorkerTests(unittest.TestCase):
             self.workspace.id, "sovereign.workspace-files", "workspace.list_files", True
         )
         self.lifecycle.set_enabled(self.workspace.id, "sovereign.workspace-files", True)
+        self.lifecycle.install(self.workspace.id, WORKSPACE_OPERATIONS_PLUGIN_ID)
+        self.lifecycle.set_permission(
+            self.workspace.id, WORKSPACE_OPERATIONS_PLUGIN_ID, "workspace.create_note", True
+        )
+        self.lifecycle.set_enabled(self.workspace.id, WORKSPACE_OPERATIONS_PLUGIN_ID, True)
         self.executor = registered_agent_step_executor(
             self.store, self.db_path, self.runtime
         )
