@@ -67,14 +67,15 @@ def validate_image_request(payload):
 
 
 def _validated_png(data: bytes) -> tuple[int, int]:
-    """Validate PNG structure, every chunk CRC, dimensions and total pixel budget."""
+    """Validate PNG chunks, CRCs, non-interlaced pixel stream and safe dimensions."""
     if not isinstance(data, bytes) or not 33 <= len(data) <= MAX_IMAGE_BYTES:
         raise ValueError("Provider image is empty or exceeds the 25 MB image limit.")
     if data[:8] != b"\x89PNG\r\n\x1a\n":
         raise ValueError("Provider did not return a PNG image.")
     cursor = 8
-    width = height = 0
-    saw_header = saw_end = False
+    width = height = channels = 0
+    saw_header = saw_data = saw_end = idat_finished = False
+    compressed_parts = []
     while cursor + 12 <= len(data):
         length = struct.unpack_from(">I", data, cursor)[0]
         chunk_end = cursor + 12 + length
@@ -88,24 +89,56 @@ def _validated_png(data: bytes) -> tuple[int, int]:
         if not saw_header:
             if chunk_type != b"IHDR" or length != 13:
                 raise ValueError("Provider PNG has no valid image header.")
-            width, height = struct.unpack_from(">II", chunk_data, 0)
+            (
+                width, height, bit_depth, color_type,
+                compression, filtering, interlace,
+            ) = struct.unpack(">IIBBBBB", chunk_data)
             if (
                 width < 1 or height < 1 or width > 8192 or height > 8192
                 or width * height > MAX_PIXELS
             ):
                 raise ValueError("Provider image dimensions exceed the safe pixel limit.")
+            if bit_depth != 8 or color_type not in {2, 6} or compression != 0 or filtering != 0 or interlace != 0:
+                raise ValueError("Provider PNG uses an unsupported encoding.")
+            channels = 3 if color_type == 2 else 4
             saw_header = True
         elif chunk_type == b"IHDR":
             raise ValueError("Provider PNG contains multiple image headers.")
+
+        if chunk_type == b"IDAT":
+            if idat_finished:
+                raise ValueError("Provider PNG has non-consecutive image data chunks.")
+            saw_data = True
+            compressed_parts.append(chunk_data)
+        elif saw_data and chunk_type != b"IEND":
+            idat_finished = True
+
         if chunk_type == b"IEND":
             if length != 0:
                 raise ValueError("Provider PNG has an invalid end chunk.")
             saw_end = True
             cursor = chunk_end
             break
+        if chunk_type not in {b"IHDR", b"IDAT"} and chunk_type[0:1].isupper():
+            raise ValueError("Provider PNG contains an unsupported critical chunk.")
         cursor = chunk_end
-    if not saw_header or not saw_end or cursor != len(data):
+
+    if not saw_header or not saw_data or not saw_end or cursor != len(data):
         raise ValueError("Provider PNG is incomplete or contains trailing data.")
+    expected_size = height * (1 + width * channels)
+    try:
+        decoder = zlib.decompressobj()
+        decoded = decoder.decompress(b"".join(compressed_parts), expected_size + 1)
+        if (
+            len(decoded) != expected_size or not decoder.eof
+            or decoder.unconsumed_tail or decoder.unused_data
+        ):
+            raise ValueError
+    except zlib.error:
+        raise ValueError("Provider PNG image data failed decompression integrity checks.") from None
+    row_size = 1 + width * channels
+    if any(decoded[offset] > 4 for offset in range(0, expected_size, row_size)):
+        raise ValueError("Provider PNG contains an invalid scanline filter.")
     return width, height
 
 
