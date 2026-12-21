@@ -726,19 +726,17 @@ class OpenWorkspaceOdtAdapter(PluginAdapter):
         self.db_path = Path(db_path)
 
     def health_check(self, workspace_id: str | None = None) -> dict:
-        import os
-        candidates = [shutil.which("soffice"), shutil.which("libreoffice")]
-        if os.name == "nt":
-            for variable in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"):
-                base = os.getenv(variable)
-                if base:
-                    candidates.extend([
-                        str(Path(base) / "LibreOffice" / "program" / "soffice.exe"),
-                        str(Path(base) / "Programs" / "LibreOffice" / "program" / "soffice.exe"),
-                    ])
-        executable = next((item for item in candidates if item and Path(item).is_file()), None)
-        return {"available": bool(executable), "application": "LibreOffice",
-                "executable": executable, "reason": "" if executable else "LibreOffice soffice executable was not found."}
+        supported = {}
+        for extension in (".odt", ".docx", ".xlsx", ".pptx"):
+            application, executable = resolve_office_application(extension)
+            if executable:
+                supported[extension.lstrip(".").upper()] = application
+        return {
+            "available": bool(supported),
+            "application": "Office document editors",
+            "available_formats": supported,
+            "reason": "" if supported else "LibreOffice or a matching Microsoft Office application was not found.",
+        }
 
     def execute(self, context: PluginExecutionContext, payload) -> dict:
         if not isinstance(payload, Mapping) or set(payload) != {"path"}:
