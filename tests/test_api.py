@@ -1079,6 +1079,7 @@ class SovereignAPITests(unittest.TestCase):
         ):
             result = open_workspace_document(root, "documents/brief.docx", launch=True)
         self.assertTrue(result["opened"])
+        self.assertTrue(result["window_verified"])
         self.assertEqual(result["application"], "Microsoft Word")
         self.assertEqual(result["process_id"], 4321)
         args, kwargs = launch.call_args
