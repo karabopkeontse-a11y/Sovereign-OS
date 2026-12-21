@@ -417,7 +417,8 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
             self.assertEqual(registry["version"], "1.5.0")
             self.assertEqual(installed["installed_version"], "1.5.0")
             self.assertIs(installed["permissions"]["workspace.create_note"], True)
-            self.assertIsNone(installed["permissions"].get("workspace.list_document_versions"))\n            self.assertIsNone(installed["permissions"].get("workspace.restore_document_version"))
+            self.assertIsNone(installed["permissions"].get("workspace.list_document_versions"))
+            self.assertIsNone(installed["permissions"].get("workspace.restore_document_version"))
 
     def test_workspace_operations_plugin_upgrades_14_to_15_without_restore_grant(self):
         from sovereign_core.builtin_plugins import (
