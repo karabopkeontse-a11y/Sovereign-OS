@@ -123,12 +123,12 @@ def validate_github_tool_input(capability_id: str, arguments) -> dict:
             lower = file_path.casefold()
             if lower.endswith(forbidden_suffixes) or lower in {".env", ".env.local", ".env.production"} or "secret" in lower:
                 raise ValueError("Credential, secret and database files cannot be committed by this integration.")
-            if file_path in seen or not isinstance(content, str) or chr(0) in content or len(content.encode("utf-8")) > 100_000:
-                raise ValueError("Commit paths must be unique and each text file must be no larger than 100 KB.")
+            if file_path in seen or not isinstance(content, str) or chr(0) in content or len(content.encode("utf-8")) > 40_000:
+                raise ValueError("Commit paths must be unique and each text file must be no larger than 40 KB.")
             seen.add(file_path)
             total += len(content.encode("utf-8"))
-            if total > 512_000:
-                raise ValueError("The total self-development commit is limited to 512 KB.")
+            if total > 48_000:
+                raise ValueError("The total self-development commit is limited to 48 KB to fit the trusted plugin-runtime payload ceiling.")
     if capability_id == "github.pull_request.create":
         head, base, title = payload["head"], payload["base"], payload["title"]
         body = payload.get("body", "")
