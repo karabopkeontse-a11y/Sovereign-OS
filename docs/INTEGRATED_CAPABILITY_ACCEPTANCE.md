@@ -109,6 +109,9 @@ This checklist groups the mission scheduler, authenticated inbox, Security Centr
 - Restore the workspace and confirm the original ID, files, memory, conversations and plugin grants remain intact.
 - Confirm General and SovereignOS cannot be archived and the final active workspace is protected.
 - Confirm an archived workspace cannot invoke plugins, create missions or receive new plugin installations until restored.
+- Confirm queued/scheduled missions and collaboration runs are not claimed while archived and resume eligibility after restore.
+- Confirm archive is refused while a mission, collaboration run, agent step or elevated plugin invocation is actively executing.
+- Confirm unclaimed plugin approvals cannot be approved or claimed while archived; executing approvals block archive.
 - Confirm repeated archive/restore requests fail safely and do not duplicate workspace records.
 
 ## 10. Tool integration truth and self-development
