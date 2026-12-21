@@ -11,7 +11,7 @@ from pathlib import Path
 from uuid import uuid4
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response, StreamingResponse, HTMLResponse, RedirectResponse
+from fastapi.responses import Response, StreamingResponse, HTMLResponse, RedirectResponse, FileResponse
 from pydantic import BaseModel, Field, field_validator
 from dotenv import load_dotenv
 from .workspaces import WorkspaceService
@@ -1603,6 +1603,38 @@ def create_app(
             raise HTTPException(404, str(exc))
         except (OSError, ValueError) as exc:
             raise HTTPException(400, "Workspace file could not be read: " + str(exc))
+
+    @app.get(
+        "/api/v1/workspaces/{workspace_id}/documents/{relative_path:path}/download",
+        dependencies=[Depends(authorize)],
+    )
+    def download_workspace_document(workspace_id: str, relative_path: str):
+        """Download one validated macro-free office document from its owning workspace."""
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        root = workspace_root(state.db_path, workspace.id)
+        try:
+            verified = open_workspace_document(root, relative_path, launch=False)
+            target = (root / verified["path"]).resolve()
+            target.relative_to(root.resolve())
+        except FileNotFoundError as exc:
+            raise HTTPException(404, "Workspace document not found") from exc
+        except (OSError, ValueError) as exc:
+            raise HTTPException(400, "Workspace document could not be downloaded: " + str(exc)) from exc
+        media_types = {
+            "ODT": "application/vnd.oasis.opendocument.text",
+            "DOCX": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "XLSX": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "PPTX": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        }
+        return FileResponse(
+            target,
+            media_type=media_types[verified["format"]],
+            filename=target.name,
+            headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+        )
 
     @app.get("/api/v1/workspaces/{workspace_id}/agents",
              dependencies=[Depends(authorize)])
