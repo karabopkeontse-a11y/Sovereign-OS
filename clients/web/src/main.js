@@ -1258,9 +1258,52 @@ function renderPluginCapabilities(container,plugin,installed,allowRun=true){
      row.append(pathInput);
     }else if(cap.capability_id==="workspace.draw_illustration"){
      pathInput=pluginElement("textarea","plugin-path-input");
-     pathInput.rows=5;pathInput.placeholder='{"filename":"local-art.bmp","width":640,"height":480,"background":"#10243A","shapes":[{"type":"circle","cx":500,"cy":100,"radius":45,"fill":"#F2C078"},{"type":"polygon","points":[[0,479],[160,200],[320,479]],"fill":"#28617A"},{"type":"text","x":24,"y":24,"text":"SOVEREIGN OS 2030","color":"#FFFFFF","scale":3}]}';
-     pathInput.setAttribute("aria-label","Local Paint-compatible drawing plan in JSON");
-     row.append(pathInput);
+     pathInput.hidden=true;
+     pathInput.setAttribute("aria-hidden","true");
+     pathInput.value="";
+     const titleInput=pluginElement("input","plugin-path-input");
+     titleInput.type="text";titleInput.maxLength=48;titleInput.value="SOVEREIGN OS 2030";
+     titleInput.placeholder="Your artwork title";
+     titleInput.setAttribute("aria-label","Local illustration title (letters and numbers)");
+     const themeSelect=pluginElement("select","plugin-path-input");
+     themeSelect.setAttribute("aria-label","Local illustration colour theme");
+     [["midnight","Midnight blue"],["sunrise","Warm sunrise"],["forest","Forest green"]].forEach(([value,label])=>{const option=document.createElement("option");option.value=value;option.textContent=label;themeSelect.append(option);});
+     const layoutSelect=pluginElement("select","plugin-path-input");
+     layoutSelect.setAttribute("aria-label","Local illustration layout");
+     [["landscape","Layered landscape"],["emblem","Orbital emblem"]].forEach(([value,label])=>{const option=document.createElement("option");option.value=value;option.textContent=label;layoutSelect.append(option);});
+     const filenameInput=pluginElement("input","plugin-path-input");
+     filenameInput.type="text";filenameInput.maxLength=84;filenameInput.value="local-art.bmp";
+     filenameInput.setAttribute("aria-label","Local illustration filename");
+     filenameInput.placeholder="local-art.bmp";
+     const hint=pluginElement("p","plugin-capability-description","Create a labelled landscape locally. Choose a title and palette; SovereignOS draws the sun, layered hills and lettering offline. You can open the BMP in Paint, GIMP or Krita.");
+     pathInput.buildSpec=()=>{
+      const title=titleInput.value.trim();
+      const filename=filenameInput.value.trim();
+      if(!title||!filename)throw new Error("Enter an artwork title and filename.");
+      if(!/^[A-Za-z0-9 .!:/-]{1,48}$/.test(title))throw new Error("Use up to 48 letters, numbers, spaces or . ! : / - in the title.");
+      if(!/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.bmp$/i.test(filename))throw new Error("Use a simple .bmp filename, for example local-art.bmp.");
+      const palettes={
+       midnight:{background:"#0B172A",sun:"#F4C078",far:"#28546E",near:"#17384F",text:"#FFFFFF"},
+       sunrise:{background:"#34213D",sun:"#FFD18A",far:"#B65D58",near:"#713F59",text:"#FFF5E8"},
+       forest:{background:"#102B2A",sun:"#E7C978",far:"#47745B",near:"#294B43",text:"#F4F5E8"}
+      };
+      const colors=palettes[themeSelect.value]||palettes.midnight;
+      const shapes=layoutSelect.value==="emblem"?[
+       {type:"circle",cx:320,cy:218,radius:148,stroke:colors.far,stroke_width:8},
+       {type:"circle",cx:320,cy:218,radius:112,stroke:colors.sun,stroke_width:4},
+       {type:"circle",cx:320,cy:218,radius:78,fill:colors.near},
+       {type:"line",x1:112,y1:218,x2:528,y2:218,color:colors.sun,thickness:3},
+       {type:"line",x1:320,y1:48,x2:320,y2:388,color:colors.sun,thickness:3},
+       {type:"text",x:28,y:210,text:title,color:colors.text,scale:3}
+      ]:[
+       {type:"circle",cx:500,cy:112,radius:48,fill:colors.sun},
+       {type:"polygon",points:[[0,410],[155,205],[305,410],[445,245],[640,430],[640,480],[0,480]],fill:colors.far},
+       {type:"polygon",points:[[0,390],[170,300],[330,420],[485,320],[640,405],[640,480],[0,480]],fill:colors.near},
+       {type:"text",x:28,y:30,text:title,color:colors.text,scale:3}
+      ];
+      return {filename,width:640,height:480,background:colors.background,shapes};
+     };
+     row.append(titleInput,themeSelect,layoutSelect,filenameInput,hint,pathInput);
     }else if(cap.capability_id==="documents.open_workspace_odt"){
      pathInput=pluginElement("input","plugin-path-input");
      pathInput.type="text";pathInput.placeholder="documents/report.odt · .docx/.xlsx/.pptx also supported";pathInput.setAttribute("aria-label","Workspace ODT document path");
@@ -1335,10 +1378,11 @@ async function queuePluginCapability(plugin,cap,pathInput,button){
   if(!path){notice(cap.capability_id==="documents.open_workspace_odt"?"Enter a workspace-relative ODT document path first.":"Enter an image path from this workspace's paint folder first.","warning");pathInput?.focus();return;}
   payload.path=path;
  }else if(cap.capability_id==="workspace.draw_illustration"){
-  const raw=pathInput?.value.trim();
-  if(!raw){notice("Enter a local drawing plan in JSON first.","warning");pathInput?.focus();return;}
-  try{const spec=JSON.parse(raw);if(!spec||typeof spec!=="object"||Array.isArray(spec))throw new Error("Expected a JSON object.");Object.assign(payload,spec);}
-  catch(error){notice("The local drawing plan is not valid JSON: "+error.message,"warning");pathInput?.focus();return;}
+  try{
+   const spec=typeof pathInput?.buildSpec==="function"?pathInput.buildSpec():JSON.parse(pathInput?.value||"");
+   if(!spec||typeof spec!=="object"||Array.isArray(spec))throw new Error("Expected a drawing specification.");
+   Object.assign(payload,spec);
+  }catch(error){notice("Check the local artwork details: "+error.message,"warning");pathInput?.focus();return;}
  }else if(cap.capability_id==="image.generate_cloud"){
   const filename=pathInput?.filename?.value.trim(),prompt=pathInput?.prompt?.value.trim();
   if(!filename||!prompt){notice("Enter a base image filename ending in .png and an image description first.","warning");(!filename?pathInput?.filename:pathInput?.prompt)?.focus();return;}
@@ -1364,7 +1408,7 @@ async function queuePluginCapability(plugin,cap,pathInput,button){
   if(elevated){
    await loadPlugins();
    view("approvals");
-   notice("Approval request created. No local application action has run yet; review the details in the Approval Centre.");
+   notice(cap.capability_id==="workspace.draw_illustration"?"Approval request created for "+payload.filename+" in this workspace's Paint folder. No image has been created yet; approve it in the Approval Centre to render locally.":"Approval request created. No local application action has run yet; review the details in the Approval Centre.");
    return;
   }
   let mission=result.mission;

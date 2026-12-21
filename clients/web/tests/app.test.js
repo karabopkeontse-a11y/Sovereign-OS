@@ -331,6 +331,18 @@ test("free Qwen image generation UI requires remote-processing consent and durab
  assert.match(js,/Request approval & draw locally/);
  assert.match(js,/"type":"text"/);
  assert.match(js,/SOVEREIGN OS 2030/);
+ assert.match(js,/Local illustration title/);
+ assert.match(js,/Local illustration colour theme/);
+ assert.match(js,/Create a labelled landscape locally/);
+ assert.match(js,/buildSpec/);
+ assert.match(js,/Warm sunrise/);
+ assert.match(js,/Local illustration layout/);
+ assert.match(js,/Orbital emblem/);
+ assert.match(js,/layoutSelect.value==="emblem"/);
+ assert.match(js,/No image has been created yet/);
+ assert.match(js,/payload\.filename/);
+ assert.match(js,/Use a simple \.bmp filename/);
+ assert.match(js,/640,height:480/);
  assert.match(js,/payload\.local_fallback=JSON\.parse\(fallbackRaw\)/);
  assert.match(js,/const endpoint=elevated\?"request-approval":"invoke"/);
  assert.match(js,/\["low","medium","high"\]\.includes\(cap\.risk_level\)/);

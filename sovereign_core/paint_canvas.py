@@ -158,7 +158,7 @@ def validate_drawing_spec(arguments):
                 item["stroke"] = _color(shape["stroke"], "polygon stroke")
             item["stroke_width"] = _integer(shape.get("stroke_width", 2), "stroke width", 1, 20)
         else:
-            raise ValueError("Supported drawing shapes are line, rect, circle and polygon.")
+            raise ValueError("Supported drawing shapes are line, rect, circle, polygon and text.")
         normalized.append(item)
     return {
         "filename": filename, "width": width, "height": height,
