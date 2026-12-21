@@ -211,6 +211,8 @@ class AgentWorkspaceToolTests(unittest.TestCase):
                  "fill": "#F4C078"},
                 {"type": "polygon", "points": [[0, 239], [130, 100], [270, 239]],
                  "fill": "#23546E"},
+                {"type": "text", "x": 12, "y": 12, "text": "WORKSPACE 2030",
+                 "color": "#FFFFFF", "scale": 2},
             ],
         }
         result = execute_workspace_tool(
