@@ -1512,6 +1512,7 @@ class SovereignAPITests(unittest.TestCase):
                 headers=self.headers, json={"goal": goal},
             )
             self.assertEqual(unconsented.status_code, 403)
+            self.assertIn("Hosted image-prompt processing consent: NOT GRANTED", router.last_prompt)
             self.assertIn("cloud planning consent does not grant", unconsented.json()["detail"])
             self.assertEqual(
                 client.get(
