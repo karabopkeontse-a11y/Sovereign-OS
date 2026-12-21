@@ -238,6 +238,19 @@ class WorkspaceNodeExtensionManager:
         data = json.loads(marker.read_text(encoding="utf-8"))
         if data.get("plugin_id") != plugin_id or data.get("version") != version:
             raise ExtensionEnvironmentError("Node extension environment identity does not match its folder.")
+        if not (target / "node_modules").is_dir() or not (target / "package-lock.json").is_file():
+            raise ExtensionEnvironmentError("The installed Node extension environment is incomplete.")
+        if not self.npm_executable:
+            raise FileNotFoundError("npm is not available to verify this Node extension environment.")
+        env = {"npm_config_ignore_scripts": "true", "npm_config_audit": "false",
+               "npm_config_fund": "false", "npm_config_update_notifier": "false"}
+        check = self.runner(
+            [self.npm_executable, "ls", "--depth=0", "--json"],
+            cwd=str(target), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, timeout=20, check=False, shell=False, env=env,
+        )
+        if check.returncode != 0:
+            raise ExtensionEnvironmentError("The installed Node extension environment no longer passes npm ls.")
         return {"ready": True, "installed": True, "activated": False,
                 "package_count": data.get("package_count", 0),
                 "workspace_relative_path": target.relative_to(workspace).as_posix()}
@@ -289,6 +302,17 @@ class WorkspaceExtensionEnvironmentManager:
             raise ExtensionEnvironmentError("Extension environment metadata is damaged.") from exc
         if data.get("plugin_id") != plugin_id or data.get("version") != version:
             raise ExtensionEnvironmentError("Extension environment identity does not match its folder.")
+        python = target / "venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+        if not python.is_file():
+            raise ExtensionEnvironmentError("The installed Python extension environment is incomplete.")
+        check = self.runner(
+            [str(python), "-m", "pip", "check"], cwd=str(workspace),
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, timeout=20, check=False, shell=False,
+            env={"PYTHONNOUSERSITE": "1", "PIP_CONFIG_FILE": os.devnull},
+        )
+        if check.returncode != 0:
+            raise ExtensionEnvironmentError("The installed Python extension environment no longer passes pip check.")
         return {
             "ready": True, "installed": True, "activated": False,
             "workspace_relative_path": target.relative_to(workspace).as_posix(),
