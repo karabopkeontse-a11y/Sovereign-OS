@@ -1136,6 +1136,13 @@ body:has(#view-chat:not(.hidden)) header {
 .workspace-file-entry:hover,.workspace-file-entry.active{border-color:var(--cyan,#54d8e8);background:rgba(36,105,135,.18)}
 .workspace-file-preview{white-space:pre-wrap;overflow-wrap:anywhere;max-height:62vh;overflow:auto;padding:16px;border-radius:12px;background:rgba(1,8,20,.62);border:1px solid var(--line,rgba(150,190,230,.14));font:13px/1.65 ui-monospace,SFMono-Regular,Consolas,monospace;color:inherit}
 .workspace-file-preview-panel .panelhead{gap:12px;flex-wrap:wrap}
+.workspace-document-history{display:grid;gap:10px;margin-top:16px;padding:14px;border:1px solid var(--line,rgba(150,190,230,.14));border-radius:14px;background:rgba(8,24,44,.42)}
+.workspace-document-history .panelhead{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.workspace-document-history h4{margin:0}
+.workspace-document-history-list{display:grid;gap:8px;max-height:280px;overflow:auto}
+.workspace-document-version{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid var(--line,rgba(150,190,230,.14));border-radius:10px;background:rgba(1,8,20,.36)}
+.workspace-document-version span{min-width:0;overflow-wrap:anywhere;font-size:.84rem;color:var(--muted,#9bb0c8)}
+@media(max-width:640px){.workspace-document-version{align-items:stretch;flex-direction:column}.workspace-document-version button{width:100%}}
 @media(max-width:820px){.workspace-files-layout{grid-template-columns:1fr}.workspace-files-list{max-height:32vh}.workspace-file-preview{max-height:48vh}}
 
 .agent-intake-questions{display:grid;gap:12px;margin-top:16px;padding:clamp(14px,2vw,22px);border:1px solid rgba(83,190,220,.25);border-radius:16px;background:linear-gradient(145deg,rgba(10,34,57,.72),rgba(5,15,32,.78))}
