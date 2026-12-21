@@ -2443,6 +2443,7 @@ class TaskStore:
     def archive_workspace(self, workspace_id: str) -> Workspace:
         """Soft-delete a workspace while retaining every record for recovery."""
         with self._connection() as db:
+            db.execute("BEGIN IMMEDIATE")
             row = db.execute(
                 """SELECT w.id, w.name, m.kind, m.status
                    FROM workspaces w JOIN workspace_metadata m ON m.workspace_id=w.id
@@ -2783,6 +2784,7 @@ class TaskStore:
         ).hexdigest()
         now = _now()
         with self._connection() as db:
+            db.execute("BEGIN IMMEDIATE")
             row = db.execute(
                 """SELECT p.workspace_id, s.problem_id FROM plan_steps s
                    JOIN problems p ON p.id=s.problem_id
@@ -3464,12 +3466,6 @@ class TaskStore:
     ) -> dict | None:
         """Fetch one approval request without crossing workspace boundaries."""
         with self._connection() as db:
-            db.execute("BEGIN IMMEDIATE")
-            if not db.execute(
-                "SELECT 1 FROM workspace_metadata WHERE workspace_id=? AND status='active'",
-                (workspace_id,),
-            ).fetchone():
-                error = "Workspace is archived or unavailable."
             row = db.execute(
                 "SELECT * FROM plugin_approval_requests WHERE id=? AND workspace_id=?",
                 (request_id, workspace_id),
@@ -3530,11 +3526,19 @@ class TaskStore:
         error = None
         result = None
         with self._connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if not db.execute(
+                "SELECT 1 FROM workspace_metadata WHERE workspace_id=? AND status='active'",
+                (workspace_id,),
+            ).fetchone():
+                error = "Workspace is archived or unavailable."
             row = db.execute(
                 "SELECT * FROM plugin_approval_requests WHERE id=? AND workspace_id=?",
                 (request_id, workspace_id),
             ).fetchone()
-            if not row:
+            if error:
+                pass
+            elif not row:
                 error = "Approved plugin request was not found in this workspace."
             elif row["status"] != "approved":
                 error = "Plugin approval is not in an executable approved state."
