@@ -699,20 +699,23 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
         return passed, "The approved note was moved to the workspace recovery folder.", result.get("trash_path", "")
     if tool_name == "workspace.restore_note":
         target = root / arguments["path"]
-        try:
-            source = _existing_trash_note(root, arguments["trash_path"])
-        except (ValueError, FileNotFoundError):
-            source = None
+        trash_folder = root / ".trash"
+        source = root / arguments["trash_path"]
         try:
             target.resolve().relative_to(root)
+            source.resolve().relative_to(trash_folder.resolve())
         except ValueError:
-            return False, "The restored note escaped the active workspace.", ""
+            return False, "The restored note or recovery receipt escaped the active workspace.", ""
+        source_absent = (
+            trash_folder.is_dir() and not trash_folder.is_symlink()
+            and not source.exists() and not source.is_symlink()
+        )
         passed = (
             target.is_file() and not target.is_symlink()
             and hashlib.sha256(target.read_bytes()).hexdigest() == result.get("sha256")
             and result.get("sha256") == arguments.get("expected_sha256")
             and result.get("restored") is True
-            and source is None
+            and source_absent
         )
         return passed, "The deleted note was restored to its original workspace path and verified.", arguments["path"]
     if tool_name == "workspace.pencil_sketch":
