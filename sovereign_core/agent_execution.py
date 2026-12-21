@@ -79,7 +79,7 @@ def _tool_output_summary(tool_name: str, result: dict) -> str:
     if tool_name == "workspace.list_files":
         return f"Listed {result.get('count')} workspace files"
     if tool_name == "workspace.list_recovery_items":
-        return f"Listed {result.get('count', 0)} recoverable workspace notes"
+        return f"Listed {result.get('count', 0)} recoverable workspace notes and documents"
     if tool_name == "workspace.search_files":
         return (
             "Found " + str(result.get("count", 0)) + " matching filenames: "
@@ -92,6 +92,12 @@ def _tool_output_summary(tool_name: str, result: dict) -> str:
         return f"Created {result.get('path')} ({result.get('bytes')} bytes)"
     if tool_name == "workspace.update_note":
         return f"Updated {result.get('path')} ({result.get('bytes')} bytes)"
+    if tool_name == "workspace.update_document":
+        return f"Updated office document {result.get('path')}; previous version archived"
+    if tool_name == "workspace.archive_document":
+        return f"Moved office document {result.get('path')} to recoverable workspace trash"
+    if tool_name == "workspace.restore_document":
+        return f"Restored office document {result.get('path')} from workspace trash"
     if tool_name == "workspace.delete_note":
         return f"Moved {result.get('path')} to recoverable workspace trash"
     if tool_name == "workspace.restore_note":
