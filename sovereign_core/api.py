@@ -1178,6 +1178,19 @@ def create_app(
     @app.get("/api/v1/health")
     def health():
         return {"status": "ok", "service": "SovereignOS API", "version": "1.0.0"}
+
+    @app.get("/api/v1/runtime/workers", dependencies=[Depends(authorize)])
+    def runtime_worker_health():
+        scheduler = getattr(app.state, "mission_scheduler", None)
+        mission_worker = getattr(app.state, "mission_worker", None)
+        plugin_worker = getattr(app.state, "plugin_mission_worker", None)
+        return {
+            "background_execution_enabled": bool(scheduler and mission_worker and plugin_worker),
+            "scheduler": scheduler.health() if scheduler else {"state": "not_started"},
+            "mission_worker": mission_worker.health() if mission_worker else {"state": "not_started"},
+            "plugin_worker": plugin_worker.health() if plugin_worker else {"state": "not_started"},
+            "note": "Schedules are promoted by the scheduler; mission and plugin workers execute durable queue jobs. Background execution is opt-in at startup.",
+        }
     @app.post("/api/v1/desktop/libreoffice/test", dependencies=[Depends(authorize)])
     def libreoffice_test():
         # Legacy direct-launch test retired: desktop applications must be
