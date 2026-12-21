@@ -479,3 +479,14 @@ test("workspace action cards are responsive and expose real chat or mission work
  assert.match(css,/grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
  assert.match(css,/@media\(max-width:760px\)/);
 });
+
+test("workspace creation is exposed in the command centre and activates a new isolated space",async()=>{
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(html,/id="workspace-create-form"/);
+ assert.match(html,/id="workspace-create-name"/);
+ assert.match(js,/async function createWorkspace\(event\)/);
+ assert.match(js,/api\("\/api\/v1\/workspaces"/);
+ assert.match(js,/active=workspace\.id/);
+ assert.match(js,/Its conversations, files, memory and plugin permissions are scoped separately/);
+});
