@@ -25,6 +25,7 @@ from .local_tool_discovery import discover_local_tools
 from .local_tool_requests import LocalToolIntegrationRequests
 from .mailbox_security import MailboxConnectionManager, MailboxSecurityError, register_builtin_mailbox_plugin
 from .github_developer import GitHubDeveloperService, GitHubSecurityError, register_builtin_github_developer_plugin
+from .workspace_projects import import_workspace_project
 
 # Load local provider credentials from the project root without overriding
 # environment variables explicitly supplied by the launching process.
@@ -1528,6 +1529,40 @@ def create_app(
             "bytes": len(data), "media_type": "video",
             "note": "Video stored as inert workspace data. It is not executed or sent to an AI provider by this upload.",
         }
+
+    @app.post(
+        "/api/v1/workspaces/{workspace_id}/projects/import",
+        status_code=201, dependencies=[Depends(authorize)],
+    )
+    async def import_workspace_project_archive(
+        workspace_id: str, request: Request,
+        project_name: str = Header(..., alias="X-Project-Name"),
+    ):
+        """Import a bounded source ZIP into the active workspace without executing it."""
+        declared = request.headers.get("content-length")
+        if declared:
+            try:
+                if int(declared) < 1 or int(declared) > 12 * 1024 * 1024:
+                    raise HTTPException(413, "Project ZIP archives must be no larger than 12 MB.")
+            except ValueError as exc:
+                raise HTTPException(400, "Invalid Content-Length header.") from exc
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+        except ValueError as exc:
+            raise HTTPException(404, "Workspace not found.") from exc
+        archive_bytes = bytearray()
+        async for chunk in request.stream():
+            archive_bytes.extend(chunk)
+            if len(archive_bytes) > 12 * 1024 * 1024:
+                raise HTTPException(413, "Project ZIP archives must be no larger than 12 MB.")
+        try:
+            return import_workspace_project(
+                state.db_path, workspace.id, project_name, bytes(archive_bytes)
+            )
+        except FileExistsError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
 
     @app.get(
         "/api/v1/workspaces/{workspace_id}/media/{relative_path:path}",
