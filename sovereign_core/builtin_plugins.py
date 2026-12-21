@@ -114,6 +114,118 @@ def register_builtin_workspace_plugin(
             capability_id,
             WorkspaceFilesAdapter(db_path, capability_id),
         )
+    return register_builtin_workspace_operations_plugin(lifecycle, runtime, db_path)
+
+
+WORKSPACE_OPERATIONS_PLUGIN_ID = "sovereign.workspace-operations"
+WORKSPACE_OPERATIONS_PLUGIN_VERSION = "1.0.0"
+WORKSPACE_OPERATIONS_CAPABILITIES = [
+    {
+        "capability_id": "workspace.search_files", "version": "1",
+        "execution_target": "local", "risk_level": "low",
+        "contract": {
+            "input": "object", "required": ["query"],
+            "description": "Search filenames only inside the active workspace agent folder; never reads file contents.",
+            "read_only": True,
+        },
+    },
+    {
+        "capability_id": "workspace.create_note", "version": "1",
+        "execution_target": "local", "risk_level": "medium",
+        "contract": {
+            "input": "object", "required": ["filename", "content"],
+            "description": "Create a new Markdown note inside the active workspace without overwriting an existing file.",
+            "approval_required": True,
+        },
+    },
+    {
+        "capability_id": "workspace.create_document", "version": "1",
+        "execution_target": "local", "risk_level": "medium",
+        "contract": {
+            "input": "object", "required": ["filename", "content"],
+            "description": "Generate a new ODT document inside the active workspace documents folder without overwriting an existing file.",
+            "approval_required": True,
+        },
+    },
+    {
+        "capability_id": "workspace.update_note", "version": "1",
+        "execution_target": "local", "risk_level": "medium",
+        "contract": {
+            "input": "object", "required": ["path", "content"],
+            "description": "Update one existing Markdown note in the active workspace using the server-captured file version.",
+            "approval_required": True,
+            "optimistic_concurrency": True,
+        },
+    },
+    {
+        "capability_id": "workspace.delete_note", "version": "1",
+        "execution_target": "local", "risk_level": "high",
+        "contract": {
+            "input": "object", "required": ["path"],
+            "description": "Move one existing Markdown note to recoverable workspace trash using the server-captured file version; never permanently delete it.",
+            "approval_required": True,
+            "recoverable": True,
+        },
+    },
+    {
+        "capability_id": "workspace.draw_illustration", "version": "1",
+        "execution_target": "local", "risk_level": "medium",
+        "contract": {
+            "input": "object", "required": ["filename", "width", "height", "background", "shapes"],
+            "description": "Create a bounded, deterministic BMP illustration in the active workspace paint folder.",
+            "approval_required": True,
+        },
+    },
+    {
+        "capability_id": "workspace.pencil_sketch", "version": "1",
+        "execution_target": "local", "risk_level": "medium",
+        "contract": {
+            "input": "object", "required": ["path", "filename"],
+            "description": "Create and verify a separate pencil-sketch BMP from one workspace image while preserving the source.",
+            "approval_required": True,
+        },
+    },
+]
+
+
+def register_builtin_workspace_operations_plugin(
+    lifecycle: PluginLifecycleStore,
+    runtime: PluginRuntime,
+    db_path: str | Path,
+) -> bool:
+    """Register workspace writes and document/illustration creation as separately granted capabilities."""
+    existing = lifecycle.get_registry_plugin(WORKSPACE_OPERATIONS_PLUGIN_ID)
+    if existing is None:
+        existing = lifecycle.register(
+            plugin_id=WORKSPACE_OPERATIONS_PLUGIN_ID,
+            name="Sovereign Workspace Operations",
+            version=WORKSPACE_OPERATIONS_PLUGIN_VERSION,
+            source_type="builtin",
+            capabilities=WORKSPACE_OPERATIONS_CAPABILITIES,
+            manifest={
+                "publisher": "SovereignOS", "trust": "first_party",
+                "execution": "workspace_scoped_approval_gated_operations",
+            },
+        )
+    expected = {item["capability_id"]: item for item in WORKSPACE_OPERATIONS_CAPABILITIES}
+    actual = {item["capability_id"]: item for item in existing.get("capabilities", [])}
+    if (
+        existing.get("source_type") != "builtin"
+        or existing.get("version") != WORKSPACE_OPERATIONS_PLUGIN_VERSION
+        or set(actual) != set(expected)
+        or any(
+            actual[key].get("version") != expected[key]["version"]
+            or actual[key].get("execution_target") != "local"
+            or actual[key].get("risk_level") != expected[key]["risk_level"]
+            for key in expected
+        )
+    ):
+        return False
+    for capability_id in expected:
+        runtime.register_builtin(
+            WORKSPACE_OPERATIONS_PLUGIN_ID, capability_id,
+            WorkspaceFilesAdapter(db_path, capability_id),
+        )
     return True
 
 
