@@ -1698,6 +1698,15 @@ class SovereignAPITests(unittest.TestCase):
                 arguments["expected_sha256"],
             )
 
+            unscoped = client.get(
+                "/api/v1/approvals", headers=self.headers
+            ).json()["approvals"]
+            unscoped_update = next(
+                item for item in unscoped
+                if item.get("tool_name") == "workspace.update_document"
+            )
+            self.assertNotIn("content", unscoped_update["requested_details"])
+
     def test_agent_planner_interviews_before_saving_an_underspecified_business_mission(self):
         client = TestClient(create_app(
             Path(self.temp.name) / "interview.sqlite3",
