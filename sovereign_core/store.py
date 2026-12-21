@@ -2329,6 +2329,8 @@ class TaskStore:
             kind = "core"
         elif name in {"Nikolai Creative Studio", "Yard Truths"}:
             kind = "placeholder"
+        elif name in {"SmartFlow BW", "Opportunity Finder", "Social Lead Hunter", "Hustle Pack BW"}:
+            kind = "legacy"
         else:
             kind = "user"
         with self._connection() as db:
@@ -2391,6 +2393,7 @@ class TaskStore:
                 kind = (
                     "core" if name in {"General", "SovereignOS"}
                     else "placeholder" if name in {"Nikolai Creative Studio", "Yard Truths"}
+                    else "legacy" if name in {"SmartFlow BW", "Opportunity Finder", "Social Lead Hunter", "Hustle Pack BW"}
                     else "user"
                 )
                 db.execute(
