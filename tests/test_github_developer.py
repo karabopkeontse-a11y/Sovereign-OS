@@ -270,6 +270,108 @@ class GitHubDeveloperTests(unittest.TestCase):
             self.workspace.id, request["id"], "failed", error_type="test_cleanup",
         )
 
+    def test_checks_read_returns_bounded_check_run_summaries(self):
+        responses = {
+            ("GET", "/user"): {"login": "sovereign-builder"},
+            ("GET", "/repos/example/project"): {"default_branch": "main"},
+            ("GET", "/repos/example/project/commits/main/check-runs?per_page=50"): {
+                "total_count": 1,
+                "check_runs": [{
+                    "name": "CI", "status": "completed", "conclusion": "success",
+                    "html_url": "https://github.com/example/project/actions/runs/1",
+                }],
+            },
+        }
+        with patch.object(
+            GitHubDeveloperService, "_request",
+            side_effect=lambda token, method, path, payload=None: responses[(method, path)],
+        ):
+            self.service.connect(self.workspace.id, "github_pat_" + "1" * 40, ["example/project"])
+            context = PluginExecutionContext(
+                workspace_id=self.workspace.id, plugin_id="sovereign.github.developer",
+                capability_id="github.checks.read", actor="test", request_id="checks-1",
+                version="1", execution_target="cloud", risk_level="low", contract={},
+            )
+            result = self.service.execute(context, {
+                "repository": "example/project", "ref": "main",
+            })
+        self.assertTrue(result["verified"])
+        self.assertEqual(result["checks"][0]["conclusion"], "success")
+
+    def test_commit_create_uses_non_force_update_and_verifies_branch_head(self):
+        responses = {
+            ("GET", "/user"): {"login": "sovereign-builder"},
+            ("GET", "/repos/example/project"): {"default_branch": "main"},
+            ("GET", "/repos/example/project/git/ref/heads/sovereignos/task-1"): {
+                "object": {"sha": "a" * 40},
+            },
+            ("GET", "/repos/example/project/git/commits/" + "a" * 40): {
+                "tree": {"sha": "b" * 40},
+            },
+            ("POST", "/repos/example/project/git/blobs"): {"sha": "c" * 40},
+            ("POST", "/repos/example/project/git/trees"): {"sha": "d" * 40},
+            ("POST", "/repos/example/project/git/commits"): {"sha": "e" * 40},
+            ("PATCH", "/repos/example/project/git/refs/heads/sovereignos/task-1"): {
+                "object": {"sha": "e" * 40},
+            },
+            ("GET", "/repos/example/project/git/ref/heads/sovereignos/task-1"): {
+                "object": {"sha": "e" * 40},
+            },
+        }
+        calls = []
+        def fake_request(token, method, path, payload=None):
+            calls.append((method, path, payload))
+            if method == "POST" and path.endswith("/git/blobs"):
+                return responses[(method, path)]
+            if method == "POST" and path.endswith("/git/trees"):
+                return responses[(method, path)]
+            if method == "POST" and path.endswith("/git/commits"):
+                return responses[(method, path)]
+            return responses[(method, path)]
+        with patch.object(GitHubDeveloperService, "_request", side_effect=fake_request):
+            self.service.connect(self.workspace.id, "github_pat_" + "2" * 40, ["example/project"])
+            context = PluginExecutionContext(
+                workspace_id=self.workspace.id, plugin_id="sovereign.github.developer",
+                capability_id="github.commit.create", actor="test", request_id="commit-1",
+                version="1", execution_target="cloud", risk_level="high", contract={},
+            )
+            result = self.service.execute(context, {
+                "repository": "example/project", "branch": "sovereignos/task-1",
+                "message": "Add a verified file",
+                "files": [{"path": "notes/verified.txt", "content": "verified"}],
+            })
+        self.assertTrue(result["verified"])
+        self.assertEqual(result["commit_sha"], "e" * 40)
+        update = next(item for item in calls if item[0] == "PATCH")
+        self.assertFalse(update[2]["force"])
+
+    def test_pull_request_create_always_opens_and_verifies_a_draft(self):
+        responses = {
+            ("GET", "/user"): {"login": "sovereign-builder"},
+            ("GET", "/repos/example/project"): {"default_branch": "main"},
+            ("POST", "/repos/example/project/pulls"): {
+                "number": 12, "draft": True,
+                "html_url": "https://github.com/example/project/pull/12",
+            },
+        }
+        with patch.object(
+            GitHubDeveloperService, "_request",
+            side_effect=lambda token, method, path, payload=None: responses[(method, path)],
+        ):
+            self.service.connect(self.workspace.id, "github_pat_" + "3" * 40, ["example/project"])
+            context = PluginExecutionContext(
+                workspace_id=self.workspace.id, plugin_id="sovereign.github.developer",
+                capability_id="github.pull_request.create", actor="test", request_id="pr-1",
+                version="1", execution_target="cloud", risk_level="medium", contract={},
+            )
+            result = self.service.execute(context, {
+                "repository": "example/project", "head": "sovereignos/task-1",
+                "base": "main", "title": "Review my changes",
+            })
+        self.assertTrue(result["verified"])
+        self.assertTrue(result["draft"])
+        self.assertEqual(result["number"], 12)
+
     def test_reconnecting_revokes_previous_grants_and_disables_plugin(self):
         self.service.connect(self.workspace.id, "github_pat_" + "c" * 40, ["example/project"])
         self.lifecycle.set_permission(
