@@ -1,5 +1,6 @@
 """Tests for the provider-neutral workspace/memory service."""
 import tempfile
+import sqlite3
 import unittest
 from pathlib import Path
 
@@ -26,6 +27,17 @@ class WorkspaceServiceTests(unittest.TestCase):
         result = self.service.ensure_default_workspaces()
         self.assertEqual([item.id for item in result], [custom.id])
         self.assertEqual([item.name for item in result], ["My Workspace"])
+
+    def test_new_workspace_receives_active_user_metadata(self):
+        workspace = self.service.create_workspace(
+            "Research Lab", "Independent research"
+        )
+        with sqlite3.connect(self.service.tasks.db_path) as db:
+            row = db.execute(
+                "SELECT kind, status FROM workspace_metadata WHERE workspace_id=?",
+                (workspace.id,),
+            ).fetchone()
+        self.assertEqual(row, ("user", "active"))
 
     def test_create_workspace_is_case_insensitive_and_idempotent(self):
         one = self.service.create_workspace("Project X", "First purpose")
