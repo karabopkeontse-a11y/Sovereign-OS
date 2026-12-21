@@ -2348,14 +2348,22 @@ class TaskStore:
         if not name:
             raise ValueError("Workspace name is required")
         item = Workspace(str(uuid4()), name, purpose.strip(), _now())
+        if name in ("General", "SovereignOS"):
+            workspace_kind = "core"
+        elif name in ("Nikolai Creative Studio", "Yard Truths"):
+            workspace_kind = "placeholder"
+        elif name in ("SmartFlow BW", "Opportunity Finder", "Social Lead Hunter", "Hustle Pack BW"):
+            workspace_kind = "plugin"
+        else:
+            workspace_kind = "user"
         with self._connection() as db:
             db.execute("INSERT INTO workspaces VALUES (?, ?, ?, ?)",
                        (item.id, item.name, item.purpose, item.created_at))
             db.execute(
                 """INSERT INTO workspace_metadata
                    (workspace_id, kind, status, created_at, updated_at)
-                   VALUES (?, 'user', 'active', ?, ?)""",
-                (item.id, item.created_at, item.created_at),
+                   VALUES (?, ?, 'active', ?, ?)""",
+                (item.id, workspace_kind, item.created_at, item.created_at),
             )
         return item
 
