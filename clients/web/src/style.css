@@ -1136,6 +1136,7 @@ body:has(#view-chat:not(.hidden)) header {
 .workspace-file-entry:hover,.workspace-file-entry.active{border-color:var(--cyan,#54d8e8);background:rgba(36,105,135,.18)}
 .workspace-file-preview{white-space:pre-wrap;overflow-wrap:anywhere;max-height:62vh;overflow:auto;padding:16px;border-radius:12px;background:rgba(1,8,20,.62);border:1px solid var(--line,rgba(150,190,230,.14));font:13px/1.65 ui-monospace,SFMono-Regular,Consolas,monospace;color:inherit}
 .workspace-file-preview-panel .panelhead{gap:12px;flex-wrap:wrap}
+.workspace-document-history[hidden]{display:none}
 .workspace-document-history{display:grid;gap:10px;margin-top:16px;padding:14px;border:1px solid var(--line,rgba(150,190,230,.14));border-radius:14px;background:rgba(8,24,44,.42)}
 .workspace-document-history .panelhead{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .workspace-document-history h4{margin:0}
