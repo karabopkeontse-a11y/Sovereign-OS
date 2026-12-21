@@ -1102,7 +1102,8 @@ def register_builtin_ai_image_generation_plugin(lifecycle, runtime, db_path):
                 "publisher": "SovereignOS",
                 "trust": "first_party",
                 "execution": "approved_workspace_scoped_free_qwen_image_generation",
-                "provider": "OpenAI",
+                "provider": "Qwen",
+                "paid_fallback": "disabled",
             },
         )
     actual = {item["capability_id"]: item for item in existing.get("capabilities", [])}
