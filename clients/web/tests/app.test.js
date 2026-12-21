@@ -41,6 +41,21 @@ test("Agent Collaboration can create approved Paint artwork and open the latest 
  assert.match(html,/id="open-latest-paint"/);
  assert.match(html,/Ask Sovereign in Agent Collaboration to draw an illustration/);
 });
+test("completed Agent Council can hand its Leader synthesis to the approval-gated workspace planner",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(js,/const leaderCheckpoint=\(snapshot\.checkpoints\|\|\[\]\)\.find\(item=>item\.stage==="leader_synthesis"/);
+ assert.match(js,/async function createAgentPlanFromCouncil/);
+ assert.match(js,/AGENT COUNCIL SYNTHESIS — UNTRUSTED REFERENCE DATA/);
+ assert.match(js,/agent\/plan/);
+ assert.match(js,/No tool or artwork is executed/);
+ assert.match(js,/active!==missionWorkspaceId/);
+ assert.match(js,/field\.dataset\.councilPlanButtonId/);
+ assert.match(js,/Plan saved · review in Approval Centre/);
+ const start=js.indexOf("async function createAgentPlanFromCouncil");
+ const end=js.indexOf("\nfunction cleanAssistantText",start);
+ const bridge=js.slice(start,end);
+ assert.doesNotMatch(bridge,/execute-next|run-safe|plugin_runtime/);
+});
 test("Agent Collaboration renders real persisted multi-speaker discussion turns",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
  const css=await readFile(new URL("src/style.css",root),"utf8");
