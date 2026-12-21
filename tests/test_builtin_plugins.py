@@ -54,6 +54,59 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
             self.lifecycle.get_workspace_plugin(self.workspace.id, PLUGIN_ID)
         )
 
+    def test_workspace_operations_plugin_is_separate_and_not_auto_installed(self):
+        from sovereign_core.builtin_plugins import WORKSPACE_OPERATIONS_PLUGIN_ID
+        metadata = self.lifecycle.get_registry_plugin(WORKSPACE_OPERATIONS_PLUGIN_ID)
+        self.assertEqual(metadata["source_type"], "builtin")
+        capabilities = {item["capability_id"]: item for item in metadata["capabilities"]}
+        self.assertEqual(
+            set(capabilities),
+            {
+                "workspace.search_files", "workspace.create_note",
+                "workspace.create_document", "workspace.update_note",
+                "workspace.delete_note", "workspace.draw_illustration",
+                "workspace.pencil_sketch",
+            },
+        )
+        self.assertEqual(capabilities["workspace.search_files"]["risk_level"], "low")
+        self.assertEqual(capabilities["workspace.create_document"]["risk_level"], "medium")
+        self.assertEqual(capabilities["workspace.delete_note"]["risk_level"], "high")
+        self.assertIsNone(
+            self.lifecycle.get_workspace_plugin(self.workspace.id, WORKSPACE_OPERATIONS_PLUGIN_ID)
+        )
+
+    def test_document_creation_requires_workspace_grant_and_exact_plugin_approval(self):
+        from sovereign_core.builtin_plugins import WORKSPACE_OPERATIONS_PLUGIN_ID
+        from sovereign_core.plugin_runtime import PluginApprovalRequired
+        plugin_id = WORKSPACE_OPERATIONS_PLUGIN_ID
+        self.lifecycle.install(self.workspace.id, plugin_id)
+        self.lifecycle.set_permission(
+            self.workspace.id, plugin_id, "workspace.create_document", True
+        )
+        self.lifecycle.set_enabled(self.workspace.id, plugin_id, True)
+        payload = {"filename": "brief.odt", "content": "Approved document body"}
+        with self.assertRaises(PluginApprovalRequired) as pending:
+            self.runtime.invoke(
+                self.workspace.id, plugin_id, "workspace.create_document", payload,
+                actor="test",
+            )
+        approval_id = pending.exception.approval_id
+        self.assertTrue(approval_id)
+        request = self.tasks.get_plugin_approval_request(self.workspace.id, approval_id)
+        self.assertEqual(request["status"], "pending")
+        self.tasks.decide_plugin_approval_request(
+            self.workspace.id, approval_id, "approved", decided_by="workspace_owner",
+            note="Approved this exact document output.",
+        )
+        result = self.runtime.invoke(
+            self.workspace.id, plugin_id, "workspace.create_document", payload,
+            actor="test", approval_request_id=approval_id,
+        )
+        self.assertEqual(result["path"], "documents/brief.odt")
+        target = Path(self.temp.name) / "agent_workspace" / self.workspace.id / "documents" / "brief.odt"
+        self.assertTrue(target.is_file())
+        self.assertEqual(self.tasks.get_plugin_approval_request(self.workspace.id, approval_id)["status"], "consumed")
+
     def test_workspace_file_listing_and_read_are_scoped_and_permissioned(self):
         from sovereign_core.agent_tools import workspace_root
 
