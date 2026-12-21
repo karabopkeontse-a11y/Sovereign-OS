@@ -166,6 +166,47 @@ class LocalDeveloperPluginTests(unittest.TestCase):
         )
         self.assertFalse(passed)
 
+    def test_builtin_plugin_upgrade_adds_git_init_without_granting_it(self):
+        from sovereign_core.builtin_plugins import (
+            LOCAL_DEVELOPER_CAPABILITIES, LOCAL_DEVELOPER_PLUGIN_ID,
+            register_builtin_local_developer_plugin,
+        )
+        from sovereign_core.plugin_lifecycle import PluginLifecycleStore
+        from sovereign_core.plugin_runtime import PluginRuntime
+        from sovereign_core.workspaces import WorkspaceService
+
+        db_path = self.root / "upgrade.sqlite3"
+        workspaces = WorkspaceService(db_path).ensure_default_workspaces()
+        workspace = next(item for item in workspaces if item.name == "SovereignOS")
+        lifecycle = PluginLifecycleStore(db_path)
+        legacy_capabilities = [
+            item for item in LOCAL_DEVELOPER_CAPABILITIES
+            if item["capability_id"] != "developer.git.init"
+        ]
+        lifecycle.register(
+            plugin_id=LOCAL_DEVELOPER_PLUGIN_ID,
+            name="Sovereign Local Developer Tools",
+            version="1.0.0", source_type="builtin",
+            capabilities=legacy_capabilities,
+            manifest={"publisher": "SovereignOS", "trust": "first_party"},
+        )
+        lifecycle.install(workspace.id, LOCAL_DEVELOPER_PLUGIN_ID)
+        lifecycle.set_permission(
+            workspace.id, LOCAL_DEVELOPER_PLUGIN_ID,
+            "developer.python.syntax_check", True,
+        )
+        lifecycle.set_enabled(workspace.id, LOCAL_DEVELOPER_PLUGIN_ID, True)
+        runtime = PluginRuntime(lifecycle)
+        self.assertTrue(register_builtin_local_developer_plugin(lifecycle, runtime, db_path))
+        registry = lifecycle.get_registry_plugin(LOCAL_DEVELOPER_PLUGIN_ID)
+        installation = lifecycle.get_workspace_plugin(workspace.id, LOCAL_DEVELOPER_PLUGIN_ID)
+        self.assertEqual(registry["version"], "1.1.0")
+        self.assertEqual(installation["installed_version"], "1.1.0")
+        self.assertEqual(installation["status"], "enabled")
+        self.assertTrue(installation["permissions"]["developer.python.syntax_check"])
+        self.assertIsNot(installation["permissions"].get("developer.git.init"), True)
+        self.assertIn("developer.git.init", {item["capability_id"] for item in registry["capabilities"]})
+
     def test_plugin_registers_real_workspace_scoped_adapters(self):
         from sovereign_core.builtin_plugins import (
             LOCAL_DEVELOPER_PLUGIN_ID, register_builtin_local_developer_plugin,
@@ -180,6 +221,7 @@ class LocalDeveloperPluginTests(unittest.TestCase):
         lifecycle = PluginLifecycleStore(db_path)
         runtime = PluginRuntime(lifecycle)
         self.assertTrue(register_builtin_local_developer_plugin(lifecycle, runtime, db_path))
+        self.assertEqual(lifecycle.get_registry_plugin(LOCAL_DEVELOPER_PLUGIN_ID)["version"], "1.1.0")
         lifecycle.install(workspace.id, LOCAL_DEVELOPER_PLUGIN_ID)
         for capability in (
             "developer.git.status", "developer.git.init", "developer.python.syntax_check",
