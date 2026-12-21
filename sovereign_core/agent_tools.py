@@ -1094,6 +1094,20 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
                         and b"word/document.xml" in archive.read("_rels/.rels")
                         and archive.testzip() is None
                     )
+                elif result.get("format") == "XLSX":
+                    valid = (
+                        b"<workbook" in archive.read("xl/workbook.xml")
+                        and b"<worksheet" in archive.read("xl/worksheets/sheet1.xml")
+                        and b"xl/workbook.xml" in archive.read("[Content_Types].xml")
+                        and archive.testzip() is None
+                    )
+                elif result.get("format") == "PPTX":
+                    valid = (
+                        b"<p:presentation" in archive.read("ppt/presentation.xml")
+                        and b"<p:sld" in archive.read("ppt/slides/slide1.xml")
+                        and b"ppt/presentation.xml" in archive.read("[Content_Types].xml")
+                        and archive.testzip() is None
+                    )
                 else:
                     valid = False
         except (OSError, KeyError, zipfile.BadZipFile):
