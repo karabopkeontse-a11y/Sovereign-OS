@@ -336,6 +336,17 @@ class GitHubDeveloperService:
         installation = self.lifecycle.get_workspace_plugin(workspace_id, PLUGIN_ID)
         if installation is None:
             self.lifecycle.install(workspace_id, PLUGIN_ID)
+        else:
+            # A changed token or allowlist invalidates every prior capability grant.
+            for capability in installation.get("capabilities", []):
+                capability_id = capability["capability_id"]
+                if installation.get("permissions", {}).get(capability_id) is True:
+                    self.lifecycle.set_permission(
+                        workspace_id, PLUGIN_ID, capability_id, False,
+                        note="GitHub credential or repository allowlist changed",
+                    )
+            if installation.get("status") == "enabled":
+                self.lifecycle.set_enabled(workspace_id, PLUGIN_ID, False)
         self.lifecycle.update_config(
             workspace_id, PLUGIN_ID,
             {"account": login, "repositories": allowed, "credential_storage": "native_os_vault"},
@@ -366,7 +377,11 @@ class GitHubDeveloperService:
         }
 
     def disconnect(self, workspace_id: str) -> dict:
-        self._vault().delete(workspace_id)
+        credential_deleted = True
+        try:
+            self._vault().delete(workspace_id)
+        except GitHubSecurityError:
+            credential_deleted = False
         installation = self.lifecycle.get_workspace_plugin(workspace_id, PLUGIN_ID)
         if installation:
             for capability in installation.get("capabilities", []):
@@ -382,7 +397,13 @@ class GitHubDeveloperService:
                 workspace_id, PLUGIN_ID,
                 {"account": "", "repositories": [], "credential_storage": "native_os_vault"},
             )
-        return {"connected": False, "permissions_revoked": True, "plugin_disabled": True}
+        return {
+            "connected": False if credential_deleted else None,
+            "credential_deleted": credential_deleted,
+            "permissions_revoked": True,
+            "plugin_disabled": True,
+            **({"warning": "The plugin is disabled and all grants are revoked, but the operating-system vault could not confirm token deletion. Retry disconnect after restoring vault access."} if not credential_deleted else {}),
+        }
 
     def _token_and_repo(self, workspace_id: str, payload: dict):
         repository = payload.get("repository")
