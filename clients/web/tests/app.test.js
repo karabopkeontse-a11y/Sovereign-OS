@@ -555,3 +555,21 @@ test("workspace creation is exposed in the command centre and activates a new is
  assert.match(js,/active=workspace\.id/);
  assert.match(js,/Its conversations, files, memory and plugin permissions are scoped separately/);
 });
+
+
+test("workspace file browser imports bounded project ZIPs into the active workspace",async()=>{
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ const api=await readFile(new URL("../../sovereign_core/api.py",root),"utf8");
+ const importer=await readFile(new URL("../../sovereign_core/workspace_projects.py",root),"utf8");
+ assert.match(html,/id="workspace-project-upload-input"/);
+ assert.match(html,/id="upload-workspace-project"/);
+ assert.match(js,/\/projects\/import/);
+ assert.match(js,/X-Project-Name/);
+ assert.match(js,/No code was executed/);
+ assert.match(api,/import_workspace_project_archive/);
+ assert.match(api,/12 \* 1024 \* 1024/);
+ assert.match(importer,/MAX_PROJECT_BYTES = 20 \* 1024 \* 1024/);
+ assert.match(importer,/credentials_imported/);
+ assert.match(importer,/SKIP_DIRECTORIES/);
+});
