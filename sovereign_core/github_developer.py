@@ -454,7 +454,7 @@ class GitHubDeveloperService:
             ref = payload["ref"]
             data = self._request(token, "GET", encoded_repo + "/git/trees/" + urllib.parse.quote(ref, safe="") + "?recursive=1")
             entries = []
-            for item in data.get("tree", [])[:2000]:
+            for item in data.get("tree", [])[:150]:
                 if item.get("type") != "blob":
                     continue
                 path = item.get("path")
@@ -469,7 +469,7 @@ class GitHubDeveloperService:
             return {
                 "verified": True, "repository": repository, "ref": ref,
                 "entries": entries, "total_count": len(data.get("tree", [])),
-                "truncated": bool(data.get("truncated")) or len(data.get("tree", [])) > 2000,
+                "truncated": bool(data.get("truncated")) or len(data.get("tree", [])) > 150,
             }
         if capability == "github.file.read":
             ref, path = payload["ref"], payload["path"]
