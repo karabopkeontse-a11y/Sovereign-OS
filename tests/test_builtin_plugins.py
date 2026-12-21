@@ -110,7 +110,9 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
 
     def test_restore_note_requires_exact_high_risk_approval_and_never_overwrites(self):
         import hashlib
-        from sovereign_core.agent_tools import execute_workspace_tool, workspace_root
+        from sovereign_core.agent_tools import (
+            capture_recovery_version, execute_workspace_tool, workspace_root,
+        )
         from sovereign_core.builtin_plugins import WORKSPACE_OPERATIONS_PLUGIN_ID
         from sovereign_core.plugin_runtime import PluginApprovalRequired
 
@@ -123,16 +125,19 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
         root = workspace_root(self.db_path, self.workspace.id)
         trash = root / ".trash"
         trash.mkdir(exist_ok=True)
-        source = root / "recovered-brief.md"
+        source = root / "Reports" / "recovered-brief.md"
+        source.parent.mkdir()
         source.write_text("Original approved content", encoding="utf-8")
         original_hash = hashlib.sha256(source.read_bytes()).hexdigest()
         deleted = execute_workspace_tool(
             "workspace.delete_note",
-            {"path": "recovered-brief.md", "expected_sha256": original_hash},
+            {"path": "Reports/recovered-brief.md", "expected_sha256": original_hash},
             root,
         )
-        payload = {"trash_path": deleted["trash_path"],
-                   "expected_sha256": original_hash}
+        payload = {
+            "trash_path": deleted["trash_path"],
+            "expected_sha256": capture_recovery_version(root, deleted["trash_path"]),
+        }
         with self.assertRaises(PluginApprovalRequired) as pending:
             self.runtime.invoke(
                 self.workspace.id, plugin_id, "workspace.restore_note",
@@ -149,8 +154,9 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
             self.workspace.id, plugin_id, "workspace.restore_note",
             payload, actor="test", approval_request_id=approval_id,
         )
-        target = root / "recovered-brief.md"
+        target = root / "Reports" / "recovered-brief.md"
         self.assertTrue(restored["restored"])
+        self.assertEqual(restored["path"], "Reports/recovered-brief.md")
         self.assertEqual(target.read_text(encoding="utf-8"), "Original approved content")
         self.assertFalse((root / deleted["trash_path"]).exists())
         self.assertEqual(self.tasks.get_plugin_approval_request(
@@ -159,7 +165,9 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
 
     def test_restore_note_refuses_to_overwrite_existing_file(self):
         import hashlib
-        from sovereign_core.agent_tools import execute_workspace_tool, workspace_root
+        from sovereign_core.agent_tools import (
+            capture_recovery_version, execute_workspace_tool, workspace_root,
+        )
 
         root = workspace_root(self.db_path, self.workspace.id)
         source = root / "duplicate.md"
@@ -174,7 +182,10 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             execute_workspace_tool(
                 "workspace.restore_note",
-                {"trash_path": deleted["trash_path"], "expected_sha256": digest},
+                {
+                    "trash_path": deleted["trash_path"],
+                    "expected_sha256": capture_recovery_version(root, deleted["trash_path"]),
+                },
                 root,
             )
         self.assertEqual((root / "duplicate.md").read_text(encoding="utf-8"), "newer file")
