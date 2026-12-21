@@ -2383,14 +2383,96 @@ class TaskStore:
         return item
 
     def get_workspace(self, workspace_id: str) -> Workspace | None:
+        """Return an active workspace only; archived workspaces cannot execute work."""
         with self._connection() as db:
-            row = db.execute("SELECT * FROM workspaces WHERE id=?", (workspace_id,)).fetchone()
+            row = db.execute(
+                """SELECT w.* FROM workspaces w
+                   JOIN workspace_metadata m ON m.workspace_id=w.id
+                   WHERE w.id=? AND m.status='active'""",
+                (workspace_id,),
+            ).fetchone()
         return Workspace(**dict(row)) if row else None
 
-    def list_workspaces(self) -> list[Workspace]:
+    def get_archived_workspace(self, workspace_id: str) -> Workspace | None:
         with self._connection() as db:
-            rows = db.execute("SELECT * FROM workspaces ORDER BY name").fetchall()
+            row = db.execute(
+                """SELECT w.* FROM workspaces w
+                   JOIN workspace_metadata m ON m.workspace_id=w.id
+                   WHERE w.id=? AND m.status='archived'""",
+                (workspace_id,),
+            ).fetchone()
+        return Workspace(**dict(row)) if row else None
+
+    def is_workspace_archived(self, workspace_id: str) -> bool:
+        with self._connection() as db:
+            row = db.execute(
+                "SELECT status FROM workspace_metadata WHERE workspace_id=?",
+                (workspace_id,),
+            ).fetchone()
+        return bool(row and row["status"] == "archived")
+
+    def list_workspaces(self, *, include_archived: bool = False) -> list[Workspace]:
+        query = """SELECT w.* FROM workspaces w
+                   JOIN workspace_metadata m ON m.workspace_id=w.id"""
+        if not include_archived:
+            query += " WHERE m.status='active'"
+        query += " ORDER BY w.name"
+        with self._connection() as db:
+            rows = db.execute(query).fetchall()
         return [Workspace(**dict(row)) for row in rows]
+
+    def list_archived_workspaces(self) -> list[Workspace]:
+        with self._connection() as db:
+            rows = db.execute(
+                """SELECT w.* FROM workspaces w
+                   JOIN workspace_metadata m ON m.workspace_id=w.id
+                   WHERE m.status='archived' ORDER BY m.updated_at DESC, w.name"""
+            ).fetchall()
+        return [Workspace(**dict(row)) for row in rows]
+
+    def archive_workspace(self, workspace_id: str) -> Workspace:
+        """Soft-delete a workspace while retaining every record for recovery."""
+        with self._connection() as db:
+            row = db.execute(
+                """SELECT w.id, w.name, m.kind, m.status
+                   FROM workspaces w JOIN workspace_metadata m ON m.workspace_id=w.id
+                   WHERE w.id=?""",
+                (workspace_id,),
+            ).fetchone()
+            if not row or row["status"] != "active":
+                raise ValueError("Workspace does not exist or is not active.")
+            if row["kind"] == "core":
+                raise ValueError("Core workspaces cannot be archived.")
+            active_count = db.execute(
+                "SELECT COUNT(*) FROM workspace_metadata WHERE status='active'"
+            ).fetchone()[0]
+            if active_count <= 1:
+                raise ValueError("The last active workspace cannot be archived.")
+            db.execute(
+                "UPDATE workspace_metadata SET status='archived', updated_at=? WHERE workspace_id=? AND status='active'",
+                (_now(), workspace_id),
+            )
+            saved = db.execute(
+                "SELECT * FROM workspaces WHERE id=?", (workspace_id,)
+            ).fetchone()
+        return Workspace(**dict(saved))
+
+    def restore_workspace(self, workspace_id: str) -> Workspace:
+        """Restore an archived workspace without changing its ID, data or grants."""
+        with self._connection() as db:
+            row = db.execute(
+                """SELECT w.* FROM workspaces w
+                   JOIN workspace_metadata m ON m.workspace_id=w.id
+                   WHERE w.id=? AND m.status='archived'""",
+                (workspace_id,),
+            ).fetchone()
+            if not row:
+                raise ValueError("Archived workspace was not found.")
+            db.execute(
+                "UPDATE workspace_metadata SET status='active', updated_at=? WHERE workspace_id=? AND status='archived'",
+                (_now(), workspace_id),
+            )
+        return Workspace(**dict(row))
 
     def create_problem(self, workspace_id: str, title: str, description: str, priority: str = "normal") -> Problem:
         now = _now()
