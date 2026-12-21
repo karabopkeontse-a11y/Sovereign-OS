@@ -146,18 +146,37 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
             raise ValueError("Note content contains an invalid null character.")
         return {"filename": filename, "content": content}
     if tool_name == "workspace.create_document":
-        if set(arguments) != {"filename", "content"}:
-            raise ValueError("workspace.create_document requires filename and content only.")
-        filename, content = arguments["filename"], arguments["content"]
-        if not isinstance(filename, str) or not re.fullmatch(
-            r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.odt", filename
-        ):
-            raise ValueError("Document filename must be a simple .odt filename.")
-        if not isinstance(content, str) or not content.strip() or len(content.encode("utf-8")) > 50_000:
-            raise ValueError("Document content must be non-empty and no larger than 50 KB.")
-        if "\x00" in content:
-            raise ValueError("Document content contains an invalid null character.")
-        return {"filename": filename, "content": content}
+        import zipfile
+        relative = result.get("path", "")
+        target = (root / relative).resolve()
+        try:
+            target.relative_to(root)
+        except ValueError:
+            return False, "The document escaped the workspace.", ""
+        try:
+            with zipfile.ZipFile(target, "r") as archive:
+                if result.get("format") == "ODT":
+                    valid = (
+                        archive.read("mimetype") == b"application/vnd.oasis.opendocument.text"
+                        and b"<office:document-content" in archive.read("content.xml")
+                        and archive.testzip() is None
+                    )
+                elif result.get("format") == "DOCX":
+                    valid = (
+                        b"<w:document" in archive.read("word/document.xml")
+                        and b"word/document.xml" in archive.read("_rels/.rels")
+                        and archive.testzip() is None
+                    )
+                else:
+                    valid = False
+        except (OSError, KeyError, zipfile.BadZipFile):
+            valid = False
+        passed = (
+            valid and target.is_file()
+            and hashlib.sha256(target.read_bytes()).hexdigest() == result.get("sha256")
+            and result.get("created") is True
+        )
+        return passed, "The " + str(result.get("format", "office")) + " document package was read back and verified inside the active workspace.", relative
     if tool_name == "workspace.update_note":
         if set(arguments) - {"path", "content", "expected_sha256"} or not {"path", "content"}.issubset(arguments):
             raise ValueError("workspace.update_note requires path and content; expected_sha256 is supplied by the server.")
@@ -440,40 +459,77 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
         target = folder / args["filename"]
         if target.is_symlink():
             raise ValueError("A workspace document cannot be a symbolic link.")
-        paragraphs = "".join(
-            "<text:p>" + escape(line) + "</text:p>"
-            for line in (args["content"].splitlines() or [args["content"]])
-        )
-        document_xml = (
-            '<?xml version="1.0" encoding="UTF-8"?>'
-            '<office:document-content '
-            'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
-            'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" '
-            'office:version="1.2"><office:body><office:text>'
-            + paragraphs + '</office:text></office:body></office:document-content>'
-        )
-        manifest_xml = (
-            '<?xml version="1.0" encoding="UTF-8"?>'
-            '<manifest:manifest '
-            'xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" '
-            'manifest:version="1.2">'
-            '<manifest:file-entry manifest:full-path="/" '
-            'manifest:media-type="application/vnd.oasis.opendocument.text"/>'
-            '<manifest:file-entry manifest:full-path="content.xml" '
-            'manifest:media-type="text/xml"/></manifest:manifest>'
-        )
-        with zipfile.ZipFile(target, "x") as archive:
-            archive.writestr(
-                "mimetype", "application/vnd.oasis.opendocument.text",
-                compress_type=zipfile.ZIP_STORED,
+        lines = args["content"].splitlines() or [args["content"]]
+        if target.suffix.casefold() == ".odt":
+            paragraphs = "".join(
+                "<text:p>" + escape(line) + "</text:p>" for line in lines
             )
-            archive.writestr("content.xml", document_xml, compress_type=zipfile.ZIP_DEFLATED)
-            archive.writestr("META-INF/manifest.xml", manifest_xml, compress_type=zipfile.ZIP_DEFLATED)
+            document_xml = (
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<office:document-content '
+                'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
+                'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" '
+                'office:version="1.2"><office:body><office:text>'
+                + paragraphs + '</office:text></office:body></office:document-content>'
+            )
+            manifest_xml = (
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<manifest:manifest '
+                'xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" '
+                'manifest:version="1.2">'
+                '<manifest:file-entry manifest:full-path="/" '
+                'manifest:media-type="application/vnd.oasis.opendocument.text"/>'
+                '<manifest:file-entry manifest:full-path="content.xml" '
+                'manifest:media-type="text/xml"/></manifest:manifest>'
+            )
+            with zipfile.ZipFile(target, "x") as archive:
+                archive.writestr(
+                    "mimetype", "application/vnd.oasis.opendocument.text",
+                    compress_type=zipfile.ZIP_STORED,
+                )
+                archive.writestr("content.xml", document_xml, compress_type=zipfile.ZIP_DEFLATED)
+                archive.writestr("META-INF/manifest.xml", manifest_xml, compress_type=zipfile.ZIP_DEFLATED)
+            document_format = "ODT"
+        else:
+            paragraphs = "".join(
+                '<w:p><w:r><w:t xml:space="preserve">' + escape(line)
+                + "</w:t></w:r></w:p>" for line in lines
+            )
+            document_xml = (
+                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+                '<w:body>' + paragraphs
+                + '<w:sectPr><w:pgSz w:w="12240" w:h="15840"/>'
+                '<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" '
+                'w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>'
+                '</w:body></w:document>'
+            )
+            content_types = (
+                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+                '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+                '<Default Extension="xml" ContentType="application/xml"/>'
+                '<Override PartName="/word/document.xml" '
+                'ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
+                '</Types>'
+            )
+            relationships = (
+                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                '<Relationship Id="rId1" '
+                'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" '
+                'Target="word/document.xml"/></Relationships>'
+            )
+            with zipfile.ZipFile(target, "x") as archive:
+                archive.writestr("[Content_Types].xml", content_types, compress_type=zipfile.ZIP_DEFLATED)
+                archive.writestr("_rels/.rels", relationships, compress_type=zipfile.ZIP_DEFLATED)
+                archive.writestr("word/document.xml", document_xml, compress_type=zipfile.ZIP_DEFLATED)
+            document_format = "DOCX"
         data = target.read_bytes()
         return {
             "tool": tool_name, "path": "documents/" + target.name,
             "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest(),
-            "created": True, "format": "ODT",
+            "created": True, "format": document_format,
         }
     if tool_name == "workspace.update_note":
         target = _existing_note(root, args["path"])
