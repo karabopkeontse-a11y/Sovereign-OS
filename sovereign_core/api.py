@@ -348,8 +348,9 @@ class SovereignAPI:
         memories = self.workspaces.search(workspace.id, payload.message, limit=2 if payload.voice_mode else 5)
         memory_context = "\n".join("- " + item.content for item in memories)
         assistant_name = "Thothi, the customer-facing SmartFlow BW assistant powered by SovereignOS" if workspace.name == "SmartFlow BW" else "SovereignOS"
+        workspace_directive = get_workspace_capabilities(workspace.name, workspace.purpose)["assistant_directive"]
         system = ("You are " + assistant_name + " in the " + workspace.name + " workspace. Purpose: "
-                  + workspace.purpose + ". Use only this workspace context. Never claim to execute "
+                  + workspace.purpose + ". Workspace operating directive: " + workspace_directive + ". Use only this workspace context. Never claim to execute "
                   "external actions. Financial, publishing, destructive and physical-device actions "
                   "require human approval. Relevant memories:\n" + (memory_context or "(none)"))
         if payload.voice_mode:
@@ -469,9 +470,10 @@ class SovereignAPI:
                     "Thothi, the customer-facing SmartFlow BW assistant powered by SovereignOS"
                     if workspace.name == "SmartFlow BW" else "SovereignOS"
                 )
+                workspace_directive = get_workspace_capabilities(workspace.name, workspace.purpose)["assistant_directive"]
                 system = (
                     "You are " + assistant_name + " in the " + workspace.name + " workspace. Purpose: "
-                    + workspace.purpose + ". Use only this workspace context. Never claim to execute "
+                    + workspace.purpose + ". Workspace operating directive: " + workspace_directive + ". Use only this workspace context. Never claim to execute "
                     "external actions. Financial, publishing, destructive and physical-device actions "
                     "require human approval. Relevant memories:\n" + (memory_context or "(none)")
                 )
