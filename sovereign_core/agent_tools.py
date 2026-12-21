@@ -211,7 +211,7 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
             or relative.parts[0] != "documents"
             or any(part in {"", ".", ".."} for part in relative.parts)
             or relative.suffix.casefold() not in {".odt", ".docx"}
-            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\\.(?:odt|docx)", relative.name, re.IGNORECASE)
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.(?:odt|docx)", relative.name, re.IGNORECASE)
         ):
             raise ValueError("Only one existing ODT or DOCX in the workspace documents folder can be updated.")
         if not isinstance(content, str) or not content.strip() or len(content.encode("utf-8")) > 50_000 or "\x00" in content:
@@ -237,7 +237,7 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
             or relative.parts[0] != "documents"
             or any(part in {"", ".", ".."} for part in relative.parts)
             or relative.suffix.casefold() not in DOCUMENT_EXTENSIONS
-            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\\.(?:odt|docx|xlsx|pptx)", relative.name, re.IGNORECASE)
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.(?:odt|docx|xlsx|pptx)", relative.name, re.IGNORECASE)
         ):
             raise ValueError("Choose one supported workspace document to move to recoverable trash.")
         expected = arguments.get("expected_sha256")
@@ -254,7 +254,7 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
             raise ValueError("workspace.restore_document requires trash_path; expected_sha256 is supplied by the server.")
         trash_path = arguments["trash_path"]
         if not isinstance(trash_path, str) or not re.fullmatch(
-            r"\\.trash/[0-9]{1,30}-[a-f0-9]{8}-[A-Za-z0-9][A-Za-z0-9._-]{0,79}\\.(?:odt|docx|xlsx|pptx)",
+            r"\.trash/[0-9]{1,30}-[a-f0-9]{8}-[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.(?:odt|docx|xlsx|pptx)",
             trash_path, re.IGNORECASE,
         ):
             raise ValueError("Choose one managed office document from the active workspace recovery folder.")
