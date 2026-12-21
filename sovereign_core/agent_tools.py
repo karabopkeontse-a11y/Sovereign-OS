@@ -196,6 +196,77 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
         if "\x00" in content:
             raise ValueError("Document content contains an invalid null character.")
         return {"filename": filename, "content": content}
+    if tool_name == "workspace.update_document":
+        if set(arguments) - {"path", "content", "expected_sha256"} or not {"path", "content"}.issubset(arguments):
+            raise ValueError("workspace.update_document requires path and content; expected_sha256 is supplied by the server.")
+        path, content = arguments["path"], arguments["content"]
+        if (
+            not isinstance(path, str) or not path or len(path) > 240
+            or "\\" in path or "\x00" in path
+        ):
+            raise ValueError("Document path must be a safe workspace-relative path.")
+        relative = PurePosixPath(path)
+        if (
+            relative.is_absolute() or len(relative.parts) != 2
+            or relative.parts[0] != "documents"
+            or any(part in {"", ".", ".."} for part in relative.parts)
+            or relative.suffix.casefold() not in {".odt", ".docx"}
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\\.(?:odt|docx)", relative.name, re.IGNORECASE)
+        ):
+            raise ValueError("Only one existing ODT or DOCX in the workspace documents folder can be updated.")
+        if not isinstance(content, str) or not content.strip() or len(content.encode("utf-8")) > 50_000 or "\x00" in content:
+            raise ValueError("Updated document content must be non-empty text no larger than 50 KB.")
+        expected = arguments.get("expected_sha256")
+        if expected is not None and (
+            not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected)
+        ):
+            raise ValueError("expected_sha256 must be a lowercase SHA-256 digest.")
+        result = {"path": relative.as_posix(), "content": content}
+        if expected is not None:
+            result["expected_sha256"] = expected
+        return result
+    if tool_name == "workspace.delete_document":
+        if set(arguments) - {"path", "expected_sha256"} or "path" not in arguments:
+            raise ValueError("workspace.delete_document requires a path; expected_sha256 is supplied by the server.")
+        path = arguments["path"]
+        if not isinstance(path, str) or not path or len(path) > 240 or "\\" in path or "\x00" in path:
+            raise ValueError("Document path must be a safe workspace-relative path.")
+        relative = PurePosixPath(path)
+        if (
+            relative.is_absolute() or len(relative.parts) != 2
+            or relative.parts[0] != "documents"
+            or any(part in {"", ".", ".."} for part in relative.parts)
+            or relative.suffix.casefold() not in DOCUMENT_EXTENSIONS
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\\.(?:odt|docx|xlsx|pptx)", relative.name, re.IGNORECASE)
+        ):
+            raise ValueError("Choose one supported workspace document to move to recoverable trash.")
+        expected = arguments.get("expected_sha256")
+        if expected is not None and (
+            not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected)
+        ):
+            raise ValueError("expected_sha256 must be a lowercase SHA-256 digest.")
+        result = {"path": relative.as_posix()}
+        if expected is not None:
+            result["expected_sha256"] = expected
+        return result
+    if tool_name == "workspace.restore_document":
+        if set(arguments) - {"trash_path", "expected_sha256"} or "trash_path" not in arguments:
+            raise ValueError("workspace.restore_document requires trash_path; expected_sha256 is supplied by the server.")
+        trash_path = arguments["trash_path"]
+        if not isinstance(trash_path, str) or not re.fullmatch(
+            r"\\.trash/[0-9]{1,30}-[a-f0-9]{8}-[A-Za-z0-9][A-Za-z0-9._-]{0,79}\\.(?:odt|docx|xlsx|pptx)",
+            trash_path, re.IGNORECASE,
+        ):
+            raise ValueError("Choose one managed office document from the active workspace recovery folder.")
+        expected = arguments.get("expected_sha256")
+        if expected is not None and (
+            not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected)
+        ):
+            raise ValueError("expected_sha256 must be a lowercase SHA-256 digest.")
+        result = {"trash_path": trash_path}
+        if expected is not None:
+            result["expected_sha256"] = expected
+        return result
     if tool_name == "workspace.update_note":
         if set(arguments) - {"path", "content", "expected_sha256"} or not {"path", "content"}.issubset(arguments):
             raise ValueError("workspace.update_note requires path and content; expected_sha256 is supplied by the server.")
