@@ -1498,6 +1498,40 @@ class SovereignAPITests(unittest.TestCase):
         )
         self.assertEqual(result.status_code, 422)
 
+    def test_publishing_status_is_authenticated_and_workspace_scoped(self):
+        workspaces = self.client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
+        yard = next(item for item in workspaces if item["name"] == "Yard Truths")
+        ncs = next(item for item in workspaces if item["name"] == "Nikolai Creative Studio")
+        yard_status = self.client.get(
+            f"/api/v1/workspaces/{yard['id']}/publishing/status", headers=self.headers
+        )
+        ncs_status = self.client.get(
+            f"/api/v1/workspaces/{ncs['id']}/publishing/status", headers=self.headers
+        )
+        self.assertEqual(yard_status.status_code, 200, yard_status.text)
+        self.assertEqual(ncs_status.status_code, 200, ncs_status.text)
+        self.assertEqual(set(yard_status.json()["providers"]), {"wordpress", "blogger", "facebook"})
+        self.assertFalse(any(item["connected"] for item in yard_status.json()["providers"].values()))
+        self.assertFalse(any(item["connected"] for item in ncs_status.json()["providers"].values()))
+        self.assertEqual(
+            self.client.get(f"/api/v1/workspaces/{yard['id']}/publishing/status").status_code,
+            401,
+        )
+
+    def test_background_execution_starts_scheduler_and_both_durable_workers(self):
+        app = create_app(
+            Path(self.temp.name) / "background-workers.sqlite3",
+            router=FakeRouter(), token="test-secret",
+            enable_mission_worker=True, mission_worker_poll_seconds=0.2,
+        )
+        with TestClient(app) as client:
+            response = client.get("/api/v1/runtime/workers", headers=self.headers)
+            self.assertEqual(response.status_code, 200, response.text)
+            data = response.json()
+            self.assertTrue(data["background_execution_enabled"])
+            for name in ("scheduler", "mission_worker", "plugin_worker"):
+                self.assertIn(data[name]["state"], {"running", "healthy", "starting"})
+
     def test_health_public_workspace_api_protected(self):
         self.assertEqual(self.client.get("/api/v1/health").status_code,200)
         self.assertEqual(self.client.get("/api/v1/workspaces").status_code,401)
