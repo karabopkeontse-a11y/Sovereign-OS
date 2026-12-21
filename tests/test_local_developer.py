@@ -223,7 +223,7 @@ class LocalDeveloperPluginTests(unittest.TestCase):
         lifecycle = PluginLifecycleStore(db_path)
         legacy_capabilities = [
             item for item in LOCAL_DEVELOPER_CAPABILITIES
-            if item["capability_id"] != "developer.git.init"
+            if item["capability_id"] not in {"developer.git.init", "developer.node.tests"}
         ]
         lifecycle.register(
             plugin_id=LOCAL_DEVELOPER_PLUGIN_ID,
@@ -264,7 +264,7 @@ class LocalDeveloperPluginTests(unittest.TestCase):
         lifecycle = PluginLifecycleStore(db_path)
         runtime = PluginRuntime(lifecycle)
         self.assertTrue(register_builtin_local_developer_plugin(lifecycle, runtime, db_path))
-        self.assertEqual(lifecycle.get_registry_plugin(LOCAL_DEVELOPER_PLUGIN_ID)["version"], "1.1.0")
+        self.assertEqual(lifecycle.get_registry_plugin(LOCAL_DEVELOPER_PLUGIN_ID)["version"], "1.2.0")
         lifecycle.install(workspace.id, LOCAL_DEVELOPER_PLUGIN_ID)
         for capability in (
             "developer.git.status", "developer.git.init", "developer.python.syntax_check",
@@ -289,6 +289,7 @@ class LocalDeveloperPluginTests(unittest.TestCase):
         capabilities = {item["capability_id"]: item for item in plugin["capabilities"]}
         self.assertEqual(capabilities["developer.python.tests"]["risk_level"], "high")
         self.assertEqual(capabilities["developer.git.init"]["risk_level"], "high")
+        self.assertEqual(capabilities["developer.node.tests"]["risk_level"], "high")
         from sovereign_core.plugin_runtime import PluginApprovalRequired
         with self.assertRaises(PluginApprovalRequired):
             runtime.invoke(
