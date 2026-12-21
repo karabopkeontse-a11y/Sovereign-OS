@@ -49,6 +49,7 @@ TOOLS = {
     "github.commit.create": "external_effect",
     "github.pull_request.create": "external_effect",
     "developer.git.status": "read_only",
+    "developer.git.init": "external_effect",
     "developer.python.syntax_check": "read_only",
     "developer.python.tests": "external_effect",
     "developer.node.syntax_check": "read_only",
@@ -129,7 +130,7 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
         return {"provider": provider, "message_id": message_id}
     if tool_name.startswith("developer."):
         allowed = {
-            "developer.git.status", "developer.python.syntax_check",
+            "developer.git.status", "developer.git.init", "developer.python.syntax_check",
             "developer.python.tests", "developer.node.syntax_check",
         }
         if tool_name not in allowed:
@@ -639,6 +640,15 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
             and result.get("created") is True
         )
         return passed, "The original BMP illustration was saved and verified inside the active workspace.", result.get("path", "")
+    if tool_name == "developer.git.init":
+        project = (root / arguments["project_path"]).resolve()
+        try:
+            project.relative_to(root.resolve())
+        except ValueError:
+            return False, "The Git project escaped the active workspace.", ""
+        metadata = project / ".git"
+        passed = result.get("status") == "initialized" and result.get("exit_code") == 0 and result.get("git_metadata_created") is True and metadata.is_dir() and not metadata.is_symlink() and result.get("network_access") is False
+        return passed, "A local Git repository was initialized inside the selected workspace project without network access.", "git-init:" + str(result.get("project_path", ""))
     if tool_name == "developer.git.status":
         passed = result.get("status") == "ok" and result.get("exit_code") == 0 and result.get("read_only") is True and result.get("network_access") is False and isinstance(result.get("git_status"), str)
         return passed, "The selected workspace Git working tree was inspected without changing it or accessing the network.", "git-status:" + str(result.get("exit_code"))
