@@ -164,6 +164,18 @@ class ImageGenerationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             _validated_png(bytes(corrupt))
 
+    def test_png_compressed_pixel_corruption_is_rejected_even_with_recomputed_crc(self):
+        corrupt = bytearray(self.image)
+        type_offset = corrupt.index(b"IDAT")
+        length = struct.unpack_from(">I", corrupt, type_offset - 4)[0]
+        data_offset = type_offset + 4
+        crc_offset = data_offset + length
+        corrupt[data_offset + 2] ^= 0x7F
+        crc = zlib.crc32(bytes(corrupt[type_offset:crc_offset])) & 0xFFFFFFFF
+        struct.pack_into(">I", corrupt, crc_offset, crc)
+        with self.assertRaises(ValueError):
+            _validated_png(bytes(corrupt))
+
     def test_provider_rate_limit_is_not_retried_or_exposed(self):
         calls = []
 
