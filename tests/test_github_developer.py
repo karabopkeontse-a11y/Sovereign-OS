@@ -2,6 +2,7 @@
 import base64
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from sovereign_core.github_developer import (
