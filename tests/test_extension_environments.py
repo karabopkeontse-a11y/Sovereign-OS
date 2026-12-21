@@ -135,10 +135,12 @@ class WorkspaceExtensionEnvironmentTests(unittest.TestCase):
         )
         with self.assertRaises(PermissionError):
             manager.install("workspace_one", "tool.sample", "1.0.0", package_json, package_lock)
-        with patch.object(manager, "runner", side_effect=[
-            SimpleNamespace(returncode=0, stdout=b"added 1 package"),
-            SimpleNamespace(returncode=0, stdout=b'{"dependencies":{"is-number":{"version":"7.0.0"}}}'),
-        ]) as runner:
+        def fake_npm(command, **kwargs):
+            if "ci" in command:
+                (Path(kwargs["cwd"]) / "node_modules").mkdir()
+                return SimpleNamespace(returncode=0, stdout=b"added 1 package")
+            return SimpleNamespace(returncode=0, stdout=b'{"dependencies":{"is-number":{"version":"7.0.0"}}}')
+        with patch.object(manager, "runner", side_effect=fake_npm) as runner:
             result = manager.install(
                 "workspace_one", "tool.sample", "1.0.0",
                 package_json, package_lock, approved=True,
