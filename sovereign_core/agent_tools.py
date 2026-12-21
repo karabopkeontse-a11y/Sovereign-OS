@@ -15,6 +15,7 @@ from uuid import uuid4
 from urllib.parse import urlsplit
 
 from .paint_canvas import create_pencil_sketch, render_workspace_illustration, validate_drawing_spec
+from .github_developer import validate_github_tool_input
 
 
 MAX_TEXT_BYTES = 1_000_000
@@ -33,6 +34,11 @@ TOOLS = {
     "mailbox.search_inbox": "read_only",
     "mailbox.read_message": "read_only",
     "browser.read_public_page": "read_only",
+    "github.repository.inspect": "read_only",
+    "github.checks.read": "read_only",
+    "github.branch.create": "external_effect",
+    "github.commit.create": "external_effect",
+    "github.pull_request.create": "external_effect",
 }
 
 
@@ -61,6 +67,8 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
     if not isinstance(arguments, Mapping):
         raise ValueError("Tool arguments must be an object.")
     arguments = dict(arguments)
+    if tool_name.startswith("github."):
+        return validate_github_tool_input(tool_name, arguments)
     if tool_name == "browser.read_public_page":
         if set(arguments) != {"url"}:
             raise ValueError("browser.read_public_page requires a single public URL.")
@@ -565,4 +573,60 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
             and result.get("created") is True
         )
         return passed, "The original BMP illustration was saved and verified inside the active workspace.", result.get("path", "")
+    if tool_name == "github.repository.inspect":
+        passed = (
+            result.get("verified") is True
+            and result.get("repository") == arguments.get("repository")
+            and isinstance(result.get("default_branch"), str)
+            and bool(result.get("default_branch"))
+            and isinstance(result.get("html_url"), str)
+            and result["html_url"].startswith("https://github.com/")
+        )
+        return passed, "GitHub repository metadata was read from the workspace allowlist.", "github-repository:" + str(result.get("repository", ""))
+    if tool_name == "github.checks.read":
+        checks = result.get("checks")
+        passed = (
+            result.get("verified") is True
+            and result.get("repository") == arguments.get("repository")
+            and result.get("ref") == arguments.get("ref")
+            and isinstance(checks, list) and len(checks) <= 50
+            and result.get("total_count", 0) >= len(checks)
+        )
+        return passed, "GitHub check-run summaries were read from the workspace allowlist.", "github-checks:" + str(result.get("repository", "")) + ":" + str(result.get("ref", ""))
+    if tool_name == "github.branch.create":
+        branch = result.get("branch")
+        passed = (
+            result.get("verified") is True
+            and result.get("repository") == arguments.get("repository")
+            and branch == arguments.get("branch")
+            and isinstance(result.get("commit_sha"), str)
+            and len(result["commit_sha"]) >= 20
+            and branch.startswith("sovereignos/")
+        )
+        return passed, "The isolated GitHub development branch was read back and matched its approved base.", "github-branch:" + str(branch or "")
+    if tool_name == "github.commit.create":
+        files = result.get("files")
+        passed = (
+            result.get("verified") is True
+            and result.get("repository") == arguments.get("repository")
+            and result.get("branch") == arguments.get("branch")
+            and result.get("file_count") == len(arguments.get("files", []))
+            and isinstance(files, list) and len(files) == result.get("file_count")
+            and set(files) == {item.get("path") for item in arguments.get("files", []) if isinstance(item, dict)}
+            and isinstance(result.get("commit_sha"), str)
+            and len(result["commit_sha"]) >= 20
+        )
+        return passed, "The GitHub branch head was read back and matched the approved commit.", "github-commit:" + str(result.get("commit_sha", ""))
+    if tool_name == "github.pull_request.create":
+        url = result.get("url")
+        passed = (
+            result.get("verified") is True
+            and result.get("repository") == arguments.get("repository")
+            and result.get("head") == arguments.get("head")
+            and result.get("base") == arguments.get("base")
+            and result.get("draft") is True
+            and isinstance(result.get("number"), int)
+            and isinstance(url, str) and url.startswith("https://github.com/")
+        )
+        return passed, "GitHub confirmed creation of the requested draft pull request.", "github-pull-request:" + str(result.get("number", ""))
     return False, "No verification rule is registered for this tool.", ""
