@@ -150,10 +150,10 @@ def validate_tool_input(tool_name: str, arguments: object) -> dict:
             raise ValueError("workspace.create_document requires filename and content only.")
         filename, content = arguments["filename"], arguments["content"]
         if not isinstance(filename, str) or not re.fullmatch(
-            r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.(?:odt|docx)", filename,
+            r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.(?:odt|docx|xlsx)", filename,
             flags=re.IGNORECASE,
         ):
-            raise ValueError("Document filename must be a simple .odt or .docx filename.")
+            raise ValueError("Document filename must be a simple .odt, .docx or .xlsx filename.")
         if not isinstance(content, str) or not content.strip() or len(content.encode("utf-8")) > 50_000:
             raise ValueError("Document content must be non-empty and no larger than 50 KB.")
         if "\x00" in content:
@@ -472,6 +472,39 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
                 archive.writestr("content.xml", document_xml, compress_type=zipfile.ZIP_DEFLATED)
                 archive.writestr("META-INF/manifest.xml", manifest_xml, compress_type=zipfile.ZIP_DEFLATED)
             document_format = "ODT"
+        elif target.suffix.casefold() == ".xlsx":
+            import csv
+            import io
+            rows = list(csv.reader(io.StringIO(args["content"], newline="")))
+            if not rows or len(rows) > 2000 or any(len(row) > 50 for row in rows):
+                raise ValueError("Spreadsheet CSV must contain 1 to 2,000 rows and no more than 50 columns.")
+            if any(len(cell) > 10000 for row in rows for cell in row):
+                raise ValueError("Spreadsheet cells cannot exceed 10,000 characters.")
+            def column_name(number):
+                result = ""
+                while number:
+                    number, remainder = divmod(number - 1, 26)
+                    result = chr(65 + remainder) + result
+                return result
+            sheet_rows = []
+            for row_index, row in enumerate(rows, start=1):
+                cells = []
+                for column_index, value in enumerate(row, start=1):
+                    reference = column_name(column_index) + str(row_index)
+                    cells.append('<c r="' + reference + '" t="inlineStr"><is><t xml:space="preserve">' + escape(value) + '</t></is></c>')
+                sheet_rows.append('<row r="' + str(row_index) + '">' + ''.join(cells) + '</row>')
+            worksheet = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>' + ''.join(sheet_rows) + '</sheetData></worksheet>'
+            content_types = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>'
+            relationships = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'
+            workbook = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>'
+            workbook_relationships = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>'
+            with zipfile.ZipFile(target, "x") as archive:
+                archive.writestr("[Content_Types].xml", content_types, compress_type=zipfile.ZIP_DEFLATED)
+                archive.writestr("_rels/.rels", relationships, compress_type=zipfile.ZIP_DEFLATED)
+                archive.writestr("xl/workbook.xml", workbook, compress_type=zipfile.ZIP_DEFLATED)
+                archive.writestr("xl/_rels/workbook.xml.rels", workbook_relationships, compress_type=zipfile.ZIP_DEFLATED)
+                archive.writestr("xl/worksheets/sheet1.xml", worksheet, compress_type=zipfile.ZIP_DEFLATED)
+            document_format = "XLSX"
         else:
             paragraphs = "".join(
                 '<w:p><w:r><w:t xml:space="preserve">' + escape(line)
