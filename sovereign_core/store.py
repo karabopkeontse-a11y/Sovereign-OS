@@ -2473,7 +2473,11 @@ class TaskStore:
                    WHERE p.workspace_id=? AND s.status IN ('running','verifying')""",
                 (workspace_id,),
             ).fetchone()[0]
-            if active_jobs or active_collaboration or active_steps:
+            active_plugin_calls = db.execute(
+                "SELECT COUNT(*) FROM plugin_approval_requests WHERE workspace_id=? AND status='executing'",
+                (workspace_id,),
+            ).fetchone()[0]
+            if active_jobs or active_collaboration or active_steps or active_plugin_calls:
                 raise ValueError("Workspace has active execution. Finish or stop its running work before archiving.")
             db.execute(
                 "UPDATE workspace_metadata SET status='archived', updated_at=? WHERE workspace_id=? AND status='active'",
