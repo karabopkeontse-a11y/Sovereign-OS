@@ -2413,31 +2413,99 @@ class TaskStore:
             ).fetchone()
         return dict(row)
 
+    def _assert_workspace_active(self, db, workspace_id: str) -> None:
+        row = db.execute(
+            """SELECT COALESCE(m.status,'active') AS status
+               FROM workspaces w LEFT JOIN workspace_metadata m ON m.workspace_id=w.id
+               WHERE w.id=?""",
+            (workspace_id,),
+        ).fetchone()
+        if not row:
+            raise ValueError("Workspace does not exist.")
+        if row["status"] != "active":
+            raise ValueError("Workspace is archived or disabled; restore it before creating new work.")
+
+    def _workspace_has_active_work_in_db(self, db, workspace_id: str) -> bool:
+        active_problem = db.execute(
+            """SELECT 1 FROM problems WHERE workspace_id=?
+               AND status NOT IN ('completed','cancelled') LIMIT 1""",
+            (workspace_id,),
+        ).fetchone()
+        active_job = db.execute(
+            """SELECT 1 FROM mission_jobs WHERE workspace_id=?
+               AND status IN ('scheduled','queued','running','paused','retryable') LIMIT 1""",
+            (workspace_id,),
+        ).fetchone()
+        active_schedule = db.execute(
+            """SELECT 1 FROM mission_schedules WHERE workspace_id=?
+               AND status='scheduled' LIMIT 1""",
+            (workspace_id,),
+        ).fetchone()
+        active_approval = db.execute(
+            """SELECT 1 FROM plugin_approval_requests WHERE workspace_id=?
+               AND status IN ('pending','approved','executing') LIMIT 1""",
+            (workspace_id,),
+        ).fetchone()
+        return bool(active_problem or active_job or active_schedule or active_approval)
+
+    def archive_workspace_safely(self, workspace_id: str) -> Workspace:
+        """Atomically archive a non-core workspace only when no work is actionable."""
+        with self._connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                """SELECT w.*,COALESCE(m.kind,'user') AS kind,
+                          COALESCE(m.status,'active') AS status
+                   FROM workspaces w LEFT JOIN workspace_metadata m ON m.workspace_id=w.id
+                   WHERE w.id=?""",
+                (workspace_id,),
+            ).fetchone()
+            if not row:
+                raise ValueError("Workspace does not exist.")
+            if row["kind"] == "core" or row["name"] in {"General", "SovereignOS"}:
+                raise ValueError("Core workspaces cannot be archived.")
+            if row["status"] != "active":
+                raise ValueError("Workspace is not active; restore it from Workspace Recovery first.")
+            if self._workspace_has_active_work_in_db(db, workspace_id):
+                raise ValueError("Finish or cancel active tasks, scheduled missions and pending approvals before archiving this workspace.")
+            db.execute(
+                """INSERT INTO workspace_metadata
+                   (workspace_id,kind,status,created_at,updated_at)
+                   VALUES (?,?,'archived',?,?)
+                   ON CONFLICT(workspace_id) DO UPDATE SET
+                     status='archived',updated_at=excluded.updated_at""",
+                (workspace_id, row["kind"], row["created_at"], _now()),
+            )
+            return Workspace(
+                id=row["id"], name=row["name"], purpose=row["purpose"],
+                created_at=row["created_at"],
+            )
+
+    def restore_archived_workspace(self, workspace_id: str) -> Workspace:
+        """Atomically return a soft-deleted workspace to active use."""
+        with self._connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                """SELECT w.*,COALESCE(m.status,'active') AS status
+                   FROM workspaces w LEFT JOIN workspace_metadata m ON m.workspace_id=w.id
+                   WHERE w.id=?""",
+                (workspace_id,),
+            ).fetchone()
+            if not row:
+                raise ValueError("Workspace does not exist.")
+            if row["status"] != "archived":
+                raise ValueError("Workspace is not in the recovery archive.")
+            db.execute(
+                "UPDATE workspace_metadata SET status='active',updated_at=? WHERE workspace_id=?",
+                (_now(), workspace_id),
+            )
+            return Workspace(
+                id=row["id"], name=row["name"], purpose=row["purpose"],
+                created_at=row["created_at"],
+            )
+
     def workspace_has_active_work(self, workspace_id: str) -> bool:
         with self._connection() as db:
-            active_problem = db.execute(
-                """SELECT 1 FROM problems WHERE workspace_id=?
-                   AND status NOT IN ('completed','cancelled')
-                   LIMIT 1""",
-                (workspace_id,),
-            ).fetchone()
-            active_job = db.execute(
-                """SELECT 1 FROM mission_jobs WHERE workspace_id=?
-                   AND status IN ('scheduled','queued','running','paused','retryable')
-                   LIMIT 1""",
-                (workspace_id,),
-            ).fetchone()
-            active_schedule = db.execute(
-                """SELECT 1 FROM mission_schedules WHERE workspace_id=?
-                   AND status='scheduled' LIMIT 1""",
-                (workspace_id,),
-            ).fetchone()
-            active_approval = db.execute(
-                """SELECT 1 FROM plugin_approval_requests WHERE workspace_id=?
-                   AND status IN ('pending','approved','executing') LIMIT 1""",
-                (workspace_id,),
-            ).fetchone()
-        return bool(active_problem or active_job or active_schedule or active_approval)
+            return self._workspace_has_active_work_in_db(db, workspace_id)
 
     def create_problem(self, workspace_id: str, title: str, description: str, priority: str = "normal") -> Problem:
         now = _now()
