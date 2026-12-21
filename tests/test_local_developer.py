@@ -53,7 +53,7 @@ class LocalDeveloperToolTests(unittest.TestCase):
         import unittest.mock as mock
         (self.project / "tests").mkdir()
         with mock.patch("sovereign_core.local_developer._run_fixed", return_value={
-            "exit_code": 0, "output_tail": "OK", "duration_seconds": 0.2,
+            "exit_code": 0, "output_tail": "Ran 2 tests in 0.2s\\nOK", "duration_seconds": 0.2,
             "output_truncated": False,
         }) as run:
             result = execute_local_developer_tool(
@@ -61,6 +61,7 @@ class LocalDeveloperToolTests(unittest.TestCase):
                 self.root, self.check,
             )
         self.assertEqual(result["status"], "passed")
+        self.assertEqual(result["tests_discovered"], 2)
         self.assertTrue(result["project_code_executed"])
         self.assertIn("unittest", run.call_args.args[0])
 
@@ -97,6 +98,47 @@ class LocalDeveloperToolTests(unittest.TestCase):
             "developer.git.init", {"project_path": "projects/sample"}, result, self.root,
         )
         self.assertTrue(passed)
+
+    def test_python_test_runner_rejects_zero_discovered_tests(self):
+        import unittest.mock as mock
+        (self.project / "tests").mkdir()
+        with mock.patch("sovereign_core.local_developer._run_fixed", return_value={
+            "exit_code": 0, "output_tail": "Ran 0 tests in 0.001s\\nOK",
+            "duration_seconds": 0.01, "output_truncated": False,
+        }):
+            result = execute_local_developer_tool(
+                "developer.python.tests", {"project_path": "projects/sample"},
+                self.root, self.check,
+            )
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["tests_discovered"], 0)
+        self.assertIn("zero-test run", result["reason"])
+
+    def test_node_tests_use_fixed_builtin_runner_and_reject_zero_tests(self):
+        import unittest.mock as mock
+        with mock.patch("sovereign_core.local_developer.shutil.which", return_value="node"):
+            with mock.patch("sovereign_core.local_developer._run_fixed", return_value={
+                "exit_code": 0, "output_tail": "ℹ tests 2\\nℹ pass 2\\nℹ fail 0",
+                "duration_seconds": 0.1, "output_truncated": False,
+            }) as run:
+                result = execute_local_developer_tool(
+                    "developer.node.tests", {"project_path": "projects/sample"},
+                    self.root, self.check,
+                )
+        self.assertEqual(run.call_args.args[0], ["node", "--test"])
+        self.assertEqual(result["status"], "passed")
+        self.assertEqual(result["tests_discovered"], 2)
+        with mock.patch("sovereign_core.local_developer.shutil.which", return_value="node"):
+            with mock.patch("sovereign_core.local_developer._run_fixed", return_value={
+                "exit_code": 0, "output_tail": "ℹ tests 0\\nℹ pass 0\\nℹ fail 0",
+                "duration_seconds": 0.1, "output_truncated": False,
+            }):
+                empty = execute_local_developer_tool(
+                    "developer.node.tests", {"project_path": "projects/sample"},
+                    self.root, self.check,
+                )
+        self.assertEqual(empty["status"], "failed")
+        self.assertEqual(empty["tests_discovered"], 0)
 
     def test_python_tests_require_tests_folder(self):
         with self.assertRaises(ValueError):
@@ -200,11 +242,12 @@ class LocalDeveloperPluginTests(unittest.TestCase):
         self.assertTrue(register_builtin_local_developer_plugin(lifecycle, runtime, db_path))
         registry = lifecycle.get_registry_plugin(LOCAL_DEVELOPER_PLUGIN_ID)
         installation = lifecycle.get_workspace_plugin(workspace.id, LOCAL_DEVELOPER_PLUGIN_ID)
-        self.assertEqual(registry["version"], "1.1.0")
-        self.assertEqual(installation["installed_version"], "1.1.0")
+        self.assertEqual(registry["version"], "1.2.0")
+        self.assertEqual(installation["installed_version"], "1.2.0")
         self.assertEqual(installation["status"], "enabled")
         self.assertTrue(installation["permissions"]["developer.python.syntax_check"])
         self.assertIsNot(installation["permissions"].get("developer.git.init"), True)
+        self.assertIsNot(installation["permissions"].get("developer.node.tests"), True)
         self.assertIn("developer.git.init", {item["capability_id"] for item in registry["capabilities"]})
 
     def test_plugin_registers_real_workspace_scoped_adapters(self):
@@ -225,7 +268,7 @@ class LocalDeveloperPluginTests(unittest.TestCase):
         lifecycle.install(workspace.id, LOCAL_DEVELOPER_PLUGIN_ID)
         for capability in (
             "developer.git.status", "developer.git.init", "developer.python.syntax_check",
-            "developer.python.tests", "developer.node.syntax_check",
+            "developer.python.tests", "developer.node.syntax_check", "developer.node.tests",
         ):
             lifecycle.set_permission(
                 workspace.id, LOCAL_DEVELOPER_PLUGIN_ID, capability, True,
