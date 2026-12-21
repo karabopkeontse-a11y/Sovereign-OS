@@ -58,7 +58,7 @@ def validate_image_request(payload):
         raise ValueError("Image prompt must contain 1 to 4000 safe characters.")
     if confirmed is not True:
         raise PermissionError(
-            "Cloud image generation requires explicit cloud-processing confirmation."
+            "Remote Qwen image generation requires explicit prompt-transmission confirmation."
         )
     return {
         "filename": filename,
