@@ -200,6 +200,17 @@ WORKSPACE_OPERATIONS_CAPABILITIES = [
         },
     },
     {
+        "capability_id": "workspace.archive_document", "version": "1",
+        "execution_target": "local", "risk_level": "high",
+        "contract": {
+            "input": "object", "required": ["path"],
+            "description": "Move one approved office document into the workspace recovery area using its captured version.",
+            "approval_required": True,
+            "recoverable": True,
+            "optimistic_concurrency": True,
+        },
+    },
+    {
         "capability_id": "workspace.draw_illustration", "version": "1",
         "execution_target": "local", "risk_level": "medium",
         "contract": {
