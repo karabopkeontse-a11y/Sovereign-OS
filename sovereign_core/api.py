@@ -788,6 +788,7 @@ _AGENT_PLUGIN_TOOL_GRANTS = {
     "github.commit.create": ("sovereign.github.developer", "github.commit.create"),
     "github.pull_request.create": ("sovereign.github.developer", "github.pull_request.create"),
     "developer.git.status": ("sovereign.local.developer", "developer.git.status"),
+    "developer.git.init": ("sovereign.local.developer", "developer.git.init"),
     "developer.python.syntax_check": ("sovereign.local.developer", "developer.python.syntax_check"),
     "developer.python.tests": ("sovereign.local.developer", "developer.python.tests"),
     "developer.node.syntax_check": ("sovereign.local.developer", "developer.node.syntax_check"),
@@ -2218,6 +2219,7 @@ def create_app(
                 "search_files matches filenames only and never reads file contents. Use create_note only to create a "
                 "new Markdown draft in that folder; it requires approval and never overwrites. Set tool_name to null "
                 "when no listed tool fits. The local developer tools are developer.git.status (arguments: {\"project_path\":\"projects/my-project\"}), "
+                "developer.git.init (same project_path; initializes local Git metadata and requires a separately approved mission step), "
                 "developer.python.syntax_check (same project_path), developer.python.tests (same project_path; runs the "
                 "fixed unittest discovery command and requires a separately approved mission step), and "
                 "developer.node.syntax_check (arguments: {\"project_path\":\"projects/my-project\",\"path\":\"src/app.js\"}). "
