@@ -31,7 +31,9 @@ _PROFILES = {
         "subtitle": "Creative studio · brand systems, campaigns and production",
         "summary": "Move from a creative brief to coherent, reviewable campaign and production deliverables.",
         "capabilities": ["Creative brief and concept development", "Brand-consistent copy and campaign systems", "Image, presentation and document production", "Production checklists and review-ready handoffs"],
-        "surfaces": ["Intelligence", "Agent Collaboration", "Image tools", "Workspace files", "Trusted creative plugins"],
+        "surfaces": ["Intelligence", "Agent Collaboration", "Image tools", "Workspace files", "Trusted creative plugins", "Connected blog and Facebook Page publishing"],
+        "actions": [
+            {"id": "publish-plan", "title": "Plan a publishing run", "description": "Prepare channel-ready content and a reviewable posting calendar.", "mode": "mission", "prompt": "Plan a Nikolai Creative Studio publishing run. Use the connected website and Facebook Page only when the workspace publishing plugin and exact capability are granted. Prepare platform-specific copy, creative asset checklist, links, schedule and preview. Save drafts first; require approval before scheduling or publishing."},
         "actions": [
             {"id": "brief", "title": "Build a creative brief", "description": "Define audience, objective, message, deliverables and constraints.", "mode": "mission", "prompt": "Act as Nikolai Creative Studio's creative director. Build a professional creative brief from my input: objective, audience, insight, positioning, key message, tone, deliverables, channels, constraints and acceptance criteria. Ask only essential questions."},
             {"id": "campaign", "title": "Develop a campaign", "description": "Create a connected campaign concept and asset plan.", "mode": "mission", "prompt": "Develop a coherent campaign for Nikolai Creative Studio. Establish the strategic idea, audience, message hierarchy, creative direction, channel adaptations, asset list, production sequence and review checklist. Keep all claims grounded in the brief."},
@@ -43,7 +45,9 @@ _PROFILES = {
         "subtitle": "Editorial desk · public-interest research and publishing",
         "summary": "Develop strong editorial work with source discipline, clear fact separation and human-controlled publication.",
         "capabilities": ["Story leads and editorial angles", "Source discovery and corroboration", "Fact, allegation, opinion and unknown separation", "Editorial drafts and publication packages"],
-        "surfaces": ["Intelligence", "Agent Collaboration", "Workspace files", "Public-page research tools"],
+        "surfaces": ["Intelligence", "Agent Collaboration", "Workspace files", "Public-page research tools", "Connected blog and Facebook Page publishing"],
+        "actions": [
+            {"id": "editorial-publishing", "title": "Prepare editorial publishing", "description": "Turn verified reporting into channel-ready drafts and a publishing plan.", "mode": "mission", "prompt": "Prepare a Yard Truths editorial publishing package from verified material. Include headline, standfirst, article, source notes, right-of-reply status, fact/allegation distinctions, website excerpt, Facebook summary and suggested schedule. Save drafts only; do not publish until an editor approves the exact content and destination."},
         "actions": [
             {"id": "pitch", "title": "Develop a story pitch", "description": "Find the angle, public value, evidence needs and unanswered questions.", "mode": "chat", "prompt": "Act as the Yard Truths editorial desk. Develop a story pitch from my lead: public-interest angle, why it matters, affected stakeholders, known facts, claims requiring verification, counter-questions, source plan, risks and a clear go/no-go recommendation. Do not present allegations as facts."},
             {"id": "factcheck", "title": "Fact-check a claim", "description": "Build an evidence table and identify what cannot yet be verified.", "mode": "mission", "prompt": "Fact-check this claim for Yard Truths. Break it into testable statements, seek primary sources first, record source URLs and dates, assess corroboration and contradictions, distinguish fact from allegation and opinion, and list unresolved questions. Do not invent sources or certainty."},
