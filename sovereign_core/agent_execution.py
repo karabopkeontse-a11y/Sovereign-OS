@@ -344,7 +344,9 @@ def execute_registered_step(
         )
         store.update_step_status(selected.id, "verifying")
         output_summary = (
-            f"Inspected Git status for {result.get('project_path')}"
+            f"Initialized local Git for {result.get('project_path')}"
+            if spec["tool_name"] == "developer.git.init"
+            else f"Inspected Git status for {result.get('project_path')}"
             if spec["tool_name"] == "developer.git.status"
             else f"Checked Python syntax in {result.get('files_checked', 0)} files"
             if spec["tool_name"] == "developer.python.syntax_check"
