@@ -25,6 +25,12 @@ The web capability also offers a guided local Paint Studio: choose an artwork ti
 
 For offline-only work, install and enable the workspace's **Sovereign Workspace Operations** plugin and use its `workspace.draw_illustration` capability. That path does not contact Qwen, Pollinations or any other hosted service; it creates the validated BMP locally and still requires the workspace's normal approval.
 
+## Agent Council to approved creative plans
+
+After a multi-agent mission completes, Agent Collaboration can pass the persisted Sovereign Lead synthesis to the workspace agent planner. The synthesis is treated as untrusted reference data; it cannot override the user's original mission or the planner's safety rules.
+
+The handoff creates a saved, ordered workspace plan only. It does not execute drawing, document creation or other tools. Registered workspace capabilities are checked again by the server, consequential steps remain pending until explicit approval, and each executed step must pass server-side verification before it is marked complete. The user can review the resulting steps and approval requests in Mission Control and the Approval Centre.
+
 ## Hardware-aware local model readiness
 
 The authenticated `GET /api/v1/system/hardware-profile` endpoint performs a read-only scan of platform, CPU, physical RAM and free disk space. Image Studio displays the measured RAM/disk values and a conservative local-model recommendation.
