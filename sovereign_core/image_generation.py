@@ -49,7 +49,7 @@ def validate_image_request(payload):
     ):
         raise ValueError(
             "Image generation requires filename, prompt and confirm_cloud_processing; "
-            "local_fallback is optional."
+            "local_fallback and version_of are optional."
         )
     filename = payload["filename"]
     prompt = payload["prompt"]
@@ -334,11 +334,30 @@ def list_workspace_image_provenance(db_path, workspace_id: str) -> list[dict]:
                 continue
             asset = root.joinpath(*relative_path.parts)
             asset.resolve().relative_to(paint_root.resolve())
-            if asset.is_symlink() or not asset.is_file():
+            if (
+                asset.is_symlink() or not asset.is_file()
+                or manifest_path.name != asset.name + ".provenance.json"
+            ):
                 continue
             raw = asset.read_bytes()
             digest = hashlib.sha256(raw).hexdigest()
-            if document.get("sha256") != digest or document.get("path") != relative_path.as_posix():
+            image_format = document.get("format")
+            if image_format == "PNG" and asset.suffix.lower() == ".png":
+                dimensions = _validated_png(raw)
+            elif image_format == "JPEG" and asset.suffix.lower() in {".jpg", ".jpeg"}:
+                dimensions = _validated_jpeg(raw)
+            elif image_format == "BMP" and asset.suffix.lower() == ".bmp" and raw[:2] == b"BM" and len(raw) >= 54:
+                width, height = struct.unpack_from("<ii", raw, 18)
+                dimensions = (width, abs(height))
+            else:
+                continue
+            if (
+                document.get("sha256") != digest
+                or document.get("path") != relative_path.as_posix()
+                or document.get("bytes") != len(raw)
+                or document.get("width") != dimensions[0]
+                or document.get("height") != dimensions[1]
+            ):
                 continue
             records.append({
                 "asset_id": document.get("asset_id"),
