@@ -156,10 +156,10 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
                 "default_branch": "main", "private": True,
                 "description": "Test repository", "html_url": "https://github.com/example/project",
             },
-            ("GET", "/repos/example/project/commits/main"): {"sha": "base-sha"},
-            ("POST", "/repos/example/project/git/refs"): {"object": {"sha": "base-sha"}},
+            ("GET", "/repos/example/project/commits/main"): {"sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+            ("POST", "/repos/example/project/git/refs"): {"object": {"sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}},
             ("GET", "/repos/example/project/git/ref/heads/sovereignos/task-1"): {
-                "object": {"sha": "base-sha"},
+                "object": {"sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
             },
         }
         with patch.object(
