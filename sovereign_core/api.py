@@ -2570,6 +2570,19 @@ def create_app(
                     "Facebook Page destination, installs Sovereign Publishing Studio, and grants the specific capability. "
                     "Prepare local drafts only; never claim external publication."
                 )
+            if workspace.name == "Yard Truths":
+                planning_prompt += (
+                    " Publishing identity constraint: Yard Truths is published within the Nikolai Creative Studio Blogger setup "
+                    "and uses the Nikolai Creative Studio Facebook Page. There is no separate Yard Truths Facebook Page. "
+                    "Do not create, assume or request a separate Yard Truths Page. Keep Yard Truths editorial identity, byline, "
+                    "official Yard Truths logo and visual treatment distinct from Nikolai Creative Studio; the shared Page is "
+                    "only the publishing destination, not permission to merge workspace content or memory."
+                )
+            if workspace.name == "Nikolai Creative Studio":
+                planning_prompt += (
+                    " Use the Nikolai Creative Studio Blogger and Facebook identities for NCS work. Do not substitute the "
+                    "Sephiri sa Masa Page unless the user explicitly selects that destination."
+                )
             if council_context:
                 planning_prompt += (
                     " This is a revision of an existing mission after Agent Council review. "
