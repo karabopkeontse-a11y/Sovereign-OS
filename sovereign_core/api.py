@@ -1334,18 +1334,14 @@ def create_app(
                         "permission_granted": plugin.get("permissions", {}).get(
                             capability["capability_id"]
                         ) is True,
-                        "adapter_registered": state.plugin_runtime.has_adapter(
+                        "adapter_registered": (adapter_health := state.plugin_runtime.inspect_adapter(
                             plugin["plugin_id"], capability["capability_id"]
-                        ),
-                        "adapter_health": state.plugin_runtime.inspect_adapter(
-                            plugin["plugin_id"], capability["capability_id"]
-                        ),
+                        ))["registered"],
+                        "adapter_health": adapter_health,
                         "ready_for_execution": (
                             plugin.get("status") == "enabled"
                             and plugin.get("permissions", {}).get(capability["capability_id"]) is True
-                            and state.plugin_runtime.inspect_adapter(
-                                plugin["plugin_id"], capability["capability_id"]
-                            ).get("available") is not False
+                            and adapter_health.get("available") is not False
                         ),
                     }
                     for capability in plugin.get("capabilities", [])
