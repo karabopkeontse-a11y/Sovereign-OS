@@ -307,6 +307,8 @@ def _write_provenance_manifest(
         "provenance_path": manifest_path.relative_to(Path(root).resolve()).as_posix(),
         "asset_id": document["asset_id"],
         "version_number": document["version_number"],
+        "parent_asset_path": document["parent_asset_path"],
+        "parent_sha256": document["parent_sha256"],
         "provenance_verified": True,
     }
 
