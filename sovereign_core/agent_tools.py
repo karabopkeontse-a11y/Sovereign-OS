@@ -701,6 +701,8 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
                 and manifest.get("height") == dimensions[1]
                 and manifest.get("asset_id") == result.get("asset_id")
                 and manifest.get("version_number") == result.get("version_number")
+                and manifest.get("parent_asset_path") == result.get("parent_asset_path")
+                and manifest.get("parent_sha256") == result.get("parent_sha256")
                 and manifest.get("prompt") == arguments.get("prompt")
                 and manifest.get("prompt_sha256") == hashlib.sha256(
                     arguments.get("prompt", "").encode("utf-8")
