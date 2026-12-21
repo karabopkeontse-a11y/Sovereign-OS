@@ -87,6 +87,70 @@ class ProblemEngineTests(unittest.TestCase):
         self.assertNotIn("result_json", items[0])
         self.assertEqual(self.store.list_unresolved_execution_receipts(self.smartflow.id), [])
 
+    def test_human_reconciliation_verifies_unknown_receipt_atomically(self):
+        problem = self.engine.intake(self.ncs.id, "Interrupted action", "Inspect external outcome")
+        self.store.set_problem_status(problem.id, "diagnosing")
+        self.store.set_problem_status(problem.id, "planned")
+        step = self.store.add_plan_step(problem.id, 1, "Confirm published result")
+        self.store.claim_step_execution(
+            self.ncs.id, problem.id, step.id, "social.publish",
+            '{"message":"private"}', "planned",
+        )
+        self.store.update_step_execution_receipt(self.ncs.id, step.id, "executing")
+        self.store.update_step_execution_receipt(self.ncs.id, step.id, "unknown")
+
+        result = self.store.reconcile_execution_receipt(
+            self.ncs.id, problem.id, step.id, "verified",
+            "Published item is visible", "Open the public item and inspect its content",
+            "evidence://audit/published-item-123",
+        )
+        self.assertEqual(result["receipt"]["status"], "verified")
+        self.assertEqual(result["step_status"], "verified")
+        self.assertTrue(result["verification"]["passed"])
+        self.assertFalse(result["tool_invoked"])
+        self.assertEqual(self.store.get_step(step.id).status, "verified")
+        self.assertEqual(self.store.get_step_execution_receipt(self.ncs.id, step.id)["status"], "verified")
+        events = self.store.list_task_activity(self.ncs.id, problem.id)
+        self.assertEqual(sum(event["event_type"] == "execution_reconciled" for event in events), 1)
+        with self.assertRaisesRegex(ValueError, "no longer unresolved"):
+            self.store.reconcile_execution_receipt(
+                self.ncs.id, problem.id, step.id, "verified",
+                "Still visible", "Inspect again", "evidence://audit/replay",
+            )
+        self.assertEqual(
+            sum(event["event_type"] == "execution_reconciled" for event in self.store.list_task_activity(self.ncs.id, problem.id)),
+            1,
+        )
+
+    def test_human_reconciliation_records_confirmed_failure_and_requires_evidence(self):
+        problem = self.engine.intake(self.ncs.id, "Failed interrupted action", "Inspect failure")
+        self.store.set_problem_status(problem.id, "diagnosing")
+        self.store.set_problem_status(problem.id, "planned")
+        step = self.store.add_plan_step(problem.id, 1, "Confirm failed action")
+        self.store.claim_step_execution(
+            self.ncs.id, problem.id, step.id, "social.publish", "{}", "planned",
+        )
+        self.store.update_step_execution_receipt(self.ncs.id, step.id, "unknown")
+        with self.assertRaisesRegex(ValueError, "evidence reference are required"):
+            self.store.reconcile_execution_receipt(
+                self.ncs.id, problem.id, step.id, "failed",
+                "Action did not occur", "Inspect external system", "",
+            )
+        with self.assertRaisesRegex(ValueError, "does not belong"):
+            self.store.reconcile_execution_receipt(
+                self.smartflow.id, problem.id, step.id, "failed",
+                "Action did not occur", "Inspect external system", "evidence://audit/failure",
+            )
+        result = self.store.reconcile_execution_receipt(
+            self.ncs.id, problem.id, step.id, "failed",
+            "Action did not occur", "Inspect external system",
+            "evidence://audit/confirmed-failure", "Provider confirms no publication",
+        )
+        self.assertEqual(result["receipt"]["status"], "failed")
+        self.assertEqual(result["step_status"], "failed")
+        self.assertFalse(result["verification"]["passed"])
+        self.assertEqual(self.store.get_step(step.id).status, "failed")
+
     def test_startup_reconciles_legacy_approvals_on_terminal_tasks(self):
         problem = self.engine.intake(self.ncs.id, "Legacy task", "Repair old pending approval")
         self.store.set_problem_status(problem.id, "diagnosing")
