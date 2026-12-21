@@ -616,6 +616,59 @@ if __name__ == "__main__":
                 self.lifecycle.set_permission(self.workspace.id, plugin_id, capability_id, False)
 
 
+    def test_recovery_inventory_includes_office_documents_without_exposing_contents(self):
+        from sovereign_core.agent_tools import execute_workspace_tool, workspace_root
+        root = workspace_root(self.db_path, self.workspace.id)
+        created = execute_workspace_tool("workspace.create_document",
+            {"filename": "inventory.docx", "content": "Confidential document body"}, root)
+        import hashlib
+        execute_workspace_tool("workspace.delete_document",
+            {"path": created["path"], "expected_sha256": hashlib.sha256((root / created["path"]).read_bytes()).hexdigest()}, root)
+        items = execute_workspace_tool("workspace.list_recovery_items", {}, root)
+        office_items = [item for item in items["items"] if item.get("kind") == "office_document"]
+        self.assertEqual(len(office_items), 1)
+        self.assertEqual(office_items[0]["original_path"], created["path"])
+        self.assertNotIn("content", office_items[0])
+
+    def test_workspace_operations_12_upgrade_adds_document_crud_without_new_grants(self):
+        from sovereign_core.builtin_plugins import (
+            WORKSPACE_OPERATIONS_CAPABILITIES, WORKSPACE_OPERATIONS_PLUGIN_ID,
+            register_builtin_workspace_operations_plugin,
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            db_path = Path(temp) / "workspace-operations-12.sqlite3"
+            workspaces = WorkspaceService(db_path)
+            workspaces.ensure_default_workspaces()
+            lifecycle = PluginLifecycleStore(db_path)
+            tasks = TaskStore(db_path)
+            old_ids = {
+                "workspace.search_files", "workspace.list_recovery_items",
+                "workspace.create_note", "workspace.create_document",
+                "workspace.update_note", "workspace.delete_note", "workspace.restore_note",
+                "workspace.draw_illustration", "workspace.pencil_sketch",
+            }
+            old_capabilities = [item for item in WORKSPACE_OPERATIONS_CAPABILITIES
+                                if item["capability_id"] in old_ids]
+            lifecycle.register(plugin_id=WORKSPACE_OPERATIONS_PLUGIN_ID,
+                name="Sovereign Workspace Operations", version="1.2.0",
+                source_type="builtin", capabilities=old_capabilities,
+                manifest={"publisher": "SovereignOS", "trust": "first_party"})
+            workspace = workspaces.list_workspaces()[0]
+            lifecycle.install(workspace.id, WORKSPACE_OPERATIONS_PLUGIN_ID)
+            lifecycle.set_permission(workspace.id, WORKSPACE_OPERATIONS_PLUGIN_ID,
+                "workspace.create_note", True)
+            runtime = PluginRuntime(lifecycle, approval_store=tasks)
+            self.assertTrue(register_builtin_workspace_operations_plugin(lifecycle, runtime, db_path))
+            registry = lifecycle.get_registry_plugin(WORKSPACE_OPERATIONS_PLUGIN_ID)
+            installed = lifecycle.get_workspace_plugin(workspace.id, WORKSPACE_OPERATIONS_PLUGIN_ID)
+            self.assertEqual(registry["version"], "1.3.0")
+            self.assertEqual(installed["installed_version"], "1.3.0")
+            self.assertIs(installed["permissions"]["workspace.create_note"], True)
+            for capability in ("workspace.update_document", "workspace.delete_document", "workspace.restore_document"):
+                self.assertIsNone(installed["permissions"].get(capability))
+                self.assertTrue(runtime.has_adapter(WORKSPACE_OPERATIONS_PLUGIN_ID, capability))
+
+
 class BuiltinBrowserPluginTests(unittest.TestCase):
     def setUp(self):
         from sovereign_core.builtin_plugins import (
