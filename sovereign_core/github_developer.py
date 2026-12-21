@@ -606,6 +606,26 @@ class GitHubDeveloperAdapter(PluginAdapter):
     def __init__(self, service: GitHubDeveloperService):
         self.service = service
 
+    def health_check(self, workspace_id: str | None = None) -> dict:
+        if not workspace_id:
+            return {"available": False, "application": "GitHub", "reason": "Workspace context is required."}
+        status = self.service.status(workspace_id)
+        available = bool(
+            status.get("connected") and status.get("vault_available")
+            and status.get("plugin_installed")
+        )
+        return {
+            "available": available,
+            "application": "GitHub",
+            "account": status.get("account"),
+            "allowlisted_repository_count": len(status.get("repositories") or []),
+            "reason": "" if available else (
+                "Connect GitHub and allowlist at least one repository in this workspace."
+                if status.get("vault_available") else
+                "The operating-system credential vault is unavailable."
+            ),
+        }
+
     def execute(self, context: PluginExecutionContext, payload) -> dict:
         if not isinstance(payload, Mapping):
             raise ValueError("GitHub action payload must be an object.")
