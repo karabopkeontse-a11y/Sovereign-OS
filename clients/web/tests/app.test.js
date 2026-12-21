@@ -466,6 +466,8 @@ test("each named workspace loads a specialist action centre from its authenticat
  assert.match(js,/adapter_registered/);
  assert.match(js,/permission_granted/);
  assert.match(js,/Manage workspace tools/);
+ assert.match(js,/delete workspaceCapabilitiesCache\[active\]/);
+ assert.match(js,/name==="overview"&&active&&apiConnected/);
  assert.match(js,/action\.mode==="mission"/);
  assert.match(js,/agent-plan-button/);
  assert.match(js,/requestSubmit\(\)/);
