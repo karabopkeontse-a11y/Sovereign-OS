@@ -152,12 +152,13 @@ class AgentWorkspaceToolTests(unittest.TestCase):
         folder = self.root / "paint" / "ai-generated"
         folder.mkdir(parents=True, exist_ok=True)
         source = folder / "desktop-source.png"
-        editable = folder / "desktop-source-paint-edit-1234567890.png"
+
         def chunk(kind, data):
             return (
                 struct.pack(">I", len(data)) + kind + data
                 + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
             )
+
         header = struct.pack(">IIBBBBB", 2, 3, 8, 2, 0, 0, 0)
         image_bytes = (
             b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header)
@@ -165,14 +166,19 @@ class AgentWorkspaceToolTests(unittest.TestCase):
             + chunk(b"IEND", b"")
         )
         source.write_bytes(image_bytes)
-        editable.write_bytes(image_bytes)
         source_path = source.relative_to(self.root).as_posix()
-        editable_path = editable.relative_to(self.root).as_posix()
-        for tool_name, application in (
-            ("paint.open_workspace_image", "Microsoft Paint"),
-            ("gimp.open_workspace_image", "GIMP"),
-            ("krita.open_workspace_image", "Krita"),
+        last_tool = None
+        last_result = None
+        last_editable = None
+        last_editable_path = None
+        for tool_name, application, editor_id in (
+            ("paint.open_workspace_image", "Microsoft Paint", "paint"),
+            ("gimp.open_workspace_image", "GIMP", "gimp"),
+            ("krita.open_workspace_image", "Krita", "krita"),
         ):
+            editable = folder / ("desktop-source-" + editor_id + "-edit-1234567890.png")
+            editable.write_bytes(image_bytes)
+            editable_path = editable.relative_to(self.root).as_posix()
             result = {
                 "status": "opened", "application": application,
                 "source_path": source_path,
@@ -188,20 +194,11 @@ class AgentWorkspaceToolTests(unittest.TestCase):
             )
             self.assertTrue(passed, tool_name)
             self.assertEqual(evidence, editable_path)
-        editable.write_bytes(b"changed copy")
+            last_tool, last_result = tool_name, result
+            last_editable, last_editable_path = editable, editable_path
+        last_editable.write_bytes(b"changed copy")
         self.assertFalse(verify_workspace_tool(
-            "paint.open_workspace_image",
-            {"path": source_path},
-            {
-                "status": "opened", "application": "Microsoft Paint",
-                "source_path": source_path,
-                "source_sha256": hashlib.sha256(image_bytes).hexdigest(),
-                "editable_copy_path": editable_path,
-                "editable_copy_sha256": hashlib.sha256(image_bytes).hexdigest(),
-                "process_id": 456, "original_preserved": True,
-                "workspace_file_access_granted": False,
-            },
-            self.root,
+            last_tool, {"path": source_path}, last_result, self.root
         )[0])
 
     def test_workspace_roots_are_isolated(self):
