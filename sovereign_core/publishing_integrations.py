@@ -376,11 +376,42 @@ class PublishingService:
             raise PermissionError("Connect this publishing destination in the active workspace first.")
         config = self.lifecycle.get_workspace_plugin_config(context.workspace_id, PLUGIN_ID)
         destination = config.get(provider) or {}
+        if provider == "facebook" and capability == "publishing.post.create_draft":
+            return self._save_local_facebook_draft(context.workspace_id, data)
         if provider == "wordpress":
             return self._wordpress(secret, destination, capability, data)
         if provider == "blogger":
             return self._blogger(secret, destination, capability, data)
         return self._facebook(secret, destination, capability, data)
+
+    def _save_local_facebook_draft(self, workspace_id, data):
+        from datetime import datetime, timezone
+        from uuid import uuid4
+        from .agent_tools import workspace_root
+        root = workspace_root(self.lifecycle.db_path, workspace_id)
+        folder = root / "publishing" / "drafts"
+        current = root
+        for part in ("publishing", "drafts"):
+            current = current / part
+            if current.exists() and current.is_symlink():
+                raise ValueError("Publishing draft folder cannot cross symbolic links.")
+        folder.mkdir(parents=True, exist_ok=True)
+        draft_id = "local-draft-" + uuid4().hex
+        target = folder / (draft_id + ".json")
+        record = {
+            "id": draft_id, "provider": "facebook", "title": data["title"],
+            "content": data["content"], "link": data.get("link"),
+            "labels": data.get("labels", []),
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "state": "local_draft_not_published",
+        }
+        temporary = target.with_suffix(".tmp")
+        temporary.write_text(json.dumps(record, ensure_ascii=False, sort_keys=True),
+                              encoding="utf-8")
+        temporary.replace(target)
+        return {"verified": True, "provider": "facebook", "post_id": draft_id,
+                "status": "draft", "local_only": True,
+                "path": target.relative_to(root).as_posix()}
 
     def _wordpress(self, secret, destination, capability, data):
         site = destination.get("site_url")
@@ -413,7 +444,6 @@ class PublishingService:
                 "labels": data.get("labels", [])}
         if capability == "publishing.post.schedule":
             post["published"] = data["scheduled_at"]
-            is_draft = True
         url = ("https://www.googleapis.com/blogger/v3/blogs/"
                + urllib.parse.quote(str(blog_id), safe="") + "/posts/"
                + ("?isDraft=true" if is_draft else ""))
@@ -421,6 +451,19 @@ class PublishingService:
                                headers={"Authorization": "Bearer " + token})
         if not result.get("id") or not result.get("url"):
             raise PublishingSecurityError("Blogger did not confirm the created post.")
+        if capability == "publishing.post.schedule":
+            from datetime import datetime, timezone
+            published = result.get("published")
+            try:
+                scheduled_for = datetime.fromisoformat(str(published).replace("Z", "+00:00"))
+                if scheduled_for.tzinfo is None or scheduled_for <= datetime.now(timezone.utc):
+                    raise ValueError("not a future publication date")
+            except (TypeError, ValueError) as exc:
+                raise PublishingSecurityError(
+                    "Blogger did not verify that the post is scheduled for the requested future date."
+                ) from exc
+            return {"verified": True, "provider": "blogger", "post_id": str(result["id"]),
+                    "url": result["url"], "status": "scheduled", "scheduled_at": published}
         return {"verified": True, "provider": "blogger", "post_id": str(result["id"]),
                 "url": result["url"], "status": "draft" if is_draft else "published"}
 
