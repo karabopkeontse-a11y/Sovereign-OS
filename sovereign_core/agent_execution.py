@@ -305,7 +305,7 @@ def execute_registered_step(
             capability_label = (
                 "Workspace operation" if plugin_id.startswith("sovereign.workspace-")
                 else "Mailbox" if plugin_id == "sovereign.mailbox"
-                else "Public web reader"
+                else "Image generation" if plugin_id == "sovereign.ai-image-generation-free" else "Public web reader"
             )
             raise AgentStepExecutionError(
                 403,
@@ -386,7 +386,7 @@ def execute_registered_step(
                 capability_label = (
                     "Workspace operation" if plugin_id.startswith("sovereign.workspace-")
                     else "Mailbox" if plugin_id == "sovereign.mailbox"
-                    else "Public web reader"
+                    else "Image generation" if plugin_id == "sovereign.ai-image-generation-free" else "Public web reader"
                 )
                 raise PermissionError(
                     capability_label + " access was denied by workspace plugin policy or approval state."
