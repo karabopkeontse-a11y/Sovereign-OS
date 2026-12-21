@@ -32,6 +32,43 @@ def _timestamp() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+WORKSPACE_PLUGIN_TOOLS = frozenset({
+    "workspace.list_files", "workspace.read_file", "workspace.search_files",
+    "workspace.create_note", "workspace.create_document", "workspace.update_note",
+    "workspace.delete_note", "workspace.draw_illustration", "workspace.pencil_sketch",
+})
+
+
+def _tool_output_summary(tool_name: str, result: dict) -> str:
+    if tool_name == "mailbox.search_inbox":
+        return f"Searched connected mailbox; found {result.get('count', 0)} messages"
+    if tool_name == "mailbox.read_message":
+        return "Read one selected message from the connected mailbox"
+    if tool_name == "browser.read_public_page":
+        return f"Read public page {result.get('url')} ({len(result.get('text', ''))} characters)"
+    if tool_name == "workspace.list_files":
+        return f"Listed {result.get('count')} workspace files"
+    if tool_name == "workspace.search_files":
+        return (
+            "Found " + str(result.get("count", 0)) + " matching filenames: "
+            + ", ".join(result.get("matches", [])[:8])
+            + (" (more results omitted)" if result.get("truncated") else "")
+        )
+    if tool_name == "workspace.read_file":
+        return f"Read {result.get('path')} ({result.get('bytes')} bytes)"
+    if tool_name in {"workspace.create_note", "workspace.create_document"}:
+        return f"Created {result.get('path')} ({result.get('bytes')} bytes)"
+    if tool_name == "workspace.update_note":
+        return f"Updated {result.get('path')} ({result.get('bytes')} bytes)"
+    if tool_name == "workspace.delete_note":
+        return f"Moved {result.get('path')} to recoverable workspace trash"
+    if tool_name == "workspace.draw_illustration":
+        return f"Created workspace illustration {result.get('path')}"
+    if tool_name == "workspace.pencil_sketch":
+        return f"Created verified pencil sketch {result.get('path')}"
+    return "Completed registered workspace operation"
+
+
 def execute_registered_step(
     store,
     db_path: str | Path,
@@ -258,25 +295,66 @@ def execute_registered_step(
         started_at = _timestamp()
         started_clock = time.perf_counter()
 
-        if spec["tool_name"].startswith(("mailbox.", "browser.")):
+        tool_name = spec["tool_name"]
+        if tool_name.startswith(("mailbox.", "browser.")) or tool_name in WORKSPACE_PLUGIN_TOOLS:
             if plugin_runtime is None:
                 raise RuntimeError("The authenticated workspace plugin runtime is unavailable.")
-            plugin_id = (
-                "sovereign.mailbox" if spec["tool_name"].startswith("mailbox.")
-                else "sovereign.browser.reader"
-            )
+            if tool_name in WORKSPACE_PLUGIN_TOOLS:
+                plugin_id = (
+                    "sovereign.workspace-files"
+                    if tool_name in {"workspace.list_files", "workspace.read_file"}
+                    else "sovereign.workspace-operations"
+                )
+            elif tool_name.startswith("mailbox."):
+                plugin_id = "sovereign.mailbox"
+            else:
+                plugin_id = "sovereign.browser.reader"
             try:
+                approval_request_id = None
+                policy = plugin_runtime.lifecycle.authorize_capability(
+                    workspace.id, plugin_id, tool_name
+                )
+                if policy["risk_level"] != "low":
+                    if selected.permission_level == "read_only":
+                        raise PermissionError(
+                            "This workspace operation requires a persisted human-approved mission step."
+                        )
+                    approval = store.create_plugin_approval_request(
+                        workspace_id=workspace.id,
+                        plugin_id=plugin_id,
+                        capability_id=tool_name,
+                        plugin_version=policy["plugin_version"],
+                        execution_target=policy["execution_target"],
+                        risk_level=policy["risk_level"],
+                        payload=arguments,
+                        contract=policy["contract"],
+                        request_summary=(
+                            "Delegated from the owner's persisted approval of Agent Collaboration step "
+                            + selected.id + " (" + tool_name + ")."
+                        ),
+                    )
+                    store.decide_plugin_approval_request(
+                        workspace.id, approval["id"], "approved",
+                        decided_by="agent_collaboration",
+                        note="Delegated from the user's persisted approval of Agent Collaboration step " + selected.id,
+                    )
+                    approval_request_id = approval["id"]
                 result = plugin_runtime.invoke(
-                    workspace.id, plugin_id, spec["tool_name"], arguments,
+                    workspace.id, plugin_id, tool_name, arguments,
                     actor="agent_collaboration",
+                    approval_request_id=approval_request_id,
                 )
             except Exception as exc:
-                capability_label = "Mailbox" if plugin_id == "sovereign.mailbox" else "Public web reader"
+                capability_label = (
+                    "Workspace operation" if plugin_id.startswith("sovereign.workspace-")
+                    else "Mailbox" if plugin_id == "sovereign.mailbox"
+                    else "Public web reader"
+                )
                 raise PermissionError(
-                    capability_label + " access was denied by the workspace plugin policy."
+                    capability_label + " access was denied by workspace plugin policy or approval state."
                 ) from exc
         else:
-            result = execute_workspace_tool(spec["tool_name"], arguments, root)
+            result = execute_workspace_tool(tool_name, arguments, root)
         store.update_step_execution_receipt(
             workspace.id, selected.id, "effect_applied", result=result,
         )
@@ -284,25 +362,7 @@ def execute_registered_step(
             spec["tool_name"], arguments, result, root
         )
         store.update_step_status(selected.id, "verifying")
-        output_summary = (
-            f"Searched connected mailbox; found {result.get('count', 0)} messages"
-            if spec["tool_name"] == "mailbox.search_inbox"
-            else "Read one selected message from the connected mailbox"
-            if spec["tool_name"] == "mailbox.read_message"
-            else f"Read public page {result.get('url')} ({len(result.get('text', ''))} characters)"
-            if spec["tool_name"] == "browser.read_public_page"
-            else f"Listed {result.get('count')} workspace files"
-            if spec["tool_name"] == "workspace.list_files"
-            else (
-                "Found " + str(result.get("count", 0)) + " matching filenames: "
-                + ", ".join(result.get("matches", [])[:8])
-                + (" (more results omitted)" if result.get("truncated") else "")
-            )
-            if spec["tool_name"] == "workspace.search_files"
-            else f"Read {result.get('path')} ({result.get('bytes')} bytes)"
-            if spec["tool_name"] == "workspace.read_file"
-            else f"Created {result.get('path')} ({result.get('bytes')} bytes)"
-        )
+        output_summary = _tool_output_summary(spec["tool_name"], result)
         store.record_tool_run(
             selected.id, spec["tool_name"], input_summary, output_summary,
             "success" if passed else "verification_failed", started_at, _timestamp(),
