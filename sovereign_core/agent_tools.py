@@ -35,6 +35,8 @@ TOOLS = {
     "mailbox.read_message": "read_only",
     "browser.read_public_page": "read_only",
     "github.repository.inspect": "read_only",
+    "github.repository.tree": "read_only",
+    "github.file.read": "read_only",
     "github.checks.read": "read_only",
     "github.branch.create": "external_effect",
     "github.commit.create": "external_effect",
@@ -583,6 +585,31 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
             and result["html_url"].startswith("https://github.com/")
         )
         return passed, "GitHub repository metadata was read from the workspace allowlist.", "github-repository:" + str(result.get("repository", ""))
+    if tool_name == "github.repository.tree":
+        entries = result.get("entries")
+        passed = (
+            result.get("verified") is True
+            and result.get("repository") == arguments.get("repository")
+            and result.get("ref") == arguments.get("ref")
+            and isinstance(entries, list) and len(entries) <= 2000
+            and all(isinstance(item, dict) and isinstance(item.get("path"), str)
+                    and not item["path"].startswith("/") and ".." not in item["path"].split("/")
+                    for item in entries)
+            and result.get("total_count", 0) >= len(entries)
+        )
+        return passed, "A bounded repository file tree was read without exposing secret paths.", "github-tree:" + str(result.get("repository", "")) + ":" + str(result.get("ref", ""))
+    if tool_name == "github.file.read":
+        content = result.get("content")
+        passed = (
+            result.get("verified") is True
+            and result.get("repository") == arguments.get("repository")
+            and result.get("ref") == arguments.get("ref")
+            and result.get("path") == arguments.get("path")
+            and isinstance(content, str) and len(content.encode("utf-8")) <= 40_000
+            and result.get("size") == len(content.encode("utf-8"))
+            and isinstance(result.get("sha"), str) and len(result["sha"]) >= 20
+        )
+        return passed, "The selected GitHub source file was read as bounded UTF-8 text.", "github-file:" + str(result.get("repository", "")) + ":" + str(result.get("path", ""))
     if tool_name == "github.checks.read":
         checks = result.get("checks")
         passed = (
