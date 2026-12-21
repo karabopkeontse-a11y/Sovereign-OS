@@ -227,7 +227,8 @@ def execute_registered_step(
         elif spec["tool_name"] not in {
             "workspace.list_files", "workspace.search_files", "workspace.read_file",
             "mailbox.search_inbox", "mailbox.read_message", "browser.read_public_page",
-            "github.repository.inspect", "github.checks.read", "github.branch.create",
+            "github.repository.inspect", "github.repository.tree", "github.file.read",
+            "github.checks.read", "github.branch.create",
             "github.commit.create", "github.pull_request.create",
         }:
             raise AgentStepExecutionError(409, "This execution receipt requires manual reconciliation; the tool will not be repeated.")
@@ -342,7 +343,11 @@ def execute_registered_step(
         )
         store.update_step_status(selected.id, "verifying")
         output_summary = (
-            f"Inspected GitHub repository {result.get('repository')}"
+            f"Listed {len(result.get('entries', []))} GitHub repository paths"
+            if spec["tool_name"] == "github.repository.tree"
+            else f"Read GitHub file {result.get('path')} ({result.get('size', 0)} bytes)"
+            if spec["tool_name"] == "github.file.read"
+            else f"Inspected GitHub repository {result.get('repository')}"
             if spec["tool_name"] == "github.repository.inspect"
             else f"Read {result.get('total_count', 0)} GitHub checks for {result.get('ref')}"
             if spec["tool_name"] == "github.checks.read"
