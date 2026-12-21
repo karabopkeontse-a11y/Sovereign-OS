@@ -2856,6 +2856,23 @@ class TaskStore:
                 (str(uuid4()), workspace_id, problem_id, row["status"],
                  next_step_status, detail, now),
             )
+            task_status = row["problem_status"]
+            if not passed and task_status in {"running", "verifying"}:
+                changed = db.execute(
+                    "UPDATE problems SET status='failed', updated_at=? "
+                    "WHERE id=? AND workspace_id=? AND status=?",
+                    (now, problem_id, workspace_id, task_status),
+                )
+                if changed.rowcount == 1:
+                    db.execute(
+                        """INSERT INTO task_events
+                           (id, workspace_id, problem_id, event_type, from_status,
+                            to_status, detail, created_at)
+                           VALUES (?, ?, ?, 'status_changed', ?, 'failed', ?, ?)""",
+                        (str(uuid4()), workspace_id, problem_id, task_status,
+                         "Execution was reconciled as failed by a workspace operator.", now),
+                    )
+                    task_status = "failed"
             updated = db.execute(
                 """SELECT id, workspace_id, problem_id, step_id, tool_name,
                           input_sha256, status, evidence_reference, error,
@@ -2866,6 +2883,7 @@ class TaskStore:
             return {
                 "receipt": dict(updated),
                 "step_status": next_step_status,
+                "task_status": task_status,
                 "verification": {
                     "criterion": criterion, "method": method,
                     "passed": passed, "evidence_reference": evidence_reference,
