@@ -428,7 +428,7 @@ class PaintOpenWorkspaceImageAdapter(PluginAdapter):
     def __init__(self, db_path: str | Path):
         self.db_path = Path(db_path)
 
-    def health_check(self) -> dict:
+    def health_check(self, workspace_id: str | None = None) -> dict:
         import os
         candidates = [
             shutil.which("mspaint.exe"), shutil.which("mspaint"),
