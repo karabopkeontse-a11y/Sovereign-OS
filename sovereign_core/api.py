@@ -2476,7 +2476,7 @@ def create_app(
             if documents_editor_granted:
                 planning_prompt += (
                     " A workspace-granted local desktop editor handoff is available: "
-                    "documents.open_workspace_odt (arguments: {\\"path\\":\\"documents/brief.odt\\"}). "
+                    "documents.open_workspace_odt (arguments: {\"path\":\"documents/brief.odt\"}). "
                     "It accepts one existing ODT, DOCX, XLSX or PPTX file directly inside documents/, "
                     "opens it in the matching installed Office application and verifies the visible editor window. "
                     "This is a bounded file-open handoff only; it does not grant arbitrary desktop, keyboard, mouse, "
