@@ -168,6 +168,9 @@ See `docs/WORKSPACE_ACTION_CENTRES.md` for the full capability and acceptance co
 - [ ] Confirm all project paths resolve under the active workspace agent folder; absolute paths, traversal, symlinks and out-of-workspace paths are rejected.
 - [ ] Confirm results are verified before a mission step is marked complete and failed checks remain failed rather than being reported as successful.
 - [ ] Confirm Git/Python/Node detection alone does not grant capability; each workspace needs its own plugin installation, enablement and capability permissions.
-- [ ] Confirm a local project import/checkout workflow is provided before claiming that arbitrary repositories can be run locally. Package install, Node build/test scripts, Docker, OBS, FFmpeg and VLC remain future adapters.
+- [ ] Import a bounded project ZIP from Workspace Files; verify files land under the active workspace's `projects/<name>` folder and no code/dependencies are executed or installed.
+- [ ] Confirm project import rejects traversal, symlinks, credentials/secrets, unsupported binaries, duplicate paths and oversized archives; skips .git, virtual environments, node_modules and build caches.
+- [ ] Confirm Git status is only available for a normal in-workspace Git repository; ZIP import intentionally does not import .git metadata. A separate approved Git initialization/clone path remains required.
+- [ ] Confirm package installation, Node build/test scripts, Docker, OBS, FFmpeg and VLC remain future adapters.
 
 See `docs/LOCAL_DEVELOPER_TOOLCHAIN.md` for exact operation schemas and acceptance steps.
