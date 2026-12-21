@@ -356,6 +356,41 @@ def _inside_root(root: Path, relative_path: str) -> Path:
         raise ValueError("Requested file resolves outside this workspace.") from exc
     return target
 
+def _inside_paint_asset(root: Path, relative_path: str) -> Path:
+    """Resolve one regular BMP/PNG/JPEG asset confined to the workspace Paint folders."""
+    if (
+        not isinstance(relative_path, str) or not relative_path
+        or len(relative_path) > 240 or "\x00" in relative_path
+        or "\\" in relative_path
+    ):
+        raise ValueError("Choose a valid workspace-relative Paint image path.")
+    relative = PurePosixPath(relative_path)
+    if (
+        relative.is_absolute()
+        or len(relative.parts) not in {2, 3}
+        or relative.parts[0] != "paint"
+        or (len(relative.parts) == 3 and relative.parts[1] != "ai-generated")
+        or any(part in {"", ".", ".."} for part in relative.parts)
+        or Path(relative_path).suffix.casefold() not in {".bmp", ".png", ".jpg", ".jpeg"}
+    ):
+        raise ValueError("Paint assets must be BMP, PNG or JPEG files in the workspace Paint folder.")
+    paint_root = root / "paint"
+    if paint_root.is_symlink() or not paint_root.is_dir():
+        raise ValueError("The workspace Paint folder is missing or unsafe.")
+    current = root
+    for part in relative.parts:
+        current = current / part
+        if current.is_symlink():
+            raise ValueError("Symbolic links are not accepted for workspace Paint assets.")
+    target = current.resolve()
+    try:
+        target.relative_to(paint_root.resolve())
+    except ValueError as exc:
+        raise ValueError("Paint asset resolves outside the active workspace Paint folder.") from exc
+    if not target.is_file():
+        raise FileNotFoundError("The selected workspace Paint asset does not exist.")
+    return target
+
 
 def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
     args = validate_tool_input(tool_name, arguments)
@@ -704,11 +739,9 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
     if tool_name in {"paint.open_workspace_image", "gimp.open_workspace_image", "krita.open_workspace_image"}:
         try:
             source_relative = arguments.get("path")
-            source = _inside_root(root, result.get("source_path"))
-            editable = _inside_root(root, result.get("editable_copy_path"))
+            source = _inside_paint_asset(root, result.get("source_path"))
+            editable = _inside_paint_asset(root, result.get("editable_copy_path"))
             paint_root = root / "paint"
-            source.resolve().relative_to(paint_root.resolve())
-            editable.resolve().relative_to(paint_root.resolve())
             source_bytes = source.read_bytes()
             editable_bytes = editable.read_bytes()
             source_digest = hashlib.sha256(source_bytes).hexdigest()
@@ -759,9 +792,8 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
         from .image_generation import _validated_jpeg, _validated_png
         relative = result.get("path")
         try:
-            target = _inside_root(root, relative)
+            target = _inside_paint_asset(root, relative)
             paint_root = root / "paint"
-            target.resolve().relative_to(paint_root.resolve())
             manifest_path = target.with_name(target.name + ".provenance.json")
             manifest_path.resolve().relative_to(paint_root.resolve())
             if (
