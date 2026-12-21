@@ -28,4 +28,4 @@ Example body:
 
 The only accepted outcomes are `verified` and `failed`. Criterion, inspection method, and evidence reference are mandatory. The operation is authenticated and workspace-scoped; an already reconciled receipt cannot be reconciled again.
 
-**Safety boundary:** this endpoint performs database reconciliation only. It never invokes the registered tool, schedules a retry, or repeats the external action. A verified receipt and passing verification are required before the step can satisfy task completion checks. A failed reconciliation leaves the step failed for deliberate diagnosis and replanning.
+**Safety boundary:** this endpoint performs database reconciliation only. It never invokes the registered tool, schedules a retry, or repeats the external action. A verified receipt and passing verification are required before the step can satisfy task completion checks. A failed reconciliation leaves the step failed and, when its task was running or verifying, moves the task to failed in the same transaction so it cannot remain falsely active. The task can then enter the normal diagnosis and replanning path.
