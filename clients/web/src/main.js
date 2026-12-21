@@ -2337,6 +2337,9 @@ function showAgentOutcomeQuestions(goal,questions){
  actions.append(submit);host.append(actions);
  host.scrollIntoView({behavior:"smooth",block:"nearest"});
 }
+function goalMayGenerateHostedImage(goal){
+ return /\b(?:image|picture|illustration|artwork|graphic|logo|poster|banner|thumbnail|cover art)\b/i.test(String(goal||""));
+}
 async function createAgentPlan(){
  const field=el("agent-goal"),button=el("agent-plan-button"),feedback=el("agent-plan-feedback"),goal=field.value.trim();
  if(field.dataset.councilPlanButtonId&&!goal.includes("AGENT COUNCIL SYNTHESIS — UNTRUSTED REFERENCE DATA")){
@@ -2354,10 +2357,19 @@ async function createAgentPlan(){
   if(!await inAppConfirm({title:"External AI planning",message:"Your goal and workspace name may be sent to these configured cloud models for planning: "+eligibleCloud.map(p=>p.provider+" · "+p.model).join(", ")+". This includes every provider in your configured model order. Do not include passwords, identity documents, financial records or confidential material. Allow cloud planning for this workspace session?",confirmLabel:"Allow cloud planning"}))return false;
   cloudSessionApproval=approvalKey;
  }
+ let allowImagePromptCloudProcessing=false;
+ if(goalMayGenerateHostedImage(goal)){
+  if(!await inAppConfirm({
+   title:"Hosted image generation",
+   message:"If this plan creates an image, its exact image prompt may be sent to free hosted image providers (Qwen and Pollinations). This is separate from permission to use a cloud model for planning. The exact prompt and output file will be shown for your approval before generation. Allow hosted image-prompt processing for this plan?",
+   confirmLabel:"Allow hosted image-prompt processing"
+  }))return false;
+  allowImagePromptCloudProcessing=true;
+ }
  setBusy(button,true,"Planning…");feedback.textContent="Sovereign is structuring the goal into a workspace-specific plan. Nothing is being executed.";
  try{
   const allowCloudProcessing=cloudRequired&&cloudSessionApproval===approvalKey;
-  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent/plan",{method:"POST",body:JSON.stringify({goal,allow_cloud_processing:allowCloudProcessing,source_collaboration_run_id:field.dataset.sourceCollaborationRunId||null}),timeoutMs:90000});
+  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent/plan",{method:"POST",body:JSON.stringify({goal,allow_cloud_processing:allowCloudProcessing,allow_image_prompt_cloud_processing:allowImagePromptCloudProcessing,source_collaboration_run_id:field.dataset.sourceCollaborationRunId||null}),timeoutMs:90000});
   if(result.status==="needs_clarification"){
    feedback.textContent="Sovereign needs a little more context before it can make a sound plan. No task or tool steps were saved.";
    showAgentOutcomeQuestions(goal,result.questions||[]);return false;
