@@ -420,6 +420,12 @@ class SovereignAPITests(unittest.TestCase):
         )
         self.assertEqual(created.status_code, 200, created.text)
         workspace_id = created.json()["workspace"]["id"]
+        plugin_store = PluginLifecycleStore(Path(self.temp.name) / "api.sqlite3")
+        plugin_store.install(workspace_id, "sovereign.browser.reader")
+        plugin_store.set_permission(
+            workspace_id, "sovereign.browser.reader", "browser.read_public_page", True
+        )
+        plugin_store.set_enabled(workspace_id, "sovereign.browser.reader", True)
 
         archived = self.client.delete(
             f"/api/v1/workspaces/{workspace_id}", headers=self.headers
@@ -453,12 +459,14 @@ class SovereignAPITests(unittest.TestCase):
         )
         self.assertEqual(restored.status_code, 200, restored.text)
         self.assertTrue(restored.json()["workspace"]["restored"])
-        self.assertEqual(
-            self.client.get(
-                f"/api/v1/workspaces/{workspace_id}/capabilities",
-                headers=self.headers,
-            ).status_code,
-            200,
+        restored_profile = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/capabilities",
+            headers=self.headers,
+        )
+        self.assertEqual(restored_profile.status_code, 200, restored_profile.text)
+        self.assertEqual(restored_profile.json()["installed_plugins"][0]["status"], "enabled")
+        self.assertTrue(
+            restored_profile.json()["installed_plugins"][0]["capabilities"][0]["permission_granted"]
         )
 
     def test_workspace_delete_protects_core_workspaces(self):
