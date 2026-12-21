@@ -858,7 +858,11 @@ function renderWorkspaceProfile(workspace,remoteProfile=null){
  const summary=document.createElement("p");summary.textContent=profile.summary||fallback.summary;
  intro.append(heading,summary);
  const status=document.createElement("small");status.className="muted";status.textContent=remoteProfile?"Specialist action centre · workspace isolated":"Loading this workspace's specialist action centre…";
- intro.append(status);host.append(intro);
+ intro.append(status);
+ if(workspace&&!["General","SovereignOS"].includes(workspace.name)){
+  const archive=document.createElement("button");archive.type="button";archive.className="secondary workspace-archive-button";archive.textContent="Move workspace to recovery";
+  archive.addEventListener("click",()=>archiveWorkspace(workspace,archive));intro.append(archive);
+ }
  const outputs=document.createElement("article");outputs.className="panel";
  const title=document.createElement("h3");title.textContent="Specialist capabilities & deliverables";
  const list=document.createElement("ul");list.className="settings-list";
@@ -937,7 +941,7 @@ async function loadWorkspaceCapabilities(workspace){
   host?.append(note);
  }
 }
-function renderWorkspaces(){const s=el("workspace");s.replaceChildren();workspaces.forEach(w=>{const o=document.createElement("option");o.value=w.id;o.textContent=w.name;s.append(o)});s.value=active;const w=workspaces.find(x=>x.id===active);activeWorkspaceCapabilities=null;renderWorkspaceProfile(w);if(w&&apiConnected)loadWorkspaceCapabilities(w);el("active").textContent=w?.name||"Not connected";el("chat-title").textContent=w?.name==="SmartFlow BW"?"Thothi · SmartFlow BW":"SovereignOS · "+(w?.name||"Workspace");if(el("intel-presence"))el("intel-presence").textContent=w?w.purpose:"No active workspace selected";el("workspace-list").replaceChildren(...workspaces.map(w=>{const d=document.createElement("div");d.className="workspace-row";const b=document.createElement("b");b.textContent=w.name;const p=document.createElement("small");p.textContent=w.purpose;d.append(b,p);return d;}));}
+function renderWorkspaces(){const s=el("workspace");s.replaceChildren();workspaces.forEach(w=>{const o=document.createElement("option");o.value=w.id;o.textContent=w.name;s.append(o)});s.value=active;const w=workspaces.find(x=>x.id===active);activeWorkspaceCapabilities=null;renderWorkspaceProfile(w);if(w&&apiConnected)loadWorkspaceCapabilities(w);el("active").textContent=w?.name||"Not connected";el("chat-title").textContent=w?.name==="SmartFlow BW"?"Thothi · SmartFlow BW":"SovereignOS · "+(w?.name||"Workspace");if(el("intel-presence"))el("intel-presence").textContent=w?w.purpose:"No active workspace selected";el("workspace-list").replaceChildren(...workspaces.map(w=>{const d=document.createElement("div");d.className="workspace-row";const b=document.createElement("b");b.textContent=w.name;const p=document.createElement("small");p.textContent=w.purpose;d.append(b,p);return d;}));if(apiConnected)loadArchivedWorkspaces();}
 async function createWorkspace(event){
  event.preventDefault();
  const form=el("workspace-create-form"),name=el("workspace-create-name"),purpose=el("workspace-create-purpose");
@@ -964,6 +968,53 @@ async function createWorkspace(event){
   if(feedback)feedback.textContent="Workspace creation failed: "+error.message;
   notice("Workspace creation failed: "+error.message,"error");
  }finally{setBusy(button,false);}
+}
+async function loadArchivedWorkspaces(){
+ const host=el("archived-workspace-list");if(!host||!apiConnected)return;
+ host.replaceChildren();
+ try{
+  const result=await api("/api/v1/workspaces/archived");
+  const items=result.workspaces||[];
+  if(!items.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="Recovery vault is empty. Archived workspaces will appear here.";host.append(empty);return;}
+  items.forEach(workspace=>{
+   const row=document.createElement("div");row.className="workspace-recovery-row";
+   const details=document.createElement("div");const name=document.createElement("strong");name.textContent=workspace.name;
+   const purpose=document.createElement("small");purpose.textContent=workspace.purpose||"No purpose description";details.append(name,purpose);
+   const restore=document.createElement("button");restore.type="button";restore.className="primary";restore.textContent="Restore workspace";
+   restore.addEventListener("click",()=>restoreWorkspace(workspace.id,restore));
+   row.append(details,restore);host.append(row);
+  });
+ }catch(error){const message=document.createElement("p");message.className="notice warning";message.textContent="Recovery vault could not be loaded: "+error.message;host.append(message);}
+}
+async function archiveWorkspace(workspace,button){
+ if(!workspace||!apiConnected)return;
+ const confirmed=await inAppConfirm({title:"Move workspace to recovery?",message:"“"+workspace.name+"” will disappear from active workspaces, but its conversations, files, memory, agent records and plugin permissions will be retained. You can restore it later. Nothing is permanently erased.",confirmLabel:"Move to recovery"});
+ if(!confirmed)return;
+ setBusy(button,true,"Archiving…");
+ try{
+  await api("/api/v1/workspaces/"+encodeURIComponent(workspace.id),{method:"DELETE"});
+  delete workspaceCapabilitiesCache[workspace.id];
+  const listing=await api("/api/v1/workspaces");workspaces=listing.workspaces||[];
+  active=workspaces[0]?.id||"";
+  restoreConversationContexts();renderWorkspaces();updateCallSupport();
+  await loadArchivedWorkspaces();
+  notice("Workspace moved to recovery. Its data has been retained.");
+ }catch(error){notice("Workspace could not be archived: "+error.message,"error");}
+ finally{setBusy(button,false);}
+}
+async function restoreWorkspace(workspaceId,button){
+ if(!apiConnected)return;
+ setBusy(button,true,"Restoring…");
+ try{
+  const result=await api("/api/v1/workspaces/"+encodeURIComponent(workspaceId)+"/restore",{method:"POST"});
+  const listing=await api("/api/v1/workspaces");workspaces=listing.workspaces||[];
+  active=result.workspace.id;delete workspaceCapabilitiesCache[active];
+  restoreConversationContexts();renderWorkspaces();updateCallSupport();
+  await loadArchivedWorkspaces();
+  notice("Workspace restored with its original identity and retained data.");
+  await Promise.allSettled([conversations(),approvals(),loadAgentTasks(),loadCollaborationHistory(),loadAgentCouncil(),loadSpecialists()]);
+ }catch(error){notice("Workspace recovery failed: "+error.message,"error");}
+ finally{setBusy(button,false);}
 }
 async function autoConnectLocal(){
  const feedback=el("settings-feedback");
@@ -2850,6 +2901,7 @@ async function sendMessage(msg,{voice=false,voiceSession=callSession,images=[],o
  }finally{if(voice&&voiceStreamController===streamController)voiceStreamController=null;}
 }
 el("workspace-create-form")?.addEventListener("submit",createWorkspace);
+el("refresh-archived-workspaces")?.addEventListener("click",loadArchivedWorkspaces);
 el("workspace").onchange=async e=>{active=e.target.value;clearWorkspaceImagePreview();clearWorkspaceImageEditor();restoreConversationContexts();renderWorkspaces();updateCallSupport();try{await Promise.all([conversations(),approvals(),loadAgentTasks(),loadCollaborationHistory(),loadAgentCouncil(),loadSpecialists(),el("view-plugins").classList.contains("hidden")?Promise.resolve():loadPlugins(),el("view-briefing").classList.contains("hidden")?Promise.resolve():loadWorkspaceBriefing(),el("view-files").classList.contains("hidden")?Promise.resolve():loadWorkspaceFiles()]);}catch(err){notice(err.message,"error");}};
 el("connect").onclick=()=>{if(base&&token)connect();else view("settings");};
 el("save").onclick=autoConnectLocal;
