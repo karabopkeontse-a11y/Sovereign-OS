@@ -23,6 +23,7 @@ from .builtin_plugins import register_builtin_workspace_plugin, register_builtin
 from .local_tool_discovery import discover_local_tools
 from .local_tool_requests import LocalToolIntegrationRequests
 from .mailbox_security import MailboxConnectionManager, MailboxSecurityError, register_builtin_mailbox_plugin
+from .image_generation import list_workspace_image_provenance
 
 # Load local provider credentials from the project root without overriding
 # environment variables explicitly supplied by the launching process.
@@ -1586,6 +1587,26 @@ def create_app(
             "format": verified["format"],
             "dimensions": {"width": verified["width"], "height": verified["height"]},
             "note": "Stored in this workspace only. Opening it in an editor still requires an installed, permitted adapter and individual approval.",
+        }
+
+    @app.get(
+        "/api/v1/workspaces/{workspace_id}/images/provenance",
+        dependencies=[Depends(authorize)],
+    )
+    def list_workspace_image_versions(workspace_id: str):
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        try:
+            items = list_workspace_image_provenance(state.db_path, workspace.id)
+        except (OSError, ValueError) as exc:
+            raise HTTPException(400, "Workspace image history could not be read.") from exc
+        return {
+            "workspace_id": workspace.id,
+            "items": items,
+            "count": len(items),
+            "integrity_checked": True,
         }
 
     @app.get("/api/v1/workspaces/{workspace_id}/files",
