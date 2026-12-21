@@ -960,6 +960,12 @@ class SovereignAPITests(unittest.TestCase):
         ]
         self.assertEqual(len(source_events), 1)
         self.assertEqual(source_events[0]["detail"], run_id)
+        linked = client.get(
+            f"/api/v1/workspaces/{workspace_id}/agent-collaboration-runs/{run_id}",
+            headers=self.headers,
+        )
+        self.assertEqual(linked.status_code, 200, linked.text)
+        self.assertEqual([task["id"] for task in linked.json()["linked_tasks"]], [task_id])
 
         # Reopen the same durable database through a fresh application instance.
         restarted = TestClient(create_app(
@@ -984,6 +990,10 @@ class SovereignAPITests(unittest.TestCase):
         )
         self.assertEqual(recovered_mission.status_code, 200, recovered_mission.text)
         self.assertEqual(recovered_mission.json()["run"]["status"], "completed")
+        self.assertEqual(
+            [task["id"] for task in recovered_mission.json()["linked_tasks"]],
+            [task_id],
+        )
 
     def test_collaboration_rejects_cloud_specialists_without_explicit_consent(self):
         client = TestClient(create_app(
