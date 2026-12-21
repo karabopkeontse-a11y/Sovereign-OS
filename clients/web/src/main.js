@@ -1831,11 +1831,11 @@ async function approvals(){
   }else if(a.tool_name==="image.generate_cloud"){
    preview=document.createElement("pre");preview.className="approval-tool-preview";
    preview.textContent=
-    "Hosted image generation · exact prompt to be sent to free providers:\\n"+
-    (details.prompt||"[No prompt supplied]")+"\\n\\n"+
-    "Output filename: "+(details.filename||"unspecified")+"\\n"+
-    "Version parent: "+(details.version_of||"New image")+"\\n"+
-    "Cloud-processing consent: "+(details.confirm_cloud_processing===true?"confirmed in the plan":"not confirmed")+"\\n"+
+    "Hosted image generation · exact prompt to be sent to free providers:\n"+
+    (details.prompt||"[No prompt supplied]")+"\n\n"+
+    "Output filename: "+(details.filename||"unspecified")+"\n"+
+    "Version parent: "+(details.version_of||"New image")+"\n"+
+    "Cloud-processing consent: "+(details.confirm_cloud_processing===true?"confirmed in the plan":"not confirmed")+"\n"+
     "Paid provider fallback: never automatic. Approval authorizes this exact step only.";
   }
   const actions=document.createElement("div");actions.className="approval-actions";
