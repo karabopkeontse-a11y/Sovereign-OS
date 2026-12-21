@@ -659,9 +659,9 @@ function workspaceManagementRow(item,archived=false){
   button.addEventListener("click",()=>restoreWorkspaceFromManagement(item));
  }else{
   const core=["General","SovereignOS"].includes(item.name);
-  button.textContent=core?"Core workspace":"Archive";
+  button.textContent=core?"Core workspace":"Delete · recoverable";
   button.disabled=core;
-  button.title=core?"Core workspaces are protected.":"Move this workspace into recoverable archive.";
+  button.title=core?"Core workspaces are protected.":"Soft-delete this workspace; its data remains in Workspace Recovery.";
   if(!core)button.addEventListener("click",()=>archiveWorkspaceFromManagement(item));
  }
  actions.append(button);row.append(details,actions);return row;
@@ -707,7 +707,7 @@ async function createWorkspaceFromManagement(){
  finally{setBusy(button,false);}
 }
 async function archiveWorkspaceFromManagement(item){
- const typed=window.prompt("Archiving keeps all workspace data in recovery. Type the exact workspace name to continue:",item.name);
+ const typed=window.prompt("This soft-deletes the workspace but keeps all its data recoverable. Type the exact workspace name to continue:",item.name);
  if(typed===null)return;
  if(typed.trim()!==item.name){notice("Workspace name did not match. Nothing was archived.","warning");return;}
  try{
@@ -715,7 +715,7 @@ async function archiveWorkspaceFromManagement(item){
   const previous=active;
   await refreshWorkspaceCatalog(active);
   await loadWorkspaceManagement();
-  notice("Archived "+item.name+". Its data remains recoverable.");
+  notice("Deleted "+item.name+" into Workspace Recovery. Its data remains recoverable.");
  }catch(error){notice("Workspace could not be archived: "+error.message,"error");}
 }
 async function restoreWorkspaceFromManagement(item){
