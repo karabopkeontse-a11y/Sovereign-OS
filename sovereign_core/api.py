@@ -815,6 +815,15 @@ _AGENT_PLUGIN_TOOL_GRANTS = {
     "github.branch.create": ("sovereign.github.developer", "github.branch.create"),
     "github.commit.create": ("sovereign.github.developer", "github.commit.create"),
     "github.pull_request.create": ("sovereign.github.developer", "github.pull_request.create"),
+    "publishing.post.create_draft": ("sovereign.publishing", "publishing.post.create_draft"),
+    "publishing.post.publish": ("sovereign.publishing", "publishing.post.publish"),
+    "publishing.post.schedule": ("sovereign.publishing", "publishing.post.schedule"),
+    "extensions.environment.inspect": ("sovereign.extensions.manager", "extensions.environment.inspect"),
+    "extensions.dependencies.install": ("sovereign.extensions.manager", "extensions.dependencies.install"),
+    "extensions.environment.remove": ("sovereign.extensions.manager", "extensions.environment.remove"),
+    "extensions.node.environment.inspect": ("sovereign.extensions.manager", "extensions.node.environment.inspect"),
+    "extensions.node.dependencies.install": ("sovereign.extensions.manager", "extensions.node.dependencies.install"),
+    "extensions.node.environment.remove": ("sovereign.extensions.manager", "extensions.node.environment.remove"),
     "developer.git.status": ("sovereign.local.developer", "developer.git.status"),
     "developer.git.init": ("sovereign.local.developer", "developer.git.init"),
     "developer.python.syntax_check": ("sovereign.local.developer", "developer.python.syntax_check"),
@@ -2372,6 +2381,92 @@ def create_app(
                 planning_prompt += (
                     " No GitHub development tools are available in this workspace until the user connects a fine-grained GitHub token, "
                     "allowlists repositories in Security Centre, enables the plugin and grants the specific capabilities in Plugins."
+                )
+            extension_plugin = state.plugins.get_workspace_plugin(
+                workspace.id, "sovereign.extensions.manager"
+            )
+            extension_grants = []
+            if extension_plugin and extension_plugin.get("status") == "enabled":
+                granted = extension_plugin.get("permissions", {})
+                extension_grants = [
+                    name for name in (
+                        "extensions.environment.inspect",
+                        "extensions.dependencies.install",
+                        "extensions.environment.remove",
+                        "extensions.node.environment.inspect",
+                        "extensions.node.dependencies.install",
+                        "extensions.node.environment.remove",
+                    ) if granted.get(name) is True
+                ]
+            if extension_grants:
+                planning_prompt += (
+                    " Workspace extension environment tools are available with these exact grants: "
+                    + ", ".join(extension_grants) + ". Schemas: "
+                    "extensions.environment.inspect {plugin_id,version}; "
+                    "extensions.dependencies.install {plugin_id,version,requirements_lock}; "
+                    "extensions.environment.remove {plugin_id,version}; "
+                    "extensions.node.environment.inspect {plugin_id,version}; "
+                    "extensions.node.dependencies.install {plugin_id,version,package_json,package_lock}; "
+                    "extensions.node.environment.remove {plugin_id,version}. "
+                    "Python dependency installation requires a pinned SHA-256 wheel lock and binary wheels only. "
+                    "Node dependency installation requires an integrity-verified package-lock file and disables lifecycle scripts. "
+                    "Both require persisted human approval, workspace-isolated environments and dependency verification. "
+                    "Never install unpinned packages, source distributions, arbitrary URLs, shell commands or run extension code. "
+                    "Installing dependencies does not activate or trust an extension; a separate reviewed adapter is required."
+                )
+            else:
+                planning_prompt += (
+                    " No Python/npm extension dependency installation is available until Sovereign Extension Manager "
+                    "is installed and the exact capability is granted in this workspace."
+                )
+            publishing_status = state.publishing_manager.status(workspace.id)
+            publishing_plugin = state.plugins.get_workspace_plugin(
+                workspace.id, "sovereign.publishing"
+            )
+            publishing_grants = []
+            if publishing_plugin and publishing_plugin.get("status") == "enabled":
+                granted = publishing_plugin.get("permissions", {})
+                publishing_grants = [
+                    name for name in (
+                        "publishing.post.create_draft",
+                        "publishing.post.publish",
+                        "publishing.post.schedule",
+                    ) if granted.get(name) is True
+                ]
+            connected_destinations = [
+                name for name, details in publishing_status.get("providers", {}).items()
+                if details.get("connected")
+            ]
+            if publishing_grants and connected_destinations:
+                planning_prompt += (
+                    " Workspace publishing tools are available only for these connected destinations: "
+                    + ", ".join(connected_destinations) + ". Granted capabilities: "
+                    + ", ".join(publishing_grants) + ". "
+                    "Tool schemas: publishing.post.create_draft {provider,title,content,excerpt?,link?,labels?,featured_image_path?}; "
+                    "publishing.post.publish {provider,title,content,excerpt?,link?,labels?,featured_image_path?}; "
+                    "publishing.post.schedule {provider,title,content,excerpt?,link?,labels?,featured_image_path?,scheduled_at}. "
+                    "featured_image_path is an existing workspace-relative JPG, PNG or WebP file and is currently WordPress-only. "
+                    "Prepare drafts first. External publishing and scheduling require persisted human approval of the exact step. "
+                    "Never claim publication without a provider-confirmed post ID and state."
+                )
+            else:
+                planning_prompt += (
+                    " No external publishing action is available until this workspace connects a WordPress, Blogger or "
+                    "Facebook Page destination, installs Sovereign Publishing Studio and grants the exact capability. "
+                    "Prepare local drafts only; never claim external publication."
+                )
+            if workspace.name == "Yard Truths":
+                planning_prompt += (
+                    " Publishing identity constraint: Yard Truths is published within the Nikolai Creative Studio Blogger setup "
+                    "and uses the Nikolai Creative Studio Facebook Page. There is no separate Yard Truths Facebook Page. "
+                    "Do not create, assume or request a separate Yard Truths Page. Keep Yard Truths editorial identity, byline, "
+                    "official Yard Truths logo and visual treatment distinct from Nikolai Creative Studio; the shared Page is "
+                    "only the publishing destination, not permission to merge workspace content or memory. Use the Blogger label Yard Truths."
+                )
+            if workspace.name == "Nikolai Creative Studio":
+                planning_prompt += (
+                    " Use the Nikolai Creative Studio Blogger and Facebook identities for NCS work. Do not substitute the "
+                    "Sephiri sa Masa Page unless the user explicitly selects that destination."
                 )
             if council_context:
                 planning_prompt += (
