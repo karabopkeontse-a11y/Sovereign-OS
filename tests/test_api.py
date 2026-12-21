@@ -308,8 +308,11 @@ class SovereignAPITests(unittest.TestCase):
                                              router=FakeRouter(), token="test-secret"))
         self.client.__enter__()
         self.headers = {"Authorization":"Bearer test-secret"}
-    def grant_workspace_capability(self, app, workspace_id, capability_id):
-        plugins = app.state.sovereign.plugins
+    def grant_workspace_capability(self, client, workspace_id, capability_id):
+        if not hasattr(client.app.state, "sovereign"):
+            client.__enter__()
+            self._extra_clients.append(client)
+        plugins = client.app.state.sovereign.plugins
         plugin_id = (
             "sovereign.workspace-files"
             if capability_id in {"workspace.list_files", "workspace.read_file"}
@@ -1151,7 +1154,7 @@ class SovereignAPITests(unittest.TestCase):
             "/api/v1/workspaces", headers=self.headers
         ).json()["workspaces"]
         workspace = next(w for w in workspaces if w["name"] == "SovereignOS")
-        self.grant_workspace_capability(app, workspace["id"], "workspace.update_note")
+        self.grant_workspace_capability(client, workspace["id"], "workspace.update_note")
         root = Path(db_path).parent / "agent_workspace" / workspace["id"]
         root.mkdir(parents=True, exist_ok=True)
         target = root / "brief.md"
@@ -1200,7 +1203,7 @@ class SovereignAPITests(unittest.TestCase):
             "/api/v1/workspaces", headers=self.headers
         ).json()["workspaces"]
         workspace = next(w for w in workspaces if w["name"] == "SovereignOS")
-        self.grant_workspace_capability(app, workspace["id"], "workspace.draw_illustration")
+        self.grant_workspace_capability(client, workspace["id"], "workspace.draw_illustration")
         created = client.post(
             "/api/v1/workspaces/"+workspace["id"]+"/agent/plan",
             headers=self.headers,
@@ -1240,7 +1243,7 @@ class SovereignAPITests(unittest.TestCase):
             "/api/v1/workspaces", headers=self.headers
         ).json()["workspaces"]
         workspace = next(w for w in workspaces if w["name"] == "SovereignOS")
-        self.grant_workspace_capability(app, workspace["id"], "workspace.pencil_sketch")
+        self.grant_workspace_capability(client, workspace["id"], "workspace.pencil_sketch")
         root = Path(db_path).parent / "agent_workspace" / workspace["id"]
         source = render_workspace_illustration(root, {
             "filename": "source.bmp", "width": 320, "height": 240,
@@ -1368,7 +1371,7 @@ class SovereignAPITests(unittest.TestCase):
         ))
         workspaces = client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
         workspace = next(w for w in workspaces if w["name"] == "Hustle Pack BW")
-        self.grant_workspace_capability(client.app, workspace["id"], "workspace.create_document")
+        self.grant_workspace_capability(client, workspace["id"], "workspace.create_document")
         created = client.post(
             f"/api/v1/workspaces/{workspace['id']}/agent/plan",
             headers=self.headers,
@@ -1411,8 +1414,8 @@ class SovereignAPITests(unittest.TestCase):
                                        router=FakeToolPlanningRouter(), token="test-secret"))
         workspaces = client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
         workspace = next(w for w in workspaces if w["name"] == "SovereignOS")
-        self.grant_workspace_capability(client.app, workspace["id"], "workspace.list_files")
-        self.grant_workspace_capability(client.app, workspace["id"], "workspace.create_note")
+        self.grant_workspace_capability(client, workspace["id"], "workspace.list_files")
+        self.grant_workspace_capability(client, workspace["id"], "workspace.create_note")
         created = client.post("/api/v1/workspaces/"+workspace["id"]+"/agent/plan",
                               headers=self.headers,
                               json={"goal":"Create and verify a local Markdown draft in this workspace."})
@@ -1473,7 +1476,7 @@ class SovereignAPITests(unittest.TestCase):
                                        router=FakeSearchToolPlanningRouter(), token="test-secret"))
         workspaces = client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
         workspace = next(w for w in workspaces if w["name"] == "SovereignOS")
-        self.grant_workspace_capability(client.app, workspace["id"], "workspace.search_files")
+        self.grant_workspace_capability(client, workspace["id"], "workspace.search_files")
         root = Path(self.temp.name) / "agent_workspace" / workspace["id"]
         (root / "Reports").mkdir(parents=True)
         (root / "Reports" / "Annual-Report.md").write_text(
