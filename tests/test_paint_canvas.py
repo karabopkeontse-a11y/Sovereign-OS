@@ -53,6 +53,25 @@ class PaintCanvasRendererTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_drawing_spec(invalid)
 
+    def test_offline_text_labels_render_and_validate_bounds(self):
+        spec = dict(self.spec)
+        spec["filename"] = "labelled.bmp"
+        spec["shapes"] = [{"type": "text", "x": 12, "y": 14,
+                           "text": "SOVEREIGN OS 2030", "color": "#FFFFFF"}]
+        result = render_workspace_illustration(self.root, spec)
+        data = (self.root / result["path"]).read_bytes()
+        self.assertEqual(data[:2], b"BM")
+        self.assertIn(bytes((255, 255, 255)), data[54:])
+        invalid = dict(spec)
+        invalid["shapes"] = [{"type": "text", "x": 0, "y": 0,
+                              "text": "BAD <TEXT>", "color": "#FFFFFF"}]
+        with self.assertRaisesRegex(ValueError, "supported ASCII"):
+            validate_drawing_spec(invalid)
+        invalid["shapes"] = [{"type": "text", "x": 300, "y": 220,
+                              "text": "OVERFLOW", "color": "#FFFFFF", "scale": 8}]
+        with self.assertRaisesRegex(ValueError, "outside the canvas"):
+            validate_drawing_spec(invalid)
+
     def test_renderer_never_overwrites_an_existing_illustration(self):
         render_workspace_illustration(self.root, self.spec)
         with self.assertRaises(FileExistsError):
