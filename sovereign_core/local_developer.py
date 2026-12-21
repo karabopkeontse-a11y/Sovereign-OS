@@ -1,7 +1,8 @@
 """Bounded local developer operations scoped to one workspace project.
 
-No arbitrary command, shell, repository mutation, deployment, or network operation
-is exposed. Test execution is a separately approval-gated capability.
+No arbitrary command, shell, Git commit/push/remote mutation, deployment, or network operation
+is exposed. The only Git write is fixed local initialization behind persisted approval; test execution
+is also separately approval-gated.
 """
 from __future__ import annotations
 
