@@ -22,7 +22,7 @@ def _validate_document_text(content: str) -> None:
     if len(encoded) > MAX_DOCUMENT_BYTES:
         raise ValueError("Document content exceeds the 50 KB limit.")
     if any(
-        (ord(char) < 32 and char not in "\\t\\n\\r")
+        (ord(char) < 32 and char not in "\t\n\r")
         or 0xD800 <= ord(char) <= 0xDFFF
         or ord(char) in {0xFFFE, 0xFFFF}
         for char in content
