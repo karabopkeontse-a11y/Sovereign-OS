@@ -761,11 +761,19 @@ class OpenWorkspaceOdtAdapter(PluginAdapter):
         from .api import open_workspace_document
         root = workspace_root(self.db_path, context.workspace_id)
         result = open_workspace_document(root, relative_path, launch=True)
+        source = root / relative_path
+        if source.is_symlink() or not source.is_file() or result.get("path") != relative_path:
+            raise ValueError("The office opener did not return the exact verified workspace document.")
+        resolved_source = source.resolve()
+        try:
+            resolved_source.relative_to(root.resolve())
+        except ValueError as exc:
+            raise ValueError("The office document resolves outside the active workspace.") from exc
         return {
             **result,
             "status": "opened",
             "application": {".odt": "LibreOffice Writer", ".docx": "LibreOffice Writer", ".xlsx": "LibreOffice Calc", ".pptx": "LibreOffice Impress"}[Path(relative_path).suffix.casefold()],
-            "source_sha256": hashlib.sha256((root / result["path"]).read_bytes()).hexdigest(),
+            "source_sha256": hashlib.sha256(resolved_source.read_bytes()).hexdigest(),
             "workspace_scoped": True,
             "scope": "one integrity-checked office document in the active workspace",
             "workspace_file_access_granted": False,
