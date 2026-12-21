@@ -592,7 +592,11 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
         except OSError:
             target.unlink(missing_ok=True)
             raise
-        metadata_path.unlink(missing_ok=True)
+        try:
+            metadata_path.unlink(missing_ok=True)
+        except OSError:
+            # The note is safely restored; an orphaned sidecar is ignored by recovery scans.
+            pass
         return {"tool": tool_name, "path": original_path, "trash_path": args["trash_path"],
                 "sha256": current_hash, "restored": True, "recoverable": True}
     if tool_name == "workspace.draw_illustration":
