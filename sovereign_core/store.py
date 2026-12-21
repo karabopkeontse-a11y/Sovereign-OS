@@ -2905,6 +2905,55 @@ class TaskStore:
                  next_step_status, detail, now),
             )
             task_status = row["problem_status"]
+            if passed and task_status in {"running", "verifying"}:
+                remaining_unverified = db.execute(
+                    """SELECT 1 FROM plan_steps s
+                       LEFT JOIN verifications v ON v.id=(
+                           SELECT v2.id FROM verifications v2
+                           WHERE v2.step_id=s.id
+                           ORDER BY v2.created_at DESC, v2.id DESC LIMIT 1
+                       )
+                       LEFT JOIN agent_execution_receipts r
+                         ON r.step_id=s.id AND r.workspace_id=?
+                       WHERE s.problem_id=?
+                         AND (s.status!='verified' OR v.passed IS NOT 1
+                              OR (r.status IS NOT NULL AND r.status!='verified'))
+                       LIMIT 1""",
+                    (workspace_id, problem_id),
+                ).fetchone()
+                if not remaining_unverified:
+                    if task_status == "running":
+                        changed = db.execute(
+                            "UPDATE problems SET status='verifying', updated_at=? "
+                            "WHERE id=? AND workspace_id=? AND status='running'",
+                            (now, problem_id, workspace_id),
+                        )
+                        if changed.rowcount == 1:
+                            db.execute(
+                                """INSERT INTO task_events
+                                   (id, workspace_id, problem_id, event_type, from_status,
+                                    to_status, detail, created_at)
+                                   VALUES (?, ?, ?, 'status_changed', 'running',
+                                           'verifying', 'All plan steps have passing verification.', ?)""",
+                                (str(uuid4()), workspace_id, problem_id, now),
+                            )
+                            task_status = "verifying"
+                    if task_status == "verifying":
+                        changed = db.execute(
+                            "UPDATE problems SET status='completed', updated_at=? "
+                            "WHERE id=? AND workspace_id=? AND status='verifying'",
+                            (now, problem_id, workspace_id),
+                        )
+                        if changed.rowcount == 1:
+                            db.execute(
+                                """INSERT INTO task_events
+                                   (id, workspace_id, problem_id, event_type, from_status,
+                                    to_status, detail, created_at)
+                                   VALUES (?, ?, ?, 'status_changed', 'verifying',
+                                           'completed', 'Every plan step has passing verification and verified execution receipts.', ?)""",
+                                (str(uuid4()), workspace_id, problem_id, now),
+                            )
+                            task_status = "completed"
             if not passed and task_status in {"running", "verifying"}:
                 changed = db.execute(
                     "UPDATE problems SET status='failed', updated_at=? "
