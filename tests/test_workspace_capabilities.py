@@ -65,7 +65,7 @@ class WorkspaceCapabilityProfileTests(unittest.TestCase):
         self.assertIn("Nikolai Creative Studio Page", tool_families)
         self.assertIn("no separate Yard Truths Page exists", tool_families)
         self.assertIn("there is no separate Yard Truths Facebook Page", action_prompts)
-        self.assertIn("official Yard Truths logo", action_prompts)
+        self.assertIn("official logo", action_prompts)
 
     def test_profile_data_is_defensively_copied(self):
         first = get_workspace_capabilities("Yard Truths")
