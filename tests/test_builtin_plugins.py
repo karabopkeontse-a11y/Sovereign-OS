@@ -303,6 +303,13 @@ class BuiltinWorkspacePluginTests(unittest.TestCase):
         metadata_path.write_text("[]", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "must be an object"):
             capture_document_history_version(root, history_path)
+        metadata_path.write_text(json.dumps({
+            "original_path": "documents/redirected.docx",
+            "sha256": hashlib.sha256(original).hexdigest(),
+            "format": "sovereign-workspace-document-history-v1",
+        }), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "filename does not match"):
+            capture_document_history_version(root, history_path)
         self.assertEqual(target.read_bytes(), current)
         bad_package = b"not a valid office package"
         historical.write_bytes(bad_package)
