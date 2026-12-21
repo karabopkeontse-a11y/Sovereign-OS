@@ -28,7 +28,10 @@ The command centre provides an authenticated create-workspace flow. Names are tr
 ## Workspace deletion and recovery
 
 - The workspace "delete" action is a recoverable archive, not immediate data destruction.
-- Archiving removes the workspace from the active selector and blocks normal workspace API access and plugin installation.
+- Archiving removes the workspace from the active selector and blocks normal workspace API access, new tasks and plugin installation.
+- Running missions, collaboration runs, agent steps and elevated plugin invocations must finish or stop before archive; the archive operation refuses to race active execution.
+- Queued/scheduled missions and collaboration runs remain retained but workers cannot claim them while the workspace is archived. They become eligible again after restore.
+- Unclaimed plugin approvals remain retained but cannot be approved or executed while archived. Executing approvals block archive.
 - Workspace ID, conversations, files, memory, agent tasks, discussions, plugin grants and audit history remain retained.
 - The Recovery Vault lists archived workspaces and restores the original workspace ID and retained state.
 - Core workspaces (General and SovereignOS) cannot be archived, and the final active workspace cannot be archived.
