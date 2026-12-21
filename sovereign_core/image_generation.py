@@ -82,7 +82,7 @@ def validate_image_request(payload):
             or len(version_path.parts) not in {2, 3}
             or version_path.parts[0] != "paint"
             or any(part in {"", ".", ".."} for part in version_path.parts)
-            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\\.(png|jpe?g|bmp)", version_path.name, re.I)
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.(png|jpe?g|bmp)", version_path.name, re.I)
         ):
             raise ValueError("version_of must point to an existing image directly inside the workspace Paint folder.")
         result["version_of"] = version_path.as_posix()
@@ -536,6 +536,7 @@ class QwenImageGenerationAdapter(PluginAdapter):
         args = validate_image_request(dict(payload))
         context.check_cancelled()
         root = workspace_root(self.db_path, context.workspace_id)
+        version_context = _resolve_version_context(root, args.get("version_of"))
         paint_root = root / "paint"
         if paint_root.is_symlink():
             raise ValueError("Workspace Paint folder cannot be a symbolic link.")
@@ -550,8 +551,12 @@ class QwenImageGenerationAdapter(PluginAdapter):
         except ValueError as exc:
             raise ValueError("AI image output folder escaped the active workspace.") from exc
         target = resolved_folder / args["filename"]
-        if target.exists() or target.is_symlink():
-            raise FileExistsError("An image with that filename already exists in this workspace.")
+        if (
+            target.exists() or target.is_symlink()
+            or target.with_name(target.name + ".provenance.json").exists()
+            or target.with_name(target.name + ".provenance.json").is_symlink()
+        ):
+            raise FileExistsError("An image or its provenance record already exists in this workspace.")
 
         provider = "Qwen"
         runtime = "cloud"
@@ -566,6 +571,12 @@ class QwenImageGenerationAdapter(PluginAdapter):
             # The second hosted route is also no-key and free, but is independently
             # rate-limited by the public service. It is never retried automatically.
             output_target = resolved_folder / (Path(args["filename"]).stem + ".jpg")
+            if (
+                output_target.exists() or output_target.is_symlink()
+                or output_target.with_name(output_target.name + ".provenance.json").exists()
+                or output_target.with_name(output_target.name + ".provenance.json").is_symlink()
+            ):
+                raise FileExistsError("A same-name JPEG or its provenance record already exists in this workspace.")
             image = None
             pollinations_error = "Free Pollinations image generation was unavailable."
             if output_target.exists() or output_target.is_symlink():
@@ -601,6 +612,18 @@ class QwenImageGenerationAdapter(PluginAdapter):
                 ):
                     local_path.unlink(missing_ok=True)
                     raise RuntimeError("Local Paint fallback failed workspace read-back verification.")
+                try:
+                    provenance = _write_provenance_manifest(
+                        local_path, root, prompt=args["prompt"],
+                        provider="SovereignOS Paint Renderer",
+                        model="deterministic-vector-bmp", runtime="local",
+                        image_format="BMP", width=local["width"], height=local["height"],
+                        data=local_bytes, version_context=version_context,
+                        fallback_reason="free_hosted_providers_unavailable",
+                    )
+                except Exception:
+                    local_path.unlink(missing_ok=True)
+                    raise
                 return {
                     "status": "created",
                     "provider": "SovereignOS Paint Renderer",
@@ -612,6 +635,7 @@ class QwenImageGenerationAdapter(PluginAdapter):
                     "height": local["height"],
                     "bytes": local["bytes"],
                     "sha256": local["sha256"],
+                    **provenance,
                     "created": True,
                     "read_back_verified": True,
                     "workspace_scoped": True,
@@ -643,6 +667,16 @@ class QwenImageGenerationAdapter(PluginAdapter):
         if hashlib.sha256(read_back).hexdigest() != digest or read_back != image:
             output_target.unlink(missing_ok=True)
             raise RuntimeError("Generated image failed workspace read-back verification.")
+        try:
+            provenance = _write_provenance_manifest(
+                output_target, root, prompt=args["prompt"], provider=provider,
+                model=model, runtime=runtime, image_format=image_format,
+                width=width, height=height, data=read_back,
+                version_context=version_context, fallback_reason=fallback_reason,
+            )
+        except Exception:
+            output_target.unlink(missing_ok=True)
+            raise
         return {
             "status": "created",
             "provider": provider,
@@ -654,6 +688,7 @@ class QwenImageGenerationAdapter(PluginAdapter):
             "height": height,
             "bytes": len(read_back),
             "sha256": digest,
+            **provenance,
             "created": True,
             "read_back_verified": True,
             "workspace_scoped": True,
@@ -759,6 +794,7 @@ class OpenAIImageGenerationAdapter(PluginAdapter):
 
         # Resolve and reserve the workspace destination before any billable API call.
         root = workspace_root(self.db_path, context.workspace_id)
+        version_context = _resolve_version_context(root, args.get("version_of"))
         paint_root = root / "paint"
         if paint_root.is_symlink():
             raise ValueError("Workspace Paint folder cannot be a symbolic link.")
@@ -773,8 +809,12 @@ class OpenAIImageGenerationAdapter(PluginAdapter):
         except ValueError as exc:
             raise ValueError("AI image output folder escaped the active workspace.") from exc
         target = resolved_folder / args["filename"]
-        if target.exists() or target.is_symlink():
-            raise FileExistsError("An image with that filename already exists in this workspace.")
+        if (
+            target.exists() or target.is_symlink()
+            or target.with_name(target.name + ".provenance.json").exists()
+            or target.with_name(target.name + ".provenance.json").is_symlink()
+        ):
+            raise FileExistsError("An image or its provenance record already exists in this workspace.")
 
         image, model = self._generate(args["prompt"])
         context.check_cancelled()
@@ -806,6 +846,16 @@ class OpenAIImageGenerationAdapter(PluginAdapter):
         ):
             target.unlink(missing_ok=True)
             raise RuntimeError("Generated image failed workspace read-back verification.")
+        try:
+            provenance = _write_provenance_manifest(
+                target, root, prompt=args["prompt"], provider=self.provider_name,
+                model=model, runtime="cloud", image_format="PNG",
+                width=width, height=height, data=read_back,
+                version_context=version_context,
+            )
+        except Exception:
+            target.unlink(missing_ok=True)
+            raise
         return {
             "status": "created",
             "provider": self.provider_name,
@@ -817,6 +867,7 @@ class OpenAIImageGenerationAdapter(PluginAdapter):
             "height": height,
             "bytes": len(read_back),
             "sha256": digest,
+            **provenance,
             "created": True,
             "read_back_verified": True,
             "workspace_scoped": True,
