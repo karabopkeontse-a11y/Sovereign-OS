@@ -514,5 +514,57 @@ class AgentWorkspaceToolTests(unittest.TestCase):
         self.assertTrue((self.root / deleted["trash_path"]).is_file())
 
 
+    def test_restore_note_rejects_invalid_recovery_metadata_without_losing_source(self):
+        original = self.root / "projects" / "brief.md"
+        original.parent.mkdir(parents=True)
+        original.write_text("recoverable original", encoding="utf-8")
+        deleted = execute_workspace_tool(
+            "workspace.delete_note",
+            {"path": "projects/brief.md",
+             "expected_sha256": capture_file_version(self.root, "projects/brief.md")},
+            self.root,
+        )
+        metadata_path = self.root / (deleted["trash_path"] + ".meta.json")
+        metadata_path.write_text(json.dumps({
+            "format": "unexpected-format",
+            "sha256": hashlib.sha256(b"recoverable original").hexdigest(),
+            "original_path": "projects/brief.md",
+        }), encoding="utf-8")
+        restore_args = {
+            "trash_path": deleted["trash_path"],
+            "expected_sha256": capture_recovery_version(self.root, deleted["trash_path"]),
+        }
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            execute_workspace_tool("workspace.restore_note", restore_args, self.root)
+        self.assertFalse(original.exists())
+        self.assertTrue((self.root / deleted["trash_path"]).is_file())
+
+    def test_restore_note_refuses_symlinked_original_parent_and_preserves_recovery_item(self):
+        original = self.root / "projects" / "brief.md"
+        original.parent.mkdir(parents=True)
+        original.write_text("recoverable original", encoding="utf-8")
+        deleted = execute_workspace_tool(
+            "workspace.delete_note",
+            {"path": "projects/brief.md",
+             "expected_sha256": capture_file_version(self.root, "projects/brief.md")},
+            self.root,
+        )
+        outside = Path(self.temp.name) / "outside"
+        outside.mkdir()
+        projects = self.root / "projects"
+        try:
+            projects.symlink_to(outside, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("Directory symlinks are unavailable in this environment")
+        restore_args = {
+            "trash_path": deleted["trash_path"],
+            "expected_sha256": capture_recovery_version(self.root, deleted["trash_path"]),
+        }
+        with self.assertRaisesRegex(ValueError, "symbolic link"):
+            execute_workspace_tool("workspace.restore_note", restore_args, self.root)
+        self.assertFalse((outside / "brief.md").exists())
+        self.assertTrue((self.root / deleted["trash_path"]).is_file())
+
+
 if __name__ == "__main__":
     unittest.main()
