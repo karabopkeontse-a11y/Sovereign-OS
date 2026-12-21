@@ -131,6 +131,11 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
             arguments={"path": "documents/brief.odt"},
             permission="external_effect",
         )
+        self.store.update_step_status(step.id, "approved")
+        self.store.record_approval_event(
+            self.workspace.id, problem.id, step.id,
+            "approved", "Owner approved this local editor handoff.",
+        )
         fake_process = type("FakeProcess", (), {"pid": 4321})()
         with (
             patch("sovereign_core.api.resolve_office_application",
