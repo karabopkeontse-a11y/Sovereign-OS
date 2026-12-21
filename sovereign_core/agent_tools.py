@@ -1004,6 +1004,8 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
                     handle.write(historical)
                     handle.flush()
                     os.fsync(handle.fileno())
+                if target.is_symlink() or not target.is_file() or target.read_bytes() != current:
+                    raise ValueError("The current document changed during restore; no changes were made.")
                 os.replace(temporary, target)
             finally:
                 temporary.unlink(missing_ok=True)
