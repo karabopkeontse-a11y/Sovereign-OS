@@ -335,11 +335,25 @@ class SovereignAPITests(unittest.TestCase):
                 "status": "enabled",
                 "permissions": {"workspace.list_files": True},
             },
+            ("workspace-a", "sovereign.ai-image-generation-free"): {
+                "status": "enabled",
+                "permissions": {"image.generate_cloud": True},
+            },
         })
         self.assertEqual(
             _agent_tool_plugin_grant("workspace.create_document"),
             ("sovereign.workspace-operations", "workspace.create_document"),
         )
+        self.assertEqual(
+            _agent_tool_plugin_grant("image.generate_cloud"),
+            ("sovereign.ai-image-generation-free", "image.generate_cloud"),
+        )
+        self.assertTrue(_workspace_agent_tool_granted(
+            store, "workspace-a", "image.generate_cloud"
+        ))
+        self.assertFalse(_workspace_agent_tool_granted(
+            store, "workspace-b", "image.generate_cloud"
+        ))
         self.assertEqual(
             _agent_tool_plugin_grant("workspace.restore_note"),
             ("sovereign.workspace-operations", "workspace.restore_note"),
@@ -1436,6 +1450,91 @@ class SovereignAPITests(unittest.TestCase):
                 f"/api/v1/workspaces/{workspace['id']}/agent/tasks", headers=self.headers
             ).json()["tasks"]
             self.assertEqual(saved[0]["tool_specs"][0]["tool_name"], "browser.read_public_page")
+
+    def test_agent_planner_exposes_image_generation_only_after_explicit_workspace_grant(self):
+        class ImagePlanningRouter(FakeRouter):
+            def __init__(self):
+                self.last_prompt = ""
+            def invoke(self, messages, **kwargs):
+                self.last_prompt = "\n".join(
+                    str(getattr(message, "content", message)) for message in messages
+                )
+                class Reply:
+                    content = (
+                        '{"title":"Create a campaign image",'
+                        '"description":"Create and verify a workspace campaign image.",'
+                        '"clarifying_questions":[],"steps":['
+                        '{"action":"Generate a campaign image","tool_name":"image.generate_cloud",'
+                        '"arguments":{"filename":"campaign.png","prompt":"A bold campaign visual",'
+                        '"confirm_cloud_processing":true},'
+                        '"verification_criterion":"The image and provenance sidecar are saved and verified."},'
+                        '{"action":"Review the saved campaign image","tool_name":null,"arguments":{},'
+                        '"verification_criterion":"The verified image is available in the workspace."}]}'
+                    )
+                class Info:
+                    provider = "Test"
+                    model = "image-planner"
+                    runtime = "local"
+                return Reply(), Info(), 0
+
+        router = ImagePlanningRouter()
+        app = create_app(
+            Path(self.temp.name) / "image-plan.sqlite3",
+            router=router, token="test-secret",
+        )
+        with TestClient(app) as client:
+            workspace = client.get(
+                "/api/v1/workspaces", headers=self.headers
+            ).json()["workspaces"][0]
+            goal = (
+                "I explicitly authorize sending the image prompt to free hosted image providers. "
+                "Generate a campaign image and save it in this workspace."
+            )
+            denied = client.post(
+                f"/api/v1/workspaces/{workspace['id']}/agent/plan",
+                headers=self.headers, json={"goal": goal},
+            )
+            self.assertEqual(denied.status_code, 403)
+            self.assertIn("image.generate_cloud", router.last_prompt)
+
+            state = app.state.sovereign
+            state.plugins.install(workspace["id"], "sovereign.ai-image-generation-free")
+            state.plugins.set_permission(
+                workspace["id"], "sovereign.ai-image-generation-free",
+                "image.generate_cloud", True,
+                note="Workspace owner explicitly enabled free hosted image generation",
+            )
+            state.plugins.set_enabled(
+                workspace["id"], "sovereign.ai-image-generation-free", True
+            )
+            allowed = client.post(
+                f"/api/v1/workspaces/{workspace['id']}/agent/plan",
+                headers=self.headers, json={"goal": goal},
+            )
+            self.assertEqual(allowed.status_code, 200, allowed.text)
+            self.assertIn("only select this high-risk capability", router.last_prompt)
+            self.assertIn("image.generate_cloud", router.last_prompt)
+            tasks = client.get(
+                f"/api/v1/workspaces/{workspace['id']}/agent/tasks",
+                headers=self.headers,
+            ).json()["tasks"]
+            self.assertEqual(tasks[0]["tool_specs"][0]["tool_name"], "image.generate_cloud")
+            self.assertEqual(tasks[0]["steps"][0]["permission_level"], "external_effect")
+
+            approvals = client.get(
+                "/api/v1/approvals?workspace_id=" + workspace["id"],
+                headers=self.headers,
+            ).json()["approvals"]
+            self.assertEqual(len(approvals), 1)
+            self.assertEqual(
+                approvals[0]["requested_details"]["prompt"], "A bold campaign visual"
+            )
+            self.assertEqual(
+                approvals[0]["requested_details"]["filename"], "campaign.png"
+            )
+            self.assertTrue(
+                approvals[0]["requested_details"]["confirm_cloud_processing"]
+            )
 
     def test_agent_planner_interviews_before_saving_an_underspecified_business_mission(self):
         client = TestClient(create_app(

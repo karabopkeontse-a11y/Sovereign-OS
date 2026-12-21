@@ -408,3 +408,12 @@ test("Image Studio exposes integrity-checked asset history and explicit version 
  assert.match(css,/\.plugin-image-history/);
  assert.match(css,/\.plugin-image-history-item/);
 });
+
+test("Agent Collaboration approval review shows the exact hosted image prompt and consent",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(js,/a\.tool_name==="image\.generate_cloud"/);
+ assert.match(js,/exact prompt to be sent to free providers/);
+ assert.match(js,/Hosted prompt transmission: this exact prompt will be sent to free providers if you approve this step/);
+ assert.match(js,/Paid provider fallback: never automatic/);
+ assert.match(js,/Version parent:/);
+});

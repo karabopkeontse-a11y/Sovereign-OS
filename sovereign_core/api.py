@@ -1035,6 +1035,8 @@ def _agent_tool_plugin_grant(tool_name: str) -> tuple[str, str] | None:
         return "sovereign.workspace-operations", tool_name
     if tool_name in {"mailbox.search_inbox", "mailbox.read_message"}:
         return "sovereign.mailbox", tool_name
+    if tool_name == "image.generate_cloud":
+        return "sovereign.ai-image-generation-free", tool_name
     if tool_name == "browser.read_public_page":
         return "sovereign.browser.reader", tool_name
     return None
@@ -2175,6 +2177,7 @@ def create_app(
                 "\"shapes\":[{\"type\":\"circle\",\"cx\":400,\"cy\":150,\"radius\":60,\"fill\":\"#F4C078\"},"
                 "{\"type\":\"polygon\",\"points\":[[0,600],[300,280],[600,600]],\"fill\":\"#24556F\"}]}). "
                 "and workspace.pencil_sketch (arguments: {\"path\":\"paint/source.bmp\",\"filename\":\"source-sketch.bmp\"}). "
+                "image.generate_cloud (arguments: {\"filename\":\"concept.png\",\"prompt\":\"complete visual brief\",\"confirm_cloud_processing\":true,\"version_of\":\"paint/ai-generated/prior.png\"}). "
                 "Pencil sketch accepts only a bounded, uncompressed 24-bit BMP in the active workspace paint folder; "
                 "it creates a separate monochrome edge-sketch BMP, verifies its checksum and never overwrites the source. "
                 "Create documents as complete, copy-ready ODT work products in the active workspace documents folder; "
@@ -2189,20 +2192,24 @@ def create_app(
                 "search_files matches filenames only and never reads file contents. Use create_note only to create a "
                 "new Markdown draft in that folder; it requires approval and never overwrites. Set tool_name to null "
                 "when no listed tool fits. Never invent a path, shell command, code, script, network request, publishing "
-                "action, payment, transfer, permanent deletion or physical control. Include verification_criterion for "
-                "every tool step. The server assigns permissions independently."
+                "action, payment, transfer, permanent deletion or physical control. "
+                "For image.generate_cloud, only select this high-risk capability when the user explicitly authorizes sending the image prompt to hosted providers; a general request to create an image is not cloud-processing consent. If consent is unclear, ask one concise clarification question and return no steps. The selected workspace must have Sovereign AI Image Generation (Free) installed, enabled and granted. The user must approve the exact image step before execution. Never include API keys or credentials. "
+                "The image tool tries free Qwen, then free Pollinations, then only an explicitly supplied local drawing fallback; paid generation is never an automatic fallback. A local fallback still follows a confirmed hosted attempt, so cloud prompt consent remains required. Use version_of only for a previously generated image path with verified provenance, and always choose a new output filename. Verify the generated image and provenance sidecar. "
+                "Include verification_criterion for every tool step. The server assigns permissions independently."
             )
             available_workspace_tools = sorted(
                 tool_name for tool_name in AGENT_TOOLS
-                if tool_name.startswith("workspace.")
+                if (
+                    tool_name.startswith("workspace.") or tool_name == "image.generate_cloud"
+                )
                 and _workspace_agent_tool_granted(state.plugins, workspace.id, tool_name)
             )
             planning_prompt += (
-                "\nWORKSPACE TOOL DISCOVERY (authoritative): The only workspace tools you may select "
+                "\nWORKSPACE TOOL DISCOVERY (authoritative): The only workspace and granted first-party plugin tools you may select "
                 "for this plan are the exact names in this JSON array: "
                 + json.dumps(available_workspace_tools)
                 + ". A registered schema above does not imply permission. If this array is empty, "
-                "do not select a workspace tool. The server independently validates every proposed tool."
+                "do not select a registered tool. The server independently validates every proposed tool."
             )
             mailbox_plugin = state.plugins.get_workspace_plugin(workspace.id, "sovereign.mailbox")
             connected_mailbox_providers = [
@@ -3003,6 +3010,12 @@ def create_app(
                                    "content": arguments.get("content", "")}
                     elif item.get("tool_name") == "workspace.read_file":
                         details = {"path": arguments.get("path", "")}
+                    elif item.get("tool_name") == "image.generate_cloud":
+                        details = {
+                            key: arguments[key]
+                            for key in ("filename", "prompt", "confirm_cloud_processing", "version_of", "local_fallback")
+                            if key in arguments
+                        }
                 item["requested_details"] = details
                 items.append(item)
 
