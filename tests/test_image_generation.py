@@ -208,7 +208,7 @@ class ImageGenerationTests(unittest.TestCase):
         self.assertEqual(target.read_bytes()[:2], b"BM")
         self.assertEqual(result["provider"], "SovereignOS Paint Renderer")
         self.assertEqual(result["runtime"], "local")
-        self.assertEqual(result["fallback_reason"], "free_qwen_unavailable")
+        self.assertEqual(result["fallback_reason"], "free_hosted_providers_unavailable")
         self.assertFalse(result["paid_provider_contacted"])
         self.assertEqual(result["next_manual_editors"], ["Microsoft Paint", "GIMP", "Krita"])
 
