@@ -18,6 +18,7 @@ This is an initial, bounded engineering integration—not unrestricted autonomou
 4. Enter the token and the exact `owner/repository` allowlist.
 5. Connect. SovereignOS verifies the GitHub account and that each repository is accessible.
 6. Open **Plugins** and explicitly grant only the capabilities this workspace needs. Enable the plugin after granting at least one capability.
+7. The workspace action centre performs a non-invasive GitHub connection preflight. Until the token is stored, the credential vault is available and at least one repository is allowlisted, GitHub capabilities are shown as unavailable—not ready.
 
 The token is stored only in an approved native operating-system credential vault. Plugin configuration stores the authenticated account and repository allowlist, never the token. If a supported native vault is unavailable, connection fails closed.
 
