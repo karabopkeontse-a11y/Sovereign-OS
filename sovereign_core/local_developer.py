@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ast
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -160,6 +161,8 @@ def execute_local_developer_tool(tool_name: str, arguments: dict, workspace_root
                     if len(files) > MAX_PYTHON_FILES:
                         raise ValueError("Python syntax checks are limited to 250 source files per run.")
         errors = []
+        if not files:
+            errors.append({"path": project_relative, "error": "No Python source files were found in this project."})
         for path in files:
             check_cancelled()
             if path.stat().st_size > MAX_SOURCE_BYTES:
@@ -187,12 +190,34 @@ def execute_local_developer_tool(tool_name: str, arguments: dict, workspace_root
             [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "test*.py", "-v"],
             project, check_cancelled, timeout=180,
         )
+        summary = re.search(r"\\bRan\\s+(\\d+)\\s+tests?\\b", result["output_tail"])
+        tests_discovered = int(summary.group(1)) if summary else 0
+        test_run_passed = result["exit_code"] == 0 and tests_discovered > 0
         return {
-            "tool": tool_name, "status": "passed" if result["exit_code"] == 0 else "failed",
+            "tool": tool_name, "status": "passed" if test_run_passed else "failed",
             "project_path": project_relative, "interpreter": Path(sys.executable).name,
+            "tests_discovered": tests_discovered,
+            "reason": "" if tests_discovered else "No unittest tests were discovered; a zero-test run is not a successful check.",
             **result, "project_code_executed": True,
             "network_isolation": "not_guaranteed",
             "scope": "approved Python unittest discovery in the selected workspace project",
+        }
+
+    if tool_name == "developer.node.tests":
+        node = shutil.which("node")
+        if not node:
+            raise FileNotFoundError("Node.js is not installed or is not available on PATH.")
+        result = _run_fixed([node, "--test"], project, check_cancelled, timeout=180)
+        summary = re.search(r"(?:ℹ\\s+|#\\s*)tests\\s+(\\d+)", result["output_tail"])
+        tests_discovered = int(summary.group(1)) if summary else 0
+        test_run_passed = result["exit_code"] == 0 and tests_discovered > 0
+        return {
+            "tool": tool_name, "status": "passed" if test_run_passed else "failed",
+            "project_path": project_relative, "tests_discovered": tests_discovered,
+            "reason": "" if tests_discovered else "Node did not report any discovered tests; a zero-test run is not a successful check.",
+            **result, "project_code_executed": True,
+            "network_isolation": "not_guaranteed",
+            "scope": "approved Node built-in test runner in the selected workspace project",
         }
 
     if tool_name == "developer.node.syntax_check":
