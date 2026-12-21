@@ -50,6 +50,8 @@ The command centre provides an authenticated create-workspace flow. Names are tr
 
 The API also returns an `installed_plugins` inventory for the selected workspace, including plugin state, capability IDs, explicit permission state and trusted-adapter registration. The command centre shows whether each capability is actually ready for runtime policy checks, needs a workspace grant, is disabled, or has no adapter. Configuration values and secrets are never returned.
 
+Local application adapters expose a non-invasive executable preflight where supported. Missing Paint, LibreOffice, GIMP, Krita, Inkscape or Photoshop executables are reported as unavailable instead of being labelled ready. Adapters without a preflight are identified as registered and checked at invocation.
+
 The profile's `tool_families` are workspace-relevant capability groups, not proof that every optional integration is connected. The plugin registry, workspace-specific grant and trusted adapter remain authoritative at execution. A profile cannot grant permissions, load arbitrary code or bypass the runtime.
 
 The Agent Council receives the workspace operating directive and tool-family context in specialist prompts. Chat, streaming chat and mission planning also receive the directive. This keeps General project-neutral, Thothi customer-focused, Yard Truths evidence-led, Opportunity Finder validation-led, Social Lead Hunter prospect-focused, and SovereignOS reliability-focused.
