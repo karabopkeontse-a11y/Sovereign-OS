@@ -2053,9 +2053,11 @@ class TaskStore:
         with self._connection() as db:
             db.execute("BEGIN IMMEDIATE")
             if not db.execute(
-                "SELECT 1 FROM workspaces WHERE id=?", (workspace_id,)
+                """SELECT 1 FROM workspaces w JOIN workspace_metadata m ON m.workspace_id=w.id
+                   WHERE w.id=? AND m.status='active'""",
+                (workspace_id,),
             ).fetchone():
-                raise ValueError("Workspace does not exist")
+                raise ValueError("Workspace does not exist or is archived")
             if key:
                 existing = db.execute("""
                     SELECT * FROM mission_jobs
@@ -2518,8 +2520,13 @@ class TaskStore:
         if not item.title or not item.description:
             raise ValueError("Problem title and description are required")
         with self._connection() as db:
-            if not db.execute("SELECT 1 FROM workspaces WHERE id=?", (workspace_id,)).fetchone():
-                raise ValueError("Workspace does not exist")
+            db.execute("BEGIN IMMEDIATE")
+            if not db.execute(
+                """SELECT 1 FROM workspaces w JOIN workspace_metadata m ON m.workspace_id=w.id
+                   WHERE w.id=? AND m.status='active'""",
+                (workspace_id,),
+            ).fetchone():
+                raise ValueError("Workspace does not exist or is archived")
             db.execute("INSERT INTO problems VALUES (?, ?, ?, ?, ?, ?, ?, ?)", tuple(item.__dict__.values()))
             db.execute(
                 """INSERT INTO task_events
