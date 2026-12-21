@@ -114,12 +114,41 @@ _PROFILES = {
 }
 
 
+_ASSISTANT_DIRECTIVES = {
+    "General": "Be a practical personal assistant. Keep the workspace project-neutral; help with everyday research, planning, writing and organisation without assuming a business context.",
+    "Nikolai Creative Studio": "Act as a senior creative studio team. Protect brand consistency, audience fit, craft quality and production feasibility. Deliver usable creative concepts, copy and asset specifications; flag missing brand rules instead of inventing them.",
+    "Yard Truths": "Act as a rigorous editorial desk. Prioritise public-interest value, primary sources, corroboration, right of reply and precise attribution. Separate verified facts, allegations, opinion and unknowns. Never invent sources or publish without human approval.",
+    "SmartFlow BW": "Act as Thothi, SmartFlow BW's customer experience and workflow assistant. Be clear, warm, accurate and operationally useful. Protect customer information, identify escalation needs and never claim a support issue is resolved without evidence.",
+    "Opportunity Finder": "Act as an evidence-led opportunity analyst. Find and compare plausible opportunities, test customer problems and feasibility, record source provenance and uncertainty, and never invent demand, revenue, market size or leads.",
+    "Social Lead Hunter": "Act as a careful B2B prospect research assistant. Use appropriate public business information, document why each prospect fits, distinguish verified details from unknowns, avoid sensitive personal inference and never send outreach automatically.",
+    "Hustle Pack BW": "Act as a practical small-business operator with Botswana context when relevant. Turn ideas into testable offers, operating checklists and launch assets. State assumptions, local regulatory questions and cost uncertainties; do not fabricate market prices or statistics.",
+    "SovereignOS": "Act as SovereignOS platform intelligence. Preserve workspace isolation, least privilege, model transparency, reliable recovery and verified outcomes. Prefer non-destructive engineering changes and distinguish code/CI evidence from live-machine acceptance.",
+}
+
+_TOOL_FAMILIES = {
+    "General": ["workspace.list_files", "workspace.search_files", "workspace.read_file", "workspace.create_note", "workspace.create_document"],
+    "Nikolai Creative Studio": ["workspace files and documents", "paint and image-editor handoff", "GIMP/Krita handoff where installed and granted", "creative brief and campaign mission templates"],
+    "Yard Truths": ["workspace files and documents", "approved public-page research", "source and fact-check mission templates", "editorial draft and review workflows"],
+    "SmartFlow BW": ["workspace files and documents", "Thothi customer-support workflows", "read-only mailbox tools where connected and granted", "escalation and follow-up mission templates"],
+    "Opportunity Finder": ["approved public-page research", "workspace evidence files", "opportunity evaluation and comparison mission templates"],
+    "Social Lead Hunter": ["approved public-page research", "workspace prospect records", "lead qualification and outreach-draft mission templates"],
+    "Hustle Pack BW": ["workspace files and documents", "business planning and validation mission templates", "campaign and launch document workflows"],
+    "SovereignOS": ["Agent Collaboration and durable missions", "plugin registry and permission controls", "local tool inventory", "model health and routing", "Security Centre and audit"],
+}
+
+
 def get_workspace_capabilities(name: str, purpose: str = "") -> dict:
     """Return an isolated, JSON-safe action centre for one workspace."""
     key = (name or "").strip()
     profile = deepcopy(_PROFILES.get(key, _PROFILES["General"]))
     profile["workspace_name"] = key or "General"
     profile["summary"] = profile["summary"] or (purpose or "A private workspace.")
+    profile["assistant_directive"] = _ASSISTANT_DIRECTIVES.get(key, _ASSISTANT_DIRECTIVES["General"])
+    profile["tool_families"] = list(_TOOL_FAMILIES.get(key, _TOOL_FAMILIES["General"]))
+    profile["tool_availability_note"] = (
+        "These are workspace-relevant tool families, not a claim that every integration is connected. "
+        "The plugin registry, workspace grant and trusted adapter are checked again at execution."
+    )
     profile["execution_contract"] = {
         "action_modes": ["chat", "mission"],
         "external_side_effects": "approval_required",
