@@ -169,6 +169,8 @@ See `docs/WORKSPACE_ACTION_CENTRES.md` for the full capability and acceptance co
 - [ ] Confirm all project paths resolve under the active workspace agent folder; absolute paths, traversal, symlinks and out-of-workspace paths are rejected.
 - [ ] Confirm results are verified before a mission step is marked complete and failed checks remain failed rather than being reported as successful.
 - [ ] Confirm Git/Python/Node detection alone does not grant capability; each workspace needs its own plugin installation, enablement and capability permissions.
+- [ ] Confirm workspace `ready_for_execution` requires an adapter to be registered, preflight to be checked and `available=true`; unknown preflight is shown as pending, not ready.
+- [ ] Confirm workspace-specific health checks cover workspace file storage, local inventory, browser/public reader, email handler-on-use, mailbox credential-vault connection, GitHub credential connection and local developer executables.
 - [ ] Import a bounded project ZIP from Workspace Files; verify files land under the active workspace's `projects/<name>` folder and no code/dependencies are executed or installed.
 - [ ] Confirm project import rejects traversal, symlinks, credentials/secrets, unsupported binaries, duplicate paths and oversized archives; skips .git, virtual environments, node_modules and build caches.
 - [ ] Confirm Git status is only available for a normal in-workspace Git repository; ZIP import intentionally does not import .git metadata. A separate approved Git initialization/clone path remains required.
