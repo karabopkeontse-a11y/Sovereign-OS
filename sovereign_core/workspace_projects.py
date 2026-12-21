@@ -18,6 +18,7 @@ MAX_FILES = 500
 SKIP_DIRECTORIES = {
     ".git", ".venv", "venv", "node_modules", "__pycache__", ".tox",
     ".mypy_cache", ".pytest_cache", "dist", "build", "coverage",
+    ".env", ".ssh", ".aws", ".azure", ".secrets", "secrets", "credentials",
 }
 SENSITIVE_NAMES = {
     ".env", ".env.local", ".env.production", ".npmrc", ".pypirc",
@@ -44,6 +45,10 @@ ALLOWED_EXTENSIONLESS_NAMES = {
 def import_workspace_project(db_path, workspace_id: str, project_name: str, archive_bytes: bytes) -> dict:
     if not isinstance(project_name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}", project_name):
         raise ValueError("Project name must be a simple 1 to 80 character folder name.")
+    if project_name.endswith(".") or project_name.split(".", 1)[0].casefold() in {
+        "con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))
+    }:
+        raise ValueError("Project name is reserved by the operating system.")
     if project_name.casefold() in {"projects", "agent_workspace", "recovery", ".trash", ".history"}:
         raise ValueError("That project name is reserved.")
     if not isinstance(archive_bytes, (bytes, bytearray)) or not 1 <= len(archive_bytes) <= MAX_ARCHIVE_BYTES:
@@ -68,22 +73,29 @@ def import_workspace_project(db_path, workspace_id: str, project_name: str, arch
         total_declared = 0
         for info in archive.infolist():
             name = info.filename
+            mode = (info.external_attr >> 16) & 0xFFFF
+            if stat.S_ISLNK(mode):
+                raise ValueError("Project archives cannot contain symbolic links.")
             if info.is_dir():
                 continue
             if info.flag_bits & 0x1:
                 raise ValueError("Encrypted ZIP entries are not supported.")
-            mode = (info.external_attr >> 16) & 0xFFFF
-            if stat.S_ISLNK(mode):
-                raise ValueError("Project archives cannot contain symbolic links.")
             if not name or "\\" in name or "\x00" in name:
                 raise ValueError("The project archive contains an invalid path.")
             relative = PurePosixPath(name)
             if relative.is_absolute() or any(part in {"", ".", ".."} for part in relative.parts):
                 raise ValueError("The project archive contains an absolute or traversing path.")
-            if relative.parts and ":" in relative.parts[0]:
+            if any(":" in part or part != part.rstrip(" .") or len(part) > 120 for part in relative.parts):
+                raise ValueError("The project archive contains an invalid Windows path component.")
+            if relative.parts and relative.parts[0].endswith(":"):
                 raise ValueError("Drive-qualified paths are not allowed in project archives.")
-            if any(part in SKIP_DIRECTORIES for part in relative.parts):
+            windows_reserved = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
+            if any(part.split(".", 1)[0].casefold() in windows_reserved for part in relative.parts):
+                raise ValueError("The project archive contains a reserved operating-system path.")
+            if any(part.casefold() in SKIP_DIRECTORIES for part in relative.parts):
                 continue
+            if any(any(word in part.casefold() for word in ("secret", "token", "credential")) for part in relative.parts):
+                raise ValueError("The project archive contains a secret-like folder path.")
             basename = relative.name.casefold()
             if (
                 basename in SENSITIVE_NAMES
@@ -117,9 +129,12 @@ def import_workspace_project(db_path, workspace_id: str, project_name: str, arch
 
         seen = set()
         for _info, relative in entries:
-            if not relative.parts or relative.as_posix() in seen:
+            key = relative.as_posix().casefold()
+            if not relative.parts or key in seen:
                 raise ValueError("The project archive contains an empty or duplicate file path.")
-            seen.add(relative.as_posix())
+            if any(parent.as_posix().casefold() in seen for parent in relative.parents if parent.as_posix() != "."):
+                raise ValueError("A project file path conflicts with a file used as a parent folder.")
+            seen.add(key)
 
         staging = projects / (".import-" + uuid4().hex)
         staging.mkdir(mode=0o700)
@@ -151,8 +166,10 @@ def import_workspace_project(db_path, workspace_id: str, project_name: str, arch
                 digest.update(data)
                 written += len(data)
             staging.rename(destination)
-        except Exception:
+        except Exception as exc:
             shutil.rmtree(staging, ignore_errors=True)
+            if isinstance(exc, (zipfile.BadZipFile, RuntimeError, OSError)):
+                raise ValueError("The project ZIP is damaged or could not be safely extracted.") from exc
             raise
 
     return {
