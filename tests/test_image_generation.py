@@ -122,7 +122,7 @@ class ImageGenerationTests(unittest.TestCase):
         responses = [
             _Response(json.dumps({"event_id": "event_12345678"}).encode()),
             _Response(
-                b'event: complete\\ndata: [{"url":"https://qwen-qwen-image-2512.hf.space/gradio_api/file=tmp/result.png","path":"/tmp/result.png"},42]\\n\\n'
+                b'event: complete\ndata: [{"url":"https://qwen-qwen-image-2512.hf.space/gradio_api/file=tmp/result.png","path":"/tmp/result.png"},42]\n\n'
             ),
             _Response(self.image),
         ]
