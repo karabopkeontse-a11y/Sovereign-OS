@@ -49,6 +49,24 @@ class ProblemEngineTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.store.set_problem_status(problem.id, "completed")
 
+    def test_direct_completion_cannot_bypass_passing_verification(self):
+        problem = self.engine.intake(
+            self.smartflow.id, "Verify before completion", "Require durable evidence"
+        )
+        step = self.engine.add_step(problem.id, 1, "Inspect the result")
+        self.store.update_step_status(step.id, "running")
+        self.store.update_step_status(step.id, "verifying")
+        # Simulate a stale or manually reconciled step status with no verification
+        # record. The task-level transition must still reject completion.
+        self.store.update_step_status(step.id, "verified")
+        self.store.set_problem_status(problem.id, "diagnosing")
+        self.store.set_problem_status(problem.id, "planned")
+        self.store.set_problem_status(problem.id, "running")
+        self.store.set_problem_status(problem.id, "verifying")
+        with self.assertRaisesRegex(ValueError, "passing verification"):
+            self.store.set_problem_status(problem.id, "completed")
+        self.assertEqual(self.store.get_problem(problem.id).status, "verifying")
+
     def test_startup_reconciles_legacy_approvals_on_terminal_tasks(self):
         problem = self.engine.intake(self.ncs.id, "Legacy task", "Repair old pending approval")
         self.store.set_problem_status(problem.id, "diagnosing")
