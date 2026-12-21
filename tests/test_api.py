@@ -2196,6 +2196,75 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(response.status_code, 422)
         self.assertIn("persisted registered-agent task step", response.json()["detail"])
 
+    def test_execution_reconciliation_endpoint_is_authenticated_scoped_and_never_reexecutes(self):
+        workspaces = self.client.get(
+            "/api/v1/workspaces", headers=self.headers
+        ).json()["workspaces"]
+        workspace_id = next(item["id"] for item in workspaces if item["name"] == "SovereignOS")
+        other_workspace_id = next(item["id"] for item in workspaces if item["name"] == "SmartFlow BW")
+        tasks = self.client.app.state.sovereign.workspaces.tasks
+        problem = tasks.create_problem(workspace_id, "Interrupted publication", "Inspect before any retry.")
+        tasks.set_problem_status(problem.id, "diagnosing")
+        tasks.set_problem_status(problem.id, "planned")
+        step = tasks.add_plan_step(problem.id, 1, "Inspect publication")
+        tasks.claim_step_execution(
+            workspace_id, problem.id, step.id, "social.publish",
+            '{"private":"payload"}', "planned",
+        )
+        tasks.update_step_execution_receipt(workspace_id, step.id, "executing")
+        tasks.update_step_execution_receipt(workspace_id, step.id, "unknown")
+        path = (
+            f"/api/v1/workspaces/{workspace_id}/agent/tasks/{problem.id}"
+            f"/steps/{step.id}/reconcile-execution"
+        )
+
+        denied = self.client.post(path, json={
+            "outcome": "verified", "criterion": "Visible", "method": "Inspect URL",
+            "evidence_reference": "evidence://audit/123",
+        })
+        self.assertEqual(denied.status_code, 401)
+
+        missing_evidence = self.client.post(path, headers=self.headers, json={
+            "outcome": "verified", "criterion": "Visible", "method": "Inspect URL",
+            "evidence_reference": "",
+        })
+        self.assertEqual(missing_evidence.status_code, 422)
+
+        foreign = self.client.post(
+            f"/api/v1/workspaces/{other_workspace_id}/agent/tasks/{problem.id}"
+            f"/steps/{step.id}/reconcile-execution",
+            headers=self.headers,
+            json={
+                "outcome": "verified", "criterion": "Visible", "method": "Inspect URL",
+                "evidence_reference": "evidence://audit/123",
+            },
+        )
+        self.assertEqual(foreign.status_code, 404)
+
+        response = self.client.post(path, headers=self.headers, json={
+            "outcome": "verified",
+            "criterion": "Published item is visible and correct",
+            "method": "Open the external item and inspect its contents",
+            "evidence_reference": "evidence://audit/confirmed-publication",
+        })
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        self.assertEqual(body["receipt"]["status"], "verified")
+        self.assertEqual(body["step_status"], "verified")
+        self.assertFalse(body["tool_invoked"])
+        self.assertNotIn("input_json", body["receipt"])
+        self.assertNotIn("result_json", body["receipt"])
+
+        replay = self.client.post(path, headers=self.headers, json={
+            "outcome": "verified", "criterion": "Visible", "method": "Inspect again",
+            "evidence_reference": "evidence://audit/replay",
+        })
+        self.assertEqual(replay.status_code, 409)
+        activity = tasks.list_task_activity(workspace_id, problem.id)
+        self.assertEqual(
+            sum(item["event_type"] == "execution_reconciled" for item in activity), 1
+        )
+
 if __name__ == "__main__":
     unittest.main()
 

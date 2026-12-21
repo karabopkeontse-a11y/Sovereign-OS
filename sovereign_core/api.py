@@ -204,6 +204,22 @@ class AgentPlanInput(BaseModel):
     source_collaboration_run_id: str | None = Field(default=None, max_length=80)
 
 
+class ExecutionReconciliationInput(BaseModel):
+    outcome: str = Field(min_length=1, max_length=20)
+    criterion: str = Field(min_length=1, max_length=500)
+    method: str = Field(min_length=1, max_length=500)
+    evidence_reference: str = Field(min_length=1, max_length=2000)
+    note: str = Field(default="", max_length=1000)
+
+    @field_validator("outcome")
+    @classmethod
+    def validate_outcome(cls, value):
+        normalized = value.strip().lower()
+        if normalized not in {"verified", "failed"}:
+            raise ValueError("Outcome must be verified or failed.")
+        return normalized
+
+
 class AgentDecisionInput(BaseModel):
     approved: bool
     note: str = Field(default="", max_length=1000)
@@ -2511,6 +2527,32 @@ def create_app(
                 "does not automatically repeat these actions."
             ),
         }
+
+    @app.post(
+        "/api/v1/workspaces/{workspace_id}/agent/tasks/{problem_id}/steps/{step_id}/reconcile-execution",
+        dependencies=[Depends(authorize)],
+    )
+    def reconcile_agent_execution(
+        workspace_id: str, problem_id: str, step_id: str,
+        payload: ExecutionReconciliationInput,
+    ):
+        """Record an operator-inspected outcome; this endpoint never runs tools."""
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        if workspace is None:
+            raise HTTPException(404, "Workspace not found")
+        try:
+            return state.workspaces.tasks.reconcile_execution_receipt(
+                workspace.id, problem_id, step_id, payload.outcome,
+                payload.criterion, payload.method, payload.evidence_reference,
+                payload.note,
+            )
+        except ValueError as exc:
+            message = str(exc)
+            status_code = 404 if "not found" in message.lower() else 409
+            raise HTTPException(status_code, message) from exc
 
     @app.get("/api/v1/mission-worker/health", dependencies=[Depends(authorize)])
     def mission_worker_health():

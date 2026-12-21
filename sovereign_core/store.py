@@ -2774,6 +2774,249 @@ class TaskStore:
             ).fetchone()
             return dict(updated)
 
+    def reconcile_execution_receipt(
+        self, workspace_id: str, problem_id: str, step_id: str,
+        outcome: str, criterion: str, method: str, evidence_reference: str,
+        note: str = "",
+    ) -> dict:
+        """Atomically record a human-confirmed outcome for an interrupted execution.
+
+        This method never invokes a tool. The operator must inspect the external
+        system and provide a durable evidence reference before reconciliation.
+        """
+        import json
+
+        outcome = (outcome or "").strip().lower()
+        criterion = (criterion or "").strip()[:500]
+        method = (method or "").strip()[:500]
+        evidence_reference = (evidence_reference or "").strip()[:2000]
+        note = (note or "").strip()[:1000]
+        if outcome not in {"verified", "failed"}:
+            raise ValueError("Outcome must be verified or failed")
+        if not criterion or not method or not evidence_reference:
+            raise ValueError("Criterion, inspection method and evidence reference are required")
+
+        now = _now()
+        with self._connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                """SELECT r.*, p.status AS problem_status, s.status AS step_status
+                   FROM agent_execution_receipts r
+                   JOIN problems p ON p.id=r.problem_id AND p.workspace_id=r.workspace_id
+                   JOIN plan_steps s ON s.id=r.step_id AND s.problem_id=p.id
+                   WHERE r.workspace_id=? AND r.problem_id=? AND r.step_id=?""",
+                (workspace_id, problem_id, step_id),
+            ).fetchone()
+            if not row:
+                raise ValueError("Execution receipt not found in this workspace task")
+            if row["status"] not in {"prepared", "executing", "effect_applied", "unknown"}:
+                raise ValueError("Execution receipt is no longer unresolved")
+            if row["step_status"] not in {"running", "verifying"}:
+                raise ValueError("Only an interrupted running step can be reconciled")
+            if row["problem_status"] == "completed":
+                raise ValueError("A completed task cannot be reconciled")
+            # Cancellation does not prove that an in-flight external effect did
+            # not happen. Permit evidence-based reconciliation while preserving
+            # the terminal task status; this clears the unresolved receipt without
+            # silently reopening work or allowing a retry.
+
+            # A queued mission may still retry this exact registered step. Serialize
+            # against workers and refuse reconciliation while a live lease is held.
+            linked_missions = db.execute(
+                """SELECT * FROM mission_jobs
+                   WHERE workspace_id=?
+                     AND json_extract(payload_json, '$.kind')='registered_agent_step'
+                     AND json_extract(payload_json, '$.problem_id')=?
+                     AND json_extract(payload_json, '$.step_id')=?""",
+                (workspace_id, problem_id, step_id),
+            ).fetchall()
+            for mission in linked_missions:
+                if mission["status"] == "running" and (
+                    not mission["lease_expires_at"] or mission["lease_expires_at"] > now
+                ):
+                    raise ValueError(
+                        "The associated mission worker still holds an active lease; "
+                        "wait for the worker to stop before reconciling."
+                    )
+
+            passed = outcome == "verified"
+            if row["step_status"] == "running":
+                changed = db.execute(
+                    "UPDATE plan_steps SET status='verifying' WHERE id=? AND status='running'",
+                    (step_id,),
+                )
+                if changed.rowcount != 1:
+                    raise ValueError("Step state changed before reconciliation")
+            db.execute(
+                """INSERT INTO verifications
+                   (id, step_id, criterion, method, passed, evidence_reference, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (str(uuid4()), step_id, criterion, method, int(passed),
+                 evidence_reference, now),
+            )
+            next_step_status = "verified" if passed else "failed"
+            changed = db.execute(
+                "UPDATE plan_steps SET status=? WHERE id=? AND status='verifying'",
+                (next_step_status, step_id),
+            )
+            if changed.rowcount != 1:
+                raise ValueError("Step state changed during reconciliation")
+            changed = db.execute(
+                """UPDATE agent_execution_receipts
+                   SET status=?, evidence_reference=?, error=?, updated_at=?
+                   WHERE id=? AND workspace_id=?
+                     AND status IN ('prepared','executing','effect_applied','unknown')""",
+                ("verified" if passed else "failed", evidence_reference,
+                 "" if passed else (note or "Human inspection confirmed the action failed."),
+                 now, row["id"], workspace_id),
+            )
+            if changed.rowcount != 1:
+                raise ValueError("Execution receipt was already reconciled")
+
+            # Retire any associated retryable mission in the same transaction. This
+            # prevents the queue from repeating an action after a person has inspected it.
+            mission_terminal = "completed" if passed else "failed"
+            for mission in linked_missions:
+                if mission["status"] not in {"scheduled", "queued", "running", "paused", "retryable"}:
+                    continue
+                mission_detail = "Human reconciliation recorded; automatic retry disabled."
+                db.execute(
+                    """UPDATE mission_jobs
+                       SET status=?, worker_id='', lease_expires_at=NULL,
+                           heartbeat_at=NULL, last_error=?, result_json=?,
+                           completed_at=?, updated_at=?
+                       WHERE id=? AND workspace_id=? AND status=?""",
+                    (
+                        mission_terminal,
+                        "" if passed else (note or mission_detail),
+                        json.dumps({"human_reconciled": True, "receipt_id": row["id"]}, sort_keys=True),
+                        now, now, mission["id"], workspace_id, mission["status"],
+                    ),
+                )
+                db.execute(
+                    """INSERT INTO mission_job_events
+                       (id, workspace_id, mission_id, event_type, worker_id, detail, created_at)
+                       VALUES (?, ?, ?, ?, '', ?, ?)""",
+                    (str(uuid4()), workspace_id, mission["id"], mission_terminal,
+                     mission_detail, now),
+                )
+
+            detail = json.dumps({
+                "receipt_id": row["id"], "step_id": step_id,
+                "outcome": outcome, "evidence_reference": evidence_reference,
+                "criterion": criterion, "method": method, "note": note,
+            }, ensure_ascii=False, sort_keys=True)
+            db.execute(
+                """INSERT INTO task_events
+                   (id, workspace_id, problem_id, event_type, from_status,
+                    to_status, detail, created_at)
+                   VALUES (?, ?, ?, 'execution_reconciled', ?, ?, ?, ?)""",
+                (str(uuid4()), workspace_id, problem_id, row["status"],
+                 next_step_status, detail, now),
+            )
+            task_status = row["problem_status"]
+            if passed and task_status in {"running", "verifying"}:
+                remaining_unverified = db.execute(
+                    """SELECT 1 FROM plan_steps s
+                       LEFT JOIN verifications v ON v.id=(
+                           SELECT v2.id FROM verifications v2
+                           WHERE v2.step_id=s.id
+                           ORDER BY v2.created_at DESC, v2.id DESC LIMIT 1
+                       )
+                       LEFT JOIN agent_execution_receipts r
+                         ON r.step_id=s.id AND r.workspace_id=?
+                       WHERE s.problem_id=?
+                         AND (s.status!='verified' OR v.passed IS NOT 1
+                              OR (r.status IS NOT NULL AND r.status!='verified'))
+                       LIMIT 1""",
+                    (workspace_id, problem_id),
+                ).fetchone()
+                if not remaining_unverified:
+                    if task_status == "running":
+                        changed = db.execute(
+                            "UPDATE problems SET status='verifying', updated_at=? "
+                            "WHERE id=? AND workspace_id=? AND status='running'",
+                            (now, problem_id, workspace_id),
+                        )
+                        if changed.rowcount == 1:
+                            db.execute(
+                                """INSERT INTO task_events
+                                   (id, workspace_id, problem_id, event_type, from_status,
+                                    to_status, detail, created_at)
+                                   VALUES (?, ?, ?, 'status_changed', 'running',
+                                           'verifying', 'All plan steps have passing verification.', ?)""",
+                                (str(uuid4()), workspace_id, problem_id, now),
+                            )
+                            task_status = "verifying"
+                    if task_status == "verifying":
+                        changed = db.execute(
+                            "UPDATE problems SET status='completed', updated_at=? "
+                            "WHERE id=? AND workspace_id=? AND status='verifying'",
+                            (now, problem_id, workspace_id),
+                        )
+                        if changed.rowcount == 1:
+                            db.execute(
+                                """INSERT INTO task_events
+                                   (id, workspace_id, problem_id, event_type, from_status,
+                                    to_status, detail, created_at)
+                                   VALUES (?, ?, ?, 'status_changed', 'verifying',
+                                           'completed', 'Every plan step has passing verification and verified execution receipts.', ?)""",
+                                (str(uuid4()), workspace_id, problem_id, now),
+                            )
+                            task_status = "completed"
+            if not passed and task_status in {"running", "verifying"}:
+                changed = db.execute(
+                    "UPDATE problems SET status='failed', updated_at=? "
+                    "WHERE id=? AND workspace_id=? AND status=?",
+                    (now, problem_id, workspace_id, task_status),
+                )
+                if changed.rowcount == 1:
+                    db.execute(
+                        """INSERT INTO task_events
+                           (id, workspace_id, problem_id, event_type, from_status,
+                            to_status, detail, created_at)
+                           VALUES (?, ?, ?, 'status_changed', ?, 'failed', ?, ?)""",
+                        (str(uuid4()), workspace_id, problem_id, task_status,
+                         "Execution was reconciled as failed by a workspace operator.", now),
+                    )
+                    task_status = "failed"
+                    pending = db.execute(
+                        "SELECT id FROM plan_steps WHERE problem_id=? AND status='awaiting_approval'",
+                        (problem_id,),
+                    ).fetchall()
+                    for pending_step in pending:
+                        changed_pending = db.execute(
+                            "UPDATE plan_steps SET status='cancelled' "
+                            "WHERE id=? AND status='awaiting_approval'",
+                            (pending_step["id"],),
+                        )
+                        if changed_pending.rowcount == 1:
+                            db.execute(
+                                """INSERT INTO approval_events
+                                   (id, workspace_id, problem_id, step_id, decision, note, created_at)
+                                   VALUES (?, ?, ?, ?, 'cancelled', ?, ?)""",
+                                (str(uuid4()), workspace_id, problem_id, pending_step["id"],
+                                 "Automatically cancelled because execution reconciliation failed the task.", now),
+                            )
+            updated = db.execute(
+                """SELECT id, workspace_id, problem_id, step_id, tool_name,
+                          input_sha256, status, evidence_reference, error,
+                          created_at, updated_at
+                   FROM agent_execution_receipts WHERE id=? AND workspace_id=?""",
+                (row["id"], workspace_id),
+            ).fetchone()
+            return {
+                "receipt": dict(updated),
+                "step_status": next_step_status,
+                "task_status": task_status,
+                "verification": {
+                    "criterion": criterion, "method": method,
+                    "passed": passed, "evidence_reference": evidence_reference,
+                    "created_at": now,
+                },
+                "tool_invoked": False,
+            }
+
     def claim_plan_step(self, step_id: str,
                         expected_statuses: tuple[str, ...] = ("planned", "approved")) -> bool:
         """Atomically claim a ready step for one executor.
