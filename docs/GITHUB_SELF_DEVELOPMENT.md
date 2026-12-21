@@ -42,7 +42,7 @@ Read operations require a workspace grant and enabled plugin but do not require 
 - Mutations are restricted to branches prefixed `sovereignos/`; the default branch cannot be the commit target.
 - Commits use the Git data API and a non-force reference update. Concurrent branch changes fail rather than being overwritten.
 - One commit accepts 1–30 text files, at most 40 KB per file and 48 KB total so the complete approval payload remains within the trusted plugin-runtime limit.
-- Repository tree results are capped at 2,000 entries. Individual source-file reads are capped at 40 KB and reject credential, database, `.github`, workflow and secret paths.
+- Repository tree results are capped at 150 entries per response. Individual source-file reads are capped at 40 KB and reject credential, database, `.github`, workflow and secret paths.
 - The adapter rejects absolute paths, traversal, duplicate paths, credential/database files, `.github/workflows`, `.github/actions`, `.git`, `.ssh`, `secrets`, `node_modules` and `.venv`.
 - Pull requests are always opened as drafts.
 - There is no merge, release, deployment, secret-reading, workflow-writing or repository-administration capability.
