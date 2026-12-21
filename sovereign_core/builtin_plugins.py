@@ -178,6 +178,17 @@ WORKSPACE_OPERATIONS_CAPABILITIES = [
         },
     },
     {
+        "capability_id": "workspace.update_document", "version": "1",
+        "execution_target": "local", "risk_level": "medium",
+        "contract": {
+            "input": "object", "required": ["path", "content"],
+            "description": "Update one existing ODT or DOCX workspace document using the server-captured version; archive the previous bytes before atomic replacement.",
+            "approval_required": True,
+            "optimistic_concurrency": True,
+            "recoverable": True,
+        },
+    },
+    {
         "capability_id": "workspace.restore_note", "version": "1",
         "execution_target": "local", "risk_level": "high",
         "contract": {
