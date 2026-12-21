@@ -175,7 +175,7 @@ class PluginRuntime:
             raise ValueError("Plugin invocation payload must be an object.")
         safe_payload = dict(payload)
         _reject_secret_fields(safe_payload, "invocation payload")
-        encoded = json.dumps(safe_payload, sort_keys=True, allow_nan=False)
+        encoded = json.dumps(safe_payload, sort_keys=True, allow_nan=False, ensure_ascii=False)
         if len(encoded.encode("utf-8")) > 65536:
             raise ValueError("Plugin invocation payload exceeds 64 KB.")
         payload_hash = hashlib.sha256(
@@ -324,7 +324,7 @@ class PluginRuntime:
             if not isinstance(result, dict):
                 raise TypeError("Adapter result must be an object.")
             _reject_secret_fields(result, "adapter output")
-            result_json = json.dumps(result, sort_keys=True, allow_nan=False)
+            result_json = json.dumps(result, sort_keys=True, allow_nan=False, ensure_ascii=False)
             if len(result_json.encode("utf-8")) > 65536:
                 raise ValueError("Adapter output exceeds 64 KB.")
         except Exception as exc:
