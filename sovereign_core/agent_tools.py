@@ -364,8 +364,12 @@ def capture_recovery_version(root: Path, trash_path: str) -> str:
 
 def capture_document_version(root: Path, relative_path: str) -> str:
     args = validate_tool_input("workspace.delete_document", {"path": relative_path})
-    target = _inside_root(Path(root).resolve(), args["path"])
-    if target.is_symlink() or not target.is_file():
+    root = Path(root).resolve()
+    candidate = root / args["path"]
+    if candidate.is_symlink():
+        raise ValueError("Workspace documents cannot be symbolic links.")
+    target = _inside_root(root, args["path"])
+    if not target.is_file():
         raise FileNotFoundError("The selected workspace document is unavailable.")
     if target.stat().st_size > 50 * 1024 * 1024:
         raise ValueError("Workspace documents larger than 50 MB cannot be changed.")
@@ -764,8 +768,11 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
             "created": True, "format": document_format,
         }
     if tool_name == "workspace.update_document":
+        candidate = root / args["path"]
+        if candidate.is_symlink():
+            raise ValueError("Workspace documents cannot be symbolic links.")
         target = _inside_root(root, args["path"])
-        if target.is_symlink() or not target.is_file():
+        if not target.is_file():
             raise FileNotFoundError("The selected office document does not exist.")
         current = target.read_bytes()
         current_hash = hashlib.sha256(current).hexdigest()
@@ -816,8 +823,11 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
                 "previous_sha256": current_hash, "backup_path": backup.relative_to(root).as_posix(),
                 "updated": True, "previous_version_preserved": True, "format": generated.get("format")}
     if tool_name == "workspace.delete_document":
+        candidate = root / args["path"]
+        if candidate.is_symlink():
+            raise ValueError("Workspace documents cannot be symbolic links.")
         target = _inside_root(root, args["path"])
-        if target.is_symlink() or not target.is_file():
+        if not target.is_file():
             raise FileNotFoundError("The selected office document does not exist.")
         current = target.read_bytes()
         current_hash = hashlib.sha256(current).hexdigest()
