@@ -464,6 +464,50 @@ def _wait_for_paint_image_window(process_id: int, image_stem: str, timeout_secon
     return None
 
 
+def _wait_for_editor_document_window(
+    process_id: int, document_stem: str, timeout_seconds: float = 8.0
+) -> str | None:
+    """Verify a visible Windows window owned by the launched editor contains the document name."""
+    import os
+
+    if os.name != "nt":
+        return None
+
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.windll.user32
+    found_title: list[str] = []
+    enum_callback_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    def inspect_window(hwnd, _lparam):
+        if not user32.IsWindowVisible(hwnd):
+            return True
+        owner_pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner_pid))
+        if owner_pid.value != int(process_id):
+            return True
+        length = user32.GetWindowTextLengthW(hwnd)
+        if length <= 0:
+            return True
+        buffer = ctypes.create_unicode_buffer(length + 1)
+        user32.GetWindowTextW(hwnd, buffer, length + 1)
+        title = buffer.value.strip()
+        if document_stem.casefold() in title.casefold():
+            found_title.append(title)
+            return False
+        return True
+
+    callback = enum_callback_type(inspect_window)
+    deadline = time.monotonic() + max(0.0, timeout_seconds)
+    while time.monotonic() <= deadline:
+        user32.EnumWindows(callback, 0)
+        if found_title:
+            return found_title[0]
+        time.sleep(0.2)
+    return None
+
+
 class PaintOpenWorkspaceImageAdapter(PluginAdapter):
     """Launch Microsoft Paint with one integrity-checked workspace image copy."""
 
@@ -1047,8 +1091,13 @@ class WorkspaceImageEditorAdapter(PluginAdapter):
             shell=False,
             close_fds=False,
         )
+        window_title = _wait_for_editor_document_window(process.pid, editable_path.stem)
+        verified_open = bool(window_title)
         return {
-            "status": "opened",
+            "status": "opened" if verified_open else "launch_pending",
+            "launch_status": "process_started",
+            "window_verified": verified_open,
+            "window_title": window_title,
             "application": self.spec["application"],
             "source_path": source["path"],
             "editable_copy_path": editable_path.relative_to(root).as_posix(),
