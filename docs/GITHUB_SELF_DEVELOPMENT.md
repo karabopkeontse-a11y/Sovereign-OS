@@ -26,6 +26,8 @@ The token is stored only in an approved native operating-system credential vault
 | Capability | Risk | Behaviour |
 |---|---|---|
 | `github.repository.inspect` | Low | Read repository metadata for an allowlisted repository |
+| `github.repository.tree` | Low | List bounded, non-secret repository paths |
+| `github.file.read` | Low | Read one bounded UTF-8 source or documentation file |
 | `github.checks.read` | Low | Read check-run summaries for an allowlisted branch or commit |
 | `github.branch.create` | Medium | Create an isolated `sovereignos/*` branch from an existing ref |
 | `github.commit.create` | High | Commit bounded text-file changes to an existing `sovereignos/*` branch |
@@ -39,7 +41,8 @@ Read operations require a workspace grant and enabled plugin but do not require 
 - A repository outside the active workspace allowlist is denied.
 - Mutations are restricted to branches prefixed `sovereignos/`; the default branch cannot be the commit target.
 - Commits use the Git data API and a non-force reference update. Concurrent branch changes fail rather than being overwritten.
-- One commit accepts 1–30 text files, at most 100 KB per file and 512 KB total.
+- One commit accepts 1–30 text files, at most 40 KB per file and 48 KB total so the complete approval payload remains within the trusted plugin-runtime limit.
+- Repository tree results are capped at 2,000 entries. Individual source-file reads are capped at 40 KB and reject credential, database, `.github`, workflow and secret paths.
 - The adapter rejects absolute paths, traversal, duplicate paths, credential/database files, `.github/workflows`, `.github/actions`, `.git`, `.ssh`, `secrets`, `node_modules` and `.venv`.
 - Pull requests are always opened as drafts.
 - There is no merge, release, deployment, secret-reading, workflow-writing or repository-administration capability.
