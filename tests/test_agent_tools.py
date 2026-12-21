@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from sovereign_core.agent_tools import (
-    capture_file_version, execute_workspace_tool, validate_tool_input,
+    capture_file_version, capture_trash_file_version, execute_workspace_tool, validate_tool_input,
     verify_workspace_tool, workspace_root,
 )
 
@@ -304,6 +304,82 @@ class AgentWorkspaceToolTests(unittest.TestCase):
         )[0])
         listing = execute_workspace_tool("workspace.list_files", {}, self.root)
         self.assertNotIn(result["trash_path"], listing["files"])
+
+    def test_restore_note_recovers_deleted_content_and_verifies_the_receipt(self):
+        target = self.root / "reports" / "important.md"
+        target.parent.mkdir()
+        target.write_text("approved report content", encoding="utf-8")
+        expected = capture_file_version(self.root, "reports/important.md")
+        deleted = execute_workspace_tool(
+            "workspace.delete_note",
+            {"path": "reports/important.md", "expected_sha256": expected},
+            self.root,
+        )
+        self.assertFalse(target.exists())
+        restore_args = {
+            "path": "reports/important.md",
+            "trash_path": deleted["trash_path"],
+            "expected_sha256": capture_trash_file_version(self.root, deleted["trash_path"]),
+        }
+        restored = execute_workspace_tool("workspace.restore_note", restore_args, self.root)
+        self.assertTrue(restored["restored"])
+        self.assertEqual(target.read_text(encoding="utf-8"), "approved report content")
+        self.assertFalse((self.root / deleted["trash_path"]).exists())
+        self.assertTrue(verify_workspace_tool(
+            "workspace.restore_note", restore_args, restored, self.root
+        )[0])
+
+    def test_restore_note_refuses_changed_recovery_copy_and_preserves_it(self):
+        target = self.root / "important.md"
+        target.write_text("original", encoding="utf-8")
+        expected = capture_file_version(self.root, "important.md")
+        deleted = execute_workspace_tool(
+            "workspace.delete_note",
+            {"path": "important.md", "expected_sha256": expected},
+            self.root,
+        )
+        trash_file = self.root / deleted["trash_path"]
+        approved_hash = capture_trash_file_version(self.root, deleted["trash_path"])
+        trash_file.write_text("changed after approval", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "changed after approval"):
+            execute_workspace_tool(
+                "workspace.restore_note",
+                {"path": "important.md", "trash_path": deleted["trash_path"],
+                 "expected_sha256": approved_hash},
+                self.root,
+            )
+        self.assertFalse(target.exists())
+        self.assertEqual(trash_file.read_text(encoding="utf-8"), "changed after approval")
+
+    def test_restore_note_never_overwrites_an_existing_destination(self):
+        target = self.root / "important.md"
+        target.write_text("original", encoding="utf-8")
+        expected = capture_file_version(self.root, "important.md")
+        deleted = execute_workspace_tool(
+            "workspace.delete_note",
+            {"path": "important.md", "expected_sha256": expected},
+            self.root,
+        )
+        trash_file = self.root / deleted["trash_path"]
+        restore_args = {
+            "path": "important.md", "trash_path": deleted["trash_path"],
+            "expected_sha256": capture_trash_file_version(self.root, deleted["trash_path"]),
+        }
+        target.write_text("new user content", encoding="utf-8")
+        with self.assertRaisesRegex(FileExistsError, "will not overwrite"):
+            execute_workspace_tool("workspace.restore_note", restore_args, self.root)
+        self.assertEqual(target.read_text(encoding="utf-8"), "new user content")
+        self.assertEqual(trash_file.read_text(encoding="utf-8"), "original")
+
+    def test_restore_note_rejects_untrusted_trash_paths(self):
+        for trash_path in (
+            "../outside.md", ".trash/../../outside.md",
+            ".trash/not-a-sovereignos-entry.md",
+        ):
+            with self.subTest(trash_path=trash_path), self.assertRaises(ValueError):
+                validate_tool_input("workspace.restore_note", {
+                    "path": "restored.md", "trash_path": trash_path,
+                })
 
     def test_update_and_delete_reject_non_markdown_and_symlink_paths(self):
         with self.assertRaises(ValueError):
