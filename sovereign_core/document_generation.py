@@ -1,9 +1,4 @@
-"""Safe, workspace-confined OpenDocument Text generation.
-
-The first production format is deliberately dependency-free ODT. Files are
-built and verified in a private temporary file, then linked into place without
-overwriting an existing document.
-"""
+"""Safe, workspace-confined OpenDocument Text generation."""
 from __future__ import annotations
 
 import hashlib
@@ -27,7 +22,7 @@ def _validate_document_text(content: str) -> None:
     if len(encoded) > MAX_DOCUMENT_BYTES:
         raise ValueError("Document content exceeds the 50 KB limit.")
     if any(
-        (ord(char) < 32 and char not in "\t\n\r")
+        (ord(char) < 32 and char not in "\\t\\n\\r")
         or 0xD800 <= ord(char) <= 0xDFFF
         or ord(char) in {0xFFFE, 0xFFFF}
         for char in content
@@ -35,18 +30,87 @@ def _validate_document_text(content: str) -> None:
         raise ValueError("Document content contains characters that are not valid in XML 1.0.")
 
 
+def _inline_markup(value: str) -> str:
+    """Escape all user text; recognise only bounded **bold** spans."""
+    parts = re.split(r"(\\*\\*[^*\\n]{1,500}\\*\\*)", value)
+    rendered = []
+    for part in parts:
+        if part.startswith("**") and part.endswith("**") and len(part) > 4:
+            rendered.append(
+                '<text:span text:style-name="Strong">' + escape(part[2:-2]) + "</text:span>"
+            )
+        else:
+            rendered.append(escape(part))
+    return "".join(rendered)
+
+
 def _document_xml(content: str) -> bytes:
-    paragraphs = "".join(
-        "<text:p>" + escape(line) + "</text:p>"
-        for line in (content.splitlines() or [content])
-    )
+    blocks = []
+    for raw_line in content.splitlines() or [content]:
+        line = raw_line.strip()
+        if not line:
+            blocks.append("<text:p/>")
+        elif line.startswith("# "):
+            blocks.append(
+                '<text:h text:outline-level="1" text:style-name="Title">'
+                + _inline_markup(line[2:]) + "</text:h>"
+            )
+        elif line.startswith("## "):
+            blocks.append(
+                '<text:h text:outline-level="2" text:style-name="Heading1">'
+                + _inline_markup(line[3:]) + "</text:h>"
+            )
+        elif line.startswith("### "):
+            blocks.append(
+                '<text:h text:outline-level="3" text:style-name="Heading2">'
+                + _inline_markup(line[4:]) + "</text:h>"
+            )
+        elif line.startswith(("- ", "* ")):
+            blocks.append(
+                '<text:p text:style-name="Bullet">• '
+                + _inline_markup(line[2:]) + "</text:p>"
+            )
+        elif re.match(r"^[0-9]{1,3}\\.\\s+", line):
+            blocks.append(
+                '<text:p text:style-name="Numbered">'
+                + _inline_markup(line) + "</text:p>"
+            )
+        else:
+            blocks.append("<text:p>" + _inline_markup(line) + "</text:p>")
+
     source = (
         '<?xml version="1.0" encoding="UTF-8"?>'
         '<office:document-content '
         'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
         'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" '
-        'office:version="1.2"><office:body><office:text>'
-        + paragraphs + '</office:text></office:body></office:document-content>'
+        'xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" '
+        'xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" '
+        'office:version="1.2">'
+        '<office:automatic-styles>'
+        '<style:style style:name="Title" style:family="paragraph">'
+        '<style:text-properties fo:font-size="24pt" fo:font-weight="bold"/>'
+        '<style:paragraph-properties fo:margin-bottom="10pt"/>'
+        '</style:style>'
+        '<style:style style:name="Heading1" style:family="paragraph">'
+        '<style:text-properties fo:font-size="16pt" fo:font-weight="bold"/>'
+        '<style:paragraph-properties fo:margin-top="12pt" fo:margin-bottom="5pt"/>'
+        '</style:style>'
+        '<style:style style:name="Heading2" style:family="paragraph">'
+        '<style:text-properties fo:font-size="13pt" fo:font-weight="bold"/>'
+        '<style:paragraph-properties fo:margin-top="9pt" fo:margin-bottom="4pt"/>'
+        '</style:style>'
+        '<style:style style:name="Bullet" style:family="paragraph">'
+        '<style:paragraph-properties fo:margin-left="18pt" fo:text-indent="-12pt"/>'
+        '</style:style>'
+        '<style:style style:name="Numbered" style:family="paragraph">'
+        '<style:paragraph-properties fo:margin-left="18pt"/>'
+        '</style:style>'
+        '<style:style style:name="Strong" style:family="text">'
+        '<style:text-properties fo:font-weight="bold"/>'
+        '</style:style>'
+        '</office:automatic-styles>'
+        '<office:body><office:text>' + "".join(blocks)
+        + '</office:text></office:body></office:document-content>'
     )
     return source.encode("utf-8")
 
@@ -60,7 +124,8 @@ def _manifest_xml() -> bytes:
         '<manifest:file-entry manifest:full-path="/" '
         'manifest:media-type="application/vnd.oasis.opendocument.text"/>'
         '<manifest:file-entry manifest:full-path="content.xml" '
-        'manifest:media-type="text/xml"/></manifest:manifest>'
+        'manifest:media-type="text/xml"/>'
+        '</manifest:manifest>'
     ).encode("utf-8")
 
 
@@ -89,7 +154,7 @@ def create_verified_odt(root: Path, filename: str, content: str) -> dict:
     root = Path(root).resolve()
     if (
         not isinstance(filename, str)
-        or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.odt", filename)
+        or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}\\.odt", filename)
     ):
         raise ValueError("Document filename must be a simple .odt filename.")
     _validate_document_text(content)
@@ -121,8 +186,6 @@ def create_verified_odt(root: Path, filename: str, content: str) -> dict:
             os.close(descriptor)
         _verify_package(temporary, document_content)
         data = temporary.read_bytes()
-        # A same-volume hard link gives atomic create-if-absent semantics on
-        # supported local filesystems; it cannot replace a file created in a race.
         os.link(temporary, target)
         temporary.unlink()
         return {
