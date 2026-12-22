@@ -76,6 +76,21 @@ jobs:
           npm install --no-audit --no-fund
           npm run build
 
+      - name: Validate one-click installer scripts
+        shell: pwsh
+        run: |
+          $scripts = @("scripts/Install-SovereignOS-OneClick.ps1", "scripts/Install-SovereignOS-Desktop.ps1")
+          foreach ($script in $scripts) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $script), [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) {
+              $errors | ForEach-Object { Write-Error $_.Message }
+              throw "PowerShell syntax validation failed for $script"
+            }
+          }
+          if (-not (Test-Path "INSTALL-SOVEREIGNOS-ONE-CLICK.bat")) { throw "One-click installer entry point is missing." }
+
       - name: Verify desktop runtime and web bundle
         shell: pwsh
         run: |
