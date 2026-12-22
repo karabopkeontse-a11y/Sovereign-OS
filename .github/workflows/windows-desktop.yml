@@ -94,7 +94,7 @@ jobs:
       - name: Verify desktop runtime and web bundle
         shell: pwsh
         run: |
-          python -c "import nicegui, fastapi, uvicorn, webview, pyaudio, edge_tts, speech_recognition, pydub, langchain_core, langchain_groq, dotenv; print('Desktop runtime imports: PASS')"
+          python -c "import nicegui, fastapi, uvicorn, webview, pyaudio, edge_tts, speech_recognition, pydub, langchain_core, langchain_groq, dotenv, clr; print('Desktop runtime imports: PASS')"
           if ($LASTEXITCODE -ne 0) { throw "Desktop runtime import verification failed." }
           if (-not (Test-Path "clients/web/dist/index.html")) { throw "Production web bundle is missing." }
 
