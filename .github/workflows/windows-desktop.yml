@@ -133,7 +133,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "SovereignOS Windows setup executable build failed." }
           $setup = Join-Path $env:GITHUB_WORKSPACE "SovereignOS-Windows-Setup.exe"
           if (-not (Test-Path $setup)) { throw "Windows setup executable was not created." }
-          Get-FileHash $setup -Algorithm SHA256 | Format-List
+          $hash = (Get-FileHash $setup -Algorithm SHA256).Hash
+          "SHA256  $hash  SovereignOS-Windows-Setup.exe" | Set-Content "$setup.sha256.txt"
+          Write-Host "Windows setup executable created: $setup"
+          Write-Host "SHA256: $hash"
 
       - name: Upload Windows acceptance bundle
         uses: actions/upload-artifact@v4
@@ -143,5 +146,6 @@ jobs:
             SovereignOS-Windows-Acceptance.zip
             SovereignOS-Windows-Acceptance.zip.sha256.txt
             SovereignOS-Windows-Setup.exe
+            SovereignOS-Windows-Setup.exe.sha256.txt
           if-no-files-found: error
           retention-days: 14
