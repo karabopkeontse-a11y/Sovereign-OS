@@ -126,8 +126,16 @@ os.environ["GROQ_MODEL"] = MODEL_NAME
 MAX_TOKENS = int(os.getenv("SOVEREIGN_MAX_OUTPUT_TOKENS", "800"))
 DEFAULT_VOICE = "en-US-AriaNeural"
 
-WORKSPACE_DIR = BASE_DIR / "sovereign_workspace"
-WORKSPACE_DIR.mkdir(exist_ok=True)
+# User data is independent from the replaceable application installation.
+# The Windows launcher discovers and supplies the existing workspace path so
+# upgrades never silently create a fresh, empty workspace beside the binaries.
+_workspace_override = os.getenv("SOVEREIGN_WORKSPACE_DIR", "").strip()
+WORKSPACE_DIR = (
+    Path(_workspace_override).expanduser()
+    if _workspace_override
+    else BASE_DIR / "sovereign_workspace"
+).resolve()
+WORKSPACE_DIR.mkdir(parents=True, exist_ok=True)
 WORKSPACE_DB = WORKSPACE_DIR / "sovereign_tasks.sqlite3"
 WORKSPACE_SERVICE = WorkspaceService(WORKSPACE_DB)
 WORKSPACES = WORKSPACE_SERVICE.ensure_default_workspaces()
