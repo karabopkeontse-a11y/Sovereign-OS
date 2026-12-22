@@ -57,6 +57,18 @@ try {
         Write-Host "Python 3.11: already available."
     }
 
+    if (-not (Get-Command ffmpeg.exe -ErrorAction SilentlyContinue)) {
+        Write-Host "Preparing FFmpeg for audio decoding..."
+        & winget.exe install --id Gyan.FFmpeg --exact --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
+        if ($LASTEXITCODE -ne 0) { throw "Automatic FFmpeg installation failed (winget exit $LASTEXITCODE)." }
+        Refresh-ProcessPath
+        if (-not (Get-Command ffmpeg.exe -ErrorAction SilentlyContinue)) {
+            throw "FFmpeg installation completed but is not visible yet. Restart Windows once, then rerun this installer."
+        }
+    } else {
+        Write-Host "FFmpeg: already available."
+    }
+
     if (-not (Test-NodeLtsRuntime)) {
         Write-Host "Preparing Node.js LTS automatically..."
         & winget.exe install --id OpenJS.NodeJS.LTS --exact --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
