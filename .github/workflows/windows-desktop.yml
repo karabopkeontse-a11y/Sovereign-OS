@@ -245,8 +245,18 @@ jobs:
           }
           $repaired = Get-Content $bootstrap -Raw
           if ($repaired -notmatch "Test-NodeLtsRuntime") { throw "Upgrade/repair did not restore the corrupted application bootstrap." }
+
+          # A registered data path that has disappeared must never be silently
+          # recreated as an empty workspace by Repair.
+          $missingWorkspace = Join-Path $env:RUNNER_TEMP "SovereignOS-Missing-Workspace\sovereign_workspace"
+          if (Test-Path $missingWorkspace) { throw "Missing-workspace test path unexpectedly exists before validation." }
+          Set-ItemProperty -Path $identityKey -Name "WorkspaceDir" -Value $missingWorkspace
+          $missingRepair = Start-Process -FilePath $setup -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=$installRoot", "/LOG=$env:RUNNER_TEMP\sovereignos-missing-workspace-repair.log") -Wait -PassThru
+          if ($missingRepair.ExitCode -eq 0) { throw "Repair incorrectly accepted a missing registered workspace." }
+          if (Test-Path $missingWorkspace) { throw "Repair recreated a missing registered workspace instead of protecting the user's data." }
+
           Write-Host "Client upgrade/repair simulation: PASS"
-          Write-Host "Workspace, .env, .venv, node_modules preserved; corrupted tracked installer file restored."
+          Write-Host "Workspace, .env, .venv, node_modules preserved; corrupted tracked installer file restored; missing registered workspace rejected without recreation."
           Remove-Item Env:SOVEREIGNOS_INSTALLER_TEST -ErrorAction SilentlyContinue
 
       - name: Upload Windows acceptance bundle
