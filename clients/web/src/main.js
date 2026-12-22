@@ -447,7 +447,7 @@ el("workspace-media-upload-input")?.addEventListener("change",async event=>{
  try{
   const route=isImage?"/images":"/media";
   const response=await fetch(base.replace(/\/$/,"")+"/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+route,{
-   method:"POST",headers:{"Authorization":"Bearer "+token,"Content-Type":file.type||"application/octet-stream","X-File-Name":file.name},
+   method:"POST",headers:{"Authorization":"Bearer "+token,"Content-Type":file.type||"application/octet-stream","X-File-Name":uploadName},
    body:file,signal:AbortSignal.timeout(120000)
   });
   const result=await response.json().catch(()=>({detail:"Invalid upload response"}));
@@ -1643,6 +1643,11 @@ async function saveWorkspaceImage(){
  if(!file){notice("Choose an image file first.","warning");return;}
  if(!file.type.startsWith("image/")||file.size>25*1024*1024){notice("Choose a decodable image no larger than 25 MB. SVG and non-image files are not accepted.","warning");return;}
  const workspaceAtStart=active;
+ const sourceStem=file.name.replace(/\.[^.]*$/,"");
+ const safeStem=sourceStem.normalize("NFKD").replace(/[\u0300-\u036f]/g,"")
+  .replace(/[^A-Za-z0-9._-]+/g,"-").replace(/-+/g,"-")
+  .replace(/^[._-]+|[._-]+$/g,"").slice(0,64)||"workspace-image";
+ const uploadName=safeStem+(file.type==="image/png"?".png":".jpg");
  setBusy(button,true,"Saving…");
  try{
   const response=await fetch(base.replace(/\/$/,"")+"/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/images",{
