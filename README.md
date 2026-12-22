@@ -13,7 +13,7 @@ For Windows, use the one-time setup and dedicated launcher rather than calling P
 1. Run `INSTALL-SOVEREIGNOS-ONE-CLICK.bat`. It checks for Python 3.11 x64 and Node.js LTS and, when missing, attempts to install them through Microsoft's Windows Package Manager (winget). It then invokes the existing desktop setup, prepares the project-local `.venv`, installs dependencies, verifies the runtime, and creates Desktop and Start Menu shortcuts.
 2. Open SovereignOS from the new desktop shortcut, or run `START-SOVEREIGNOS-DESKTOP.bat`.
 
-The one-click bootstrap requires a working `winget` installation and internet access when runtimes are missing. If winget is unavailable or a runtime installation needs a restart, it stops with a clear message and preserves the existing project environment. The original `INSTALL-SOVEREIGNOS-DESKTOP.bat` remains available for machines where Python 3.11 and Node.js are already installed.
+The graphical installer validates installed Python 3.11, Node.js/npm and FFmpeg before attempting to install missing prerequisites. Working runtimes are accepted even when winget reports that no upgrade is available. Existing installations are upgraded/repaired in place without deleting workspace data or local configuration. Developer batch entry points remain available for diagnostics, not as the customer installation experience.
 
 The Windows launcher always uses `.venv\\Scripts\\python.exe`, explicitly selects native WebView2 mode, checks required modules before startup, and records runtime output under `sovereign_workspace/logs/`. It does not change GPU settings or remove visual effects. See [Windows desktop launcher guide](docs/WINDOWS_DESKTOP_LAUNCHER.md).
 
