@@ -93,7 +93,13 @@ jobs:
           if ($LASTEXITCODE -ge 8) { throw "Bundle assembly failed (robocopy exit $LASTEXITCODE)." }
           if (Test-Path $zip) { Remove-Item $zip -Force }
           Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $zip -CompressionLevel Optimal
-          Get-FileHash $zip -Algorithm SHA256 | Format-List | Out-String | Set-Content "$zip.sha256.txt"
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash
+          "SHA256  $hash  SovereignOS-Windows-Acceptance.zip" | Set-Content "$zip.sha256.txt"
+          if (-not (Test-Path $zip)) { throw "Acceptance bundle was not created." }
+          if (-not (Test-Path "$zip.sha256.txt")) { throw "Acceptance bundle checksum was not created." }
+          Write-Host "Acceptance bundle created: $zip"
+          Write-Host "SHA256: $hash"
+          $global:LASTEXITCODE = 0
 
       - name: Upload Windows acceptance bundle
         uses: actions/upload-artifact@v4
