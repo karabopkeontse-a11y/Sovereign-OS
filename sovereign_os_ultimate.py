@@ -2033,6 +2033,23 @@ def start_web_client():
         )
     finally:
         preview_log.close()
+
+    def stop_web_client():
+        """Stop only the Vite preview process owned by this desktop session."""
+        if process.poll() is not None:
+            return
+        try:
+            process.terminate()
+            process.wait(timeout=8)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=5)
+        except OSError:
+            pass
+
+    # Do not leave an orphaned preview server after the desktop window closes.
+    atexit.register(stop_web_client)
+
     deadline = time.monotonic() + 60
     while time.monotonic() < deadline:
         if ready():
