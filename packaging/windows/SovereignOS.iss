@@ -148,6 +148,7 @@ var
   ScriptPath: string;
   Parameters: string;
 begin
+  Log('SovereignOS runtime callback entered; installer test mode=' + GetEnv('SOVEREIGNOS_INSTALLER_TEST'));
   if ShouldRunRuntimeSetup() then
   begin
     WizardForm.StatusLabel.Caption := 'Preparing SovereignOS and verifying required components...';
@@ -157,6 +158,7 @@ begin
       '" -WorkspaceDir "' + GetWorkspaceDir('') + '" -ConfigDir "' + GetConfigDir('') + '"';
     if not Exec(PowerShellPath, Parameters, ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ResultCode) then
       RaiseException('SovereignOS runtime preparation could not start: ' + SysErrorMessage(ResultCode));
+    Log('SovereignOS runtime preparation process exit code=' + IntToStr(ResultCode));
     if ResultCode <> 0 then
       RaiseException('SovereignOS runtime preparation failed with exit code ' + IntToStr(ResultCode) + '. Setup has been rolled back.');
   end;
