@@ -725,27 +725,119 @@ function view(name){document.querySelectorAll(".view").forEach(x=>x.classList.ad
 document.querySelectorAll(".nav").forEach(b=>b.onclick=()=>view(b.dataset.view));
 document.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>view(b.dataset.go));
 const workspaceProfiles={
- "Opportunity Finder":{subtitle:"Opportunity intelligence · evidence, qualification and decisions",summary:"Find and assess business opportunities with traceable evidence.",items:["Opportunity discovery and research","Evidence corroboration and confidence","Market and feasibility assessment","Human-reviewed opportunity shortlist"]},
- "Social Lead Hunter":{subtitle:"Lead intelligence · prospecting, qualification and pipeline",summary:"Discover, qualify and organise prospects without unauthorised outreach.",items:["Prospect and company discovery","Lead qualification and prioritisation","CRM-ready lead records","Outreach drafts for human review"]},
- "SmartFlow BW":{subtitle:"Thothi · customer experience and workflow intelligence",summary:"Thothi helps coordinate customer conversations and practical business workflows.",items:["Customer question understanding","Support response drafting","Workflow and task coordination","Escalation and follow-up tracking"]},
- "Nikolai Creative Studio":{subtitle:"Creative studio · brand systems and production",summary:"Turn creative briefs into organised, reviewable production deliverables.",items:["Creative briefs and concepts","Brand-consistent copy and assets","Image and document production","Review-ready campaign packages"]},
- "Yard Truths":{subtitle:"Editorial workspace · research, stories and publishing",summary:"Develop evidence-aware editorial work and publication-ready drafts.",items:["Story and topic research","Source checking and fact separation","Editorial drafting","Human-approved publishing packages"]},
- "Hustle Pack BW":{subtitle:"Business operations · practical execution and growth",summary:"Organise business-building work into concrete outputs and next actions.",items:["Business planning and validation","Offer and campaign development","Operational checklists","Trackable execution deliverables"]},
- "SovereignOS":{subtitle:"Platform command · agents, integrations and system control",summary:"Manage the intelligence platform, its workspaces, tools and execution.",items:["Agent Collaboration and mission delivery","Local tools and trusted plugins","System health and model routing","Security, approvals and audit history"]}
+ "Opportunity Finder":{subtitle:"Opportunity intelligence · evidence, qualification and decisions",summary:"Find and assess business opportunities with traceable evidence.",items:[
+  {label:"Research notes and evidence organisation",status:"operational",detail:"Core workspace file tools can search filenames, read supported text files and create notes; content search is not provided.",evidence:"workspace.search_files · workspace.read_file · workspace.create_note"},
+  {label:"Public-source research",status:"conditional",detail:"Requires the public web-reader plugin to be installed, enabled and granted in this workspace. It reads public pages only.",evidence:"Read-only public web adapter",pluginId:"sovereign.public-web-reader"},
+  {label:"Automated market sizing, feasibility scoring and opportunity ranking",status:"development",detail:"No complete, verified end-to-end opportunity scoring and ranking workflow is wired into the SovereignOS agent tool path.",evidence:"Not yet an executable core workflow"},
+  {label:"Opportunity database and CRM handoff",status:"development",detail:"A separate Opportunity Finder service exists, but a complete workspace-integrated persistence and CRM handoff is not established.",evidence:"Separate application; integration gate remains"}
+ ]},
+ "Social Lead Hunter":{subtitle:"Lead intelligence · prospecting, qualification and pipeline",summary:"Research and prepare prospect work without unauthorised outreach.",items:[
+  {label:"Prospect research from supplied files and public pages",status:"conditional",detail:"Workspace file tools are available; public-page reading additionally depends on the public web-reader plugin and workspace grant.",evidence:"Workspace file tools + public web reader",pluginId:"sovereign.public-web-reader"},
+  {label:"Lead qualification and prioritisation",status:"development",detail:"The model can reason over supplied evidence, but a verified prospect scoring and deduplication workflow is not yet an end-to-end registered tool.",evidence:"No complete lead-scoring tool"},
+  {label:"CRM-ready notes and outreach drafts",status:"operational",detail:"The agent can create workspace notes and documents for human review. This does not create CRM records or send outreach.",evidence:"workspace.create_note · workspace.create_document"},
+  {label:"CRM sync, pipeline tracking and follow-up automation",status:"development",detail:"No verified CRM write integration or automated follow-up execution is currently exposed in the core tool path.",evidence:"Not yet implemented end-to-end"}
+ ]},
+ "SmartFlow BW":{subtitle:"Thothi · customer experience and workflow intelligence",summary:"Thothi helps understand customer requests and prepare practical support work.",items:[
+  {label:"Customer question understanding and response drafting",status:"operational",detail:"Available through the configured chat model. A working model provider is required; responses remain drafts until used.",evidence:"Workspace chat + configured model"},
+  {label:"Support notes and document creation",status:"operational",detail:"The agent can create workspace-scoped notes and documents, subject to the relevant approval boundary.",evidence:"workspace.create_note · workspace.create_document"},
+  {label:"Connected customer-system actions",status:"development",detail:"A complete, verified integration to update external customer systems is not exposed as a core agent tool.",evidence:"No verified customer-system write adapter"},
+  {label:"Automated escalation and follow-up tracking",status:"development",detail:"Conversation planning is available, but durable end-to-end escalation and follow-up execution is not yet verified.",evidence:"No complete escalation workflow"}
+ ]},
+ "Nikolai Creative Studio":{subtitle:"Creative studio · brand systems and production",summary:"Turn creative briefs into organised, reviewable production deliverables.",items:[
+  {label:"Creative briefs, concepts and copy drafts",status:"operational",detail:"The configured model can draft creative work; save approved outputs as workspace notes or documents.",evidence:"Workspace chat · workspace.create_note · workspace.create_document"},
+  {label:"Basic illustrations and pencil sketches",status:"operational",detail:"The agent has bounded drawing tools that create workspace image files; this is not a full professional design suite.",evidence:"workspace.draw_illustration · workspace.pencil_sketch"},
+  {label:"Office document production",status:"conditional",detail:"Document creation is available with approval. Opening an existing office file requires the documents adapter and a supported local office application.",evidence:"workspace.create_document · approved documents adapter",pluginId:"sovereign.documents"},
+  {label:"GIMP / Krita image editing",status:"conditional",detail:"Requires the editor to be installed, detected, enabled and granted in this workspace; launch requires approval and edits a copy.",evidence:"Approved single-image editor adapters",pluginId:"sovereign.gimp"},
+  {label:"Automated brand asset and campaign-package production",status:"development",detail:"Creative drafting and bounded image outputs exist, but a complete brand-locked, multi-asset production pipeline is not verified.",evidence:"Partial production path only"}
+ ]},
+ "Yard Truths":{subtitle:"Editorial workspace · research, stories and publishing",summary:"Develop evidence-aware editorial work and publication-ready drafts.",items:[
+  {label:"Editorial research notes and drafts",status:"operational",detail:"The agent can read supported workspace text files and create notes/documents for editorial review.",evidence:"workspace.read_file · workspace.create_note · workspace.create_document"},
+  {label:"Public-source reading",status:"conditional",detail:"Requires the public web-reader plugin to be installed, enabled and granted. Retrieved page content remains untrusted evidence.",evidence:"Read-only public web adapter",pluginId:"sovereign.public-web-reader"},
+  {label:"Source verification and fact separation",status:"conditional",detail:"The model can compare supplied sources and flag uncertainty; independent fact verification is not guaranteed and requires human review.",evidence:"Model-assisted review; human verification required"},
+  {label:"Direct publishing and distribution",status:"development",detail:"Draft packages can be prepared, but no verified publishing connector or automated distribution path is exposed.",evidence:"No publishing adapter"}
+ ]},
+ "Hustle Pack BW":{subtitle:"Business operations · practical execution and growth",summary:"Organise business-building work into concrete outputs and next actions.",items:[
+  {label:"Business planning and offer drafts",status:"operational",detail:"The configured model can prepare plans, offers and campaign copy as reviewable workspace outputs.",evidence:"Workspace chat · workspace.create_note · workspace.create_document"},
+  {label:"Operational checklists and documents",status:"operational",detail:"The agent can create workspace notes and documents; consequential changes remain approval-gated.",evidence:"workspace.create_note · workspace.create_document"},
+  {label:"Public market research",status:"conditional",detail:"Requires the public web-reader plugin and workspace permission; public-page reading is read-only.",evidence:"Read-only public web adapter",pluginId:"sovereign.public-web-reader"},
+  {label:"Live business metrics, CRM updates and recurring execution",status:"development",detail:"A complete connected business-operations and follow-up automation path is not yet verified.",evidence:"No complete business-system integration"}
+ ]},
+ "SovereignOS":{subtitle:"Platform command · agents, integrations and system control",summary:"Manage the intelligence platform, its workspaces, tools and execution.",items:[
+  {label:"Agent Collaboration, planning and mission lifecycle",status:"operational",detail:"Planning, mission records, approval boundaries and lifecycle controls are implemented; completion still depends on a registered tool and configured model.",evidence:"Agent orchestration + durable mission workflow"},
+  {label:"Workspace files, notes and bounded documents",status:"operational",detail:"Read, list, search filenames, create/update/delete notes and create documents through registered tools; sensitive writes require approval.",evidence:"Registered workspace agent tools"},
+  {label:"Mailbox research",status:"conditional",detail:"Requires provider sign-in, OS credential-vault support, workspace connection and explicit agent permission. Inbox access is read-only.",evidence:"Gmail / Microsoft 365 read-only adapters"},
+  {label:"Public web research",status:"conditional",detail:"Requires the public web-reader plugin and workspace grant. It cannot log in, submit forms or use browser cookies.",evidence:"Pinned-IP public read-only adapter",pluginId:"sovereign.public-web-reader"},
+  {label:"Local application handoff",status:"conditional",detail:"Only supported detected applications and registered adapters are eligible; workspace grant and per-action approval still apply.",evidence:"Paint · LibreOffice · GIMP · Krita adapters"},
+  {label:"System health, model routing and security controls",status:"operational",detail:"Health, provider eligibility, workspace permissions and security views are implemented; real provider and device acceptance remain environment-dependent.",evidence:"API health · model router · Security Centre"}
+ ]}
 };
+let workspaceCapabilityPlugins=[];
+let workspaceCapabilityWorkspace="";
+let workspaceCapabilityError="";
+function capabilityPluginState(item){
+ if(!item.pluginId)return null;
+ const plugin=workspaceCapabilityPlugins.find(entry=>entry.plugin_id===item.pluginId);
+ if(!plugin)return {ready:false,label:"Adapter not enabled in this workspace"};
+ const ready=(plugin.capabilities||[]).some(capability=>capability.runtime_available===true);
+ return {ready,label:ready?"Adapter runtime registered; permission and approval still apply":"Installed, but no matching runtime adapter is available"};
+}
+async function loadWorkspaceCapabilityContext(){
+ if(!apiConnected||!active){workspaceCapabilityPlugins=[];workspaceCapabilityWorkspace="";workspaceCapabilityError="";return;}
+ const workspaceAtStart=active;
+ try{
+  const result=await api("/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/plugins");
+  if(active!==workspaceAtStart)return;
+  workspaceCapabilityPlugins=Array.isArray(result.plugins)?result.plugins:[];
+  workspaceCapabilityWorkspace=workspaceAtStart;
+  workspaceCapabilityError="";
+ }catch(error){
+  if(active!==workspaceAtStart)return;
+  workspaceCapabilityPlugins=[];
+  workspaceCapabilityWorkspace=workspaceAtStart;
+  workspaceCapabilityError=error?.message||"Workspace adapter status could not be checked.";
+ }
+ renderWorkspaceProfile(workspaces.find(item=>item.id===workspaceAtStart));
+}
 function renderWorkspaceProfile(workspace){
  const host=el("workspace-focus");if(!host)return;host.replaceChildren();
- const profile=workspaceProfiles[workspace?.name]||{subtitle:"General intelligence · research, planning and creation",summary:workspace?.purpose||"A private workspace for your work.",items:["Research and analysis","Plans and deliverables","Workspace files and memory","Approved tools and integrations"]};
+ const profile=workspaceProfiles[workspace?.name]||{subtitle:"General intelligence · research, planning and creation",summary:workspace?.purpose||"A private workspace for your work.",items:[
+  {label:"Workspace research and notes",status:"operational",detail:"Use the configured model and registered workspace tools; availability depends on model configuration.",evidence:"Workspace chat and file tools"},
+  {label:"Public web and connected services",status:"conditional",detail:"Only available when the relevant plugin is installed, granted and its runtime is ready.",evidence:"Workspace-scoped plugins"},
+  {label:"Unlisted specialist workflows",status:"development",detail:"No complete execution path has been verified for this workflow yet.",evidence:"Not verified"}
+ ]};
  if(el("header-sub"))el("header-sub").textContent=profile.subtitle;
  const intro=document.createElement("article");intro.className="panel";
  const heading=document.createElement("h3");heading.textContent=workspace?.name||"Choose a workspace";
  const summary=document.createElement("p");summary.textContent=profile.summary;
  intro.append(heading,summary);host.append(intro);
- const outputs=document.createElement("article");outputs.className="panel";
+ const outputs=document.createElement("article");outputs.className="panel capability-panel";
  const title=document.createElement("h3");title.textContent="Specialist capabilities & deliverables";
- const list=document.createElement("ul");list.className="settings-list";
- profile.items.forEach(item=>{const li=document.createElement("li");li.textContent=item;list.append(li);});
- outputs.append(title,list);host.append(outputs);
+ const legend=document.createElement("p");legend.className="muted capability-legend";
+ legend.textContent="Operational = shipped execution path. Conditional = requires a model, installed adapter, workspace grant or human approval. In development = no complete verified end-to-end path yet.";
+ outputs.append(title,legend);
+ if(workspaceCapabilityError&&workspaceCapabilityWorkspace===workspace?.id){
+  const warning=document.createElement("p");warning.className="muted";warning.textContent="Live adapter status could not be checked: "+workspaceCapabilityError;outputs.append(warning);
+ }
+ const list=document.createElement("div");list.className="capability-list";
+ profile.items.forEach(item=>{
+  const card=document.createElement("article");card.className="capability-item";
+  const top=document.createElement("div");top.className="capability-item-top";
+  const name=document.createElement("strong");name.textContent=item.label;
+  const state=capabilityPluginState(item);
+  let status=item.status;
+  let statusLabel=status==="operational"?"Operational":status==="conditional"?"Conditional":"In development";
+  if(item.pluginId&&workspaceCapabilityWorkspace===workspace?.id&&state?.ready)statusLabel="Adapter ready · approval required";
+  const badge=document.createElement("span");badge.className="status-tag "+(status==="operational"?"status-safe":status==="conditional"?"status-warn":"status-idle");badge.textContent=statusLabel;
+  top.append(name,badge);
+  const detail=document.createElement("p");detail.textContent=item.detail;
+  const evidence=document.createElement("small");evidence.className="capability-evidence";evidence.textContent="Execution path: "+item.evidence;
+  card.append(top,detail,evidence);
+  if(item.pluginId&&workspaceCapabilityWorkspace===workspace?.id&&state){
+   const adapter=document.createElement("small");adapter.className="capability-adapter";adapter.textContent=state.label;card.append(adapter);
+  }
+  list.append(card);
+ });
+ outputs.append(list);host.append(outputs);
  const controls=document.createElement("article");controls.className="panel";
  const capTitle=document.createElement("h3");capTitle.textContent="Workspace controls";
  const links=[["Intelligence","chat"],["Agent Collaboration","agent"],["Plugins","plugins"],["Security Centre","security"]];
@@ -2506,7 +2598,7 @@ async function sendMessage(msg,{voice=false,voiceSession=callSession,images=[],o
   setCoreState("error");throw error;
  }finally{if(voice&&voiceStreamController===streamController)voiceStreamController=null;}
 }
-el("workspace").onchange=async e=>{active=e.target.value;clearWorkspaceImagePreview();clearWorkspaceImageEditor();restoreConversationContexts();renderWorkspaces();updateCallSupport();try{await Promise.all([conversations(),approvals(),loadAgentTasks(),loadCollaborationHistory(),loadAgentCouncil(),loadSpecialists(),el("view-plugins").classList.contains("hidden")?Promise.resolve():loadPlugins(),el("view-briefing").classList.contains("hidden")?Promise.resolve():loadWorkspaceBriefing(),el("view-files").classList.contains("hidden")?Promise.resolve():loadWorkspaceFiles()]);}catch(err){notice(err.message,"error");}};
+el("workspace").onchange=async e=>{active=e.target.value;clearWorkspaceImagePreview();clearWorkspaceImageEditor();restoreConversationContexts();renderWorkspaces();updateCallSupport();try{await Promise.all([loadWorkspaceCapabilityContext(),conversations(),approvals(),loadAgentTasks(),loadCollaborationHistory(),loadAgentCouncil(),loadSpecialists(),el("view-plugins").classList.contains("hidden")?Promise.resolve():loadPlugins(),el("view-briefing").classList.contains("hidden")?Promise.resolve():loadWorkspaceBriefing(),el("view-files").classList.contains("hidden")?Promise.resolve():loadWorkspaceFiles()]);}catch(err){notice(err.message,"error");}};
 el("connect").onclick=()=>{if(base&&token)connect();else view("settings");};
 el("save").onclick=autoConnectLocal;
 function populateVoiceOptions(){const select=el("voice-choice");if(!select||!window.speechSynthesis)return;const current=prefs.voiceName;select.replaceChildren();const automatic=document.createElement("option");automatic.value="";automatic.textContent="Automatic · recommended";select.append(automatic);window.speechSynthesis.getVoices().forEach(v=>{const o=document.createElement("option");o.value=v.name;o.textContent=v.name+" · "+v.lang;select.append(o);});select.value=current;}
