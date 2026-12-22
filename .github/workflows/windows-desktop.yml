@@ -282,7 +282,14 @@ jobs:
           # installer instead of leaving a false-success Finish state.
           $env:SOVEREIGNOS_INSTALLER_TEST = "fail"
           $failedInstall = Start-Process -FilePath $setup -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=$installRoot", "/LOG=$env:RUNNER_TEMP\sovereignos-runtime-failure.log") -Wait -PassThru
-          if ($failedInstall.ExitCode -eq 0) { throw "Installer reported success after runtime preparation deliberately failed." }
+          if ($failedInstall.ExitCode -eq 0) {
+            $failureLog = Join-Path $env:RUNNER_TEMP "sovereignos-runtime-failure.log"
+            if (Test-Path $failureLog) {
+              Write-Host "Installer diagnostic log (runtime-failure attempt):"
+              Get-Content $failureLog -Tail 100
+            }
+            throw "Installer reported success after runtime preparation deliberately failed."
+          }
           $restoredBootstrap = Get-Content -Path $rollbackProbe -Raw
           if ($restoredBootstrap -ne $preFailureBootstrap) { throw "Failed update did not restore the previously installed bootstrap file." }
           foreach ($sentinel in @((Join-Path $customWorkspace "custom-data-sentinel.txt"), (Join-Path $legacyWorkspace "legacy-data-sentinel.txt"), (Join-Path $installRoot ".env"))) {
