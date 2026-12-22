@@ -99,6 +99,9 @@ begin
   if RegQueryStringValue(HKCU, 'Software\SovereignOS\Installations\Current',
        'WorkspaceDir', Existing) then
   begin
+    if not DirExists(Existing) then
+      RaiseException('The registered SovereignOS workspace cannot be found: ' + Existing +
+        '. Setup stopped to protect your data. Restore the original workspace or contact support before repairing.');
     Result := Existing;
     Exit;
   end;
@@ -124,6 +127,8 @@ begin
   end;
 
   Result := ExpandConstant('{localappdata}\SovereignOS\Data\sovereign_workspace');
+  if not ForceDirectories(Result) then
+    RaiseException('SovereignOS could not create its initial workspace at: ' + Result);
 end;
 
 function GetConfigDir(Param: string): string;
