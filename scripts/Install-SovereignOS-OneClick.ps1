@@ -36,20 +36,28 @@ function Test-NodeLtsRuntime {
     return ($LASTEXITCODE -eq 0)
 }
 
+function Invoke-WingetInstall {
+    param([Parameter(Mandatory=$true)][string]$PackageId)
+    $winget = Get-Command winget.exe -ErrorAction SilentlyContinue
+    if (-not $winget) {
+        throw "A required dependency ($PackageId) is missing and Windows Package Manager (winget) is unavailable. Install or update Microsoft's App Installer, then rerun setup."
+    }
+    & $winget.Source install --id $PackageId --exact --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
+    $exitCode = $LASTEXITCODE
+    Refresh-ProcessPath
+    return $exitCode
+}
+
 try {
     Write-Host "=== SovereignOS one-click Windows setup ===" -ForegroundColor Cyan
     if (-not [Environment]::Is64BitOperatingSystem) {
         throw "SovereignOS desktop currently requires 64-bit Windows."
     }
-    if (-not (Get-Command winget.exe -ErrorAction SilentlyContinue)) {
-        throw "Windows Package Manager (winget) is unavailable. Install or update Microsoft's App Installer from the Microsoft Store, restart Windows, and run this installer again."
-    }
 
     if (-not (Test-Python311)) {
         Write-Host "Preparing Python 3.11 x64 automatically..."
-        & winget.exe install --id Python.Python.3.11 --exact --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
-        if ($LASTEXITCODE -ne 0) { throw "Automatic Python 3.11 installation failed (winget exit $LASTEXITCODE)." }
-        Refresh-ProcessPath
+        $installExit = Invoke-WingetInstall -PackageId "Python.Python.3.11"
+        if ($installExit -ne 0) { throw "Automatic Python 3.11 installation failed (winget exit $installExit)." }
         if (-not (Test-Python311)) {
             throw "Python 3.11 installation completed but is not visible yet. Restart Windows once, then rerun this installer; existing project files are safe."
         }
@@ -59,9 +67,8 @@ try {
 
     if (-not (Get-Command ffmpeg.exe -ErrorAction SilentlyContinue)) {
         Write-Host "Preparing FFmpeg for audio decoding..."
-        & winget.exe install --id Gyan.FFmpeg --exact --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
-        if ($LASTEXITCODE -ne 0) { throw "Automatic FFmpeg installation failed (winget exit $LASTEXITCODE)." }
-        Refresh-ProcessPath
+        $installExit = Invoke-WingetInstall -PackageId "Gyan.FFmpeg"
+        if ($installExit -ne 0) { throw "Automatic FFmpeg installation failed (winget exit $installExit)." }
         if (-not (Get-Command ffmpeg.exe -ErrorAction SilentlyContinue)) {
             throw "FFmpeg installation completed but is not visible yet. Restart Windows once, then rerun this installer."
         }
@@ -71,7 +78,11 @@ try {
 
     if (-not (Test-NodeLtsRuntime)) {
         Write-Host "Preparing Node.js LTS automatically..."
-        & winget.exe install --id OpenJS.NodeJS.LTS --exact --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
+        $winget = Get-Command winget.exe -ErrorAction SilentlyContinue
+        if (-not $winget) {
+            throw "Node.js LTS or npm is missing and winget is unavailable. Install Node.js LTS, reopen PowerShell, and rerun setup."
+        }
+        & $winget.Source install --id OpenJS.NodeJS.LTS --exact --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
         $nodeInstallExit = $LASTEXITCODE
         # winget can return a non-zero "no applicable upgrade" code when a
         # compatible Node.js installation already exists. Validate the actual
