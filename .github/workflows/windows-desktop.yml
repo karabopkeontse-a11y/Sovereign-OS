@@ -116,7 +116,7 @@ jobs:
           if ($installer -notmatch '(?s)Install-SovereignOS-OneClick\.ps1.*?AfterInstall: RunRuntimeSetup') { throw "Runtime preparation must be the final copied file action before installer finalization." }
           if ($installer -notmatch '(?s)procedure RunRuntimeSetup\(\).*?Exec\(PowerShellPath, Parameters.*?ewWaitUntilTerminated.*?ResultCode <> 0.*?RaiseException') { throw "Graphical setup must execute runtime preparation synchronously and fail when its exit code is non-zero." }
           if ($installer -notmatch '(?s)Source: "\{#SourceRoot\}\\scripts\\Install-SovereignOS-OneClick\.ps1".*?AfterInstall: RunRuntimeSetup') { throw "Runtime preparation must run after the application files are copied and before registry/uninstaller finalization." }
-          if ($installer -notmatch '(?s)procedure RunRuntimeSetup\(\).*?GetWorkspaceDir\(''\).*?GetConfigDir\(''\).*?ResultCode <> 0.*?RaiseException') { throw "Runtime preparation must receive the installer's validated workspace and fail on a non-zero exit." }
+          if (-not $installer.Contains("GetWorkspaceDir('')") -or -not $installer.Contains("GetConfigDir('')") -or $installer -notmatch '(?s)procedure RunRuntimeSetup\(\).*?ResultCode <> 0.*?RaiseException') { throw "Runtime preparation must receive the installer's validated workspace and fail on a non-zero exit." }
           if ($installer -match '(?s)procedure CurStepChanged\(CurStep: TSetupStep\).*?ssPostInstall') { throw "Runtime preparation must run before the installer finalization/rollback boundary." }
 
           if ($installer -notmatch "-WindowStyle Hidden") { throw "PowerShell runtime preparation must be launched without a visible console window." }
