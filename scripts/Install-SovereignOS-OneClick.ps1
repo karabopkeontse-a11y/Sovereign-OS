@@ -28,6 +28,13 @@ function Test-Python311 {
     return $false
 }
 
+function Test-FFmpegRuntime {
+    $ffmpeg = Get-Command ffmpeg.exe -ErrorAction SilentlyContinue
+    if (-not $ffmpeg) { return $false }
+    & $ffmpeg.Source -version *> $null
+    return ($LASTEXITCODE -eq 0)
+}
+
 function Test-NodeLtsRuntime {
     $node = Get-Command node.exe -ErrorAction SilentlyContinue
     $npm = Get-Command npm.cmd -ErrorAction SilentlyContinue
@@ -61,23 +68,33 @@ try {
     if (-not (Test-Python311)) {
         Write-Host "Preparing Python 3.11 x64 automatically..."
         $installExit = Invoke-WingetInstall -PackageId "Python.Python.3.11"
-        if ($installExit -ne 0) { throw "Automatic Python 3.11 installation failed (winget exit $installExit)." }
+        Refresh-ProcessPath
         if (-not (Test-Python311)) {
-            throw "Python 3.11 installation completed but is not visible yet. Restart Windows once, then rerun this installer; existing project files are safe."
+            throw "Python 3.11 is not ready after the installation attempt (winget exit $installExit). Install or repair Python 3.11 x64, reopen PowerShell, and rerun setup; existing project files are safe."
+        }
+        if ($installExit -eq 0) {
+            Write-Host "Python 3.11: installed and verified."
+        } else {
+            Write-Host "Python 3.11: existing compatible runtime verified; winget reported no applicable upgrade (exit $installExit)."
         }
     } else {
         Write-Host "Python 3.11: already available."
     }
 
-    if (-not (Get-Command ffmpeg.exe -ErrorAction SilentlyContinue)) {
+    if (-not (Test-FFmpegRuntime)) {
         Write-Host "Preparing FFmpeg for audio decoding..."
         $installExit = Invoke-WingetInstall -PackageId "Gyan.FFmpeg"
-        if ($installExit -ne 0) { throw "Automatic FFmpeg installation failed (winget exit $installExit)." }
-        if (-not (Get-Command ffmpeg.exe -ErrorAction SilentlyContinue)) {
-            throw "FFmpeg installation completed but is not visible yet. Restart Windows once, then rerun this installer."
+        Refresh-ProcessPath
+        if (-not (Test-FFmpegRuntime)) {
+            throw "FFmpeg is not ready after the installation attempt (winget exit $installExit). Install or repair FFmpeg, reopen PowerShell, and rerun setup."
+        }
+        if ($installExit -eq 0) {
+            Write-Host "FFmpeg: installed and verified."
+        } else {
+            Write-Host "FFmpeg: existing working runtime verified; winget reported no applicable upgrade (exit $installExit)."
         }
     } else {
-        Write-Host "FFmpeg: already available."
+        Write-Host "FFmpeg: already available and verified."
     }
 
     if (-not (Test-NodeLtsRuntime)) {
