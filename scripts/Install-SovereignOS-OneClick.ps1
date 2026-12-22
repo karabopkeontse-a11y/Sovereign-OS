@@ -72,10 +72,24 @@ try {
     if (-not (Test-NodeLtsRuntime)) {
         Write-Host "Preparing Node.js LTS automatically..."
         & winget.exe install --id OpenJS.NodeJS.LTS --exact --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
-        if ($LASTEXITCODE -ne 0) { throw "Automatic Node.js LTS installation failed (winget exit $LASTEXITCODE)." }
+        $nodeInstallExit = $LASTEXITCODE
+        # winget can return a non-zero "no applicable upgrade" code when a
+        # compatible Node.js installation already exists. Validate the actual
+        # runtime after refreshing PATH before treating that result as fatal.
         Refresh-ProcessPath
         if (-not (Test-NodeLtsRuntime)) {
-            throw "Node.js installation completed but is not visible yet. Restart Windows once, then rerun this installer; existing project files are safe."
+            $nodeVersion = "unavailable"
+            $npmVersion = "unavailable"
+            $nodeCommand = Get-Command node.exe -ErrorAction SilentlyContinue
+            $npmCommand = Get-Command npm.cmd -ErrorAction SilentlyContinue
+            if ($nodeCommand) { $nodeVersion = (& $nodeCommand.Source --version 2>&1 | Out-String).Trim() }
+            if ($npmCommand) { $npmVersion = (& $npmCommand.Source --version 2>&1 | Out-String).Trim() }
+            throw "Node.js LTS is not ready after installation attempt (winget exit $nodeInstallExit; node=$nodeVersion; npm=$npmVersion). Install or repair Node.js LTS, reopen PowerShell, and rerun setup."
+        }
+        if ($nodeInstallExit -eq 0) {
+            Write-Host "Node.js LTS and npm: installed and verified."
+        } else {
+            Write-Host "Node.js and npm: existing compatible runtime verified; winget reported no applicable upgrade (exit $nodeInstallExit)."
         }
     } else {
         Write-Host "Node.js and npm: already available."
