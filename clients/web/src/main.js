@@ -3000,14 +3000,14 @@ async function transcribeVoiceBlob(blob,session){
 
 async function startBatchRecognition(session){
  if(!callActive||session!==callSession||(voiceBusy&&!bargeInMonitoring)||micStream||micStartPending!==null)return;
- const startToken=++micStartGeneration;
- const monitorMode=bargeInMonitoring;
- micStartPending=startToken;
- const startupIsCurrent=()=>micStartGeneration===startToken&&micStartPending===startToken&&callActive&&session===callSession&&(monitorMode?(bargeInMonitoring&&!bargeInTriggered):(!bargeInMonitoring&&!voiceBusy));
  if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){
   setCallState("error","MICROPHONE UNAVAILABLE","I can't open the microphone.","Use Microsoft Edge and allow microphone access for localhost.");
   return;
  }
+ const startToken=++micStartGeneration;
+ const monitorMode=bargeInMonitoring;
+ micStartPending=startToken;
+ const startupIsCurrent=()=>micStartGeneration===startToken&&micStartPending===startToken&&callActive&&session===callSession&&(monitorMode?(bargeInMonitoring&&!bargeInTriggered):(!bargeInMonitoring&&!voiceBusy));
  try{
   micDiscard=true;
   let stream=await navigator.mediaDevices.getUserMedia({
