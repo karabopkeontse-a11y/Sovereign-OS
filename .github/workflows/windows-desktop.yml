@@ -113,8 +113,8 @@ jobs:
           if ($installer -notmatch 'ValueName: "WorkspaceDir"; ValueData: "\{code:GetWorkspaceDir\}"') { throw "Installer must persist the workspace identity in HKCU." }
           if ($installer -notmatch "if not DirExists\\(Existing\\) then") { throw "Installer must stop safely when a registered workspace is missing." }
           if ($installer -notmatch "ForceDirectories\\(Result\\)") { throw "First-time setup must initialize its default workspace explicitly." }
-          if ($installer -notmatch "(?s)Flags:\s*runhidden\s+waituntilterminated") { throw "Customer setup must run runtime preparation hidden inside the graphical wizard." }
-          if ($installer -match "postinstall") { throw "Customer setup must not defer runtime preparation to a post-install console action." }
+          if ($installer -notmatch "(?s)procedure CurStepChanged\(CurStep: TSetupStep\).*?CurStep = ssPostInstall.*?Exec\(PowerShellPath, Parameters.*?ewWaitUntilTerminated.*?ResultCode <> 0.*?RaiseException") { throw "Graphical setup must execute runtime preparation synchronously and fail when its exit code is non-zero." }
+          if ($installer -match "(?s)^\[Run\].*?Install-SovereignOS-OneClick\.ps1") { throw "Runtime preparation must not use an unchecked [Run] entry." }
           if ($installer -notmatch "-WindowStyle Hidden") { throw "PowerShell runtime preparation must be launched without a visible console window." }
           if ($installer -notmatch '(?s)Excludes:.*INSTALL-SOVEREIGNOS-.*\.bat') { throw "Developer script-based installers must not ship inside the customer installation." }
           if ($installer -notmatch '(?s)\[InstallDelete\].*INSTALL-SOVEREIGNOS-ONE-CLICK\.bat') { throw "Upgrade must remove the obsolete script-based one-click entry point." }
@@ -126,6 +126,8 @@ jobs:
           if ($appSource -notmatch 'vite_log_dir = WORKSPACE_DIR') { throw "Runtime logs must be written to the preserved user workspace." }
           if ($appSource -notmatch 'SOVEREIGN_CONFIG_DIR') { throw "Application must load user configuration from the preserved data location." }
           $launcherSource = Get-Content "scripts/Start-SOVEREIGNOS.ps1" -Raw
+          $oneClickSource = Get-Content "scripts/Install-SovereignOS-OneClick.ps1" -Raw
+          if ($oneClickSource -notmatch 'SOVEREIGNOS_INSTALLER_TEST -eq "fail".*?Simulated runtime preparation failure') { throw "Installer acceptance tests need a deterministic runtime failure hook." }
           foreach ($setupScript in @("scripts/Install-SovereignOS-OneClick.ps1", "scripts/Install-SovereignOS-Desktop.ps1")) {
             $setupSource = Get-Content $setupScript -Raw
             if ($setupSource -notmatch '(?s)if \(\$Identity -and \$Identity\.WorkspaceDir\).*?if \(-not \(Test-Path -LiteralPath \$WorkspaceDir -PathType Container\)\).*?registered SovereignOS workspace is missing') { throw "$setupScript must refuse to recreate a missing registered workspace." }
@@ -263,6 +265,19 @@ jobs:
           $missingRepair = Start-Process -FilePath $setup -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=$installRoot", "/LOG=$env:RUNNER_TEMP\sovereignos-missing-workspace-repair.log") -Wait -PassThru
           if ($missingRepair.ExitCode -eq 0) { throw "Repair incorrectly accepted a missing registered workspace." }
           if (Test-Path $missingWorkspace) { throw "Repair recreated a missing registered workspace instead of protecting the user's data." }
+
+          # A runtime preparation failure must propagate to the graphical
+          # installer instead of leaving a false-success Finish state.
+          $env:SOVEREIGNOS_INSTALLER_TEST = "fail"
+          $failedInstall = Start-Process -FilePath $setup -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=$installRoot", "/LOG=$env:RUNNER_TEMP\sovereignos-runtime-failure.log") -Wait -PassThru
+          if ($failedInstall.ExitCode -eq 0) { throw "Installer reported success after runtime preparation deliberately failed." }
+          foreach ($sentinel in @((Join-Path $customWorkspace "custom-data-sentinel.txt"), (Join-Path $workspace "client-data-sentinel.txt"))) {
+            if (-not (Test-Path $sentinel)) { throw "Runtime failure damaged existing user data: $sentinel" }
+          }
+          $bootstrapLog = Join-Path $env:LOCALAPPDATA "SovereignOS\Logs\one-click-install.log"
+          if (-not (Test-Path $bootstrapLog) -or (Get-Content $bootstrapLog -Raw) -notmatch "Simulated runtime preparation failure") {
+            throw "Runtime failure was not captured in the stable installer diagnostics log."
+          }
 
           Write-Host "Client upgrade/repair simulation: PASS"
           Write-Host "Workspace, .env, .venv, node_modules preserved; corrupted tracked installer file restored; missing registered workspace rejected without recreation."
