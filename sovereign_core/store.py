@@ -39,6 +39,13 @@ class TaskStore:
                     id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE,
                     purpose TEXT NOT NULL, created_at TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS workspace_recovery (
+                    workspace_id TEXT PRIMARY KEY,
+                    original_name TEXT NOT NULL,
+                    original_purpose TEXT NOT NULL,
+                    archived_at TEXT NOT NULL,
+                    FOREIGN KEY(workspace_id) REFERENCES workspaces(id)
+                );
                 CREATE TABLE IF NOT EXISTS problems (
                     id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL,
                     title TEXT NOT NULL, description TEXT NOT NULL,
@@ -2332,13 +2339,101 @@ class TaskStore:
 
     def get_workspace(self, workspace_id: str) -> Workspace | None:
         with self._connection() as db:
-            row = db.execute("SELECT * FROM workspaces WHERE id=?", (workspace_id,)).fetchone()
+            row = db.execute(
+                """SELECT w.* FROM workspaces w WHERE w.id=?
+                   AND NOT EXISTS (SELECT 1 FROM workspace_recovery r WHERE r.workspace_id=w.id)""",
+                (workspace_id,),
+            ).fetchone()
         return Workspace(**dict(row)) if row else None
 
     def list_workspaces(self) -> list[Workspace]:
         with self._connection() as db:
-            rows = db.execute("SELECT * FROM workspaces ORDER BY name").fetchall()
+            rows = db.execute(
+                """SELECT w.* FROM workspaces w
+                   WHERE NOT EXISTS (SELECT 1 FROM workspace_recovery r WHERE r.workspace_id=w.id)
+                   ORDER BY w.name COLLATE NOCASE"""
+            ).fetchall()
         return [Workspace(**dict(row)) for row in rows]
+
+    def update_workspace(self, workspace_id: str, name: str, purpose: str) -> Workspace:
+        name, purpose = (name or "").strip(), (purpose or "").strip()
+        if not name:
+            raise ValueError("Workspace name is required")
+        with self._connection() as db:
+            current = db.execute(
+                """SELECT w.* FROM workspaces w WHERE w.id=?
+                   AND NOT EXISTS (SELECT 1 FROM workspace_recovery r WHERE r.workspace_id=w.id)""",
+                (workspace_id,),
+            ).fetchone()
+            if not current:
+                raise ValueError("Workspace not found")
+            collision = db.execute(
+                "SELECT 1 FROM workspaces WHERE name=? COLLATE NOCASE AND id<>?",
+                (name, workspace_id),
+            ).fetchone()
+            if collision:
+                raise ValueError("A workspace with that name already exists")
+            db.execute("UPDATE workspaces SET name=?, purpose=? WHERE id=?",
+                       (name, purpose, workspace_id))
+            row = db.execute("SELECT * FROM workspaces WHERE id=?", (workspace_id,)).fetchone()
+        return Workspace(**dict(row))
+
+    def archive_workspace(self, workspace_id: str) -> dict:
+        with self._connection() as db:
+            current = db.execute(
+                """SELECT w.* FROM workspaces w WHERE w.id=?
+                   AND NOT EXISTS (SELECT 1 FROM workspace_recovery r WHERE r.workspace_id=w.id)""",
+                (workspace_id,),
+            ).fetchone()
+            if not current:
+                raise ValueError("Workspace not found or already archived")
+            active_count = db.execute(
+                """SELECT COUNT(*) FROM workspaces w
+                   WHERE NOT EXISTS (SELECT 1 FROM workspace_recovery r WHERE r.workspace_id=w.id)"""
+            ).fetchone()[0]
+            if active_count <= 1:
+                raise ValueError("Keep at least one active workspace. Create another before archiving this one.")
+            archived_at = _now()
+            db.execute(
+                """INSERT INTO workspace_recovery
+                   (workspace_id, original_name, original_purpose, archived_at)
+                   VALUES (?, ?, ?, ?)""",
+                (workspace_id, current["name"], current["purpose"], archived_at),
+            )
+            db.execute("UPDATE workspaces SET name=? WHERE id=?",
+                       ("__archived__" + workspace_id, workspace_id))
+        return {"workspace_id": workspace_id, "name": current["name"],
+                "purpose": current["purpose"], "archived_at": archived_at}
+
+    def list_archived_workspaces(self) -> list[dict]:
+        with self._connection() as db:
+            rows = db.execute(
+                """SELECT r.workspace_id AS id, r.original_name AS name,
+                          r.original_purpose AS purpose, r.archived_at
+                   FROM workspace_recovery r ORDER BY r.archived_at DESC"""
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def restore_workspace(self, workspace_id: str) -> Workspace:
+        with self._connection() as db:
+            archived = db.execute(
+                "SELECT * FROM workspace_recovery WHERE workspace_id=?", (workspace_id,)
+            ).fetchone()
+            if not archived:
+                raise ValueError("Archived workspace not found")
+            collision = db.execute(
+                "SELECT 1 FROM workspaces WHERE name=? COLLATE NOCASE AND id<>?",
+                (archived["original_name"], workspace_id),
+            ).fetchone()
+            if collision:
+                raise ValueError("A workspace now uses that name. Rename it before restoring this workspace.")
+            db.execute(
+                "UPDATE workspaces SET name=?, purpose=? WHERE id=?",
+                (archived["original_name"], archived["original_purpose"], workspace_id),
+            )
+            db.execute("DELETE FROM workspace_recovery WHERE workspace_id=?", (workspace_id,))
+            row = db.execute("SELECT * FROM workspaces WHERE id=?", (workspace_id,)).fetchone()
+        return Workspace(**dict(row))
 
     def create_problem(self, workspace_id: str, title: str, description: str, priority: str = "normal") -> Problem:
         now = _now()

@@ -145,6 +145,11 @@ class LocalToolIntegrationRequestInput(BaseModel):
     requested_workflow: str = Field(min_length=10, max_length=2000)
 
 
+class WorkspaceInput(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    purpose: str = Field(default="", max_length=500)
+
+
 class PluginRegisterInput(BaseModel):
     plugin_id: str = Field(min_length=2, max_length=80)
     name: str = Field(min_length=1, max_length=120)
@@ -1410,6 +1415,46 @@ def create_app(
     def list_workspaces():
         return {"workspaces": [{"id": w.id, "name": w.name, "purpose": w.purpose}
                                 for w in state.workspaces.list_workspaces()]}
+
+    @app.post("/api/v1/workspaces", status_code=201, dependencies=[Depends(authorize)])
+    def create_workspace(payload: WorkspaceInput):
+        try:
+            workspace = state.workspaces.create_workspace(payload.name, payload.purpose)
+            return {"workspace": {"id": workspace.id, "name": workspace.name,
+                                  "purpose": workspace.purpose}}
+        except sqlite3.IntegrityError:
+            raise HTTPException(409, "A workspace with that name already exists")
+        except ValueError as exc:
+            raise HTTPException(422, str(exc))
+
+    @app.put("/api/v1/workspaces/{workspace_id}", dependencies=[Depends(authorize)])
+    def update_workspace(workspace_id: str, payload: WorkspaceInput):
+        try:
+            workspace = state.workspaces.update_workspace(workspace_id, payload.name, payload.purpose)
+            return {"workspace": {"id": workspace.id, "name": workspace.name,
+                                  "purpose": workspace.purpose}}
+        except ValueError as exc:
+            raise HTTPException(409 if "already exists" in str(exc) else 404, str(exc))
+
+    @app.post("/api/v1/workspaces/{workspace_id}/archive", dependencies=[Depends(authorize)])
+    def archive_workspace(workspace_id: str):
+        try:
+            return {"archived": state.workspaces.archive_workspace(workspace_id)}
+        except ValueError as exc:
+            raise HTTPException(409 if "at least one active" in str(exc) else 404, str(exc))
+
+    @app.get("/api/v1/workspaces/recovery", dependencies=[Depends(authorize)])
+    def list_workspace_recovery():
+        return {"workspaces": state.workspaces.list_archived_workspaces()}
+
+    @app.post("/api/v1/workspaces/{workspace_id}/restore", dependencies=[Depends(authorize)])
+    def restore_workspace(workspace_id: str):
+        try:
+            workspace = state.workspaces.restore_workspace(workspace_id)
+            return {"workspace": {"id": workspace.id, "name": workspace.name,
+                                  "purpose": workspace.purpose}}
+        except ValueError as exc:
+            raise HTTPException(409, str(exc))
 
     @app.post(
         "/api/v1/workspaces/{workspace_id}/images",

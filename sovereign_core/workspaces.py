@@ -60,6 +60,18 @@ class WorkspaceService:
                 return existing
             raise
 
+    def update_workspace(self, workspace_id: str, name: str, purpose: str = "") -> Workspace:
+        return self.tasks.update_workspace(workspace_id, name, purpose)
+
+    def archive_workspace(self, workspace_id: str) -> dict:
+        return self.tasks.archive_workspace(workspace_id)
+
+    def list_archived_workspaces(self) -> list[dict]:
+        return self.tasks.list_archived_workspaces()
+
+    def restore_workspace(self, workspace_id: str) -> Workspace:
+        return self.tasks.restore_workspace(workspace_id)
+
     def ensure_default_workspaces(self) -> list[Workspace]:
         # Seed a fresh database once. Never repopulate missing defaults when a
         # user already has workspaces; defaults are starting points, not fixed
