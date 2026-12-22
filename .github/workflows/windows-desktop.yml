@@ -116,6 +116,25 @@ jobs:
           Write-Host "SHA256: $hash"
           $global:LASTEXITCODE = 0
 
+      - name: Install Inno Setup compiler
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup installation failed." }
+          $compiler = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $compiler)) { throw "Inno Setup compiler was not found." }
+
+      - name: Build per-user Windows setup executable
+        shell: pwsh
+        run: |
+          $stage = Join-Path $env:RUNNER_TEMP "SovereignOS-Windows"
+          $compiler = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          & $compiler "/DSourceRoot=$stage" "/DOutputDir=$env:GITHUB_WORKSPACE" "packaging/windows/SovereignOS.iss"
+          if ($LASTEXITCODE -ne 0) { throw "SovereignOS Windows setup executable build failed." }
+          $setup = Join-Path $env:GITHUB_WORKSPACE "SovereignOS-Windows-Setup.exe"
+          if (-not (Test-Path $setup)) { throw "Windows setup executable was not created." }
+          Get-FileHash $setup -Algorithm SHA256 | Format-List
+
       - name: Upload Windows acceptance bundle
         uses: actions/upload-artifact@v4
         with:
@@ -123,5 +142,6 @@ jobs:
           path: |
             SovereignOS-Windows-Acceptance.zip
             SovereignOS-Windows-Acceptance.zip.sha256.txt
+            SovereignOS-Windows-Setup.exe
           if-no-files-found: error
           retention-days: 14
