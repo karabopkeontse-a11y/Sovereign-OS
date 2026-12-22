@@ -124,6 +124,8 @@ jobs:
           if ($appSource -notmatch 'vite_log_dir = WORKSPACE_DIR') { throw "Runtime logs must be written to the preserved user workspace." }
           if ($appSource -notmatch 'SOVEREIGN_CONFIG_DIR') { throw "Application must load user configuration from the preserved data location." }
           $launcherSource = Get-Content "scripts/Start-SOVEREIGNOS.ps1" -Raw
+          $protectedWorkspaceResolution = [regex]::Match($launcherSource, '(?s)\ntry\s*\{\s*New-Item.*?Launcher started; resolving installation identity.*?\$Identity = Get-ItemProperty')
+          if (-not $protectedWorkspaceResolution.Success) { throw "Launcher workspace identity lookup must run inside the logged startup error handler." }
           if ($launcherSource -notmatch 'Software\\SovereignOS\\Installations\\Current') { throw "Launcher must read the persistent installation identity." }
           if ($launcherSource -notmatch 'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS') { throw "Launcher must apply the legacy WebView2 graphics compatibility safeguard." }
           if ($launcherSource -match 'Run INSTALL-SOVEREIGNOS-DESKTOP\.bat') { throw "Customer launcher must not direct users to a missing manual installer." }
