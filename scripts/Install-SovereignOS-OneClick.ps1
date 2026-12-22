@@ -142,7 +142,7 @@ try {
 
     Write-Host "Runtime prerequisites are ready. Preparing the SovereignOS application..."
     & powershell.exe -NoLogo -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File $SetupScript
-    if ($LASTEXITCODE -ne 0) { throw "SovereignOS application setup failed (exit $LASTEXITCODE). Review desktop-install.log." }
+    if ($LASTEXITCODE -ne 0) { throw "SovereignOS application setup failed (exit $LASTEXITCODE). Review %LOCALAPPDATA%\\SovereignOS\\Logs\\desktop-install.log." }
 
     Write-Host ""
     Write-Host "SovereignOS setup completed. A desktop shortcut and Start Menu entry are ready." -ForegroundColor Green
