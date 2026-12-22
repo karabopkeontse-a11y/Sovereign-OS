@@ -50,7 +50,9 @@ FinishedHeadingLabel=Completing SovereignOS Setup
 FinishedLabel=Your SovereignOS installation is ready. Select Finish to close setup.
 
 [Files]
-Source: "{#SourceRoot}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: ".git\*,.venv\*,node_modules\*,sovereign_workspace\*,.env,INSTALL-SOVEREIGNOS-*.bat"
+Source: "{#SourceRoot}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: ".git\*,.venv\*,node_modules\*,sovereign_workspace\*,.env,INSTALL-SOVEREIGNOS-*.bat,scripts\Install-SovereignOS-OneClick.ps1"
+; Run the bootstrap as the final copied file, before Inno Setup finalizes the uninstall log.
+Source: "{#SourceRoot}\scripts\Install-SovereignOS-OneClick.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion; AfterInstall: RunRuntimeSetup
 
 [InstallDelete]
 ; Remove legacy script-based customer entry points left by earlier packages.
@@ -139,22 +141,23 @@ begin
   Result := GetEnv('SOVEREIGNOS_INSTALLER_TEST') <> '1';
 end;
 
-procedure CurStepChanged(CurStep: TSetupStep);
+procedure RunRuntimeSetup();
 var
   ResultCode: Integer;
   PowerShellPath: string;
   ScriptPath: string;
   Parameters: string;
 begin
-  if (CurStep = ssPostInstall) and ShouldRunRuntimeSetup() then
+  if ShouldRunRuntimeSetup() then
   begin
     WizardForm.StatusLabel.Caption := 'Preparing SovereignOS and verifying required components...';
     PowerShellPath := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
     ScriptPath := ExpandConstant('{app}\scripts\Install-SovereignOS-OneClick.ps1');
-    Parameters := '-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + ScriptPath + '"';
+    Parameters := '-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + ScriptPath +
+      '" -WorkspaceDir "' + GetWorkspaceDir('') + '" -ConfigDir "' + GetConfigDir('') + '"';
     if not Exec(PowerShellPath, Parameters, ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ResultCode) then
       RaiseException('SovereignOS runtime preparation could not start: ' + SysErrorMessage(ResultCode));
     if ResultCode <> 0 then
-      RaiseException('SovereignOS runtime preparation failed with exit code ' + IntToStr(ResultCode) + '. Setup cannot report success.');
+      RaiseException('SovereignOS runtime preparation failed with exit code ' + IntToStr(ResultCode) + '. Setup has been rolled back.');
   end;
 end;
