@@ -4,6 +4,9 @@ param(
     [string]$ConfigDir
 )
 
+# The graphical installer passes its validated data paths before registry
+# finalization so runtime failures can still trigger installer rollback.
+
 $ErrorActionPreference = "Stop"
 $LogDir = Join-Path $env:LOCALAPPDATA "SovereignOS\Logs"
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
