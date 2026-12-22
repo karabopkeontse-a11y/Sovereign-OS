@@ -4,10 +4,11 @@ The supported Windows desktop entry point is START-SOVEREIGNOS-DESKTOP.bat. It u
 
 ## First-time setup
 
-1. Install Python 3.11 x64 (with the Python Launcher) and Node.js LTS.
-2. Run INSTALL-SOVEREIGNOS-DESKTOP.bat.
-3. The installer creates .venv only if it does not already exist, installs requirements_sovereign.txt and requirements-desktop-native.txt, installs the Vite client dependencies, verifies imports, and creates Desktop and Start Menu shortcuts.
-4. Launch SovereignOS from the desktop shortcut.
+1. Run INSTALL-SOVEREIGNOS-ONE-CLICK.bat. The bootstrap checks for Python 3.11 x64 and Node.js LTS and attempts to install missing runtimes using Windows Package Manager (winget).
+2. It then calls the existing INSTALL-SOVEREIGNOS-DESKTOP.bat setup logic to create .venv, install Python and web dependencies, verify imports, and create Desktop and Start Menu shortcuts.
+3. Launch SovereignOS from the desktop shortcut.
+
+The bootstrap requires a working winget installation and internet access when a runtime is missing. If winget is unavailable, installation fails, or Windows needs a restart before a new runtime is visible, the script stops with a clear diagnostic. The original manual-runtime installer remains supported.
 
 The installer deliberately does not delete or replace an existing virtual environment. If an existing .venv is not Python 3.11, setup stops and asks for inspection rather than destroying the environment.
 
