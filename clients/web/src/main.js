@@ -22,6 +22,7 @@ function fitMessageComposer(){
 let base="",token="",workspaces=[],active="",intelligenceConversation=null,callConversation=null,collaborationConversation=null,routerData=null,callActive=false,voiceBusy=false,apiConnected=false,listenTimer=null,voiceWaitTimer=null,callSession=0,pendingImages=[],cloudSessionApproval="",voiceCapabilities=null;
 let requestedWorkspaceFile=null,launchRequestedWorkspaceFile=false;
 let micStream=null,micRecorder=null,micAudioContext=null,micAnalyser=null,micFrame=null,micChunks=[],micDiscard=false,micFinalizing=false,micSpeechStartedAt=0,micLastVoiceAt=0,micNoiseFloor=0.003,micCalibrationStartedAt=0,micAboveCount=0,voiceTranscriptionController=null;
+let micStartGeneration=0,micStartPending=null;
 const prefs={sound:true,noticeSeconds:10,voiceRate:1.14,voiceLanguage:"en-ZA",voiceName:""};
 try{Object.assign(prefs,JSON.parse(localStorage.getItem("sovereign-ui-preferences")||"{}"));}catch(e){}
 if([0.96,1.08].includes(Number(prefs.voiceRate)))prefs.voiceRate=1.14;
@@ -2579,7 +2580,7 @@ function createLiveSpeechQueue(session){
  const closeMonitor=()=>{
   if(!monitorStarted)return;
   monitorStarted=false;bargeInMonitoring=false;
-  if(micStream&&!bargeInTriggered)stopMicrophone(true);
+  if(!bargeInTriggered&&(micStream||micStartPending!==null))stopMicrophone(true);
  };
  const pump=()=>{
   if(stopped||active)return;
@@ -2909,6 +2910,8 @@ async function speak(text,session=callSession,preferLocal=true,allowOutsideCall=
 }
 
 function stopMicrophone(discard=true){
+ micStartGeneration++;
+ micStartPending=null;
  if(discard&&!bargeInTriggered)bargeInMonitoring=false;
  stopStreamingRecognition();
  micDiscard=discard;
@@ -2996,18 +2999,30 @@ async function transcribeVoiceBlob(blob,session){
 }
 
 async function startBatchRecognition(session){
- if(!callActive||session!==callSession||(voiceBusy&&!bargeInMonitoring)||micStream)return;
+ if(!callActive||session!==callSession||(voiceBusy&&!bargeInMonitoring)||micStream||micStartPending!==null)return;
  if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){
   setCallState("error","MICROPHONE UNAVAILABLE","I can't open the microphone.","Use Microsoft Edge and allow microphone access for localhost.");
   return;
  }
+ const startToken=++micStartGeneration;
+ const monitorMode=bargeInMonitoring;
+ micStartPending=startToken;
+ const startupIsCurrent=()=>micStartGeneration===startToken&&micStartPending===startToken&&callActive&&session===callSession&&(monitorMode?(bargeInMonitoring&&!bargeInTriggered):(!bargeInMonitoring&&!voiceBusy));
  try{
   micDiscard=true;
   let stream=await navigator.mediaDevices.getUserMedia({
    audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true}
   });
+  if(!startupIsCurrent()){
+   stream.getTracks().forEach(track=>track.stop());
+   return;
+  }
   try{
    const devices=await navigator.mediaDevices.enumerateDevices();
+   if(!startupIsCurrent()){
+    stream.getTracks().forEach(track=>track.stop());
+    return;
+   }
    const inputs=devices.filter(d=>d.kind==="audioinput"&&d.deviceId&&!/stereo mix|loopback/i.test(d.label));
    const preferred=inputs.find(d=>/realtek/i.test(d.label)&&/microphone|mic/i.test(d.label))||inputs.find(d=>/microphone|mic in/i.test(d.label));
    const currentId=stream.getAudioTracks()[0]?.getSettings?.().deviceId;
@@ -3016,13 +3031,21 @@ async function startBatchRecognition(session){
      const selected=await navigator.mediaDevices.getUserMedia({
       audio:{deviceId:{exact:preferred.deviceId},channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true}
      });
+     if(!startupIsCurrent()){
+      selected.getTracks().forEach(track=>track.stop());
+      stream.getTracks().forEach(track=>track.stop());
+      return;
+     }
      stream.getTracks().forEach(track=>track.stop());
      stream=selected;
     }catch(selectionError){console.warn("Preferred microphone unavailable; retaining browser-selected input.",selectionError);}
    }
   }catch(deviceError){console.warn("Microphone enumeration unavailable; retaining browser-selected input.",deviceError);}
 
-  if(!callActive||session!==callSession){stream.getTracks().forEach(track=>track.stop());return;}
+  if(!startupIsCurrent()){
+   stream.getTracks().forEach(track=>track.stop());
+   return;
+  }
   micStream=stream;
   micDiscard=false;
   const track=stream.getAudioTracks()[0];
@@ -3031,7 +3054,7 @@ async function startBatchRecognition(session){
   const AudioContextClass=window.AudioContext||window.webkitAudioContext;
   micAudioContext=new AudioContextClass();
   await micAudioContext.resume();
-  if(!callActive||session!==callSession)return;
+  if(!startupIsCurrent())return;
 
   const source=micAudioContext.createMediaStreamSource(stream);
   micAnalyser=micAudioContext.createAnalyser();
@@ -3220,6 +3243,7 @@ async function startBatchRecognition(session){
   };
   micFrame=requestAnimationFrame(inspectLevel);
  }catch(error){
+  if(startToken!==micStartGeneration||micStartPending!==startToken)return;
   stopMicrophone(true);
   if(session!==callSession)return;
   voiceBusy=false;
@@ -3230,6 +3254,8 @@ async function startBatchRecognition(session){
   el("call-end").disabled=true;
   el("call-start").disabled=!(apiConnected&&!!active&&!!routerData?.providers?.length&&voiceCapabilities?.available&&(window.speechSynthesis||voiceCapabilities?.speech_output_available));
   notice("Could not open microphone: "+(error.message||error.name),"error");
+ }finally{
+  if(micStartPending===startToken)micStartPending=null;
  }
 }
 function startRecognition(session){
