@@ -187,10 +187,18 @@ jobs:
           $installRoot = Join-Path $env:RUNNER_TEMP "SovereignOS-Upgrade-Repair-Test"
           $setup = Join-Path $env:GITHUB_WORKSPACE "SovereignOS-Windows-Setup.exe"
           $env:SOVEREIGNOS_INSTALLER_TEST = "1"
+          $identityKey = "HKCU:\Software\SovereignOS\Installations\Current"
+          $legacyWorkspace = Join-Path $env:SystemDrive "SovereignOS\sovereign_workspace"
+          New-Item -ItemType Directory -Force -Path $legacyWorkspace | Out-Null
+          Set-Content (Join-Path $legacyWorkspace "legacy-data-sentinel.txt") "preserve-legacy-workspace"
           $first = Start-Process -FilePath $setup -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=$installRoot", "/LOG=$env:RUNNER_TEMP\sovereignos-first-install.log") -Wait -PassThru
           if ($first.ExitCode -ne 0) { throw "Initial client installation simulation failed: $($first.ExitCode)" }
 
-          $workspace = Join-Path $installRoot "sovereign_workspace"
+          $registeredWorkspace = (Get-ItemProperty -Path $identityKey -ErrorAction Stop).WorkspaceDir
+          if ([IO.Path]::GetFullPath($registeredWorkspace).TrimEnd('\') -ne [IO.Path]::GetFullPath($legacyWorkspace).TrimEnd('\')) {
+            throw "Installer did not register the detected legacy workspace. Registered: $registeredWorkspace; expected: $legacyWorkspace"
+          }
+          $workspace = $registeredWorkspace
           $venv = Join-Path $installRoot ".venv"
           $nodeModules = Join-Path $installRoot "clients\web\node_modules"
           New-Item -ItemType Directory -Force -Path $workspace, $venv, $nodeModules | Out-Null
@@ -199,13 +207,27 @@ jobs:
           Set-Content (Join-Path $venv "client-venv-sentinel.txt") "preserve-venv"
           Set-Content (Join-Path $nodeModules "client-node-sentinel.txt") "preserve-node-modules"
 
+          # Simulate a user-selected custom data location. Repair must respect the
+          # registered identity instead of rediscovering or replacing the workspace.
+          $customWorkspace = Join-Path $env:RUNNER_TEMP "SovereignOS-Custom-Data\sovereign_workspace"
+          New-Item -ItemType Directory -Force -Path $customWorkspace | Out-Null
+          Set-Content (Join-Path $customWorkspace "custom-data-sentinel.txt") "preserve-custom-workspace"
+          Set-ItemProperty -Path $identityKey -Name "WorkspaceDir" -Value $customWorkspace
+          Set-ItemProperty -Path $identityKey -Name "ConfigDir" -Value (Split-Path -Parent $customWorkspace)
+          $workspace = $customWorkspace
+
           $bootstrap = Join-Path $installRoot "scripts\Install-SovereignOS-OneClick.ps1"
           Set-Content $bootstrap "intentionally corrupted to test repair"
           $repair = Start-Process -FilePath $setup -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=$installRoot", "/LOG=$env:RUNNER_TEMP\sovereignos-repair-install.log") -Wait -PassThru
           if ($repair.ExitCode -ne 0) { throw "Client upgrade/repair simulation failed: $($repair.ExitCode)" }
 
+          $registeredAfterRepair = (Get-ItemProperty -Path $identityKey -ErrorAction Stop).WorkspaceDir
+          if ([IO.Path]::GetFullPath($registeredAfterRepair).TrimEnd('\') -ne [IO.Path]::GetFullPath($customWorkspace).TrimEnd('\')) {
+            throw "Repair changed the registered custom workspace path: $registeredAfterRepair"
+          }
           $expected = @(
-            (Join-Path $workspace "client-data-sentinel.txt"),
+            (Join-Path $legacyWorkspace "legacy-data-sentinel.txt"),
+            (Join-Path $workspace "custom-data-sentinel.txt"),
             (Join-Path $installRoot ".env"),
             (Join-Path $venv "client-venv-sentinel.txt"),
             (Join-Path $nodeModules "client-node-sentinel.txt")
