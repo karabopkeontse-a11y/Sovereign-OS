@@ -1,0 +1,11 @@
+const fs = require("fs");
+const path = require("path");
+const { Resvg } = require(path.resolve(__dirname, "../clients/web/node_modules/@resvg/resvg-js"));
+const root = path.resolve(__dirname, "..");
+const source = path.join(root, "clients", "web", "public", "sovereign-os-mark.svg");
+const outDir = path.join(root, "branding");
+fs.mkdirSync(outDir, { recursive: true });
+const svg = fs.readFileSync(source, "utf8");
+const png = new Resvg(svg, { fitTo: { mode: "width", value: 512 } }).render().asPng();
+fs.writeFileSync(path.join(outDir, "sovereignos-mark.png"), png);
+process.stdout.write("Rendered the official SovereignOS SO master mark.\n");

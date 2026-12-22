@@ -25,7 +25,10 @@ OutputDir={#OutputDir}
 OutputBaseFilename=SovereignOS-Windows-Setup
 Compression=lzma2
 SolidCompression=yes
-WizardStyle=modern
+WizardStyle=modern dynamic
+SetupIconFile={#SourceRoot}\branding\sovereignos.ico
+WizardImageFile={#SourceRoot}\branding\installer-panel.png
+WizardSmallImageFile={#SourceRoot}\branding\sovereignos-icon.png
 DisableWelcomePage=no
 DisableDirPage=no
 DisableReadyPage=no
@@ -54,10 +57,80 @@ Source: "{#SourceRoot}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 Type: files; Name: "{app}\INSTALL-SOVEREIGNOS-ONE-CLICK.bat"
 Type: files; Name: "{app}\INSTALL-SOVEREIGNOS-DESKTOP.bat"
 
+[Registry]
+; Persistent per-user installation identity. The workspace pointer survives app updates and uninstall.
+Root: HKCU; Subkey: "Software\SovereignOS\Installations\Current"; ValueType: string; ValueName: "InstallPath"; ValueData: "{app}"
+Root: HKCU; Subkey: "Software\SovereignOS\Installations\Current"; ValueType: string; ValueName: "WorkspaceDir"; ValueData: "{code:GetWorkspaceDir}"
+Root: HKCU; Subkey: "Software\SovereignOS\Installations\Current"; ValueType: string; ValueName: "ConfigDir"; ValueData: "{code:GetConfigDir}"
+
 [Run]
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File ""{app}\scripts\Install-SovereignOS-OneClick.ps1"""; WorkingDir: "{app}"; StatusMsg: "Preparing SovereignOS and verifying required components..."; Flags: runhidden waituntilterminated; Check: ShouldRunRuntimeSetup
 
 [Code]
+function HasWorkspaceData(const Dir: string): Boolean;
+var
+  FindRec: TFindRec;
+begin
+  Result := False;
+  if not DirExists(Dir) then
+    Exit;
+  if FindFirst(Dir + '\*', FindRec) then
+  begin
+    try
+      repeat
+        if (FindRec.Name <> '.') and (FindRec.Name <> '..') then
+        begin
+          Result := True;
+          Exit;
+        end;
+      until not FindNext(FindRec);
+    finally
+      FindClose(FindRec);
+    end;
+  end;
+end;
+
+function GetWorkspaceDir(Param: string): string;
+var
+  Existing: string;
+  Candidate: string;
+begin
+  { A previously registered data path is authoritative; never guess over it. }
+  if RegQueryStringValue(HKCU, 'Software\SovereignOS\Installations\Current',
+       'WorkspaceDir', Existing) then
+  begin
+    Result := Existing;
+    Exit;
+  end;
+
+  { One-time compatibility discovery for known legacy workspace roots. }
+  Candidate := ExpandConstant('{sd}\SovereignOS\sovereign_workspace');
+  if HasWorkspaceData(Candidate) then
+  begin
+    Result := Candidate;
+    Exit;
+  end;
+  Candidate := ExpandConstant('{userprofile}\SovereignOS\sovereign_workspace');
+  if HasWorkspaceData(Candidate) then
+  begin
+    Result := Candidate;
+    Exit;
+  end;
+  Candidate := ExpandConstant('{app}\sovereign_workspace');
+  if HasWorkspaceData(Candidate) then
+  begin
+    Result := Candidate;
+    Exit;
+  end;
+
+  Result := ExpandConstant('{localappdata}\SovereignOS\Data\sovereign_workspace');
+end;
+
+function GetConfigDir(Param: string): string;
+begin
+  Result := ExtractFileDir(GetWorkspaceDir(''));
+end;
+
 function ShouldRunRuntimeSetup(): Boolean;
 begin
   { CI uses this switch to test file-level upgrade/repair without reinstalling dependencies. }

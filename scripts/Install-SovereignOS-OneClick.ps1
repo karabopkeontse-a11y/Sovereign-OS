@@ -3,7 +3,10 @@ param()
 
 $ErrorActionPreference = "Stop"
 $Root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
-$LogDir = Join-Path $Root "sovereign_workspace\logs"
+$Identity = Get-ItemProperty -Path "HKCU:\Software\SovereignOS\Installations\Current" -ErrorAction SilentlyContinue
+$WorkspaceDir = if ($Identity -and $Identity.WorkspaceDir) { [string]$Identity.WorkspaceDir } else { Join-Path $env:LOCALAPPDATA "SovereignOS\Data\sovereign_workspace" }
+New-Item -ItemType Directory -Force -Path $WorkspaceDir | Out-Null
+$LogDir = Join-Path $WorkspaceDir "logs"
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 $Log = Join-Path $LogDir "one-click-install.log"
 Start-Transcript -Path $Log -Append | Out-Null
