@@ -27,7 +27,6 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 DisableWelcomePage=no
-WelcomePage=yes
 DisableDirPage=no
 DisableReadyPage=no
 DisableFinishedPage=no
