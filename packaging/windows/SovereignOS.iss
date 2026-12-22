@@ -38,4 +38,11 @@ Source: "{#SourceRoot}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 Name: "{group}\SovereignOS Runtime Setup"; Filename: "{app}\INSTALL-SOVEREIGNOS-ONE-CLICK.bat"
 
 [Run]
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoLogo -NoProfile -ExecutionPolicy Bypass -File ""{app}\scripts\Install-SovereignOS-OneClick.ps1"""; WorkingDir: "{app}"; Description: "Prepare SovereignOS desktop runtime"; Flags: postinstall waituntilterminated
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoLogo -NoProfile -ExecutionPolicy Bypass -File ""{app}\scripts\Install-SovereignOS-OneClick.ps1"""; WorkingDir: "{app}"; Description: "Prepare SovereignOS desktop runtime"; Flags: postinstall waituntilterminated; Check: ShouldRunRuntimeSetup
+
+[Code]
+function ShouldRunRuntimeSetup(): Boolean;
+begin
+  { CI uses this switch to test file-level upgrade/repair without reinstalling dependencies. }
+  Result := GetEnv('SOVEREIGNOS_INSTALLER_TEST') <> '1';
+end;
