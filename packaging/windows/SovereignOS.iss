@@ -26,7 +26,6 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 Uninstallable=yes
-CloseApplications= no
 ArchitecturesInstallIn64BitMode=x64
 ArchitecturesAllowed=x64
 SetupLogging=yes
@@ -34,6 +33,9 @@ UninstallDisplayName=SovereignOS
 
 [Files]
 Source: "{#SourceRoot}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: ".git\*,.venv\*,node_modules\*,sovereign_workspace\*,.env"
+
+[Icons]
+Name: "{group}\\SovereignOS Runtime Setup"; Filename: "{app}\\INSTALL-SOVEREIGNOS-ONE-CLICK.bat"
 
 [Run]
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoLogo -NoProfile -ExecutionPolicy Bypass -File ""{app}\scripts\Install-SovereignOS-OneClick.ps1"""; WorkingDir: "{app}"; Description: "Prepare SovereignOS desktop runtime"; Flags: postinstall waituntilterminated
