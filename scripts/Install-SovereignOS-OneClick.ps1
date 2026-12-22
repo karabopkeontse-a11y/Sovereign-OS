@@ -60,6 +60,9 @@ function Invoke-WingetInstall {
 
 try {
     $Root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+    if ($env:SOVEREIGNOS_INSTALLER_TEST -eq "fail") {
+        throw "Simulated runtime preparation failure for installer acceptance testing."
+    }
     $Identity = Get-ItemProperty -Path "HKCU:\Software\SovereignOS\Installations\Current" -ErrorAction SilentlyContinue
     if ($Identity -and $Identity.WorkspaceDir) {
         $WorkspaceDir = [Environment]::ExpandEnvironmentVariables([string]$Identity.WorkspaceDir)
