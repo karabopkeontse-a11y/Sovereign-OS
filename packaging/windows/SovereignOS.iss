@@ -1,4 +1,5 @@
-; SovereignOS per-user Windows setup package.
+; SovereignOS customer-facing graphical Windows setup package.
+; Runtime preparation runs invisibly inside the wizard; customers do not operate scripts.
 ; Build with ISCC /DSourceRoot=<staged-source> /DOutputDir=<artifact-output>.
 
 #ifndef SourceRoot
@@ -25,6 +26,11 @@ OutputBaseFilename=SovereignOS-Windows-Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+DisableWelcomePage=no
+DisableDirPage=no
+DisableReadyPage=no
+DisableFinishedPage=no
+ShowLanguageDialog=no
 Uninstallable=yes
 ArchitecturesInstallIn64BitMode=x64
 ArchitecturesAllowed=x64
@@ -34,11 +40,8 @@ UninstallDisplayName=SovereignOS
 [Files]
 Source: "{#SourceRoot}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: ".git\*,.venv\*,node_modules\*,sovereign_workspace\*,.env"
 
-[Icons]
-Name: "{group}\SovereignOS Runtime Setup"; Filename: "{app}\INSTALL-SOVEREIGNOS-ONE-CLICK.bat"
-
 [Run]
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoLogo -NoProfile -ExecutionPolicy Bypass -File ""{app}\scripts\Install-SovereignOS-OneClick.ps1"""; WorkingDir: "{app}"; Description: "Prepare SovereignOS desktop runtime"; Flags: postinstall waituntilterminated; Check: ShouldRunRuntimeSetup
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoLogo -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File ""{app}\scripts\Install-SovereignOS-OneClick.ps1"""; WorkingDir: "{app}"; StatusMsg: "Preparing SovereignOS and verifying required components..."; Flags: runhidden waituntilterminated; Check: ShouldRunRuntimeSetup
 
 [Code]
 function ShouldRunRuntimeSetup(): Boolean;
