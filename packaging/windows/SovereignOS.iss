@@ -27,6 +27,7 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 DisableWelcomePage=no
+WelcomePage=yes
 DisableDirPage=no
 DisableReadyPage=no
 DisableFinishedPage=no
@@ -37,11 +38,25 @@ ArchitecturesAllowed=x64
 SetupLogging=yes
 UninstallDisplayName=SovereignOS
 
+[Messages]
+WelcomeLabel1=Welcome to SovereignOS Setup
+WelcomeLabel2=Install or update SovereignOS. Your workspaces and personal configuration are kept during supported upgrades.
+SelectDirLabel3=Setup will install SovereignOS in the following folder. Existing installations are updated in place.
+ReadyLabel1=You are ready to install SovereignOS.
+ReadyLabel2=Click Install to apply the update and prepare the application. Setup runs required checks in the background.
+FinishedHeadingLabel=Completing SovereignOS Setup
+FinishedLabel=Your SovereignOS installation is ready. Select Finish to close setup.
+
 [Files]
 Source: "{#SourceRoot}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: ".git\*,.venv\*,node_modules\*,sovereign_workspace\*,.env"
 
+[InstallDelete]
+; Remove legacy script-based customer entry points left by earlier packages.
+Type: files; Name: "{app}\\INSTALL-SOVEREIGNOS-ONE-CLICK.bat"
+Type: files; Name: "{app}\\INSTALL-SOVEREIGNOS-DESKTOP.bat"
+
 [Run]
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoLogo -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File ""{app}\scripts\Install-SovereignOS-OneClick.ps1"""; WorkingDir: "{app}"; StatusMsg: "Preparing SovereignOS and verifying required components..."; Flags: runhidden waituntilterminated; Check: ShouldRunRuntimeSetup
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File ""{app}\scripts\Install-SovereignOS-OneClick.ps1"""; WorkingDir: "{app}"; StatusMsg: "Preparing SovereignOS and verifying required components..."; Flags: runhidden waituntilterminated; Check: ShouldRunRuntimeSetup
 
 [Code]
 function ShouldRunRuntimeSetup(): Boolean;
