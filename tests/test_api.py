@@ -1953,6 +1953,58 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(response.status_code, 422)
         self.assertIn("persisted registered-agent task step", response.json()["detail"])
 
+    def test_workspace_management_api_create_update_archive_and_restore(self):
+        denied = self.client.post(
+            "/api/v1/workspaces", json={"name": "Unauthorised", "purpose": ""}
+        )
+        self.assertEqual(denied.status_code, 401)
+        created = self.client.post(
+            "/api/v1/workspaces", headers=self.headers,
+            json={"name": "Desktop Acceptance", "purpose": "UI lifecycle test"}
+        )
+        self.assertEqual(created.status_code, 201, created.text)
+        workspace = created.json()["workspace"]
+        workspace_id = workspace["id"]
+        updated = self.client.put(
+            f"/api/v1/workspaces/{workspace_id}", headers=self.headers,
+            json={"name": "Desktop Acceptance Renamed", "purpose": "Updated purpose"}
+        )
+        self.assertEqual(updated.status_code, 200, updated.text)
+        self.assertEqual(updated.json()["workspace"]["name"], "Desktop Acceptance Renamed")
+        archived = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/archive", headers=self.headers
+        )
+        self.assertEqual(archived.status_code, 200, archived.text)
+        active_ids = {
+            item["id"] for item in self.client.get(
+                "/api/v1/workspaces", headers=self.headers
+            ).json()["workspaces"]
+        }
+        self.assertNotIn(workspace_id, active_ids)
+        recovery = self.client.get(
+            "/api/v1/workspaces/recovery", headers=self.headers
+        )
+        self.assertEqual(recovery.status_code, 200)
+        self.assertEqual(recovery.json()["workspaces"][0]["id"], workspace_id)
+        restored = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/restore", headers=self.headers
+        )
+        self.assertEqual(restored.status_code, 200, restored.text)
+        self.assertEqual(restored.json()["workspace"]["name"], "Desktop Acceptance Renamed")
+        self.assertIn(
+            workspace_id,
+            {item["id"] for item in self.client.get(
+                "/api/v1/workspaces", headers=self.headers
+            ).json()["workspaces"]}
+        )
+
+    def test_workspace_api_rejects_archiving_unknown_workspace(self):
+        missing = self.client.post(
+            "/api/v1/workspaces/not-a-workspace/archive", headers=self.headers
+        )
+        self.assertEqual(missing.status_code, 404)
+
+
 if __name__ == "__main__":
     unittest.main()
 

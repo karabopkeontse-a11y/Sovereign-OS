@@ -224,5 +224,48 @@ class WorkspaceServiceTests(unittest.TestCase):
             )
 
 
+    def test_workspace_archive_hides_but_preserves_all_workspace_data_and_restore_recovers_it(self):
+        alpha = self.service.create_workspace("Archive Alpha", "Original purpose")
+        beta = self.service.create_workspace("Archive Beta", "Keep active")
+        saved = self.service.remember(alpha.id, "Private Alpha workspace record")
+        archived = self.service.archive_workspace(alpha.id)
+        self.assertEqual(archived["name"], "Archive Alpha")
+        self.assertIsNone(self.service.tasks.get_workspace(alpha.id))
+        self.assertNotIn(alpha.id, {item.id for item in self.service.list_workspaces()})
+        self.assertEqual(self.service.list_archived_workspaces()[0]["id"], alpha.id)
+        self.assertEqual(self.service.search(beta.id, "Private Alpha"), [])
+        restored = self.service.restore_workspace(alpha.id)
+        self.assertEqual(restored.id, alpha.id)
+        self.assertEqual(restored.name, "Archive Alpha")
+        self.assertEqual(restored.purpose, "Original purpose")
+        self.assertEqual([item.id for item in self.service.search(alpha.id, "Private Alpha")],
+                         [saved.id])
+        self.assertEqual(self.service.list_archived_workspaces(), [])
+
+    def test_workspace_restore_reports_name_conflict_without_losing_archive(self):
+        original = self.service.create_workspace("Reusable Name", "Original")
+        self.service.create_workspace("Keep Active", "Active")
+        self.service.archive_workspace(original.id)
+        self.service.create_workspace("Reusable Name", "New workspace")
+        with self.assertRaisesRegex(ValueError, "now uses that name"):
+            self.service.restore_workspace(original.id)
+        self.assertEqual(self.service.list_archived_workspaces()[0]["id"], original.id)
+
+    def test_workspace_archive_requires_another_active_workspace(self):
+        only = self.service.create_workspace("Only Workspace", "Keep data")
+        with self.assertRaisesRegex(ValueError, "at least one active workspace"):
+            self.service.archive_workspace(only.id)
+        self.assertEqual(self.service.get_workspace(only.id), only)
+
+    def test_workspace_update_is_scoped_and_rejects_duplicate_names(self):
+        alpha = self.service.create_workspace("Update Alpha", "Before")
+        beta = self.service.create_workspace("Update Beta", "Other")
+        updated = self.service.update_workspace(alpha.id, "Renamed Alpha", "After")
+        self.assertEqual(updated.name, "Renamed Alpha")
+        self.assertEqual(updated.purpose, "After")
+        with self.assertRaisesRegex(ValueError, "already exists"):
+            self.service.update_workspace(alpha.id, beta.name, "Collision")
+
+
 if __name__ == "__main__":
     unittest.main()
