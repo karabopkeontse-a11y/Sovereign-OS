@@ -2,15 +2,14 @@
 
 The supported Windows desktop entry point is START-SOVEREIGNOS-DESKTOP.bat. It uses the project-local .venv Python 3.11 interpreter and explicitly requests the native PyWebView/WebView2 shell. It never chooses a Python interpreter through PATH at launch time.
 
-## First-time setup
+## Customer installation
 
-1. Run INSTALL-SOVEREIGNOS-ONE-CLICK.bat. The bootstrap checks for Python 3.11 x64 and Node.js LTS and attempts to install missing runtimes using Windows Package Manager (winget).
-2. It then calls the existing INSTALL-SOVEREIGNOS-DESKTOP.bat setup logic to create .venv, install Python and web dependencies, verify imports, and create Desktop and Start Menu shortcuts.
-3. Launch SovereignOS from the desktop shortcut.
+Customers install SovereignOS by opening the Windows setup executable. It presents the modern graphical setup wizard for welcome, destination, installation progress and completion. Runtime checks and preparation run invisibly inside the wizard; PowerShell and batch windows are not part of the customer experience. The Finish page appears only after setup completes.
 
-The bootstrap requires a working winget installation and internet access when a runtime is missing. If winget is unavailable, installation fails, or Windows needs a restart before a new runtime is visible, the script stops with a clear diagnostic. The original manual-runtime installer remains supported.
+The installer performs an in-place upgrade/repair when SovereignOS is already installed. It preserves the workspace, local environment configuration, project virtual environment and installed web dependencies while repairing packaged application files. Customers do not need to uninstall a previous version or run a separate setup script.
 
-The installer deliberately does not delete or replace an existing virtual environment. If an existing .venv is not Python 3.11, setup stops and asks for inspection rather than destroying the environment.
+Legacy batch entry points remain available for developer diagnostics only; they are not customer installation instructions.
+
 
 ## Normal launch
 
