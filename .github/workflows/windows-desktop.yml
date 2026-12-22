@@ -282,13 +282,15 @@ jobs:
           # installer instead of leaving a false-success Finish state.
           $env:SOVEREIGNOS_INSTALLER_TEST = "fail"
           $failedInstall = Start-Process -FilePath $setup -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=$installRoot", "/LOG=$env:RUNNER_TEMP\sovereignos-runtime-failure.log") -Wait -PassThru
-          if ($failedInstall.ExitCode -eq 0) {
-            $failureLog = Join-Path $env:RUNNER_TEMP "sovereignos-runtime-failure.log"
-            if (Test-Path $failureLog) {
-              Write-Host "Installer diagnostic log (runtime-failure attempt):"
-              Get-Content $failureLog -Tail 100
-            }
-            throw "Installer reported success after runtime preparation deliberately failed."
+          $failureLog = Join-Path $env:RUNNER_TEMP "sovereignos-runtime-failure.log"
+          if (-not (Test-Path $failureLog)) { throw "Installer did not produce diagnostics for the deliberate runtime failure." }
+          $failureLogText = Get-Content $failureLog -Raw
+          Write-Host "Installer diagnostic log (runtime-failure attempt):"
+          Get-Content $failureLog -Tail 100
+          if ($failureLogText -notmatch "runtime preparation process exit code=1" -or
+              $failureLogText -notmatch "runtime preparation failed with exit code 1" -or
+              $failureLogText -notmatch "Setup has been rolled back") {
+            throw "Installer did not record the runtime failure and rollback outcome. Process exit code: $($failedInstall.ExitCode)"
           }
           $restoredBootstrap = Get-Content -Path $rollbackProbe -Raw
           if ($restoredBootstrap -ne $preFailureBootstrap) { throw "Failed update did not restore the previously installed bootstrap file." }
