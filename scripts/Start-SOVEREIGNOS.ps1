@@ -20,7 +20,7 @@ try {
     if (-not (Test-Path -LiteralPath $Python -PathType Leaf)) { throw "Project Python environment is missing. Run INSTALL-SOVEREIGNOS-DESKTOP.bat once." }
     $Version = & $Python -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')"
     if ($LASTEXITCODE -ne 0 -or $Version.Trim() -ne "3.11") { throw "Project environment must use Python 3.11. Detected: $Version." }
-    $Check = & $Python -c "import importlib.util,sys; required=('nicegui','uvicorn','fastapi','webview','pyaudio','edge_tts'); missing=[name for name in required if importlib.util.find_spec(name) is None]; print(','.join(missing)); sys.exit(1 if missing else 0)"
+    $Check = & $Python -c "import importlib.util,sys; required=('nicegui','uvicorn','fastapi','webview','pyaudio','edge_tts','speech_recognition','pydub','langchain_core','langchain_groq','dotenv','clr'); missing=[name for name in required if importlib.util.find_spec(name) is None]; print(','.join(missing)); sys.exit(1 if missing else 0)"
     if ($LASTEXITCODE -ne 0) { throw "Required desktop components are missing: $Check. Run INSTALL-SOVEREIGNOS-DESKTOP.bat." }
     $Node = Get-Command node.exe -ErrorAction SilentlyContinue
     $Vite = Join-Path $Root "clients\web\node_modules\vite\bin\vite.js"
