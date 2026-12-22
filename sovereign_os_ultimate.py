@@ -162,9 +162,14 @@ SAVE_LOCATIONS = {
 
 # Keep the legacy General-workspace chat history with the user data.
 CHAT_HISTORY_FILE = WORKSPACE_DIR / "sovereign_chat_history.json"
-_LEGACY_CHAT_HISTORY_FILE = BASE_DIR / "sovereign_chat_history.json"
-if _LEGACY_CHAT_HISTORY_FILE.is_file() and not CHAT_HISTORY_FILE.exists():
-    shutil.copy2(_LEGACY_CHAT_HISTORY_FILE, CHAT_HISTORY_FILE)
+_LEGACY_CHAT_HISTORY_FILES = (
+    CONFIG_DIR / "sovereign_chat_history.json",
+    BASE_DIR / "sovereign_chat_history.json",
+)
+if not CHAT_HISTORY_FILE.exists():
+    _legacy_history = next((p for p in _LEGACY_CHAT_HISTORY_FILES if p.is_file()), None)
+    if _legacy_history is not None:
+        shutil.copy2(_legacy_history, CHAT_HISTORY_FILE)
 
 TEXT_EXTENSIONS = {".txt", ".md", ".py", ".json", ".csv", ".log", ".js", ".html", ".css", ".yaml", ".yml"}
 DOCX_EXTENSIONS = {".docx"}
