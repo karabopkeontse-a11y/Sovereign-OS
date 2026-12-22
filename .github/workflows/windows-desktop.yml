@@ -94,6 +94,10 @@ jobs:
           if ($installer -notmatch "(?s)Flags:\s*runhidden\s+waituntilterminated") { throw "Customer setup must run runtime preparation hidden inside the graphical wizard." }
           if ($installer -match "postinstall") { throw "Customer setup must not defer runtime preparation to a post-install console action." }
           if ($installer -notmatch "-WindowStyle Hidden") { throw "PowerShell runtime preparation must be launched without a visible console window." }
+          if ($installer -notmatch '(?s)Excludes:.*INSTALL-SOVEREIGNOS-.*\.bat') { throw "Developer script-based installers must not ship inside the customer installation." }
+          if ($installer -notmatch '(?s)\[InstallDelete\].*INSTALL-SOVEREIGNOS-ONE-CLICK\.bat') { throw "Upgrade must remove the obsolete script-based one-click entry point." }
+          if ($installer -notmatch 'WelcomeLabel1=Welcome to SovereignOS Setup') { throw "Customer installer must present the branded graphical welcome screen." }
+          if ($installer -notmatch 'ReadyLabel1=You are ready to install SovereignOS') { throw "Customer installer must present a graphical installation confirmation screen." }
 
       - name: Verify desktop runtime and web bundle
         shell: pwsh
