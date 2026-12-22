@@ -1,5 +1,8 @@
 [CmdletBinding()]
-param()
+param(
+    [string]$WorkspaceDir,
+    [string]$ConfigDir
+)
 
 $ErrorActionPreference = "Stop"
 $LogDir = Join-Path $env:LOCALAPPDATA "SovereignOS\Logs"
@@ -64,15 +67,26 @@ try {
         throw "Simulated runtime preparation failure for installer acceptance testing."
     }
     $Identity = Get-ItemProperty -Path "HKCU:\Software\SovereignOS\Installations\Current" -ErrorAction SilentlyContinue
-    if ($Identity -and $Identity.WorkspaceDir) {
-        $WorkspaceDir = [Environment]::ExpandEnvironmentVariables([string]$Identity.WorkspaceDir)
-        if (-not (Test-Path -LiteralPath $WorkspaceDir -PathType Container)) {
-            throw "The registered SovereignOS workspace is missing: $WorkspaceDir. Setup has stopped to protect your data; no replacement workspace was created."
+    if ([string]::IsNullOrWhiteSpace($WorkspaceDir)) {
+        if ($Identity -and $Identity.WorkspaceDir) {
+            $WorkspaceDir = [Environment]::ExpandEnvironmentVariables([string]$Identity.WorkspaceDir)
+        } else {
+            $WorkspaceDir = Join-Path $env:LOCALAPPDATA "SovereignOS\Data\sovereign_workspace"
+            New-Item -ItemType Directory -Force -Path $WorkspaceDir | Out-Null
         }
-    } else {
-        $WorkspaceDir = Join-Path $env:LOCALAPPDATA "SovereignOS\Data\sovereign_workspace"
-        New-Item -ItemType Directory -Force -Path $WorkspaceDir | Out-Null
     }
+    if (-not (Test-Path -LiteralPath $WorkspaceDir -PathType Container)) {
+        throw "The selected or registered SovereignOS workspace is missing: $WorkspaceDir. Setup has stopped to protect your data; no replacement workspace was created."
+    }
+    if ([string]::IsNullOrWhiteSpace($ConfigDir)) {
+        if ($Identity -and $Identity.ConfigDir) {
+            $ConfigDir = [Environment]::ExpandEnvironmentVariables([string]$Identity.ConfigDir)
+        } else {
+            $ConfigDir = Split-Path -Parent $WorkspaceDir
+        }
+    }
+    $env:SOVEREIGN_WORKSPACE_DIR = $WorkspaceDir
+    $env:SOVEREIGN_CONFIG_DIR = $ConfigDir
     Write-Host "=== SovereignOS one-click Windows setup ===" -ForegroundColor Cyan
     if (-not [Environment]::Is64BitOperatingSystem) {
         throw "SovereignOS desktop currently requires 64-bit Windows."
@@ -144,7 +158,7 @@ try {
     if (-not (Test-Path $SetupScript)) { throw "The existing desktop setup script is missing: $SetupScript" }
 
     Write-Host "Runtime prerequisites are ready. Preparing the SovereignOS application..."
-    & powershell.exe -NoLogo -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File $SetupScript
+    & powershell.exe -NoLogo -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File $SetupScript -WorkspaceDir $WorkspaceDir -ConfigDir $ConfigDir
     if ($LASTEXITCODE -ne 0) { throw "SovereignOS application setup failed (exit $LASTEXITCODE). Review %LOCALAPPDATA%\\SovereignOS\\Logs\\desktop-install.log." }
 
     Write-Host ""
