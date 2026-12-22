@@ -138,6 +138,44 @@ jobs:
           Write-Host "Windows setup executable created: $setup"
           Write-Host "SHA256: $hash"
 
+      - name: Simulate client upgrade and repair while preserving user data
+        shell: pwsh
+        run: |
+          $installRoot = Join-Path $env:RUNNER_TEMP "SovereignOS-Upgrade-Repair-Test"
+          $setup = Join-Path $env:GITHUB_WORKSPACE "SovereignOS-Windows-Setup.exe"
+          $env:SOVEREIGNOS_INSTALLER_TEST = "1"
+          $first = Start-Process -FilePath $setup -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=$installRoot", "/LOG=$env:RUNNER_TEMP\sovereignos-first-install.log") -Wait -PassThru
+          if ($first.ExitCode -ne 0) { throw "Initial client installation simulation failed: $($first.ExitCode)" }
+
+          $workspace = Join-Path $installRoot "sovereign_workspace"
+          $venv = Join-Path $installRoot ".venv"
+          $nodeModules = Join-Path $installRoot "clients\web\node_modules"
+          New-Item -ItemType Directory -Force -Path $workspace, $venv, $nodeModules | Out-Null
+          Set-Content (Join-Path $workspace "client-data-sentinel.txt") "preserve-workspace"
+          Set-Content (Join-Path $installRoot ".env") "SOVEREIGNOS_TEST_SECRET=preserve-config"
+          Set-Content (Join-Path $venv "client-venv-sentinel.txt") "preserve-venv"
+          Set-Content (Join-Path $nodeModules "client-node-sentinel.txt") "preserve-node-modules"
+
+          $bootstrap = Join-Path $installRoot "scripts\Install-SovereignOS-OneClick.ps1"
+          Set-Content $bootstrap "intentionally corrupted to test repair"
+          $repair = Start-Process -FilePath $setup -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=$installRoot", "/LOG=$env:RUNNER_TEMP\sovereignos-repair-install.log") -Wait -PassThru
+          if ($repair.ExitCode -ne 0) { throw "Client upgrade/repair simulation failed: $($repair.ExitCode)" }
+
+          $expected = @(
+            (Join-Path $workspace "client-data-sentinel.txt"),
+            (Join-Path $installRoot ".env"),
+            (Join-Path $venv "client-venv-sentinel.txt"),
+            (Join-Path $nodeModules "client-node-sentinel.txt")
+          )
+          foreach ($path in $expected) {
+            if (-not (Test-Path $path)) { throw "Upgrade/repair did not preserve user data: $path" }
+          }
+          $repaired = Get-Content $bootstrap -Raw
+          if ($repaired -notmatch "Test-NodeLtsRuntime") { throw "Upgrade/repair did not restore the corrupted application bootstrap." }
+          Write-Host "Client upgrade/repair simulation: PASS"
+          Write-Host "Workspace, .env, .venv, node_modules preserved; corrupted tracked installer file restored."
+          Remove-Item Env:SOVEREIGNOS_INSTALLER_TEST -ErrorAction SilentlyContinue
+
       - name: Upload Windows acceptance bundle
         uses: actions/upload-artifact@v4
         with:
