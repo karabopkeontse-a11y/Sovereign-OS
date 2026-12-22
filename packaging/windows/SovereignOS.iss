@@ -47,12 +47,12 @@ FinishedHeadingLabel=Completing SovereignOS Setup
 FinishedLabel=Your SovereignOS installation is ready. Select Finish to close setup.
 
 [Files]
-Source: "{#SourceRoot}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: ".git\*,.venv\*,node_modules\*,sovereign_workspace\*,.env"
+Source: "{#SourceRoot}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: ".git\*,.venv\*,node_modules\*,sovereign_workspace\*,.env,INSTALL-SOVEREIGNOS-*.bat"
 
 [InstallDelete]
 ; Remove legacy script-based customer entry points left by earlier packages.
-Type: files; Name: "{app}\\INSTALL-SOVEREIGNOS-ONE-CLICK.bat"
-Type: files; Name: "{app}\\INSTALL-SOVEREIGNOS-DESKTOP.bat"
+Type: files; Name: "{app}\INSTALL-SOVEREIGNOS-ONE-CLICK.bat"
+Type: files; Name: "{app}\INSTALL-SOVEREIGNOS-DESKTOP.bat"
 
 [Run]
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File ""{app}\scripts\Install-SovereignOS-OneClick.ps1"""; WorkingDir: "{app}"; StatusMsg: "Preparing SovereignOS and verifying required components..."; Flags: runhidden waituntilterminated; Check: ShouldRunRuntimeSetup
