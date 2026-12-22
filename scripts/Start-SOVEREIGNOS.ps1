@@ -3,7 +3,40 @@ param()
 $ErrorActionPreference = "Stop"
 $Root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $Python = Join-Path $Root ".venv\Scripts\python.exe"
-$LogDir = Join-Path $Root "sovereign_workspace\logs"
+
+# Reconnect existing user data before any app modules are imported. Prefer a
+# populated legacy workspace; never replace or copy over customer data here.
+$WorkspaceCandidates = @()
+if ($env:SOVEREIGN_WORKSPACE_DIR) {
+    $WorkspaceCandidates += $env:SOVEREIGN_WORKSPACE_DIR
+}
+if ($env:SystemDrive) {
+    $WorkspaceCandidates += (Join-Path $env:SystemDrive "SovereignOS\sovereign_workspace")
+}
+if ($env:USERPROFILE) {
+    $WorkspaceCandidates += (Join-Path $env:USERPROFILE "SovereignOS\sovereign_workspace")
+}
+$WorkspaceCandidates += (Join-Path $Root "sovereign_workspace")
+$WorkspaceCandidates += (Join-Path $env:LOCALAPPDATA "SovereignOS\Data\sovereign_workspace")
+
+$ExistingWorkspace = $null
+foreach ($Candidate in ($WorkspaceCandidates | Select-Object -Unique)) {
+    if (Test-Path -LiteralPath $Candidate -PathType Container) {
+        if (Get-ChildItem -LiteralPath $Candidate -Force -ErrorAction SilentlyContinue | Select-Object -First 1) {
+            $ExistingWorkspace = (Resolve-Path -LiteralPath $Candidate).Path
+            break
+        }
+        if (-not $ExistingWorkspace) {
+            $ExistingWorkspace = (Resolve-Path -LiteralPath $Candidate).Path
+        }
+    }
+}
+if (-not $ExistingWorkspace) {
+    $ExistingWorkspace = Join-Path $env:LOCALAPPDATA "SovereignOS\Data\sovereign_workspace"
+}
+New-Item -ItemType Directory -Force -Path $ExistingWorkspace | Out-Null
+$env:SOVEREIGN_WORKSPACE_DIR = $ExistingWorkspace
+$LogDir = Join-Path $ExistingWorkspace "logs"
 $Stdout = Join-Path $LogDir "desktop-runtime.stdout.log"
 $Stderr = Join-Path $LogDir "desktop-runtime.stderr.log"
 $LauncherLog = Join-Path $LogDir "desktop-launcher.log"
