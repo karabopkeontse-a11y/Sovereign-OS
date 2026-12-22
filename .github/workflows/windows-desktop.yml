@@ -89,7 +89,11 @@ jobs:
               throw "PowerShell syntax validation failed for $script"
             }
           }
-          if (-not (Test-Path "INSTALL-SOVEREIGNOS-ONE-CLICK.bat")) { throw "One-click installer entry point is missing." }
+          if (-not (Test-Path "INSTALL-SOVEREIGNOS-ONE-CLICK.bat")) { throw "Developer bootstrap entry point is missing." }
+          $installer = Get-Content "packaging/windows/SovereignOS.iss" -Raw
+          if ($installer -notmatch "(?s)Flags:\s*runhidden\s+waituntilterminated") { throw "Customer setup must run runtime preparation hidden inside the graphical wizard." }
+          if ($installer -match "postinstall") { throw "Customer setup must not defer runtime preparation to a post-install console action." }
+          if ($installer -notmatch "-WindowStyle Hidden") { throw "PowerShell runtime preparation must be launched without a visible console window." }
 
       - name: Verify desktop runtime and web bundle
         shell: pwsh
