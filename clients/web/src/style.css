@@ -1329,3 +1329,43 @@ video.workspace-media-full{width:100%;height:100%}
 .capability-evidence,.capability-adapter{display:block;font-size:10px;line-height:1.5;color:#8095b5;overflow-wrap:anywhere}
 .capability-adapter{color:#eacb80;margin-top:5px}
 @media(max-width:640px){.capability-item-top{flex-direction:column;align-items:flex-start}}
+
+/* Workspace manager: compact, aligned forms and predictable card actions. */
+.workspace-manager-intro{align-items:center}
+.workspace-manager-grid{display:grid;grid-template-columns:minmax(280px,.78fr) minmax(0,1.22fr);gap:16px;align-items:start}
+.workspace-form-panel,.workspace-manager-list-panel,.workspace-recovery-panel{min-width:0}
+.workspace-form-panel .panelhead,.workspace-manager-list-panel .panelhead,.workspace-recovery-panel .panelhead{align-items:flex-start;margin-bottom:16px}
+.workspace-form-panel .panelhead p,.workspace-manager-list-panel .panelhead p,.workspace-recovery-panel .panelhead p{font-size:12px;margin:5px 0 0;line-height:1.5}
+.workspace-form{display:grid;grid-template-columns:minmax(0,1fr);gap:9px}
+.workspace-form label{display:flex;align-items:center;justify-content:space-between;gap:10px;color:#d7e6f7;font-size:12px;font-weight:650}
+.workspace-form label span{font-size:10px;color:#8095b5;font-weight:500}
+.workspace-form input,.workspace-form textarea{display:block;width:100%;min-width:0;padding:11px 12px;border:1px solid #344b68;border-radius:10px;background:#091526;color:#eef5ff;font:inherit;font-size:13px;line-height:1.45;box-shadow:none}
+.workspace-form input:focus,.workspace-form textarea:focus{outline:0;border-color:#45cde3;box-shadow:0 0 0 3px #26c7df1c}
+.workspace-form textarea{min-height:88px;max-height:180px;resize:vertical}
+.workspace-form-actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-top:5px}
+.workspace-form-actions button{min-width:130px}
+.form-feedback{min-height:18px;margin:2px 0 0;font-size:11px;line-height:1.5;color:#8fa5c2}
+.workspace-manager-list{display:grid;gap:9px;max-height:620px;overflow:auto;padding-right:2px}
+.workspace-manager-card{min-width:0;padding:13px;border:1px solid #2c405d;border-radius:12px;background:linear-gradient(145deg,#14233a,#101a2b)}
+.workspace-manager-card.is-active{border-color:#347b70;background:linear-gradient(145deg,#15342f,#101f2d)}
+.workspace-manager-card-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.workspace-manager-identity{min-width:0}
+.workspace-manager-identity strong,.workspace-recovery-row strong{display:block;color:#e8f1ff;font-size:13px;line-height:1.4;overflow-wrap:anywhere}
+.workspace-manager-identity p{margin:5px 0 0;color:#92a8c4;font-size:11px;line-height:1.5;overflow-wrap:anywhere}
+.workspace-manager-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:12px}
+.workspace-manager-actions button,.workspace-recovery-row button{padding:7px 10px;font-size:11px;border-radius:8px}
+.workspace-manager-actions .danger{margin-left:auto}
+.workspace-recovery-panel{margin-top:16px}
+.workspace-recovery-list{display:grid;gap:8px}
+.workspace-recovery-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 12px;border:1px solid #3a4050;border-radius:10px;background:#111a29}
+.workspace-recovery-row small{display:block;margin-top:4px;color:#8195b1;font-size:10px}
+@media(max-width:980px){.workspace-manager-grid{grid-template-columns:1fr}.workspace-manager-list{max-height:none}}
+@media(max-width:620px){.workspace-manager-intro{align-items:flex-start}.workspace-manager-card-top{flex-direction:column}.workspace-manager-actions button{flex:1 1 auto}.workspace-recovery-row{align-items:flex-start;flex-direction:column}.workspace-recovery-row button{width:100%}}
+/* Keep every registration form inside its panel at desktop and narrow widths. */
+.plugin-register-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.plugin-register-grid label,#plugin-register-form>label{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;min-width:0;color:#c7d9ec;font-size:12px}
+#plugin-register-form input,#plugin-register-form select,#plugin-register-form textarea{display:block;box-sizing:border-box;width:100%;min-width:0;max-width:100%;padding:10px 11px;border:1px solid #35516f;border-radius:9px;background:#071221;color:#e6f2ff;font:inherit;font-size:12px}
+#plugin-register-form textarea{min-height:110px;resize:vertical;font:11px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace}
+.plugin-register-actions{display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.plugin-register-actions small{flex:1 1 240px;min-width:0;line-height:1.5}
+@media(max-width:620px){.plugin-register-grid{grid-template-columns:1fr}.plugin-register-actions{align-items:stretch;flex-direction:column}}
