@@ -2,18 +2,7 @@
 param()
 
 $ErrorActionPreference = "Stop"
-$Root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
-$Identity = Get-ItemProperty -Path "HKCU:\Software\SovereignOS\Installations\Current" -ErrorAction SilentlyContinue
-if ($Identity -and $Identity.WorkspaceDir) {
-    $WorkspaceDir = [Environment]::ExpandEnvironmentVariables([string]$Identity.WorkspaceDir)
-    if (-not (Test-Path -LiteralPath $WorkspaceDir -PathType Container)) {
-        throw "The registered SovereignOS workspace is missing: $WorkspaceDir. Setup has stopped to protect your data; no replacement workspace was created."
-    }
-} else {
-    $WorkspaceDir = Join-Path $env:LOCALAPPDATA "SovereignOS\Data\sovereign_workspace"
-    New-Item -ItemType Directory -Force -Path $WorkspaceDir | Out-Null
-}
-$LogDir = Join-Path $WorkspaceDir "logs"
+$LogDir = Join-Path $env:LOCALAPPDATA "SovereignOS\Logs"
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 $Log = Join-Path $LogDir "one-click-install.log"
 Start-Transcript -Path $Log -Append | Out-Null
@@ -70,6 +59,17 @@ function Invoke-WingetInstall {
 }
 
 try {
+    $Root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+    $Identity = Get-ItemProperty -Path "HKCU:\Software\SovereignOS\Installations\Current" -ErrorAction SilentlyContinue
+    if ($Identity -and $Identity.WorkspaceDir) {
+        $WorkspaceDir = [Environment]::ExpandEnvironmentVariables([string]$Identity.WorkspaceDir)
+        if (-not (Test-Path -LiteralPath $WorkspaceDir -PathType Container)) {
+            throw "The registered SovereignOS workspace is missing: $WorkspaceDir. Setup has stopped to protect your data; no replacement workspace was created."
+        }
+    } else {
+        $WorkspaceDir = Join-Path $env:LOCALAPPDATA "SovereignOS\Data\sovereign_workspace"
+        New-Item -ItemType Directory -Force -Path $WorkspaceDir | Out-Null
+    }
     Write-Host "=== SovereignOS one-click Windows setup ===" -ForegroundColor Cyan
     if (-not [Environment]::Is64BitOperatingSystem) {
         throw "SovereignOS desktop currently requires 64-bit Windows."
