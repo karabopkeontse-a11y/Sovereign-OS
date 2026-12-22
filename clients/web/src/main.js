@@ -949,7 +949,10 @@ el("workspace-form")?.addEventListener("submit",async event=>{
  }catch(error){
   el("workspace-form-feedback").textContent=error.message;
   notice("Workspace could not be saved: "+error.message,"error");
- }finally{setBusy(button,false);}
+ }finally{
+  setBusy(button,false);
+  if(!el("workspace-edit-id").value)button.textContent="Create workspace";
+ }
 });
 el("workspace-cancel")?.addEventListener("click",resetWorkspaceForm);
 function renderWorkspaces(){const s=el("workspace");s.replaceChildren();workspaces.forEach(w=>{const o=document.createElement("option");o.value=w.id;o.textContent=w.name;s.append(o)});s.value=active;const w=workspaces.find(x=>x.id===active);renderWorkspaceProfile(w);el("active").textContent=w?.name||"Not connected";el("chat-title").textContent=w?.name==="SmartFlow BW"?"Thothi · SmartFlow BW":"SovereignOS · "+(w?.name||"Workspace");if(el("intel-presence"))el("intel-presence").textContent=w?w.purpose:"No active workspace selected";el("workspace-list").replaceChildren(...workspaces.map(w=>{const d=document.createElement("div");d.className="workspace-row";const b=document.createElement("b");b.textContent=w.name;const p=document.createElement("small");p.textContent=w.purpose;d.append(b,p);return d;}));}
