@@ -47,7 +47,7 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "npm install failed in clients/web." }
     } finally { Pop-Location }
     Write-Host "Checking native desktop imports..."
-    & $VenvPython -c "import nicegui, fastapi, uvicorn, webview, pyaudio, edge_tts; print('Python desktop runtime: OK')"
+    & $VenvPython -c "import nicegui, fastapi, uvicorn, webview, pyaudio, edge_tts, speech_recognition, pydub, langchain_core, langchain_groq, dotenv, clr; print('Python desktop runtime: OK')"
     if ($LASTEXITCODE -ne 0) { throw "Desktop runtime verification failed." }
     $Launcher = Join-Path $Root "START-SOVEREIGNOS-DESKTOP.bat"
     $Shell = New-Object -ComObject WScript.Shell
