@@ -98,6 +98,12 @@ jobs:
           if ($installer -notmatch '(?s)\[InstallDelete\].*INSTALL-SOVEREIGNOS-ONE-CLICK\.bat') { throw "Upgrade must remove the obsolete script-based one-click entry point." }
           if ($installer -notmatch 'WelcomeLabel1=Welcome to SovereignOS Setup') { throw "Customer installer must present the branded graphical welcome screen." }
           if ($installer -notmatch 'ReadyLabel1=You are ready to install SovereignOS') { throw "Customer installer must present a graphical installation confirmation screen." }
+          $appSource = Get-Content "sovereign_os_ultimate.py" -Raw
+          if ($appSource -notmatch 'SOVEREIGN_WORKSPACE_DIR') { throw "Application must accept the user-data workspace path supplied by the launcher." }
+          $launcherSource = Get-Content "scripts/Start-SOVEREIGNOS.ps1" -Raw
+          if ($launcherSource -notmatch 'SystemDrive.*SovereignOS\\sovereign_workspace') { throw "Launcher must automatically discover the existing legacy workspace." }
+          if ($launcherSource -notmatch '\$env:SOVEREIGN_WORKSPACE_DIR\s*=\s*\$ExistingWorkspace') { throw "Launcher must pass the discovered workspace to the application process." }
+          if ($launcherSource -notmatch '\$LogDir\s*=\s*Join-Path \$ExistingWorkspace') { throw "Launcher diagnostics must live with user data, not in the replaceable app folder." }
 
       - name: Verify desktop runtime and web bundle
         shell: pwsh
