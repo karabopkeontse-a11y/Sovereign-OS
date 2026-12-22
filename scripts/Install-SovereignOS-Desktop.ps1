@@ -1,5 +1,8 @@
 [CmdletBinding()]
-param()
+param(
+    [string]$WorkspaceDir,
+    [string]$ConfigDir
+)
 $ErrorActionPreference = "Stop"
 $LogDir = Join-Path $env:LOCALAPPDATA "SovereignOS\Logs"
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
@@ -8,15 +11,26 @@ Start-Transcript -Path $Log -Append | Out-Null
 try {
     $Root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
     $Identity = Get-ItemProperty -Path "HKCU:\Software\SovereignOS\Installations\Current" -ErrorAction SilentlyContinue
-    if ($Identity -and $Identity.WorkspaceDir) {
-        $WorkspaceDir = [Environment]::ExpandEnvironmentVariables([string]$Identity.WorkspaceDir)
-        if (-not (Test-Path -LiteralPath $WorkspaceDir -PathType Container)) {
-            throw "The registered SovereignOS workspace is missing: $WorkspaceDir. Setup has stopped to protect your data; no replacement workspace was created."
+    if ([string]::IsNullOrWhiteSpace($WorkspaceDir)) {
+        if ($Identity -and $Identity.WorkspaceDir) {
+            $WorkspaceDir = [Environment]::ExpandEnvironmentVariables([string]$Identity.WorkspaceDir)
+        } else {
+            $WorkspaceDir = Join-Path $env:LOCALAPPDATA "SovereignOS\Data\sovereign_workspace"
+            New-Item -ItemType Directory -Force -Path $WorkspaceDir | Out-Null
         }
-    } else {
-        $WorkspaceDir = Join-Path $env:LOCALAPPDATA "SovereignOS\Data\sovereign_workspace"
-        New-Item -ItemType Directory -Force -Path $WorkspaceDir | Out-Null
     }
+    if (-not (Test-Path -LiteralPath $WorkspaceDir -PathType Container)) {
+        throw "The selected or registered SovereignOS workspace is missing: $WorkspaceDir. Setup has stopped to protect your data; no replacement workspace was created."
+    }
+    if ([string]::IsNullOrWhiteSpace($ConfigDir)) {
+        if ($Identity -and $Identity.ConfigDir) {
+            $ConfigDir = [Environment]::ExpandEnvironmentVariables([string]$Identity.ConfigDir)
+        } else {
+            $ConfigDir = Split-Path -Parent $WorkspaceDir
+        }
+    }
+    $env:SOVEREIGN_WORKSPACE_DIR = $WorkspaceDir
+    $env:SOVEREIGN_CONFIG_DIR = $ConfigDir
     Write-Host "=== SovereignOS desktop setup ===" -ForegroundColor Cyan
     $PyLauncher = Get-Command py.exe -ErrorAction SilentlyContinue
     if ($PyLauncher) {
