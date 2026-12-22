@@ -32,7 +32,11 @@ function Test-NodeLtsRuntime {
     $node = Get-Command node.exe -ErrorAction SilentlyContinue
     $npm = Get-Command npm.cmd -ErrorAction SilentlyContinue
     if (-not $node -or -not $npm) { return $false }
-    & $node.Source -e "const major=Number(process.versions.node.split('.')[0]); if(major -lt 20) process.exit(1)"
+
+    & $node.Source -e "const major=Number(process.versions.node.split('.')[0]); if (major < 20) process.exit(1)"
+    if ($LASTEXITCODE -ne 0) { return $false }
+
+    & $npm.Source --version *> $null
     return ($LASTEXITCODE -eq 0)
 }
 
