@@ -727,12 +727,12 @@ document.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>view(b.dataset.g
 const workspaceProfiles={
  "Opportunity Finder":{subtitle:"Opportunity intelligence · evidence, qualification and decisions",summary:"Find and assess business opportunities with traceable evidence.",items:[
   {label:"Research notes and evidence organisation",status:"operational",detail:"Core workspace file tools can search filenames, read supported text files and create notes; content search is not provided.",evidence:"workspace.search_files · workspace.read_file · workspace.create_note"},
-  {label:"Public-source research",status:"conditional",detail:"Requires the public web-reader plugin to be installed, enabled and granted in this workspace. It reads public pages only.",evidence:"Read-only public web adapter",pluginId:"sovereign.public-web-reader"},
+  {label:"Public-source research",status:"conditional",detail:"Requires the public web-reader plugin to be installed, enabled and granted in this workspace. It reads public pages only.",evidence:"Read-only public web adapter",pluginId:"sovereign.browser.reader"},
   {label:"Automated market sizing, feasibility scoring and opportunity ranking",status:"development",detail:"No complete, verified end-to-end opportunity scoring and ranking workflow is wired into the SovereignOS agent tool path.",evidence:"Not yet an executable core workflow"},
   {label:"Opportunity database and CRM handoff",status:"development",detail:"A separate Opportunity Finder service exists, but a complete workspace-integrated persistence and CRM handoff is not established.",evidence:"Separate application; integration gate remains"}
  ]},
  "Social Lead Hunter":{subtitle:"Lead intelligence · prospecting, qualification and pipeline",summary:"Research and prepare prospect work without unauthorised outreach.",items:[
-  {label:"Prospect research from supplied files and public pages",status:"conditional",detail:"Workspace file tools are available; public-page reading additionally depends on the public web-reader plugin and workspace grant.",evidence:"Workspace file tools + public web reader",pluginId:"sovereign.public-web-reader"},
+  {label:"Prospect research from supplied files and public pages",status:"conditional",detail:"Workspace file tools are available; public-page reading additionally depends on the public web-reader plugin and workspace grant.",evidence:"Workspace file tools + public web reader",pluginId:"sovereign.browser.reader"},
   {label:"Lead qualification and prioritisation",status:"development",detail:"The model can reason over supplied evidence, but a verified prospect scoring and deduplication workflow is not yet an end-to-end registered tool.",evidence:"No complete lead-scoring tool"},
   {label:"CRM-ready notes and outreach drafts",status:"operational",detail:"The agent can create workspace notes and documents for human review. This does not create CRM records or send outreach.",evidence:"workspace.create_note · workspace.create_document"},
   {label:"CRM sync, pipeline tracking and follow-up automation",status:"development",detail:"No verified CRM write integration or automated follow-up execution is currently exposed in the core tool path.",evidence:"Not yet implemented end-to-end"}
@@ -752,21 +752,21 @@ const workspaceProfiles={
  ]},
  "Yard Truths":{subtitle:"Editorial workspace · research, stories and publishing",summary:"Develop evidence-aware editorial work and publication-ready drafts.",items:[
   {label:"Editorial research notes and drafts",status:"operational",detail:"The agent can read supported workspace text files and create notes/documents for editorial review.",evidence:"workspace.read_file · workspace.create_note · workspace.create_document"},
-  {label:"Public-source reading",status:"conditional",detail:"Requires the public web-reader plugin to be installed, enabled and granted. Retrieved page content remains untrusted evidence.",evidence:"Read-only public web adapter",pluginId:"sovereign.public-web-reader"},
+  {label:"Public-source reading",status:"conditional",detail:"Requires the public web-reader plugin to be installed, enabled and granted. Retrieved page content remains untrusted evidence.",evidence:"Read-only public web adapter",pluginId:"sovereign.browser.reader"},
   {label:"Source verification and fact separation",status:"conditional",detail:"The model can compare supplied sources and flag uncertainty; independent fact verification is not guaranteed and requires human review.",evidence:"Model-assisted review; human verification required"},
   {label:"Direct publishing and distribution",status:"development",detail:"Draft packages can be prepared, but no verified publishing connector or automated distribution path is exposed.",evidence:"No publishing adapter"}
  ]},
  "Hustle Pack BW":{subtitle:"Business operations · practical execution and growth",summary:"Organise business-building work into concrete outputs and next actions.",items:[
   {label:"Business planning and offer drafts",status:"operational",detail:"The configured model can prepare plans, offers and campaign copy as reviewable workspace outputs.",evidence:"Workspace chat · workspace.create_note · workspace.create_document"},
   {label:"Operational checklists and documents",status:"operational",detail:"The agent can create workspace notes and documents; consequential changes remain approval-gated.",evidence:"workspace.create_note · workspace.create_document"},
-  {label:"Public market research",status:"conditional",detail:"Requires the public web-reader plugin and workspace permission; public-page reading is read-only.",evidence:"Read-only public web adapter",pluginId:"sovereign.public-web-reader"},
+  {label:"Public market research",status:"conditional",detail:"Requires the public web-reader plugin and workspace permission; public-page reading is read-only.",evidence:"Read-only public web adapter",pluginId:"sovereign.browser.reader"},
   {label:"Live business metrics, CRM updates and recurring execution",status:"development",detail:"A complete connected business-operations and follow-up automation path is not yet verified.",evidence:"No complete business-system integration"}
  ]},
  "SovereignOS":{subtitle:"Platform command · agents, integrations and system control",summary:"Manage the intelligence platform, its workspaces, tools and execution.",items:[
   {label:"Agent Collaboration, planning and mission lifecycle",status:"operational",detail:"Planning, mission records, approval boundaries and lifecycle controls are implemented; completion still depends on a registered tool and configured model.",evidence:"Agent orchestration + durable mission workflow"},
   {label:"Workspace files, notes and bounded documents",status:"operational",detail:"Read, list, search filenames, create/update/delete notes and create documents through registered tools; sensitive writes require approval.",evidence:"Registered workspace agent tools"},
   {label:"Mailbox research",status:"conditional",detail:"Requires provider sign-in, OS credential-vault support, workspace connection and explicit agent permission. Inbox access is read-only.",evidence:"Gmail / Microsoft 365 read-only adapters"},
-  {label:"Public web research",status:"conditional",detail:"Requires the public web-reader plugin and workspace grant. It cannot log in, submit forms or use browser cookies.",evidence:"Pinned-IP public read-only adapter",pluginId:"sovereign.public-web-reader"},
+  {label:"Public web research",status:"conditional",detail:"Requires the public web-reader plugin and workspace grant. It cannot log in, submit forms or use browser cookies.",evidence:"Pinned-IP public read-only adapter",pluginId:"sovereign.browser.reader"},
   {label:"Local application handoff",status:"conditional",detail:"Only supported detected applications and registered adapters are eligible; workspace grant and per-action approval still apply.",evidence:"Paint · LibreOffice · GIMP · Krita adapters"},
   {label:"System health, model routing and security controls",status:"operational",detail:"Health, provider eligibility, workspace permissions and security views are implemented; real provider and device acceptance remain environment-dependent.",evidence:"API health · model router · Security Centre"}
  ]}
@@ -882,6 +882,7 @@ async function connect(){
   active=workspaces.some(w=>w.id===active)?active:(workspaces[0]?.id||"");
   renderWorkspaces();
   apiConnected=true;
+  loadWorkspaceCapabilityContext().catch(error=>console.warn("Capability status refresh failed",error));
   updateCallSupport();
   el("dot").classList.add("online");
   el("connection").textContent="API connected · loading services";

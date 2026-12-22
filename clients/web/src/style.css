@@ -1317,3 +1317,15 @@ video.workspace-media-full{width:100%;height:100%}
   background: #83e4ed;
   font-weight: 800;
 }
+
+/* Evidence-based workspace capability catalogue */
+.capability-panel{min-width:0}
+.capability-legend{font-size:12px;line-height:1.55;max-width:900px;margin:8px 0 16px}
+.capability-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:11px}
+.capability-item{min-width:0;padding:14px;border:1px solid #2a3b59;border-radius:13px;background:linear-gradient(145deg,#17243b,#111a2b)}
+.capability-item-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.capability-item-top strong{font-size:13px;line-height:1.45;color:#e4edff}
+.capability-item p{font-size:12px;line-height:1.55;color:#9baecc;margin:9px 0}
+.capability-evidence,.capability-adapter{display:block;font-size:10px;line-height:1.5;color:#8095b5;overflow-wrap:anywhere}
+.capability-adapter{color:#eacb80;margin-top:5px}
+@media(max-width:640px){.capability-item-top{flex-direction:column;align-items:flex-start}}
