@@ -127,7 +127,7 @@ jobs:
           if ($appSource -notmatch 'SOVEREIGN_CONFIG_DIR') { throw "Application must load user configuration from the preserved data location." }
           $launcherSource = Get-Content "scripts/Start-SOVEREIGNOS.ps1" -Raw
           $oneClickSource = Get-Content "scripts/Install-SovereignOS-OneClick.ps1" -Raw
-          if ($oneClickSource -notmatch 'SOVEREIGNOS_INSTALLER_TEST -eq "fail".*?Simulated runtime preparation failure') { throw "Installer acceptance tests need a deterministic runtime failure hook." }
+          if ($oneClickSource -notmatch '(?s)SOVEREIGNOS_INSTALLER_TEST -eq "fail".*?Simulated runtime preparation failure') { throw "Installer acceptance tests need a deterministic runtime failure hook." }
           foreach ($setupScript in @("scripts/Install-SovereignOS-OneClick.ps1", "scripts/Install-SovereignOS-Desktop.ps1")) {
             $setupSource = Get-Content $setupScript -Raw
             if ($setupSource -notmatch '(?s)if \(\$Identity -and \$Identity\.WorkspaceDir\).*?if \(-not \(Test-Path -LiteralPath \$WorkspaceDir -PathType Container\)\).*?registered SovereignOS workspace is missing') { throw "$setupScript must refuse to recreate a missing registered workspace." }
@@ -271,7 +271,7 @@ jobs:
           $env:SOVEREIGNOS_INSTALLER_TEST = "fail"
           $failedInstall = Start-Process -FilePath $setup -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=$installRoot", "/LOG=$env:RUNNER_TEMP\sovereignos-runtime-failure.log") -Wait -PassThru
           if ($failedInstall.ExitCode -eq 0) { throw "Installer reported success after runtime preparation deliberately failed." }
-          foreach ($sentinel in @((Join-Path $customWorkspace "custom-data-sentinel.txt"), (Join-Path $workspace "client-data-sentinel.txt"))) {
+          foreach ($sentinel in @((Join-Path $customWorkspace "custom-data-sentinel.txt"), (Join-Path $legacyWorkspace "legacy-data-sentinel.txt"), (Join-Path $installRoot ".env"))) {
             if (-not (Test-Path $sentinel)) { throw "Runtime failure damaged existing user data: $sentinel" }
           }
           $bootstrapLog = Join-Path $env:LOCALAPPDATA "SovereignOS\Logs\one-click-install.log"
