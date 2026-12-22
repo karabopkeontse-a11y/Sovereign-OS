@@ -130,6 +130,15 @@ jobs:
             $setupSource = Get-Content $setupScript -Raw
             if ($setupSource -notmatch '(?s)if \(\$Identity -and \$Identity\.WorkspaceDir\).*?if \(-not \(Test-Path -LiteralPath \$WorkspaceDir -PathType Container\)\).*?registered SovereignOS workspace is missing') { throw "$setupScript must refuse to recreate a missing registered workspace." }
           }
+          foreach ($setupScript in @("scripts/Install-SovereignOS-OneClick.ps1", "scripts/Install-SovereignOS-Desktop.ps1")) {
+            $setupSource = Get-Content $setupScript -Raw
+            $transcriptAt = $setupSource.IndexOf("Start-Transcript")
+            $identityAt = $setupSource.IndexOf('$Identity = Get-ItemProperty')
+            $tryAt = $setupSource.IndexOf("try {")
+            $catchAt = $setupSource.IndexOf("} catch {")
+            if ($transcriptAt -lt 0 -or $identityAt -lt 0 -or $tryAt -lt 0 -or $catchAt -lt 0 -or $transcriptAt -gt $identityAt -or $identityAt -lt $tryAt -or $identityAt -gt $catchAt) { throw "$setupScript must log and catch workspace identity failures before any data-path operation." }
+            if ($setupSource -notmatch 'Join-Path \$env:LOCALAPPDATA "SovereignOS\\Logs"') { throw "$setupScript must keep early diagnostics outside the workspace being validated." }
+          }
           $protectedWorkspaceResolution = [regex]::Match($launcherSource, '(?s)\ntry\s*\{\s*New-Item.*?Launcher started; resolving installation identity.*?\$Identity = Get-ItemProperty')
           if (-not $protectedWorkspaceResolution.Success) { throw "Launcher workspace identity lookup must run inside the logged startup error handler." }
           if ($launcherSource -notmatch 'Software\\SovereignOS\\Installations\\Current') { throw "Launcher must read the persistent installation identity." }
