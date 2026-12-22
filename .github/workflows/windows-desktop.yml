@@ -111,6 +111,8 @@ jobs:
           if ($installer -notmatch 'WizardImageFile=.*installer-panel\.png') { throw "Setup wizard must display the official SovereignOS branded panel." }
           if ($installer -notmatch 'WizardSmallImageFile=.*sovereignos-icon\.png') { throw "Setup wizard must display the official SovereignOS mark." }
           if ($installer -notmatch 'ValueName: "WorkspaceDir"; ValueData: "\{code:GetWorkspaceDir\}"') { throw "Installer must persist the workspace identity in HKCU." }
+          if ($installer -notmatch "if not DirExists\\(Existing\\) then") { throw "Installer must stop safely when a registered workspace is missing." }
+          if ($installer -notmatch "ForceDirectories\\(Result\\)") { throw "First-time setup must initialize its default workspace explicitly." }
           if ($installer -notmatch "(?s)Flags:\s*runhidden\s+waituntilterminated") { throw "Customer setup must run runtime preparation hidden inside the graphical wizard." }
           if ($installer -match "postinstall") { throw "Customer setup must not defer runtime preparation to a post-install console action." }
           if ($installer -notmatch "-WindowStyle Hidden") { throw "PowerShell runtime preparation must be launched without a visible console window." }
@@ -124,6 +126,10 @@ jobs:
           if ($appSource -notmatch 'vite_log_dir = WORKSPACE_DIR') { throw "Runtime logs must be written to the preserved user workspace." }
           if ($appSource -notmatch 'SOVEREIGN_CONFIG_DIR') { throw "Application must load user configuration from the preserved data location." }
           $launcherSource = Get-Content "scripts/Start-SOVEREIGNOS.ps1" -Raw
+          foreach ($setupScript in @("scripts/Install-SovereignOS-OneClick.ps1", "scripts/Install-SovereignOS-Desktop.ps1")) {
+            $setupSource = Get-Content $setupScript -Raw
+            if ($setupSource -notmatch '(?s)if \(\$Identity -and \$Identity\.WorkspaceDir\).*?if \(-not \(Test-Path -LiteralPath \$WorkspaceDir -PathType Container\)\).*?registered SovereignOS workspace is missing') { throw "$setupScript must refuse to recreate a missing registered workspace." }
+          }
           $protectedWorkspaceResolution = [regex]::Match($launcherSource, '(?s)\ntry\s*\{\s*New-Item.*?Launcher started; resolving installation identity.*?\$Identity = Get-ItemProperty')
           if (-not $protectedWorkspaceResolution.Success) { throw "Launcher workspace identity lookup must run inside the logged startup error handler." }
           if ($launcherSource -notmatch 'Software\\SovereignOS\\Installations\\Current') { throw "Launcher must read the persistent installation identity." }
