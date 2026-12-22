@@ -131,7 +131,7 @@ try {
     if (-not (Test-Path $SetupScript)) { throw "The existing desktop setup script is missing: $SetupScript" }
 
     Write-Host "Runtime prerequisites are ready. Preparing the SovereignOS application..."
-    & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File $SetupScript
+    & powershell.exe -NoLogo -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File $SetupScript
     if ($LASTEXITCODE -ne 0) { throw "SovereignOS application setup failed (exit $LASTEXITCODE). Review desktop-install.log." }
 
     Write-Host ""
