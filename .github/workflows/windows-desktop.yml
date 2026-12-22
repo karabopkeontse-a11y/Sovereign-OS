@@ -100,6 +100,9 @@ jobs:
           if ($installer -notmatch 'ReadyLabel1=You are ready to install SovereignOS') { throw "Customer installer must present a graphical installation confirmation screen." }
           $appSource = Get-Content "sovereign_os_ultimate.py" -Raw
           if ($appSource -notmatch 'SOVEREIGN_WORKSPACE_DIR') { throw "Application must accept the user-data workspace path supplied by the launcher." }
+          if ($appSource -notmatch 'CHAT_HISTORY_FILE = WORKSPACE_DIR') { throw "Chat history must persist in the preserved user workspace." }
+          if ($appSource -notmatch 'vite_log_dir = WORKSPACE_DIR') { throw "Runtime logs must be written to the preserved user workspace." }
+          if ($appSource -notmatch 'SOVEREIGN_CONFIG_DIR') { throw "Application must load user configuration from the preserved data location." }
           $launcherSource = Get-Content "scripts/Start-SOVEREIGNOS.ps1" -Raw
           if ($launcherSource -notmatch 'SystemDrive.*SovereignOS\\sovereign_workspace') { throw "Launcher must automatically discover the existing legacy workspace." }
           if ($launcherSource -notmatch '\$env:SOVEREIGN_WORKSPACE_DIR\s*=\s*\$ExistingWorkspace') { throw "Launcher must pass the discovered workspace to the application process." }
