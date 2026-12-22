@@ -6,20 +6,17 @@ SovereignOS is the shared intelligence and execution core for separate workspace
 
 The existing NiceGUI desktop client now supports an optional native application window. Its command dock, command palette (`Ctrl+K`), workspace switcher, Memory Vault, Recent Files and Model Health remain part of the same SovereignOS core.
 
-Install the optional native-window bridge once:
+### Supported Windows desktop installation
 
-```powershell
-py -3.11 -m pip install -r requirements-desktop-native.txt
-```
+For Windows, use the one-time setup and dedicated launcher rather than calling Python manually:
 
-Launch the desktop client:
+1. Install Python 3.11 x64 and Node.js LTS.
+2. Run `INSTALL-SOVEREIGNOS-DESKTOP.bat` once. It prepares the project-local `.venv`, installs the native PyWebView bridge and web dependencies, verifies the runtime, and creates Desktop and Start Menu shortcuts.
+3. Open SovereignOS from the new desktop shortcut, or run `START-SOVEREIGNOS-DESKTOP.bat`.
 
-```powershell
-$env:SOVEREIGN_NATIVE_WINDOW = "auto"
-py -3.11 sovereign_os_ultimate.py
-```
+The Windows launcher always uses `.venv\\Scripts\\python.exe`, explicitly selects native WebView2 mode, checks required modules before startup, and records runtime output under `sovereign_workspace/logs/`. It does not change GPU settings or remove visual effects. See [Windows desktop launcher guide](docs/WINDOWS_DESKTOP_LAUNCHER.md).
 
-`auto` opens a native PyWebView window when the bridge is installed and otherwise safely falls back to the local browser. Set `SOVEREIGN_NATIVE_WINDOW=false` to force browser mode. Native mode uses the platform webview engine; Windows and Linux machines must have a compatible runtime installed.
+For manual development or non-Windows use, `SOVEREIGN_NATIVE_WINDOW=auto` opens a native PyWebView window when the bridge is installed and otherwise falls back to the local browser. Set `SOVEREIGN_NATIVE_WINDOW=false` to force browser mode. Native mode requires a compatible platform webview runtime.
 
 The desktop launcher builds the Vite production bundle before opening the interface, then serves it through Vite Preview on the local-only address `127.0.0.1:5173`. It does not launch the Vite development server. Build and preview diagnostics are retained under `sovereign_workspace/logs/web-build.log` and `sovereign_workspace/logs/vite-preview.log`. The first launch requires the web dependencies to be installed in `clients/web` (`npm install`); later launches rebuild when source files are newer than the production bundle.
 
