@@ -36,6 +36,7 @@ if (-not $ExistingWorkspace) {
 }
 New-Item -ItemType Directory -Force -Path $ExistingWorkspace | Out-Null
 $env:SOVEREIGN_WORKSPACE_DIR = $ExistingWorkspace
+$env:SOVEREIGN_CONFIG_DIR = Split-Path -Parent $ExistingWorkspace
 $LogDir = Join-Path $ExistingWorkspace "logs"
 $Stdout = Join-Path $LogDir "desktop-runtime.stdout.log"
 $Stderr = Join-Path $LogDir "desktop-runtime.stderr.log"
