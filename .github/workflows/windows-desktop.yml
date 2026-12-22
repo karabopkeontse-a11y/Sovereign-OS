@@ -43,3 +43,64 @@ jobs:
         run: npm run build
       - name: Run regression tests
         run: python -m unittest discover -s tests -v
+
+  acceptance-bundle:
+    name: Build Windows desktop acceptance bundle
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - name: Check out SovereignOS
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          architecture: "x64"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install desktop runtime dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements_sovereign.txt -r requirements-desktop-native.txt
+
+      - name: Install and build production web client
+        working-directory: clients/web
+        shell: pwsh
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+
+      - name: Verify desktop runtime and web bundle
+        shell: pwsh
+        run: |
+          python -c "import nicegui, fastapi, uvicorn, webview, pyaudio, edge_tts, speech_recognition, pydub, langchain_core, langchain_groq, dotenv; print('Desktop runtime imports: PASS')"
+          if ($LASTEXITCODE -ne 0) { throw "Desktop runtime import verification failed." }
+          if (-not (Test-Path "clients/web/dist/index.html")) { throw "Production web bundle is missing." }
+
+      - name: Assemble clean acceptance bundle
+        shell: pwsh
+        run: |
+          $stage = Join-Path $env:RUNNER_TEMP "SovereignOS-Windows"
+          $zip = Join-Path $env:GITHUB_WORKSPACE "SovereignOS-Windows-Acceptance.zip"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          robocopy $env:GITHUB_WORKSPACE $stage /E /R:2 /W:2 /XD .git .venv node_modules sovereign_workspace /XF .env
+          if ($LASTEXITCODE -ge 8) { throw "Bundle assembly failed (robocopy exit $LASTEXITCODE)." }
+          if (Test-Path $zip) { Remove-Item $zip -Force }
+          Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $zip -CompressionLevel Optimal
+          Get-FileHash $zip -Algorithm SHA256 | Format-List | Out-String | Set-Content "$zip.sha256.txt"
+
+      - name: Upload Windows acceptance bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: SovereignOS-Windows-Acceptance
+          path: |
+            SovereignOS-Windows-Acceptance.zip
+            SovereignOS-Windows-Acceptance.zip.sha256.txt
+          if-no-files-found: error
+          retention-days: 14
