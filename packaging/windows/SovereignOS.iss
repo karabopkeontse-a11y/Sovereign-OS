@@ -63,9 +63,6 @@ Root: HKCU; Subkey: "Software\SovereignOS\Installations\Current"; ValueType: str
 Root: HKCU; Subkey: "Software\SovereignOS\Installations\Current"; ValueType: string; ValueName: "WorkspaceDir"; ValueData: "{code:GetWorkspaceDir}"
 Root: HKCU; Subkey: "Software\SovereignOS\Installations\Current"; ValueType: string; ValueName: "ConfigDir"; ValueData: "{code:GetConfigDir}"
 
-[Run]
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File ""{app}\scripts\Install-SovereignOS-OneClick.ps1"""; WorkingDir: "{app}"; StatusMsg: "Preparing SovereignOS and verifying required components..."; Flags: runhidden waituntilterminated; Check: ShouldRunRuntimeSetup
-
 [Code]
 function HasWorkspaceData(const Dir: string): Boolean;
 var
@@ -140,4 +137,24 @@ function ShouldRunRuntimeSetup(): Boolean;
 begin
   { CI uses this switch to test file-level upgrade/repair without reinstalling dependencies. }
   Result := GetEnv('SOVEREIGNOS_INSTALLER_TEST') <> '1';
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  ResultCode: Integer;
+  PowerShellPath: string;
+  ScriptPath: string;
+  Parameters: string;
+begin
+  if (CurStep = ssPostInstall) and ShouldRunRuntimeSetup() then
+  begin
+    WizardForm.StatusLabel.Caption := 'Preparing SovereignOS and verifying required components...';
+    PowerShellPath := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
+    ScriptPath := ExpandConstant('{app}\scripts\Install-SovereignOS-OneClick.ps1');
+    Parameters := '-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + ScriptPath + '"';
+    if not Exec(PowerShellPath, Parameters, ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+      RaiseException('SovereignOS runtime preparation could not start: ' + SysErrorMessage(ResultCode));
+    if ResultCode <> 0 then
+      RaiseException('SovereignOS runtime preparation failed with exit code ' + IntToStr(ResultCode) + '. Setup cannot report success.');
+  end;
 end;
