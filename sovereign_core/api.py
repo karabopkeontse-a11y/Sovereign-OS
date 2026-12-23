@@ -580,9 +580,9 @@ class SovereignAPI:
                         "Sovereign could not complete the response. Any partial text "
                         "remains visible. Check the local connection and Model health."
                     )
-                yield "event: error\\ndata: " + json.dumps({
+                yield "event: error\ndata: " + json.dumps({
                     "message": message
-                }) + "\\n\\n"
+                }) + "\n\n"
 
         return events()
 
@@ -1019,7 +1019,7 @@ def _execute_collaboration_run(state, workspace_id: str, run_id: str) -> None:
                 conversation_id=run.get("conversation_id"),
                 memory_context=(
                     operating_context
-                    + "\\nRelevant workspace memories:\\n"
+                    + "\nRelevant workspace memories:\n"
                     + (run.get("memory_context", "") or "(none)")
                 ),
                 max_agents=run.get("max_agents", 4),
