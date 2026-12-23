@@ -91,10 +91,10 @@ CAPABILITY_PACKS: dict[str, tuple[dict[str, str], ...]] = {
 }
 
 ROLE_RULES = (
+    ("creative", ("creative", "design studio", "designer", "branding", "editorial", "content studio")),
     ("sales", ("sales", "business development", "closer", "account executive", "sell", "selling")),
     ("marketing", ("marketing", "advertising", "campaign", "social media", "growth")),
-    ("engineering", ("engineer", "software", "developer", "coding", "programming", "devops", "technical")),
-    ("creative", ("creative", "design studio", "designer", "branding", "editorial", "content studio")),
+    ("engineering", ("engineer", "software", "developer", "coding", "programming", "devops", "technical", "product development")),
     ("research", ("research", "opportunity finder", "lead hunter", "intelligence", "investigation")),
     ("finance", ("finance", "accounting", "bookkeeping", "treasury", "cashflow")),
     ("operations", ("operations", "project management", "delivery manager", "logistics", "workflow")),
@@ -142,6 +142,8 @@ def build_capability_profile(
 ) -> dict[str, Any]:
     role = (explicit_role or infer_workspace_role(name, purpose, role_prompt)).strip().casefold()
     if role not in CAPABILITY_PACKS:
+        if explicit_role:
+            raise ValueError("Unsupported workspace role.")
         role = "general"
     prompt = (role_prompt or purpose or "").strip()
     capabilities = list(CAPABILITY_PACKS["general"])
@@ -185,6 +187,7 @@ class WorkspaceCapabilityStore:
     def _connect(self):
         db = sqlite3.connect(self.db_path, timeout=15)
         db.row_factory = sqlite3.Row
+        db.execute("PRAGMA foreign_keys=ON")
         return db
 
     def _initialize(self):
