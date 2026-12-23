@@ -1319,6 +1319,26 @@ class SovereignAPITests(unittest.TestCase):
                 ).fetchone()[0]
             self.assertEqual(conversation_count, 0)
 
+            with closing(state.workspaces.capabilities._connect()) as db:
+                db.execute(
+                    "INSERT INTO workspace_capability_profiles(workspace_id,profile_json,updated_at) "
+                    "VALUES(?,?,?) ON CONFLICT(workspace_id) DO UPDATE SET "
+                    "profile_json=excluded.profile_json, updated_at=excluded.updated_at",
+                    (workspace["id"], '{"capabilities":"invalid","workflows":[],"safeguards":[]}', "test"),
+                )
+            corrupt_profile_chat = client.post(
+                f"/api/v1/workspaces/{workspace['id']}/chat",
+                headers=self.headers,
+                json={"message": "Do not use a corrupt permission profile."},
+            )
+            self.assertEqual(corrupt_profile_chat.status_code, 403, corrupt_profile_chat.text)
+            corrupt_profile_read = client.get(
+                f"/api/v1/workspaces/{workspace['id']}/capabilities",
+                headers=self.headers,
+            )
+            self.assertEqual(corrupt_profile_read.status_code, 403, corrupt_profile_read.text)
+            self.assertIsNone(state.workspaces.capabilities.get(workspace["id"]))
+
     def test_agent_planner_interviews_before_saving_an_underspecified_business_mission(self):
         client = TestClient(create_app(
             Path(self.temp.name) / "interview.sqlite3",
