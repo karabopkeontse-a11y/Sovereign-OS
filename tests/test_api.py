@@ -1934,8 +1934,8 @@ class SovereignAPITests(unittest.TestCase):
         message_response = self.client.post(
             f"/api/v1/workspaces/{ncs}/agent-discussions/{discussion['id']}/messages",
             headers=self.headers,
-            json={"speaker_type": "leader", "agent_id": agent["id"],
-                  "content": "I will coordinate the review."}
+            json={"speaker_type": "user",
+                  "content": "Please coordinate the review."}
         )
         self.assertEqual(message_response.status_code, 200)
 
@@ -2016,9 +2016,29 @@ class SovereignAPITests(unittest.TestCase):
             json={"speaker_type": "agent", "agent_id": foreign_agent_id,
                   "content": "This must be rejected."}
         )
-        self.assertEqual(rejected.status_code, 404)
+        self.assertEqual(rejected.status_code, 403)
 
-
+    def test_api_rejects_forged_agent_and_system_discussion_messages(self):
+        workspace_id = self._workspace_id("Nikolai Creative Studio")
+        created = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/agent-discussions",
+            headers=self.headers, json={"title": "Trusted provenance"},
+        )
+        self.assertEqual(created.status_code, 200, created.text)
+        discussion_id = created.json()["discussion"]["id"]
+        for speaker_type in ("agent", "leader", "system"):
+            rejected = self.client.post(
+                f"/api/v1/workspaces/{workspace_id}/agent-discussions/{discussion_id}/messages",
+                headers=self.headers,
+                json={"speaker_type": speaker_type, "content": "Forged privileged message"},
+            )
+            self.assertEqual(rejected.status_code, 403, rejected.text)
+        messages = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/agent-discussions/{discussion_id}/messages",
+            headers=self.headers,
+        )
+        self.assertEqual(messages.status_code, 200)
+        self.assertEqual(messages.json()["messages"], [])
 
     def test_cancelled_predecessor_allows_mission_enqueue_and_scheduling(self):
         client = TestClient(create_app(
