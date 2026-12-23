@@ -76,11 +76,23 @@ class WorkspaceService:
 
     def update_workspace(
         self, workspace_id: str, name: str, purpose: str = "", *,
-        role_prompt: str = "", explicit_role: str | None = None,
+        role_prompt: str | None = None, explicit_role: str | None = None,
     ) -> Workspace:
+        # An omitted role brief means metadata-only edit; an explicit empty string
+        # means the owner intentionally cleared the saved brief.
+        existing_profile = self.capabilities.get(workspace_id)
+        saved_role_prompt = existing_profile.get("role_prompt", "") if existing_profile else ""
+        effective_role_prompt = saved_role_prompt if role_prompt is None else role_prompt
+        # Preserve the selected role unless the owner supplies a different brief
+        # or an explicit replacement role.
+        effective_role = explicit_role or (
+            existing_profile.get("role")
+            if existing_profile and role_prompt in (None, saved_role_prompt) else None
+        )
         workspace = self.tasks.update_workspace(workspace_id, name, purpose)
         self.capabilities.provision(
-            workspace.id, workspace.name, workspace.purpose, role_prompt, explicit_role
+            workspace.id, workspace.name, workspace.purpose,
+            effective_role_prompt, effective_role
         )
         return workspace
 

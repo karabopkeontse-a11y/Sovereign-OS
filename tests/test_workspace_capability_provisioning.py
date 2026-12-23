@@ -110,6 +110,53 @@ class WorkspaceCapabilityProvisioningTests(unittest.TestCase):
         self.assertIn("case_to_resolution", context)
         self.assertIn("plugin-required capabilities as unavailable", context)
 
+    def test_workspace_rename_preserves_role_brief_and_updates_profile_identity(self):
+        workspace = self.service.create_workspace(
+            "Client Workspace", "Serve customers",
+            role_prompt="Operate as a customer support and client success centre",
+        )
+        original_id = workspace.id
+        renamed = self.service.update_workspace(
+            workspace.id, "Customer Operations", "Serve customers internationally"
+        )
+        profile = self.service.capability_profile(renamed.id)
+        self.assertEqual(renamed.id, original_id)
+        self.assertEqual(profile["workspace_name"], "Customer Operations")
+        self.assertEqual(
+            profile["role_prompt"],
+            "Operate as a customer support and client success centre",
+        )
+        self.assertEqual(profile["role"], "support")
+
+    def test_explicit_empty_role_brief_clears_saved_brief(self):
+        workspace = self.service.create_workspace(
+            "Client Workspace", "Serve customers",
+            role_prompt="Operate as a customer support and client success centre",
+        )
+        self.service.update_workspace(
+            workspace.id, "Customer Operations", "Serve customers", role_prompt=""
+        )
+        profile = self.service.capability_profile(workspace.id)
+        self.assertEqual(profile["role_prompt"], "")
+        self.assertEqual(profile["role"], "operations")
+
+    def test_archiving_and_restoring_keeps_workspace_capability_profile(self):
+        workspace = self.service.create_workspace(
+            "Research Desk", "Investigate opportunities",
+            role_prompt="Operate as a research and evidence verification team",
+        )
+        # The store requires at least one active workspace to remain.
+        self.service.create_workspace("General", "Personal assistant workspace")
+        original_profile = self.service.capability_profile(workspace.id)
+
+        self.service.archive_workspace(workspace.id)
+        self.assertNotIn(workspace.id, {item.id for item in self.service.list_workspaces()})
+        self.assertIn(workspace.id, {item["id"] for item in self.service.list_archived_workspaces()})
+
+        restored = self.service.restore_workspace(workspace.id)
+        self.assertEqual(restored.id, workspace.id)
+        self.assertEqual(self.service.capability_profile(restored.id), original_profile)
+
     def test_general_workspace_receives_core_capabilities(self):
         workspace = self.service.create_workspace("Personal", "Everyday planning")
         profile = self.service.capability_profile(workspace.id)

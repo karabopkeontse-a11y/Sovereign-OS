@@ -6,6 +6,7 @@ identified separately from plugin prerequisites and approval-gated actions.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 from datetime import datetime, timezone
 import json
 from pathlib import Path
@@ -165,7 +166,7 @@ def build_capability_profile(
 ) -> dict[str, Any]:
     roles = infer_workspace_roles(name, purpose, role_prompt, explicit_role)
     role = roles[0]
-    prompt = (role_prompt or purpose or "").strip()
+    prompt = (role_prompt or "").strip()
     capabilities = list(CAPABILITY_PACKS["general"])
     known = {item["id"] for item in capabilities}
     for selected_role in roles:
@@ -208,11 +209,23 @@ class WorkspaceCapabilityStore:
         self.db_path = str(db_path)
         self._initialize()
 
+    @contextmanager
     def _connect(self):
+        """Yield a transaction-scoped connection and always release its file handle.
+
+        sqlite3.Connection's context manager commits or rolls back, but does not
+        close the connection. Explicit closure is essential on Windows, where an
+        abandoned handle can prevent workspace database files from being removed
+        or replaced during tests, repair and backup operations.
+        """
         db = sqlite3.connect(self.db_path, timeout=15)
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys=ON")
-        return db
+        try:
+            with db:
+                yield db
+        finally:
+            db.close()
 
     def _initialize(self):
         with self._connect() as db:
