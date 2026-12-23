@@ -2640,13 +2640,14 @@ async function requestCloudProcessingConsent(contextLabel){
  return localProviders.length?false:null;
 }
 
-async function sendMessage(msg,{voice=false,voiceSession=callSession,images=[],onDelta=null,environment=voice?"call":"intelligence",cloudConsent=false,stance="auto"}={}){
+async function sendMessage(msg,{voice=false,voiceSession=callSession,images=[],onDelta=null,environment=voice?"call":"intelligence",cloudConsent=false,stance=null}={}){
  const allowCloudProcessing=voice
   ? voiceModelCloudConsentSession===voiceSession
   : cloudConsent===true;
   const requestConversation=environment==="call"?callConversation:intelligenceConversation;
   const rememberConversation=id=>{if(environment==="call")callConversation=id;else intelligenceConversation=id;persistConversationContext(environment,id);};
  if(!active)throw Error("Choose a workspace first.");
+ stance=stance||el("companion-stance")?.value||"auto";
  setCoreState("thinking");const requestStarted=performance.now();
  if(images.length){
   const d=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/chat",{method:"POST",body:JSON.stringify({message:msg,conversation_id:requestConversation,voice_mode:voice,images,allow_cloud_processing:allowCloudProcessing,stance})});
