@@ -979,6 +979,44 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn("low-pressure company", router.last_stream_messages[0].content)
 
+    def test_companion_uses_only_verified_memories_from_the_active_workspace(self):
+        router = FakeRouter()
+        client = TestClient(create_app(
+            Path(self.temp.name) / "companion-verified-memory.sqlite3",
+            router=router, token="test-secret",
+        ))
+        self._extra_clients.append(client)
+        headers = {"Authorization": "Bearer test-secret"}
+        workspaces = client.get("/api/v1/workspaces", headers=headers).json()["workspaces"]
+        workspace, other_workspace = workspaces[0], workspaces[1]
+        service = client.app.state.sovereign.workspaces
+        service.remember(workspace["id"], "verified companion preference stays in this workspace",
+                         kind="preference", verified=True, source="user verified")
+        service.remember(workspace["id"], "unverified companion preference must stay out",
+                         kind="preference", verified=False, source="unverified draft")
+        service.remember(other_workspace["id"], "verified companion preference from another workspace",
+                         kind="preference", verified=True, source="other workspace")
+        response = client.post(
+            f"/api/v1/workspaces/{workspace['id']}/chat",
+            headers=headers,
+            json={"message": "Tell me about my companion preference"},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        prompt = router.last_messages[0].content
+        self.assertIn("verified companion preference stays in this workspace", prompt)
+        self.assertNotIn("unverified companion preference must stay out", prompt)
+        self.assertNotIn("from another workspace", prompt)
+        streamed = client.post(
+            f"/api/v1/workspaces/{workspace['id']}/chat/stream",
+            headers=headers,
+            json={"message": "Tell me about my companion preference", "stance": "quiet"},
+        )
+        self.assertEqual(streamed.status_code, 200, streamed.text)
+        stream_prompt = router.last_stream_messages[0].content
+        self.assertIn("verified companion preference stays in this workspace", stream_prompt)
+        self.assertNotIn("unverified companion preference must stay out", stream_prompt)
+        self.assertNotIn("from another workspace", stream_prompt)
+
     def test_cross_workspace_conversation_id_rejected(self):
         ws=self.client.get("/api/v1/workspaces",headers=self.headers).json()["workspaces"]
         a,b=ws[0],ws[1]
