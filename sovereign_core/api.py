@@ -98,12 +98,36 @@ def edge_tts_voice_for_language(language: str) -> str:
     return voices.get(locale, "en-ZA-LeahNeural")
 
 
+def _companion_stance_instruction(stance: str) -> str:
+    """Return concise, user-controlled guidance for the assistant's interaction stance."""
+    guidance = {
+        "auto": " Infer whether the user wants listening, collaborative thinking, execution planning, candid feedback, celebration or low-pressure company from their words and context. If uncertain, ask one brief clarifying question. Do not force casual or emotional conversation into productivity.",
+        "listen": " The user explicitly wants listening. Reflect the substance and emotion with care; do not offer advice or action plans unless requested.",
+        "think": " The user wants to think together. Explore options, surface assumptions, compare trade-offs and brainstorm constructively. Do not take external action.",
+        "act": " The user wants help acting. Turn the request into useful next steps and carry out only actions permitted by existing workspace permissions and explicit authorization. Never claim an action happened unless verified.",
+        "candid": " The user wants candid feedback. Be direct, tactful and evidence-led; explain uncertainty and challenge weak assumptions without flattery or hostility.",
+        "celebrate": " The user wants to celebrate progress. Acknowledge concrete achievements warmly and naturally; do not manufacture a task.",
+        "quiet": " The user wants low-pressure company. Keep the exchange calm and natural, without manufacturing questions, tasks, advice or productivity goals."
+    }
+    return " Companion interaction stance: " + guidance.get(stance, guidance["auto"])
+
+
 class ChatInput(BaseModel):
     message: str = Field(min_length=1, max_length=12000)
     conversation_id: str | None = None
     voice_mode: bool = False
     images: list[str] = Field(default_factory=list, max_length=4)
     allow_cloud_processing: bool = False
+    stance: str = "auto"
+
+    @field_validator("stance")
+    @classmethod
+    def validate_stance(cls, value):
+        allowed = {"auto", "listen", "think", "act", "candid", "celebrate", "quiet"}
+        normalized = (value or "auto").strip().lower()
+        if normalized not in allowed:
+            raise ValueError("Stance must be auto, listen, think, act, candid, celebrate or quiet.")
+        return normalized
 
     @field_validator("images")
     @classmethod
@@ -341,6 +365,7 @@ class SovereignAPI:
                   + workspace.purpose + ". Use only this workspace context. Never claim to execute "
                   "external actions. Financial, publishing, destructive and physical-device actions "
                   "require human approval. Relevant memories:\n" + (memory_context or "(none)"))
+        system += _companion_stance_instruction(payload.stance)
         if payload.voice_mode:
             system += " For voice conversations, optimise for a fast live exchange. Give the direct answer first in one or two short sentences, then pause for the user. Avoid long preambles, Markdown, tables and decorative symbols. Ask at most one concise follow-up question when essential."
         try:
@@ -447,7 +472,8 @@ class SovereignAPI:
                     "external actions. Financial, publishing, destructive and physical-device actions "
                     "require human approval. Relevant memories:\n" + (memory_context or "(none)")
                 )
-                if payload.voice_mode:
+                                system += _companion_stance_instruction(payload.stance)
+        if payload.voice_mode:
                     system += (
                         " For voice conversations, optimise for a fast live exchange. Give the direct "
                         "answer first in one or two short sentences, then pause for the user. Avoid long "
