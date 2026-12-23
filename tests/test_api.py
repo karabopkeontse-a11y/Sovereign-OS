@@ -1260,6 +1260,30 @@ class SovereignAPITests(unittest.TestCase):
             ).json()["tasks"]
             self.assertEqual(saved[0]["tool_specs"][0]["tool_name"], "browser.read_public_page")
 
+    def test_agent_planner_fails_closed_when_persisted_capability_profile_is_missing(self):
+        app = create_app(
+            Path(self.temp.name) / "missing-planner-profile.sqlite3",
+            router=FakePlanningRouter(), token="test-secret",
+        )
+        with TestClient(app) as client:
+            workspace = client.get(
+                "/api/v1/workspaces", headers=self.headers
+            ).json()["workspaces"][0]
+            state = app.state.sovereign
+            with state.workspaces.capabilities._connect() as db:
+                db.execute(
+                    "DELETE FROM workspace_capability_profiles WHERE workspace_id=?",
+                    (workspace["id"],),
+                )
+
+            denied = client.post(
+                f"/api/v1/workspaces/{workspace['id']}/agent/plan",
+                headers=self.headers,
+                json={"goal": "Inspect workspace files safely."},
+            )
+            self.assertEqual(denied.status_code, 403, denied.text)
+            self.assertIn("no persisted capability profile", denied.text.lower())
+
     def test_agent_planner_interviews_before_saving_an_underspecified_business_mission(self):
         client = TestClient(create_app(
             Path(self.temp.name) / "interview.sqlite3",
