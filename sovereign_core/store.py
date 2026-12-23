@@ -2909,8 +2909,11 @@ class TaskStore:
 
     def complete_problem(self, problem_id: str) -> Problem:
         steps = self.list_steps(problem_id)
-        if not steps or any(step.status != StepStatus.VERIFIED.value for step in steps):
-            raise ValueError("Cannot complete: every plan step must have a passing verification")
+        if not steps or any(
+            step.status not in {StepStatus.VERIFIED.value, StepStatus.CANCELLED.value}
+            for step in steps
+        ) or not any(step.status == StepStatus.VERIFIED.value for step in steps):
+            raise ValueError("Cannot complete: every non-cancelled plan step must have a passing verification")
         current = self.get_problem(problem_id)
         if not current:
             raise ValueError("Problem does not exist")
