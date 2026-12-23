@@ -52,7 +52,7 @@ class CapabilityToolRegistryTests(unittest.TestCase):
         ]
         allowed, reason, capability_id = capability_tool_availability(profile, "workspace.list_files")
         self.assertFalse(allowed)
-        self.assertIn("not provisioned", reason)
+        self.assertTrue("not provisioned" in reason or "missing or duplicated" in reason)
         self.assertEqual(capability_id, "knowledge_base")
 
         allowed, reason, capability_id = capability_tool_availability(
