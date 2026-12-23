@@ -318,3 +318,12 @@ test("agent planner connects saved plans to explicit Agent Council execution and
  assert.match(js,/No available model completed this stage/);
  assert.match(html,/id="agent-plan-actions"/);
 });
+
+test("chat exposes the companion interaction stance and sends it with each turn",async()=>{
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(html,/id="companion-stance"/);
+ for(const stance of ["auto","listen","think","act","candid","celebrate","quiet"])assert.match(html,new RegExp('value="'+stance+'"'));
+ assert.match(js,/stance:el\("companion-stance"\)\?\.value\|\|"auto"/);
+ assert.match(js,/allow_cloud_processing:allowCloudProcessing,stance/);
+});
