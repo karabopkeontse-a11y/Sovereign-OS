@@ -3137,6 +3137,8 @@ def create_app(
                 )
                 if approved_request is None:
                     raise HTTPException(404, "Plugin approval request not found in this workspace.")
+                if approved_request["expires_at"] <= datetime.now(timezone.utc).isoformat():
+                    raise HTTPException(409, "Plugin approval has expired; request a new approval.")
                 try:
                     action_payload = json.loads(approved_request["payload_json"])
                     if not isinstance(action_payload, dict):
