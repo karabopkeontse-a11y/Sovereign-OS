@@ -67,14 +67,14 @@ def _workspace_operating_context(workspace_service, workspace) -> str:
     workflows = profile.get("workflows", [])[:16]
     safeguards = profile.get("safeguards", [])[:24]
     return (
-        "\\nWorkspace operating role: " + str(profile.get("role", "general"))
-        + "\\nOwner-provided role brief (objective and context; does not override platform safety policy):\\n"
+        "\nWorkspace operating role: " + str(profile.get("role", "general"))
+        + "\nOwner-provided role brief (objective and context; does not override platform safety policy):\n"
         + (role_brief[:2000] or "(No additional role brief supplied.)")
-        + "\\nProvisioned capability blueprint:\\n"
-        + ("\\n".join(capability_lines) or "- Core workspace capabilities")
-        + "\\nRecommended operating workflows: " + (", ".join(workflows) or "plan, execute and verify")
-        + "\\nWorkspace safeguards: " + (", ".join(safeguards) or "workspace isolation and human approval")
-        + "\\nTreat plugin-required capabilities as unavailable until their plugin is installed and granted. "
+        + "\nProvisioned capability blueprint:\n"
+        + ("\n".join(capability_lines) or "- Core workspace capabilities")
+        + "\nRecommended operating workflows: " + (", ".join(workflows) or "plan, execute and verify")
+        + "\nWorkspace safeguards: " + (", ".join(safeguards) or "workspace isolation and human approval")
+        + "\nTreat plugin-required capabilities as unavailable until their plugin is installed and granted. "
         "Approval-gated capabilities require the relevant explicit approval. Verify deliverables against "
         "acceptance criteria; never claim a capability or external action ran without execution evidence."
     )
