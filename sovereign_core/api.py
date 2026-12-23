@@ -1464,7 +1464,7 @@ def create_app(
             )
             return {"workspace": {"id": workspace.id, "name": workspace.name,
                                   "purpose": workspace.purpose},
-                    "capability_profile": state.workspaces.capability_profile(workspace.id)}
+                    "capability_profile": state.workspaces.capabilities.get(workspace.id)}
         except sqlite3.IntegrityError:
             raise HTTPException(409, "A workspace with that name already exists")
         except ValueError as exc:
