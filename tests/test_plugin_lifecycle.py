@@ -191,6 +191,7 @@ class PluginLifecycleTests(unittest.TestCase):
         self.store.set_enabled(self.workspace_a.id, "notes.connector", True)
         db = sqlite3.connect(self.db_path)
         try:
+            db.execute("PRAGMA ignore_check_constraints=ON")
             db.execute(
                 "UPDATE plugin_capabilities SET risk_level=? WHERE plugin_id=? AND capability_id=?",
                 ("unrecognized", "notes.connector", "notes.read"),
