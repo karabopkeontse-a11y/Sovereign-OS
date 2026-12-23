@@ -98,7 +98,7 @@ class WorkspaceCapabilityProvisioningTests(unittest.TestCase):
         workspace = self.service.create_workspace("Personal", "Everyday planning")
         profile = self.service.capability_profile(workspace.id)
         self.assertEqual(profile["role"], "general")
-        self.assertGreaterEqual(profile["provisioning_summary"]["native"], 5)
+        self.assertGreaterEqual(profile["provisioning_summary"]["core_workflow"], 5)
 
 
 if __name__ == "__main__":
