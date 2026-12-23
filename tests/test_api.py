@@ -845,6 +845,60 @@ class SovereignAPITests(unittest.TestCase):
             self.assertEqual(history.status_code, 200)
             self.assertEqual(history.json()["runs"], [])
 
+    def test_collaboration_policy_loss_after_queue_leaves_run_retryable(self):
+        from unittest.mock import patch
+        import sovereign_core.api as api_module
+
+        app = create_app(
+            Path(self.temp.name) / "collaboration-policy-race.sqlite3",
+            router=FakeCollaborationRouter(), token="test-secret",
+        )
+        with TestClient(app) as client:
+            workspaces = client.get(
+                "/api/v1/workspaces", headers=self.headers
+            ).json()["workspaces"]
+            workspace = next(
+                item for item in workspaces
+                if item["name"] == "Nikolai Creative Studio"
+            )
+            state = app.state.sovereign
+            original_worker = api_module._execute_collaboration_run
+
+            def remove_policy_then_run(worker_state, workspace_id, run_id):
+                with worker_state.workspaces.capabilities._connect() as db:
+                    db.execute(
+                        "DELETE FROM workspace_capability_profiles WHERE workspace_id=?",
+                        (workspace_id,),
+                    )
+                return original_worker(worker_state, workspace_id, run_id)
+
+            with patch.object(
+                api_module, "_execute_collaboration_run",
+                side_effect=remove_policy_then_run,
+            ):
+                response = client.post(
+                    f"/api/v1/workspaces/{workspace['id']}/orchestrate",
+                    headers={**self.headers, "Idempotency-Key": "policy-loss-after-queue"},
+                    json={
+                        "message": "Prepare a practical workspace launch plan.",
+                        "specialist_ids": ["specialist-0"],
+                        "max_agents": 1,
+                    },
+                )
+            self.assertEqual(response.status_code, 202, response.text)
+            run_id = response.json()["run_id"]
+            run = state.workspaces.tasks.get_agent_collaboration_run(
+                workspace["id"], run_id
+            )
+            self.assertEqual(run["status"], "retryable")
+            self.assertIn("policy", run["last_error"].lower())
+            self.assertEqual(
+                state.workspaces.tasks.list_agent_collaboration_checkpoints(
+                    workspace["id"], run_id
+                ),
+                [],
+            )
+
     def test_orchestration_returns_durable_run_and_idempotent_replay(self):
         router = FakeCollaborationRouter()
         client = TestClient(create_app(
