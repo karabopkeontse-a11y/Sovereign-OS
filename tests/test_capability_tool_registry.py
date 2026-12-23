@@ -7,8 +7,10 @@ import unittest
 from pathlib import Path
 
 from sovereign_core.agent_execution import AgentStepExecutionError, execute_registered_step
+from sovereign_core.agent_tools import TOOLS
 from sovereign_core.capability_tool_registry import (
-    available_tools_for_workspace, capability_tool_availability, required_capability_for_tool,
+    TOOL_CAPABILITY_REQUIREMENTS, available_tools_for_workspace,
+    capability_tool_availability, required_capability_for_tool,
 )
 from sovereign_core.store import TaskStore
 from sovereign_core.workspace_capabilities import WorkspaceCapabilityStore, build_capability_profile
@@ -16,6 +18,7 @@ from sovereign_core.workspace_capabilities import WorkspaceCapabilityStore, buil
 
 class CapabilityToolRegistryTests(unittest.TestCase):
     def test_registered_tools_have_explicit_capability_requirements(self):
+        self.assertEqual(set(TOOL_CAPABILITY_REQUIREMENTS), set(TOOLS))
         self.assertEqual(required_capability_for_tool("workspace.list_files"), "knowledge_base")
         self.assertEqual(required_capability_for_tool("mailbox.search_inbox"), "connected_mailbox_read")
         self.assertEqual(required_capability_for_tool("browser.read_public_page"), "public_web_research")
