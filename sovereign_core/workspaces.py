@@ -61,17 +61,18 @@ class WorkspaceService:
             return existing
         try:
             workspace = self.tasks.create_workspace(name, (purpose or "").strip())
-            self.capabilities.provision(
-                workspace.id, workspace.name, workspace.purpose, role_prompt, explicit_role
-            )
-            return workspace
         except Exception:
             # A second client may have created the same unique name concurrently.
-            existing = next((w for w in self.list_workspaces()
-                             if w.name.casefold() == name.casefold()), None)
-            if existing:
-                return existing
-            raise
+            workspace = next((w for w in self.list_workspaces()
+                              if w.name.casefold() == name.casefold()), None)
+            if workspace is None:
+                raise
+        # Provisioning errors are not swallowed: a workspace must not be
+        # reported as fully created while its capability profile is missing.
+        self.capabilities.provision(
+            workspace.id, workspace.name, workspace.purpose, role_prompt, explicit_role
+        )
+        return workspace
 
     def update_workspace(self, workspace_id: str, name: str, purpose: str = "") -> Workspace:
         workspace = self.tasks.update_workspace(workspace_id, name, purpose)
