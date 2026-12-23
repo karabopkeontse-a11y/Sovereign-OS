@@ -68,6 +68,22 @@ class WorkspaceCapabilityProvisioningTests(unittest.TestCase):
             reopened.capability_profile(research.id)["capabilities"],
         )
 
+    def test_commercial_workspace_receives_complementary_sales_and_marketing_packs(self):
+        workspace = self.service.create_workspace(
+            "Hustle Pack BW",
+            "Business tools, startup packs, document creation and marketing resources",
+        )
+        profile = self.service.capability_profile(workspace.id)
+        ids = {item["id"] for item in profile["capabilities"]}
+        self.assertEqual(profile["role"], "marketing")
+        self.assertIn("sales", profile["secondary_roles"])
+        self.assertTrue({
+            "campaign_planning", "lead_pipeline", "proposal_builder",
+            "payments_checkout", "revenue_reporting",
+        }.issubset(ids))
+        self.assertIn("proposal_to_payment", profile["workflows"])
+        self.assertIn("campaign_measurement", profile["workflows"])
+
     def test_default_sovereign_workspaces_receive_intended_operating_roles(self):
         self.service.ensure_default_workspaces()
         roles = {
