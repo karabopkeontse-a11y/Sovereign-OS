@@ -245,6 +245,27 @@ class MissionWorkerSupervisorTests(unittest.TestCase):
         self.assertEqual(completed["status"], "completed")
         self.assertEqual(completed["result"], {"fresh": True})
 
+    def test_worker_lease_mutations_require_the_claim_attempt(self):
+        job = self.store.create_mission_job(
+            self.workspace.id, "Attempt token required", {}, max_attempts=2
+        )
+        claimed = self.store.claim_mission_job(
+            self.workspace.id, "worker-token", lease_seconds=10
+        )
+        with self.assertRaisesRegex(ValueError, "lease is not owned"):
+            self.store.heartbeat_mission_job(
+                self.workspace.id, job["id"], "worker-token", lease_seconds=10
+            )
+        with self.assertRaisesRegex(ValueError, "Claim attempt is required"):
+            self.store.set_mission_job_status(
+                self.workspace.id, job["id"], "completed",
+                worker_id="worker-token", result={"unsafe": True},
+            )
+        saved = self.store.get_mission_job(self.workspace.id, job["id"])
+        self.assertEqual(saved["status"], "running")
+        self.assertEqual(saved["attempts"], claimed["attempts"])
+        self.assertEqual(saved["result"], {})
+
     def test_heartbeat_failure_prevents_stale_worker_completion(self):
         job = self.store.create_mission_job(
             self.workspace.id, "Lease lost task", {}, max_attempts=2
