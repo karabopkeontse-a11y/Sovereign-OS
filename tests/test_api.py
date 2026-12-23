@@ -1,4 +1,5 @@
 ﻿"""REST API authentication, workspace isolation and IoT safety tests."""
+from contextlib import closing
 import tempfile
 import json
 import sqlite3
@@ -1297,7 +1298,7 @@ class SovereignAPITests(unittest.TestCase):
                 json={"message": "Hello"},
             )
             self.assertEqual(chat_denied.status_code, 403, chat_denied.text)
-            with state.connection() as db:
+            with closing(state.connection()) as db:
                 conversation_count = db.execute(
                     "SELECT COUNT(*) FROM api_conversations WHERE workspace_id=?",
                     (workspace["id"],),
@@ -1311,7 +1312,7 @@ class SovereignAPITests(unittest.TestCase):
             )
             self.assertEqual(streamed.status_code, 200, streamed.text)
             self.assertIn("no persisted capability profile", streamed.text.lower())
-            with state.connection() as db:
+            with closing(state.connection()) as db:
                 conversation_count = db.execute(
                     "SELECT COUNT(*) FROM api_conversations WHERE workspace_id=?",
                     (workspace["id"],),
