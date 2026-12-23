@@ -112,13 +112,6 @@ try {
     }
 
     if (-not (Test-FFmpegRuntime)) {
-        $BundledFFmpegBin = Join-Path $Root "offline\ffmpeg\bin"
-        if (Test-Path -LiteralPath (Join-Path $BundledFFmpegBin "ffmpeg.exe") -PathType Leaf) {
-            Write-Host "Using the bundled portable FFmpeg runtime."
-            $env:Path = "$BundledFFmpegBin;$env:Path"
-        }
-    }
-    if (-not (Test-FFmpegRuntime)) {
         Write-Host "Preparing FFmpeg for audio decoding..."
         $installExit = Invoke-WingetInstall -PackageId "Gyan.FFmpeg"
         Refresh-ProcessPath
@@ -131,7 +124,7 @@ try {
             Write-Host "FFmpeg: existing working runtime verified; winget reported no applicable upgrade (exit $installExit)."
         }
     } else {
-        Write-Host "FFmpeg: available and verified."
+        Write-Host "FFmpeg: already available and verified."
     }
 
     if (-not (Test-NodeLtsRuntime)) {
