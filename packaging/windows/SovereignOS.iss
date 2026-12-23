@@ -237,7 +237,10 @@ begin
   VenvWasPresent := DirExists(VenvPath);
   NodeModulesWasPresent := DirExists(NodeModulesPath);
   if DirExists(VenvBackupPath) or DirExists(NodeModulesBackupPath) then
+  begin
+    RuntimeDirsManaged := False;
     RaiseException('A previous runtime recovery directory is still present. Setup stopped to protect the existing Python or web environment.');
+  end;
 
   { Rename on the same volume is fast and preserves the old environments without copying gigabytes. }
   if NodeModulesWasPresent and not RenameFile(NodeModulesPath, NodeModulesBackupPath) then
@@ -295,6 +298,9 @@ begin
   Result := '';
   TransactionCommitted := False;
   TransactionStarted := False;
+  RuntimeDirsManaged := False;
+  VenvWasPresent := False;
+  NodeModulesWasPresent := False;
   RollbackRoot := ExpandConstant('{localappdata}\SovereignOS\InstallerRollback\Pending');
   if DirExists(RollbackRoot) then
   begin
