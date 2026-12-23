@@ -115,6 +115,8 @@ jobs:
           if ($installer -notmatch 'ForceDirectories\(Result\)') { throw "First-time setup must initialize its default workspace explicitly." }
           if ($installer -notmatch '(?s)Install-SovereignOS-OneClick\.ps1.*?AfterInstall: RunRuntimeSetup') { throw "Runtime preparation must be the final copied file action before installer finalization." }
           if ($installer -notmatch '(?s)procedure RunRuntimeSetup\(\).*?Exec\(PowerShellPath, Parameters.*?ewWaitUntilTerminated.*?ResultCode <> 0.*?RaiseException') { throw "Graphical setup must execute runtime preparation synchronously and fail when its exit code is non-zero." }
+          if ($installer -notmatch '(?s)function PrepareToInstall.*?BackupPackageTree.*?procedure DeinitializeSetup.*?RestorePackageTree') { throw "Installer must snapshot existing application files before changes and restore them if setup does not commit." }
+          if ($installer -notmatch 'TransactionCommitted := True') { throw "Installer rollback snapshot must only be discarded after a committed setup." }
           if ($installer -notmatch '(?s)Source: "\{#SourceRoot\}\\scripts\\Install-SovereignOS-OneClick\.ps1".*?AfterInstall: RunRuntimeSetup') { throw "Runtime preparation must run after the application files are copied and before registry/uninstaller finalization." }
           if (-not $installer.Contains("GetWorkspaceDir('')") -or -not $installer.Contains("GetConfigDir('')") -or $installer -notmatch '(?s)procedure RunRuntimeSetup\(\).*?ResultCode <> 0.*?RaiseException') { throw "Runtime preparation must receive the installer's validated workspace and fail on a non-zero exit." }
           if ($installer -match '(?s)procedure CurStepChanged\(CurStep: TSetupStep\).*?ssPostInstall') { throw "Runtime preparation must run before the installer finalization/rollback boundary." }
@@ -277,6 +279,12 @@ jobs:
           $rollbackProbe = Join-Path $installRoot "scripts\Install-SovereignOS-OneClick.ps1"
           $preFailureBootstrap = "previous-bootstrap-content-must-be-restored"
           Set-Content -Path $rollbackProbe -Value $preFailureBootstrap -NoNewline
+          $launcherProbe = Join-Path $installRoot "scripts\Start-SOVEREIGNOS.ps1"
+          $preFailureLauncher = "previous-launcher-content-must-be-restored"
+          Set-Content -Path $launcherProbe -Value $preFailureLauncher -NoNewline
+          $newFileProbe = Join-Path $installRoot "clients\web\dist\index.html"
+          if (-not (Test-Path $newFileProbe)) { throw "Rollback test requires the installed production web entry point." }
+          Remove-Item $newFileProbe -Force
 
           # A runtime preparation failure must propagate to the graphical
           # installer instead of leaving a false-success Finish state.
@@ -294,6 +302,9 @@ jobs:
           }
           $restoredBootstrap = Get-Content -Path $rollbackProbe -Raw
           if ($restoredBootstrap -ne $preFailureBootstrap) { throw "Failed update did not restore the previously installed bootstrap file." }
+          $restoredLauncher = Get-Content -Path $launcherProbe -Raw
+          if ($restoredLauncher -ne $preFailureLauncher) { throw "Failed update did not restore the previously installed launcher file." }
+          if (Test-Path $newFileProbe) { throw "Failed update left a newly installed file behind instead of restoring the previous file set." }
           foreach ($sentinel in @((Join-Path $customWorkspace "custom-data-sentinel.txt"), (Join-Path $legacyWorkspace "legacy-data-sentinel.txt"), (Join-Path $installRoot ".env"))) {
             if (-not (Test-Path $sentinel)) { throw "Runtime failure damaged existing user data: $sentinel" }
           }
@@ -303,7 +314,7 @@ jobs:
           }
 
           Write-Host "Client upgrade/repair simulation: PASS"
-          Write-Host "Workspace, .env, .venv, node_modules preserved; corrupted tracked installer file restored; missing registered workspace rejected without recreation."
+          Write-Host "Workspace, .env, .venv, node_modules preserved; all overwritten application files restored and newly introduced files removed after failed upgrade; missing registered workspace rejected without recreation."
           Remove-Item Env:SOVEREIGNOS_INSTALLER_TEST -ErrorAction SilentlyContinue
 
       - name: Upload Windows acceptance bundle
