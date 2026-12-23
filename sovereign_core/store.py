@@ -2208,15 +2208,13 @@ class TaskStore:
                 WHERE id=? AND workspace_id=? AND status='running'
                   AND worker_id=? AND lease_expires_at IS NOT NULL
                   AND lease_expires_at > ?
-                  AND (? IS NULL OR attempts=?)
+                  AND (? IS NOT NULL AND attempts=?)
             """, (
                 now, expires, now, mission_id, workspace_id, worker_id, now,
                 expected_attempts, expected_attempts,
             ))
             if cursor.rowcount != 1:
                 raise ValueError("Mission lease is not owned by this worker")
-            if expected_attempts is None:
-                raise ValueError("Claim attempt is required to renew a mission lease")
             row = db.execute("""
                 SELECT * FROM mission_jobs WHERE id=? AND workspace_id=?
             """, (mission_id, workspace_id)).fetchone()
