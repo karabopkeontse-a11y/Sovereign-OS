@@ -847,7 +847,9 @@ function renderWorkspaceProfile(workspace){
   const provisionedTitle=document.createElement("h3");provisionedTitle.textContent="Role-provisioned operating capabilities";
   const provisionedSummary=document.createElement("p");provisionedSummary.className="muted";
   const counts=workspaceProvisionedProfile.provisioning_summary||{};
+  const secondaryRoles=Array.isArray(workspaceProvisionedProfile.secondary_roles)?workspaceProvisionedProfile.secondary_roles:[];
   provisionedSummary.textContent="Role: "+String(workspaceProvisionedProfile.role||"general")+
+   (secondaryRoles.length?" + "+secondaryRoles.join(", "):"")+
    " · "+String(counts.core_workflow||0)+" core workflows · "+String(counts.plugin_required||0)+" plugin-dependent · "+
    String(counts.approval_gated||0)+" approval-gated";
   provisioned.append(provisionedTitle,provisionedSummary);
