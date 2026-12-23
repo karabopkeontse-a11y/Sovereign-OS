@@ -66,6 +66,9 @@ Root: HKCU; Subkey: "Software\SovereignOS\Installations\Current"; ValueType: str
 Root: HKCU; Subkey: "Software\SovereignOS\Installations\Current"; ValueType: string; ValueName: "ConfigDir"; ValueData: "{code:GetConfigDir}"
 
 [Code]
+var
+  RuntimeSetupExitCode: Integer;
+
 function HasWorkspaceData(const Dir: string): Boolean;
 var
   FindRec: TFindRec;
@@ -149,17 +152,28 @@ var
   Parameters: string;
 begin
   Log('SovereignOS runtime callback entered; installer test mode=' + GetEnv('SOVEREIGNOS_INSTALLER_TEST'));
+  RuntimeSetupExitCode := 0;
   if ShouldRunRuntimeSetup() then
   begin
     WizardForm.StatusLabel.Caption := 'Preparing SovereignOS and verifying required components...';
-    PowerShellPath := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
-    ScriptPath := ExpandConstant('{app}\scripts\Install-SovereignOS-OneClick.ps1');
+    PowerShellPath := ExpandConstant('{sys}\\WindowsPowerShell\\v1.0\\powershell.exe');
+    ScriptPath := ExpandConstant('{app}\\scripts\\Install-SovereignOS-OneClick.ps1');
     Parameters := '-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + ScriptPath +
       '" -WorkspaceDir "' + GetWorkspaceDir('') + '" -ConfigDir "' + GetConfigDir('') + '"';
     if not Exec(PowerShellPath, Parameters, ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ResultCode) then
-      RaiseException('SovereignOS runtime preparation could not start: ' + SysErrorMessage(ResultCode));
+    begin
+      Log('SovereignOS runtime preparation could not start: ' + SysErrorMessage(ResultCode));
+      RuntimeSetupExitCode := 1;
+      Exit;
+    end;
     Log('SovereignOS runtime preparation process exit code=' + IntToStr(ResultCode));
     if ResultCode <> 0 then
-      RaiseException('SovereignOS runtime preparation failed with exit code ' + IntToStr(ResultCode) + '. Setup has been rolled back.');
+      RuntimeSetupExitCode := ResultCode;
   end;
+end;
+
+function GetCustomSetupExitCode(): Integer;
+begin
+  Result := RuntimeSetupExitCode;
+  Log('SovereignOS custom setup exit code=' + IntToStr(Result));
 end;
