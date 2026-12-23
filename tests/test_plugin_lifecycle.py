@@ -185,6 +185,24 @@ class PluginLifecycleTests(unittest.TestCase):
                 self.workspace_a.id, "notes.connector", "notes.read"
             )
 
+    def test_corrupt_capability_risk_and_target_metadata_fail_closed(self):
+        self.store.install(self.workspace_a.id, "notes.connector")
+        self.store.set_permission(self.workspace_a.id, "notes.connector", "notes.read", True)
+        self.store.set_enabled(self.workspace_a.id, "notes.connector", True)
+        db = sqlite3.connect(self.db_path)
+        try:
+            db.execute(
+                "UPDATE plugin_capabilities SET risk_level=? WHERE plugin_id=? AND capability_id=?",
+                ("unrecognized", "notes.connector", "notes.read"),
+            )
+            db.commit()
+        finally:
+            db.close()
+        with self.assertRaisesRegex(PermissionError, "policy metadata"):
+            self.store.authorize_capability(
+                self.workspace_a.id, "notes.connector", "notes.read"
+            )
+
     def test_unknown_permission_entry_cannot_enable_plugin(self):
         self.store.install(self.workspace_a.id, "notes.connector")
         db = sqlite3.connect(self.db_path)
