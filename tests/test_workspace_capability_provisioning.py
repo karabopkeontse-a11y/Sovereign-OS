@@ -128,6 +128,18 @@ class WorkspaceCapabilityProvisioningTests(unittest.TestCase):
         )
         self.assertEqual(profile["role"], "support")
 
+    def test_explicit_empty_role_brief_clears_saved_brief(self):
+        workspace = self.service.create_workspace(
+            "Client Workspace", "Serve customers",
+            role_prompt="Operate as a customer support and client success centre",
+        )
+        self.service.update_workspace(
+            workspace.id, "Customer Operations", "Serve customers", role_prompt=""
+        )
+        profile = self.service.capability_profile(workspace.id)
+        self.assertEqual(profile["role_prompt"], "")
+        self.assertEqual(profile["role"], "operations")
+
     def test_archiving_and_restoring_keeps_workspace_capability_profile(self):
         workspace = self.service.create_workspace(
             "Research Desk", "Investigate opportunities",
