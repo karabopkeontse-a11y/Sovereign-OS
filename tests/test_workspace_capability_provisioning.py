@@ -158,6 +158,28 @@ class WorkspaceCapabilityProvisioningTests(unittest.TestCase):
         self.assertEqual(restored.id, workspace.id)
         self.assertEqual(self.service.capability_profile(restored.id), original_profile)
 
+    def test_metadata_edit_does_not_silently_reprovision_missing_or_corrupt_profile(self):
+        workspace = self.service.create_workspace("Policy Integrity", "Preserve owner policy")
+        with self.service.capabilities._connect() as db:
+            db.execute(
+                "UPDATE workspace_capability_profiles SET profile_json=? WHERE workspace_id=?",
+                ("{invalid-json", workspace.id),
+            )
+        updated = self.service.update_workspace(
+            workspace.id, "Policy Integrity Renamed", "Preserve owner policy"
+        )
+        self.assertEqual(updated.name, "Policy Integrity Renamed")
+        self.assertIsNone(self.service.capabilities.get(workspace.id))
+
+        # An explicit role brief is an intentional owner-directed reprovision.
+        self.service.update_workspace(
+            workspace.id, "Policy Integrity Renamed", "Preserve owner policy",
+            role_prompt="Operate as a security engineering team",
+        )
+        repaired = self.service.capabilities.get(workspace.id)
+        self.assertIsNotNone(repaired)
+        self.assertEqual(repaired["role"], "security")
+
     def test_corrupt_or_non_object_persisted_profiles_fail_closed(self):
         workspace = self.service.create_workspace("Corrupt Profile", "Test policy integrity")
         with self.service.capabilities._connect() as db:
