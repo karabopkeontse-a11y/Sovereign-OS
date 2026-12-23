@@ -69,11 +69,29 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements_sovereign.txt -r requirements-desktop-native.txt
 
+      - name: Build offline Python wheelhouse
+        shell: pwsh
+        run: |
+          $wheelhouse = Join-Path $env:GITHUB_WORKSPACE "offline\python-wheels"
+          New-Item -ItemType Directory -Force -Path $wheelhouse | Out-Null
+          python -m pip wheel --wheel-dir $wheelhouse pip -r requirements_sovereign.txt -r requirements-desktop-native.txt
+          if ($LASTEXITCODE -ne 0) { throw "Could not build the offline Python wheelhouse." }
+          $wheelCount = @(Get-ChildItem -LiteralPath $wheelhouse -File).Count
+          if ($wheelCount -lt 10) { throw "Offline Python wheelhouse looks incomplete ($wheelCount packages)." }
+          Write-Host "Offline Python wheelhouse: $wheelCount packages"
+
       - name: Install and build production web client
         working-directory: clients/web
         shell: pwsh
         run: |
           npm install --no-audit --no-fund
+          $offlineCache = Join-Path $env:GITHUB_WORKSPACE "offline\npm-cache"
+          New-Item -ItemType Directory -Force -Path $offlineCache | Out-Null
+          $npmCache = (& npm config get cache).Trim()
+          if (-not (Test-Path $npmCache -PathType Container)) { throw "npm cache directory is missing: $npmCache" }
+          robocopy $npmCache $offlineCache /E /R:2 /W:2
+          if ($LASTEXITCODE -ge 8) { throw "Could not capture the npm offline cache (robocopy exit $LASTEXITCODE)." }
+          $global:LASTEXITCODE = 0
           npm run build
 
       - name: Generate official SovereignOS Windows branding assets
