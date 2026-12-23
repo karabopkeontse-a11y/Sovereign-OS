@@ -284,6 +284,47 @@ class PluginApprovalCentreAPITests(unittest.TestCase):
         self.client_context.__exit__(None, None, None)
         self.temp.cleanup()
 
+    def test_approved_request_can_resume_after_mission_queue_failure(self):
+        from sovereign_core.plugin_runtime import PluginApprovalRequired
+
+        with self.assertRaises(PluginApprovalRequired) as caught:
+            self.state.plugin_runtime.invoke(
+                self.workspace.id, "api.approval", "api.publish",
+                {"document": "resume-me", "destination": "preview"},
+            )
+        request_id = caught.exception.approval_id
+        tasks = self.state.workspaces.tasks
+        original_create = tasks.create_mission_job
+        def fail_queue(*args, **kwargs):
+            raise ValueError("simulated durable queue interruption")
+        tasks.create_mission_job = fail_queue
+        failed = self.client.post(
+            "/api/v1/workspaces/"+self.workspace.id+
+            "/plugins/approvals/"+request_id+"/decision",
+            headers=self.headers, json={"approved": True, "note": "Approved once."},
+        )
+        self.assertEqual(failed.status_code, 409, failed.text)
+        saved = tasks.get_plugin_approval_request(self.workspace.id, request_id)
+        self.assertEqual(saved["status"], "approved")
+        tasks.create_mission_job = original_create
+
+        resumed = self.client.post(
+            "/api/v1/workspaces/"+self.workspace.id+
+            "/plugins/approvals/"+request_id+"/decision",
+            headers=self.headers, json={"approved": True, "note": "Resume queueing."},
+        )
+        self.assertEqual(resumed.status_code, 200, resumed.text)
+        self.assertEqual(resumed.json()["mission"]["status"], "queued")
+        self.assertEqual(resumed.json()["mission"]["payload"]["approval_id"], request_id)
+        duplicate = self.client.post(
+            "/api/v1/workspaces/"+self.workspace.id+
+            "/plugins/approvals/"+request_id+"/decision",
+            headers=self.headers, json={"approved": True, "note": "Idempotent retry."},
+        )
+        self.assertEqual(duplicate.status_code, 200, duplicate.text)
+        self.assertEqual(duplicate.json()["mission"]["id"], resumed.json()["mission"]["id"])
+        self.assertEqual(self.adapter.calls, [])
+
     def test_plugin_request_appears_in_existing_approval_centre_and_decision_is_not_execution(self):
         from sovereign_core.plugin_runtime import PluginApprovalRequired
 
