@@ -1373,3 +1373,11 @@ video.workspace-media-full{width:100%;height:100%}
 .workspace-manager-intro h2{font-size:clamp(21px,2vw,27px);line-height:1.2;letter-spacing:-.025em;margin:0}
 .workspace-manager-intro p{max-width:760px;font-size:12px;line-height:1.55}
 .workspace-form-panel .panelhead h3,.workspace-manager-list-panel .panelhead h3,.workspace-recovery-panel .panelhead h3{font-size:15px;letter-spacing:-.01em}
+
+
+/* Companion stance: compact, keyboard-accessible control that stays secondary to the conversation. */
+.companion-stance-row{display:flex;align-items:center;justify-content:flex-end;gap:10px;padding:0 2px 10px}
+.companion-stance-row label{font-size:.62rem;letter-spacing:.11em;color:var(--muted);font-weight:700}
+.companion-stance-row select{max-width:190px;min-width:150px;padding:7px 30px 7px 10px;border:1px solid var(--line);border-radius:9px;background:var(--surface-2);color:var(--text);font:inherit;font-size:.78rem}
+.companion-stance-row select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media(max-width:620px){.companion-stance-row{justify-content:space-between}.companion-stance-row label{font-size:.56rem}.companion-stance-row select{max-width:52%;min-width:0}}
