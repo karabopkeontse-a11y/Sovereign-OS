@@ -343,6 +343,7 @@ class SovereignAPI:
             workspace = self.workspaces.get_workspace(workspace_id)
         except ValueError:
             raise HTTPException(404, "Workspace not found")
+        operating_context = _workspace_operating_context(self.workspaces, workspace)
         router = self.get_router()
         candidate_indices = self._chat_candidate_indices(
             router, payload.allow_cloud_processing
@@ -372,7 +373,7 @@ class SovereignAPI:
                   + workspace.purpose + ". Use only this workspace context. Never claim to execute "
                   "external actions. Financial, publishing, destructive and physical-device actions "
                   "require human approval. Relevant memories:\n" + (memory_context or "(none)"))
-        system += _workspace_operating_context(self.workspaces, workspace)
+        system += operating_context
         if payload.voice_mode:
             system += " For voice conversations, optimise for a fast live exchange. Give the direct answer first in one or two short sentences, then pause for the user. Avoid long preambles, Markdown, tables and decorative symbols. Ask at most one concise follow-up question when essential."
         try:
