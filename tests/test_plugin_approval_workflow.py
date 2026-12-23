@@ -325,6 +325,40 @@ class PluginApprovalCentreAPITests(unittest.TestCase):
         self.assertEqual(duplicate.json()["mission"]["id"], resumed.json()["mission"]["id"])
         self.assertEqual(self.adapter.calls, [])
 
+    def test_expired_approved_request_cannot_be_queued_on_retry(self):
+        from sovereign_core.plugin_runtime import PluginApprovalRequired
+        with self.assertRaises(PluginApprovalRequired) as caught:
+            self.state.plugin_runtime.invoke(
+                self.workspace.id, "api.approval", "api.publish",
+                {"document": "expired", "destination": "preview"},
+            )
+        request_id = caught.exception.approval_id
+        approved = self.client.post(
+            "/api/v1/workspaces/"+self.workspace.id+
+            "/plugins/approvals/"+request_id+"/decision",
+            headers=self.headers, json={"approved": True, "note": "Approved."},
+        )
+        self.assertEqual(approved.status_code, 200, approved.text)
+        with self.state.workspaces.tasks._connection() as db:
+            db.execute(
+                "UPDATE plugin_approval_requests SET expires_at=? WHERE id=? AND workspace_id=?",
+                ("2000-01-01T00:00:00+00:00", request_id, self.workspace.id),
+            )
+        retry = self.client.post(
+            "/api/v1/workspaces/"+self.workspace.id+
+            "/plugins/approvals/"+request_id+"/decision",
+            headers=self.headers, json={"approved": True, "note": "Retry."},
+        )
+        self.assertEqual(retry.status_code, 409, retry.text)
+        self.assertIn("expired", retry.text.lower())
+        self.assertEqual(
+            self.state.workspaces.tasks.get_mission_job_by_idempotency_key(
+                self.workspace.id, "plugin-approval:"+request_id
+            ),
+            None,
+        )
+        self.assertEqual(self.adapter.calls, [])
+
     def test_plugin_request_appears_in_existing_approval_centre_and_decision_is_not_execution(self):
         from sovereign_core.plugin_runtime import PluginApprovalRequired
 
