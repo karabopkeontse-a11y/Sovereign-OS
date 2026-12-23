@@ -1304,6 +1304,20 @@ class SovereignAPITests(unittest.TestCase):
                 ).fetchone()[0]
             self.assertEqual(conversation_count, 0)
 
+            streamed = client.post(
+                f"/api/v1/workspaces/{workspace['id']}/chat/stream",
+                headers=self.headers,
+                json={"message": "Hello"},
+            )
+            self.assertEqual(streamed.status_code, 200, streamed.text)
+            self.assertIn("no persisted capability profile", streamed.text.lower())
+            with state.connection() as db:
+                conversation_count = db.execute(
+                    "SELECT COUNT(*) FROM api_conversations WHERE workspace_id=?",
+                    (workspace["id"],),
+                ).fetchone()[0]
+            self.assertEqual(conversation_count, 0)
+
     def test_agent_planner_interviews_before_saving_an_underspecified_business_mission(self):
         client = TestClient(create_app(
             Path(self.temp.name) / "interview.sqlite3",
