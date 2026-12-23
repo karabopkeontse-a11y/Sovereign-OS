@@ -2193,7 +2193,7 @@ class TaskStore:
 
     def heartbeat_mission_job(
         self, workspace_id: str, mission_id: str, worker_id: str,
-        lease_seconds: int = 60,
+        lease_seconds: int = 60, expected_attempts: int | None = None,
     ) -> dict:
         from datetime import timedelta
         if not 10 <= int(lease_seconds) <= 3600:
@@ -2208,7 +2208,11 @@ class TaskStore:
                 WHERE id=? AND workspace_id=? AND status='running'
                   AND worker_id=? AND lease_expires_at IS NOT NULL
                   AND lease_expires_at > ?
-            """, (now, expires, now, mission_id, workspace_id, worker_id, now))
+                  AND (? IS NULL OR attempts=?)
+            """, (
+                now, expires, now, mission_id, workspace_id, worker_id, now,
+                expected_attempts, expected_attempts,
+            ))
             if cursor.rowcount != 1:
                 raise ValueError("Mission lease is not owned by this worker")
             row = db.execute("""
@@ -2220,6 +2224,7 @@ class TaskStore:
         self, workspace_id: str, mission_id: str, status: str,
         worker_id: str | None = None, detail: str = "",
         result: dict | None = None, retry_at: str | None = None,
+        expected_attempts: int | None = None,
     ) -> dict:
         """Apply a guarded mission transition and append an immutable event."""
         import json
@@ -2260,6 +2265,11 @@ class TaskStore:
                 not worker_id or row["worker_id"] != worker_id
             ):
                 raise ValueError("Only the lease owner can change a running mission")
+            if row["status"] == "running" and (
+                expected_attempts is not None
+                and int(row["attempts"]) != int(expected_attempts)
+            ):
+                raise ValueError("Mission lease attempt was superseded; stale worker cannot change mission state")
             if row["status"] == "running" and (
                 not row["lease_expires_at"] or row["lease_expires_at"] <= now
             ):
