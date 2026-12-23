@@ -306,6 +306,13 @@ jobs:
           $restoredLauncher = Get-Content -Path $launcherProbe -Raw
           if ($restoredLauncher -ne $preFailureLauncher) { throw "Failed update did not restore the previously installed launcher file." }
           if (Test-Path $newFileProbe) { throw "Failed update left a newly installed file behind instead of restoring the previous file set." }
+          $registeredAfterFailure = (Get-ItemProperty -Path $identityKey -ErrorAction Stop).WorkspaceDir
+          if ([IO.Path]::GetFullPath($registeredAfterFailure).TrimEnd('\') -ne [IO.Path]::GetFullPath($customWorkspace).TrimEnd('\')) {
+            throw "Failed update changed the registered workspace identity: $registeredAfterFailure"
+          }
+          if (Test-Path (Join-Path $installRoot ".sovereignos-rollback-venv") -or Test-Path (Join-Path $installRoot "clients\web\.sovereignos-rollback-node_modules")) {
+            throw "Runtime environment recovery directories were left behind after rollback."
+          }
           foreach ($sentinel in @((Join-Path $customWorkspace "custom-data-sentinel.txt"), (Join-Path $legacyWorkspace "legacy-data-sentinel.txt"), (Join-Path $installRoot ".env"), (Join-Path $venv "client-venv-sentinel.txt"), (Join-Path $nodeModules "client-node-sentinel.txt"))) {
             if (-not (Test-Path $sentinel)) { throw "Runtime failure damaged existing user data: $sentinel" }
           }
