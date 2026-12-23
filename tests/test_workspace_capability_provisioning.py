@@ -5,6 +5,7 @@ from contextlib import closing
 from pathlib import Path
 
 from sovereign_core.workspaces import WorkspaceService
+from sovereign_core.workspace_capabilities import CAPABILITY_PACKS
 from sovereign_core.api import _workspace_operating_context
 
 
@@ -15,6 +16,15 @@ class WorkspaceCapabilityProvisioningTests(unittest.TestCase):
 
     def tearDown(self):
         self.temp.cleanup()
+
+    def test_every_specialist_role_includes_native_workspace_knowledge(self):
+        for role, capabilities in CAPABILITY_PACKS.items():
+            with self.subTest(role=role):
+                by_id = {item["id"]: item for item in capabilities}
+                self.assertIn("knowledge_base", by_id)
+                self.assertEqual(by_id["knowledge_base"]["provisioning"], "core_workflow")
+        creative = {item["id"]: item for item in CAPABILITY_PACKS["creative"]}
+        self.assertEqual(creative["creative_assets"]["provisioning"], "core_workflow")
 
     def test_sales_role_overdelivers_complete_customer_to_cashflow_workflows(self):
         workspace = self.service.create_workspace(
