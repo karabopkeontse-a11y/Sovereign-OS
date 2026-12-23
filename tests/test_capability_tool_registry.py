@@ -21,6 +21,13 @@ class CapabilityToolRegistryTests(unittest.TestCase):
         self.assertEqual(required_capability_for_tool("browser.read_public_page"), "public_web_research")
         self.assertIsNone(required_capability_for_tool("shell.execute"))
 
+    def test_native_creative_tools_are_core_workflows_not_plugin_dependencies(self):
+        profile = build_capability_profile("General", "General workspace")
+        creative = next(item for item in profile["capabilities"] if item["id"] == "creative_assets")
+        self.assertEqual(creative["provisioning"], "core_workflow")
+        self.assertTrue(capability_tool_availability(profile, "workspace.draw_illustration")[0])
+        self.assertTrue(capability_tool_availability(profile, "workspace.pencil_sketch")[0])
+
     def test_missing_capability_is_denied_but_plugin_requirement_is_not_a_grant(self):
         profile = build_capability_profile("General", "General workspace")
         profile["capabilities"] = [
