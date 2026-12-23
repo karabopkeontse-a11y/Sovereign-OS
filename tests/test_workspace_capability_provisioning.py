@@ -1,9 +1,11 @@
 """Tests for role-driven workspace capability provisioning."""
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 
 from sovereign_core.workspaces import WorkspaceService
+from sovereign_core.workspace_capabilities import CAPABILITY_PACKS
 from sovereign_core.api import _workspace_operating_context
 
 
@@ -14,6 +16,15 @@ class WorkspaceCapabilityProvisioningTests(unittest.TestCase):
 
     def tearDown(self):
         self.temp.cleanup()
+
+    def test_every_specialist_role_includes_native_workspace_knowledge(self):
+        for role, capabilities in CAPABILITY_PACKS.items():
+            with self.subTest(role=role):
+                by_id = {item["id"]: item for item in capabilities}
+                self.assertIn("knowledge_base", by_id)
+                self.assertEqual(by_id["knowledge_base"]["provisioning"], "core_workflow")
+        creative = {item["id"]: item for item in CAPABILITY_PACKS["creative"]}
+        self.assertEqual(creative["creative_assets"]["provisioning"], "core_workflow")
 
     def test_sales_role_overdelivers_complete_customer_to_cashflow_workflows(self):
         workspace = self.service.create_workspace(
@@ -156,6 +167,51 @@ class WorkspaceCapabilityProvisioningTests(unittest.TestCase):
         restored = self.service.restore_workspace(workspace.id)
         self.assertEqual(restored.id, workspace.id)
         self.assertEqual(self.service.capability_profile(restored.id), original_profile)
+
+    def test_metadata_edit_does_not_silently_reprovision_missing_or_corrupt_profile(self):
+        workspace = self.service.create_workspace("Policy Integrity", "Preserve owner policy")
+        with self.service.capabilities._connect() as db:
+            db.execute(
+                "UPDATE workspace_capability_profiles SET profile_json=? WHERE workspace_id=?",
+                ("{invalid-json", workspace.id),
+            )
+        updated = self.service.update_workspace(
+            workspace.id, "Policy Integrity Renamed", "Preserve owner policy"
+        )
+        self.assertEqual(updated.name, "Policy Integrity Renamed")
+        self.assertIsNone(self.service.capabilities.get(workspace.id))
+
+        # An explicit role brief is an intentional owner-directed reprovision.
+        self.service.update_workspace(
+            workspace.id, "Policy Integrity Renamed", "Preserve owner policy",
+            role_prompt="Operate as a security engineering team",
+        )
+        repaired = self.service.capabilities.get(workspace.id)
+        self.assertIsNotNone(repaired)
+        self.assertEqual(repaired["role"], "security")
+
+    def test_corrupt_or_non_object_persisted_profiles_fail_closed(self):
+        workspace = self.service.create_workspace("Corrupt Profile", "Test policy integrity")
+        with self.service.capabilities._connect() as db:
+            db.execute(
+                "UPDATE workspace_capability_profiles SET profile_json=? WHERE workspace_id=?",
+                ("{invalid-json", workspace.id),
+            )
+        self.assertIsNone(self.service.capabilities.get(workspace.id))
+
+        with self.service.capabilities._connect() as db:
+            db.execute(
+                "UPDATE workspace_capability_profiles SET profile_json=? WHERE workspace_id=?",
+                ('{"capabilities":"not-a-list","workflows":[],"safeguards":[]}', workspace.id),
+            )
+        self.assertIsNone(self.service.capabilities.get(workspace.id))
+
+        with self.service.capabilities._connect() as db:
+            db.execute(
+                "UPDATE workspace_capability_profiles SET profile_json=? WHERE workspace_id=?",
+                ("[]", workspace.id),
+            )
+        self.assertIsNone(self.service.capabilities.get(workspace.id))
 
     def test_general_workspace_receives_core_capabilities(self):
         workspace = self.service.create_workspace("Personal", "Everyday planning")

@@ -81,15 +81,26 @@ class WorkspaceService:
         # An omitted role brief means metadata-only edit; an explicit empty string
         # means the owner intentionally cleared the saved brief.
         existing_profile = self.capabilities.get(workspace_id)
-        saved_role_prompt = existing_profile.get("role_prompt", "") if existing_profile else ""
+        workspace = self.tasks.update_workspace(workspace_id, name, purpose)
+        if existing_profile is None:
+            # A missing or corrupt policy profile is not permission to silently
+            # recreate defaults during an ordinary metadata edit. Only an
+            # explicit role/brief change is an intentional provisioning action.
+            if role_prompt is None and explicit_role is None:
+                return workspace
+            self.capabilities.provision(
+                workspace.id, workspace.name, workspace.purpose,
+                role_prompt or "", explicit_role,
+            )
+            return workspace
+        saved_role_prompt = existing_profile.get("role_prompt", "")
         effective_role_prompt = saved_role_prompt if role_prompt is None else role_prompt
         # Preserve the selected role unless the owner supplies a different brief
         # or an explicit replacement role.
         effective_role = explicit_role or (
             existing_profile.get("role")
-            if existing_profile and role_prompt in (None, saved_role_prompt) else None
+            if role_prompt in (None, saved_role_prompt) else None
         )
-        workspace = self.tasks.update_workspace(workspace_id, name, purpose)
         self.capabilities.provision(
             workspace.id, workspace.name, workspace.purpose,
             effective_role_prompt, effective_role
