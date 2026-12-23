@@ -465,9 +465,15 @@ def registered_agent_step_executor(store, db_path, plugin_runtime=None):
         if current_index is not None and all(
             item.status in {"verified", "cancelled"} for item in ordered_steps[:current_index + 1]
         ):
-            next_step = (
-                ordered_steps[current_index + 1]
-                if current_index + 1 < len(ordered_steps) else None
+            # Cancelled optional steps are resolved sequence boundaries.
+            # Continue to the first genuinely pending step, but never skip a
+            # failed, blocked, unapproved, or otherwise non-runnable step.
+            next_step = next(
+                (
+                    item for item in ordered_steps[current_index + 1:]
+                    if item.status not in {"verified", "cancelled"}
+                ),
+                None,
             )
             if next_step and next_step.status in {"planned", "approved"}:
                 next_spec = store.get_step_spec(next_step.id)
