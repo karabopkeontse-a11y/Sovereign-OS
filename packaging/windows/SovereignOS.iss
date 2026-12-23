@@ -271,7 +271,7 @@ var
 begin
   Parameters := '"' + SourcePath + '" "' + BackupPath +
     '" /E /COPY:DAT /DCOPY:DAT /R:1 /W:1 /XJ /NFL /NDL /NJH /NJS';
-  if not Exec(ExpandConstant('{sys}\\robocopy.exe'), Parameters, '',
+  if not Exec(ExpandConstant('{sys}\robocopy.exe'), Parameters, '',
        SW_HIDE, ewWaitUntilTerminated, ResultCode) then
     RaiseException(FailureMessage + ' Robocopy could not start.');
   { Robocopy exit codes 0 through 7 are successful copy outcomes. }
