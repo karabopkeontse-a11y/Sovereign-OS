@@ -2796,7 +2796,7 @@ el("memory-vault-export")?.addEventListener("click",async()=>{
  try{
   const data=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/memories/export");
   const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"});
-  const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;link.download="sovereign-memory-"+active+".json";link.click();URL.revokeObjectURL(url);
+  const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;link.download="sovereign-memory-"+active+".json";link.click();window.setTimeout(()=>URL.revokeObjectURL(url),1000);
   notice("Workspace memory export prepared.");
  }catch(error){notice("Memory export failed: "+error.message,"error");}
  finally{setBusy(button,false);}
