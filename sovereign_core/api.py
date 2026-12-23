@@ -174,7 +174,7 @@ class LocalToolIntegrationRequestInput(BaseModel):
 class WorkspaceInput(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     purpose: str = Field(default="", max_length=500)
-    role_prompt: str = Field(default="", max_length=2000)
+    role_prompt: str | None = Field(default=None, max_length=2000)
     role: str | None = Field(default=None, max_length=32)
 
 
@@ -1450,7 +1450,7 @@ def create_app(
     def create_workspace(payload: WorkspaceInput):
         try:
             workspace = state.workspaces.create_workspace(
-                payload.name, payload.purpose, role_prompt=payload.role_prompt,
+                payload.name, payload.purpose, role_prompt=payload.role_prompt or "",
                 explicit_role=payload.role,
             )
             return {"workspace": {"id": workspace.id, "name": workspace.name,
