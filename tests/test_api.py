@@ -25,6 +25,7 @@ class FakeRouter:
             raise ValueError("That model is not configured")
         return {"provider": provider, "model": model, "runtime": "cloud", "active": True}
     def stream(self, messages, **kwargs):
+        self.last_stream_messages = messages
         class Chunk:
             def __init__(self, content):
                 self.content = content
@@ -960,6 +961,23 @@ class SovereignAPITests(unittest.TestCase):
             json={"message": "Hello", "stance": "therapist"},
         )
         self.assertEqual(invalid.status_code, 422)
+
+    def test_companion_stance_is_applied_to_streamed_chat(self):
+        router = FakeRouter()
+        client = TestClient(create_app(
+            Path(self.temp.name) / "companion-stream-stance.sqlite3",
+            router=router, token="test-secret",
+        ))
+        self._extra_clients.append(client)
+        headers = {"Authorization": "Bearer test-secret"}
+        workspace = client.get("/api/v1/workspaces", headers=headers).json()["workspaces"][0]
+        response = client.post(
+            f"/api/v1/workspaces/{workspace['id']}/chat/stream",
+            headers=headers,
+            json={"message": "Stay with me for a moment", "stance": "quiet"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("low-pressure company", router.last_stream_messages[0].content)
 
     def test_cross_workspace_conversation_id_rejected(self):
         ws=self.client.get("/api/v1/workspaces",headers=self.headers).json()["workspaces"]
