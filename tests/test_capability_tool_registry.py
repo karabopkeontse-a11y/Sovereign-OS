@@ -7,7 +7,9 @@ import unittest
 from pathlib import Path
 
 from sovereign_core.agent_execution import AgentStepExecutionError, execute_registered_step
-from sovereign_core.capability_tool_registry import capability_tool_availability, required_capability_for_tool
+from sovereign_core.capability_tool_registry import (
+    available_tools_for_workspace, capability_tool_availability, required_capability_for_tool,
+)
 from sovereign_core.store import TaskStore
 from sovereign_core.workspace_capabilities import WorkspaceCapabilityStore, build_capability_profile
 
@@ -35,6 +37,21 @@ class CapabilityToolRegistryTests(unittest.TestCase):
         )
         self.assertTrue(allowed)
         self.assertEqual(capability_id, "connected_mailbox_read")
+
+    def test_planner_allowlist_requires_capability_and_separate_workspace_grant(self):
+        profile = build_capability_profile("General", "General workspace")
+        grant_set = {"workspace.list_files", "mailbox.search_inbox"}
+        allowed = available_tools_for_workspace(
+            profile,
+            ["workspace.list_files", "mailbox.search_inbox", "browser.read_public_page", "shell.execute"],
+            lambda name: name in grant_set,
+        )
+        self.assertEqual(allowed, ["workspace.list_files", "mailbox.search_inbox"])
+        grant_set.clear()
+        self.assertEqual(
+            available_tools_for_workspace(profile, ["workspace.list_files"], lambda _name: False),
+            [],
+        )
 
     def test_dispatch_rechecks_profile_before_executing_registered_tool(self):
         with tempfile.TemporaryDirectory() as directory:
