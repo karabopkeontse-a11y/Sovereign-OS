@@ -169,10 +169,10 @@ def build_capability_profile(
     capabilities = list(CAPABILITY_PACKS["general"])
     known = {item["id"] for item in capabilities}
     for selected_role in roles:
-        capabilities.extend(
-            dict(item) for item in CAPABILITY_PACKS[selected_role]
-            if item["id"] not in known and not known.add(item["id"])
-        )
+        for item in CAPABILITY_PACKS[selected_role]:
+            if item["id"] not in known:
+                capabilities.append(dict(item))
+                known.add(item["id"])
     safeguards = [
         "workspace_data_isolation",
         "least_privilege_plugin_access",
