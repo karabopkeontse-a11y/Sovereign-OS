@@ -300,12 +300,13 @@ jobs:
               $failureLogText -notmatch "Setup has been rolled back") {
             throw "Installer did not record the runtime failure and rollback outcome. Process exit code: $($failedInstall.ExitCode)"
           }
+          if ($failedInstall.ExitCode -eq 0) { throw "Installer returned success after runtime preparation deliberately failed." }
           $restoredBootstrap = Get-Content -Path $rollbackProbe -Raw
           if ($restoredBootstrap -ne $preFailureBootstrap) { throw "Failed update did not restore the previously installed bootstrap file." }
           $restoredLauncher = Get-Content -Path $launcherProbe -Raw
           if ($restoredLauncher -ne $preFailureLauncher) { throw "Failed update did not restore the previously installed launcher file." }
           if (Test-Path $newFileProbe) { throw "Failed update left a newly installed file behind instead of restoring the previous file set." }
-          foreach ($sentinel in @((Join-Path $customWorkspace "custom-data-sentinel.txt"), (Join-Path $legacyWorkspace "legacy-data-sentinel.txt"), (Join-Path $installRoot ".env"))) {
+          foreach ($sentinel in @((Join-Path $customWorkspace "custom-data-sentinel.txt"), (Join-Path $legacyWorkspace "legacy-data-sentinel.txt"), (Join-Path $installRoot ".env"), (Join-Path $venv "client-venv-sentinel.txt"), (Join-Path $nodeModules "client-node-sentinel.txt"))) {
             if (-not (Test-Path $sentinel)) { throw "Runtime failure damaged existing user data: $sentinel" }
           }
           $bootstrapLog = Join-Path $env:LOCALAPPDATA "SovereignOS\Logs\one-click-install.log"
