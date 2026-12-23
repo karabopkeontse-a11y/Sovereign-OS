@@ -2564,9 +2564,10 @@ def create_app(
                         else:
                             remaining = remaining[1:]
                 if selected_plan is None:
+                    failure_summary = ", ".join(validation_failures[-4:]) or "no_valid_candidate"
                     raise HTTPException(
                         503,
-                        "No permitted model could produce a valid structured plan. Your goal was not saved or executed. Check Model health and retry; Sovereign preserved your request.",
+                        "No permitted model could produce a valid structured plan. Your goal was not saved or executed. Check Model health and retry; Sovereign preserved your request. Validation stages: " + failure_summary,
                     )
                 title, description, actions, questions = selected_plan
                 if questions:
