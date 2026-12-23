@@ -77,6 +77,12 @@ var
   VenvBackupPath: string;
   NodeModulesPath: string;
   NodeModulesBackupPath: string;
+  HadInstallPath: Boolean;
+  HadWorkspaceDir: Boolean;
+  HadConfigDir: Boolean;
+  PreviousInstallPath: string;
+  PreviousWorkspaceDir: string;
+  PreviousConfigDir: string;
 
 function IsProtectedRelativePath(const RelativePath: string): Boolean;
 var
@@ -95,6 +101,40 @@ begin
     (CompareText(FirstPart, '.env') = 0) or
     (CompareText(FirstPart, 'INSTALL-SOVEREIGNOS-ONE-CLICK.bat') = 0) or
     (CompareText(FirstPart, 'INSTALL-SOVEREIGNOS-DESKTOP.bat') = 0);
+end;
+
+procedure SnapshotInstallationIdentity();
+begin
+  HadInstallPath := RegQueryStringValue(HKCU, 'Software\SovereignOS\Installations\Current', 'InstallPath', PreviousInstallPath);
+  HadWorkspaceDir := RegQueryStringValue(HKCU, 'Software\SovereignOS\Installations\Current', 'WorkspaceDir', PreviousWorkspaceDir);
+  HadConfigDir := RegQueryStringValue(HKCU, 'Software\SovereignOS\Installations\Current', 'ConfigDir', PreviousConfigDir);
+end;
+
+procedure RestoreInstallationIdentity();
+begin
+  if HadInstallPath then
+  begin
+    if not RegWriteStringValue(HKCU, 'Software\SovereignOS\Installations\Current', 'InstallPath', PreviousInstallPath) then
+      RaiseException('Could not restore the previous SovereignOS installation path in the registry.');
+  end
+  else
+    RegDeleteValue(HKCU, 'Software\SovereignOS\Installations\Current', 'InstallPath');
+
+  if HadWorkspaceDir then
+  begin
+    if not RegWriteStringValue(HKCU, 'Software\SovereignOS\Installations\Current', 'WorkspaceDir', PreviousWorkspaceDir) then
+      RaiseException('Could not restore the previous SovereignOS workspace identity in the registry.');
+  end
+  else
+    RegDeleteValue(HKCU, 'Software\SovereignOS\Installations\Current', 'WorkspaceDir');
+
+  if HadConfigDir then
+  begin
+    if not RegWriteStringValue(HKCU, 'Software\SovereignOS\Installations\Current', 'ConfigDir', PreviousConfigDir) then
+      RaiseException('Could not restore the previous SovereignOS configuration identity in the registry.');
+  end
+  else
+    RegDeleteValue(HKCU, 'Software\SovereignOS\Installations\Current', 'ConfigDir');
 end;
 
 procedure BackupPackageTree(const SourceDir, DestDir, BackupDir, RelativeDir: string);
@@ -302,6 +342,7 @@ begin
   VenvWasPresent := False;
   NodeModulesWasPresent := False;
   RollbackRoot := ExpandConstant('{localappdata}\SovereignOS\InstallerRollback\Pending');
+  SnapshotInstallationIdentity();
   if DirExists(RollbackRoot) then
   begin
     Result := 'A previous SovereignOS recovery snapshot is still present at: ' + RollbackRoot +
@@ -347,6 +388,7 @@ begin
         RestorePackageTree('{#SourceRoot}', ExpandConstant('{app}'), RollbackRoot, '');
         RestoreLegacyEntryPoints();
         RestoreRuntimeDirectories();
+        RestoreInstallationIdentity();
         Log('SovereignOS previous application files and runtime directories restored successfully.');
         DelTree(RollbackRoot, True, True, True);
       except
