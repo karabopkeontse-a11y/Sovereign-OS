@@ -57,6 +57,9 @@ class FakeCollaborationRouter(FakeRouter):
     def invoke(self, messages, **kwargs):
         index = kwargs.get("start_index", 0)
         candidate = self.candidates[index]
+        self.last_prompt = "\\n".join(
+            str(getattr(message, "content", message)) for message in messages
+        )
         class Reply:
             content = (
                 "This specialist reviewed the workspace goal, identified the main constraints, "
@@ -805,10 +808,48 @@ class SovereignAPITests(unittest.TestCase):
         )
         self.assertEqual(cross_workspace.status_code, 404)
 
+    def test_orchestration_fails_closed_when_workspace_policy_is_missing(self):
+        app = create_app(
+            Path(self.temp.name) / "collaboration-missing-policy.sqlite3",
+            router=FakeCollaborationRouter(), token="test-secret",
+        )
+        with TestClient(app) as client:
+            workspaces = client.get(
+                "/api/v1/workspaces", headers=self.headers
+            ).json()["workspaces"]
+            workspace = next(
+                item for item in workspaces
+                if item["name"] == "Nikolai Creative Studio"
+            )
+            state = app.state.sovereign
+            with state.workspaces.capabilities._connect() as db:
+                db.execute(
+                    "DELETE FROM workspace_capability_profiles WHERE workspace_id=?",
+                    (workspace["id"],),
+                )
+            response = client.post(
+                f"/api/v1/workspaces/{workspace['id']}/orchestrate",
+                headers={**self.headers, "Idempotency-Key": "missing-policy-run"},
+                json={
+                    "message": "Prepare a workspace launch plan.",
+                    "specialist_ids": ["specialist-0"],
+                    "max_agents": 1,
+                },
+            )
+            self.assertEqual(response.status_code, 403, response.text)
+            self.assertIn("no persisted capability profile", response.text.lower())
+            history = client.get(
+                f"/api/v1/workspaces/{workspace['id']}/agent-collaboration-runs",
+                headers=self.headers,
+            )
+            self.assertEqual(history.status_code, 200)
+            self.assertEqual(history.json()["runs"], [])
+
     def test_orchestration_returns_durable_run_and_idempotent_replay(self):
+        router = FakeCollaborationRouter()
         client = TestClient(create_app(
             Path(self.temp.name) / "collaboration.sqlite3",
-            router=FakeCollaborationRouter(), token="test-secret",
+            router=router, token="test-secret",
         ))
         headers = {**self.headers, "Idempotency-Key": "api-mission-001"}
         workspaces = client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
@@ -831,6 +872,8 @@ class SovereignAPITests(unittest.TestCase):
         )
         self.assertEqual(status.status_code, 200)
         self.assertEqual(status.json()["run"]["status"], "completed")
+        self.assertIn("Workspace operating role: creative", router.last_prompt)
+        self.assertIn("Brand strategy and identity system", router.last_prompt)
         self.assertNotIn("memory_context", status.json()["run"])
         self.assertEqual(len(status.json()["checkpoints"]), 7)
         other_workspace_id = next(
