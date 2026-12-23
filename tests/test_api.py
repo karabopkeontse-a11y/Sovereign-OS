@@ -1942,15 +1942,6 @@ class SovereignAPITests(unittest.TestCase):
             tasks = client.app.state.sovereign.workspaces.tasks
             tasks.update_step_status(first_step["id"], "cancelled")
 
-            queued = client.post(
-                f"/api/v1/workspaces/{workspace_id}/agent/tasks/{task_id}/steps/{second_step['id']}/enqueue",
-                headers=self.headers,
-            )
-            self.assertEqual(queued.status_code, 202, queued.text)
-            self.assertEqual(
-                queued.json()["mission"]["payload"]["step_id"], second_step["id"]
-            )
-
             scheduled = client.post(
                 f"/api/v1/workspaces/{workspace_id}/mission-schedules",
                 headers=self.headers,
@@ -1970,6 +1961,15 @@ class SovereignAPITests(unittest.TestCase):
             )
             self.assertEqual(scheduled.status_code, 201, scheduled.text)
             self.assertEqual(scheduled.json()["schedule"]["status"], "scheduled")
+
+            queued = client.post(
+                f"/api/v1/workspaces/{workspace_id}/agent/tasks/{task_id}/steps/{second_step['id']}/enqueue",
+                headers=self.headers,
+            )
+            self.assertEqual(queued.status_code, 202, queued.text)
+            self.assertEqual(
+                queued.json()["mission"]["payload"]["step_id"], second_step["id"]
+            )
 
     def test_workspace_mission_schedules_are_scoped_idempotent_and_cancellable(self):
         client = TestClient(create_app(
