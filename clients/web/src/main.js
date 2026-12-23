@@ -2640,7 +2640,7 @@ async function requestCloudProcessingConsent(contextLabel){
  return localProviders.length?false:null;
 }
 
-async function sendMessage(msg,{voice=false,voiceSession=callSession,images=[],onDelta=null,environment=voice?"call":"intelligence",cloudConsent=false}={}){
+async function sendMessage(msg,{voice=false,voiceSession=callSession,images=[],onDelta=null,environment=voice?"call":"intelligence",cloudConsent=false,stance="auto"}={}){
  const allowCloudProcessing=voice
   ? voiceModelCloudConsentSession===voiceSession
   : cloudConsent===true;
@@ -2649,7 +2649,7 @@ async function sendMessage(msg,{voice=false,voiceSession=callSession,images=[],o
  if(!active)throw Error("Choose a workspace first.");
  setCoreState("thinking");const requestStarted=performance.now();
  if(images.length){
-  const d=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/chat",{method:"POST",body:JSON.stringify({message:msg,conversation_id:requestConversation,voice_mode:voice,images,allow_cloud_processing:allowCloudProcessing})});
+  const d=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/chat",{method:"POST",body:JSON.stringify({message:msg,conversation_id:requestConversation,voice_mode:voice,images,allow_cloud_processing:allowCloudProcessing,stance})});
   rememberConversation(d.conversation_id);el("model-badge").textContent=d.provider+" · "+d.model+" · "+(d.runtime==="local"?"LOCAL":"CLOUD");
   if(voice){appendTranscript("SOVEREIGN",d.reply);if(callActive&&voiceSession===callSession)speak(d.reply,voiceSession);else setCoreState("idle");}else setCoreState("idle");return d.reply;
  }
@@ -2658,7 +2658,7 @@ async function sendMessage(msg,{voice=false,voiceSession=callSession,images=[],o
  if(voice){voiceStreamController=streamController;bargeInMonitoring=false;bargeInTriggered=false;}
  try{response=await fetch(base.replace(/\/$/,"")+"/api/v1/workspaces/"+encodeURIComponent(active)+"/chat/stream",{
   method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token,"Accept":"text/event-stream"},
-  body:JSON.stringify({message:msg,conversation_id:requestConversation,voice_mode:voice,images:[],allow_cloud_processing:allowCloudProcessing}),
+  body:JSON.stringify({message:msg,conversation_id:requestConversation,voice_mode:voice,images:[],allow_cloud_processing:allowCloudProcessing,stance}),
   signal:voice?AbortSignal.any([streamController.signal,AbortSignal.timeout(120000)]):AbortSignal.timeout(120000)
  });}catch(error){if(voice&&voiceStreamController===streamController)voiceStreamController=null;if(!(voice&&bargeInTriggered))setCoreState("error");throw error;}
  if(!response.ok){let detail="HTTP "+response.status;try{const data=await response.json();detail=data.detail||detail;}catch(error){}setCoreState("error");throw new Error(detail);}
@@ -2737,7 +2737,7 @@ el("chatform").onsubmit=async e=>{
  const pending=addBubble("assistant","Sovereign is thinking…");
  pending.classList.add("thinking-bubble");
  try{
-  const reply=await sendMessage(msg,{images,cloudConsent,onDelta:(_delta,full)=>{pending.textContent=full;pending.classList.remove("thinking-bubble");}});
+  const reply=await sendMessage(msg,{images,cloudConsent,stance:el("companion-stance")?.value||"auto",onDelta:(_delta,full)=>{pending.textContent=full;pending.classList.remove("thinking-bubble");}});
   pending.remove();
   addBubble("assistant",reply);
   pendingImages=[];
