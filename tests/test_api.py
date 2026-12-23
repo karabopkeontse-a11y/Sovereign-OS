@@ -323,6 +323,40 @@ class SovereignAPITests(unittest.TestCase):
             client.close()
         self.client.__exit__(None, None, None)
         self.temp.cleanup()
+    def test_workspace_creation_provisions_role_capabilities_and_api_exposes_profile(self):
+        response = self.client.post(
+            "/api/v1/workspaces",
+            headers=self.headers,
+            json={
+                "name": "Client Sales Desk",
+                "purpose": "Grow local and international client revenue",
+                "role_prompt": "Operate as a full sales and customer success operation",
+            },
+        )
+        self.assertEqual(response.status_code, 201, response.text)
+        profile = response.json()["capability_profile"]
+        self.assertEqual(profile["role"], "sales")
+        capability_ids = {item["id"] for item in profile["capabilities"]}
+        self.assertIn("payments_checkout", capability_ids)
+        self.assertIn("revenue_reporting", capability_ids)
+        self.assertIn("lead_pipeline", capability_ids)
+
+        workspace_id = response.json()["workspace"]["id"]
+        denied = self.client.get(f"/api/v1/workspaces/{workspace_id}/capabilities")
+        self.assertEqual(denied.status_code, 401)
+        fetched = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/capabilities", headers=self.headers
+        )
+        self.assertEqual(fetched.status_code, 200, fetched.text)
+        self.assertEqual(fetched.json()["capability_profile"], profile)
+
+    def test_workspace_capability_endpoint_rejects_unknown_workspace(self):
+        response = self.client.get(
+            "/api/v1/workspaces/not-a-real-workspace/capabilities",
+            headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 404)
+
     def test_workspace_image_upload_is_authenticated_validated_and_workspace_scoped(self):
         import io
         from PIL import Image
