@@ -3115,13 +3115,24 @@ def create_app(
             raise HTTPException(404, "Workspace not found")
         decision = "approved" if payload.approved else "rejected"
         try:
-            record = state.workspaces.tasks.decide_plugin_approval_request(
-                workspace_id, approval_id, decision,
-                decided_by="authenticated_api_client", note=payload.note,
-            )
+            tasks = state.workspaces.tasks
+            existing_request = tasks.get_plugin_approval_request(workspace_id, approval_id)
+            if existing_request is None:
+                raise HTTPException(404, "Plugin approval request not found in this workspace.")
+            if existing_request["status"] == "pending":
+                record = tasks.decide_plugin_approval_request(
+                    workspace_id, approval_id, decision,
+                    decided_by="authenticated_api_client", note=payload.note,
+                )
+            elif payload.approved and existing_request["status"] == "approved":
+                # Approval is durable before queue creation. If queueing previously
+                # failed, allow an idempotent retry without another human decision.
+                record = existing_request
+            else:
+                raise ValueError("Plugin approval request is no longer pending.")
             mission = None
             if decision == "approved":
-                approved_request = state.workspaces.tasks.get_plugin_approval_request(
+                approved_request = tasks.get_plugin_approval_request(
                     workspace_id, approval_id
                 )
                 if approved_request is None:
