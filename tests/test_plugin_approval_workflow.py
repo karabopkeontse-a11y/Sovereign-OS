@@ -333,13 +333,23 @@ class PluginApprovalCentreAPITests(unittest.TestCase):
                 {"document": "expired", "destination": "preview"},
             )
         request_id = caught.exception.approval_id
+        tasks = self.state.workspaces.tasks
+        original_create = tasks.create_mission_job
+        def fail_queue(*args, **kwargs):
+            raise ValueError("simulated durable queue interruption")
+        tasks.create_mission_job = fail_queue
         approved = self.client.post(
             "/api/v1/workspaces/"+self.workspace.id+
             "/plugins/approvals/"+request_id+"/decision",
             headers=self.headers, json={"approved": True, "note": "Approved."},
         )
-        self.assertEqual(approved.status_code, 200, approved.text)
-        with self.state.workspaces.tasks._connection() as db:
+        self.assertEqual(approved.status_code, 409, approved.text)
+        self.assertEqual(
+            tasks.get_plugin_approval_request(self.workspace.id, request_id)["status"],
+            "approved",
+        )
+        tasks.create_mission_job = original_create
+        with tasks._connection() as db:
             db.execute(
                 "UPDATE plugin_approval_requests SET expires_at=? WHERE id=? AND workspace_id=?",
                 ("2000-01-01T00:00:00+00:00", request_id, self.workspace.id),
@@ -351,11 +361,10 @@ class PluginApprovalCentreAPITests(unittest.TestCase):
         )
         self.assertEqual(retry.status_code, 409, retry.text)
         self.assertIn("expired", retry.text.lower())
-        self.assertEqual(
-            self.state.workspaces.tasks.get_mission_job_by_idempotency_key(
+        self.assertIsNone(
+            tasks.get_mission_job_by_idempotency_key(
                 self.workspace.id, "plugin-approval:"+request_id
-            ),
-            None,
+            )
         )
         self.assertEqual(self.adapter.calls, [])
 
