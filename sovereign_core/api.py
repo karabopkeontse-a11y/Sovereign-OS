@@ -57,7 +57,9 @@ _collaboration_active_runs = set()
 
 def _workspace_operating_context(workspace_service, workspace) -> str:
     """Build a bounded, workspace-owned operating brief for every model path."""
-    profile = workspace_service.capability_profile(workspace.id)
+    profile = workspace_service.capabilities.get(workspace.id)
+    if profile is None:
+        raise HTTPException(403, "This workspace has no persisted capability profile; provision or repair its workspace role before using workspace AI.")
     role_brief = (profile.get("role_prompt") or workspace.purpose or "").strip()
     capabilities = profile.get("capabilities", [])
     capability_lines = [
@@ -1479,10 +1481,10 @@ def create_app(
              dependencies=[Depends(authorize)])
     def get_workspace_capabilities(workspace_id: str):
         try:
-            return {
-                "workspace_id": workspace_id,
-                "capability_profile": state.workspaces.capability_profile(workspace_id),
-            }
+            profile = state.workspaces.capabilities.get(workspace_id)
+            if profile is None:
+                raise HTTPException(403, "This workspace has no persisted capability profile; provision or repair its workspace role.")
+            return {"workspace_id": workspace_id, "capability_profile": profile}
         except ValueError as exc:
             raise HTTPException(404, str(exc))
 
@@ -2433,7 +2435,9 @@ def create_app(
                         if not isinstance(tool_name, str):
                             raise ValueError("The planner returned an invalid tool name.")
                         arguments = validate_tool_input(tool_name, arguments)
-                        capability_profile = state.workspaces.capability_profile(workspace.id)
+                        capability_profile = state.workspaces.capabilities.get(workspace.id)
+                        if capability_profile is None:
+                            raise HTTPException(403, "This workspace has no persisted capability profile; provision or repair its workspace role before planning.")
                         capability_available, capability_reason, _capability_id = capability_tool_availability(capability_profile, tool_name)
                         if not capability_available:
                             raise HTTPException(403, capability_reason)
