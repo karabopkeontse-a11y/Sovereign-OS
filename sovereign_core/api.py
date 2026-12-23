@@ -169,6 +169,27 @@ class LocalToolIntegrationRequestInput(BaseModel):
     requested_workflow: str = Field(min_length=10, max_length=2000)
 
 
+class WorkspaceMemoryInput(BaseModel):
+    content: str = Field(min_length=1, max_length=4000)
+    kind: str = Field(default="fact", min_length=1, max_length=40)
+
+    @field_validator("content")
+    @classmethod
+    def validate_memory_content(cls, value):
+        value = value.strip()
+        if not value:
+            raise ValueError("Memory content cannot be blank.")
+        return value
+
+    @field_validator("kind")
+    @classmethod
+    def validate_memory_kind(cls, value):
+        value = value.strip().lower()
+        if value not in {"fact", "preference", "decision", "procedure", "context"}:
+            raise ValueError("Memory kind must be fact, preference, decision, procedure or context.")
+        return value
+
+
 class WorkspaceInput(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     purpose: str = Field(default="", max_length=500)
@@ -1806,6 +1827,96 @@ def create_app(
             if "does not belong" in str(exc) or "not found" in str(exc):
                 raise HTTPException(404, "Discussion or agent not found in this workspace")
             raise HTTPException(400, str(exc))
+    @app.get("/api/v1/workspaces/{workspace_id}/memories", dependencies=[Depends(authorize)])
+    def list_workspace_memories(workspace_id: str, include_inactive: bool = False):
+        try:
+            records = state.workspaces.list_memories(
+                workspace_id, include_inactive=include_inactive
+            )
+            return {"memories": [record.__dict__ for record in records]}
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+
+    @app.post(
+        "/api/v1/workspaces/{workspace_id}/memories",
+        status_code=201, dependencies=[Depends(authorize)],
+    )
+    def create_workspace_memory(workspace_id: str, payload: WorkspaceMemoryInput):
+        try:
+            record = state.workspaces.remember(
+                workspace_id, payload.content, kind=payload.kind,
+                source="user explicitly saved in Memory Vault",
+                confidence=1.0, verified=False,
+            )
+            return {"memory": record.__dict__}
+        except ValueError as exc:
+            raise HTTPException(404 if "Workspace" in str(exc) else 422, str(exc))
+
+    @app.post(
+        "/api/v1/workspaces/{workspace_id}/memories/{memory_id}/verify",
+        dependencies=[Depends(authorize)],
+    )
+    def verify_workspace_memory(workspace_id: str, memory_id: str):
+        try:
+            record = state.workspaces.verify(workspace_id, memory_id)
+            return {"memory": record.__dict__}
+        except ValueError:
+            raise HTTPException(404, "Memory not found in this workspace")
+
+    @app.put(
+        "/api/v1/workspaces/{workspace_id}/memories/{memory_id}",
+        dependencies=[Depends(authorize)],
+    )
+    def correct_workspace_memory(
+        workspace_id: str, memory_id: str, payload: WorkspaceMemoryInput
+    ):
+        try:
+            record = state.workspaces.correct(
+                workspace_id, memory_id, payload.content,
+                source="user correction in Memory Vault", confidence=1.0,
+            )
+            return {"memory": record.__dict__}
+        except ValueError as exc:
+            raise HTTPException(404 if "does not belong" in str(exc) or "does not exist" in str(exc) else 422, str(exc))
+
+    @app.get(
+        "/api/v1/workspaces/{workspace_id}/memories/{memory_id}/history",
+        dependencies=[Depends(authorize)],
+    )
+    def workspace_memory_history(workspace_id: str, memory_id: str):
+        try:
+            revisions = state.workspaces.history(workspace_id, memory_id)
+            return {"revisions": [revision.__dict__ for revision in revisions]}
+        except ValueError:
+            raise HTTPException(404, "Memory not found in this workspace")
+
+    @app.delete(
+        "/api/v1/workspaces/{workspace_id}/memories/{memory_id}",
+        dependencies=[Depends(authorize)],
+    )
+    def forget_workspace_memory(workspace_id: str, memory_id: str):
+        try:
+            if not state.workspaces.forget(workspace_id, memory_id):
+                raise HTTPException(404, "Memory not found in this workspace")
+            return {"deleted": True, "memory_id": memory_id}
+        except ValueError:
+            raise HTTPException(404, "Memory not found in this workspace")
+
+    @app.get(
+        "/api/v1/workspaces/{workspace_id}/memories/export",
+        dependencies=[Depends(authorize)],
+    )
+    def export_workspace_memories(workspace_id: str):
+        try:
+            exported = state.workspaces.export_json(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        return Response(
+            content=exported, media_type="application/json",
+            headers={"Content-Disposition": 'attachment; filename="sovereign-memory-export.json"',
+                     "Cache-Control": "private, no-store"},
+        )
+
     @app.get("/api/v1/workspaces/{workspace_id}/conversations", dependencies=[Depends(authorize)])
     def list_conversations(workspace_id: str):
         try:
