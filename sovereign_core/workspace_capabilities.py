@@ -19,6 +19,7 @@ CAPABILITY_PACKS: dict[str, tuple[dict[str, str], ...]] = {
         {"id": "task_management", "name": "Task and mission management", "provisioning": "core_workflow"},
         {"id": "deliverable_tracking", "name": "Deliverables and acceptance criteria", "provisioning": "core_workflow"},
         {"id": "knowledge_base", "name": "Workspace knowledge and memory", "provisioning": "core_workflow"},
+        {"id": "creative_assets", "name": "Creative asset production and library", "provisioning": "plugin_required"},
         {"id": "quality_assurance", "name": "Quality checks and evidence", "provisioning": "core_workflow"},
         {"id": "analytics", "name": "Progress and outcome reporting", "provisioning": "core_workflow"},
         {"id": "connected_mailbox_read", "name": "Connected mailbox search and reading", "provisioning": "plugin_required"},
