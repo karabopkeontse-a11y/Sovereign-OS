@@ -858,10 +858,10 @@ function renderWorkspaceProfile(workspace){
    const name=document.createElement("strong");name.textContent=item.name||item.id;
    const state=document.createElement("span");state.className="status-tag "+
     (item.provisioning==="core_workflow"?"status-safe":item.provisioning==="approval_gated"?"status-warn":"status-idle");
-   state.textContent=item.provisioning==="native"?"Core workflow blueprint":
+   state.textContent=item.provisioning==="core_workflow"?"Core workflow blueprint":
     item.provisioning==="approval_gated"?"Approval required":"Plugin required";
    top.append(name,state);
-   const detail=document.createElement("p");detail.textContent=item.provisioning==="native"
+   const detail=document.createElement("p");detail.textContent=item.provisioning==="core_workflow"
     ?"Role-specific workflow blueprint is provisioned; execution still depends on the available model and connected tools."
     :item.provisioning==="approval_gated"
      ?"Capability is identified, but external execution remains behind explicit approval."
