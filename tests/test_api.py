@@ -1000,7 +1000,7 @@ class SovereignAPITests(unittest.TestCase):
         response = client.post(
             f"/api/v1/workspaces/{workspace['id']}/chat",
             headers=headers,
-            json={"message": "Tell me about my companion preference"},
+            json={"message": "companion preference"},
         )
         self.assertEqual(response.status_code, 200, response.text)
         prompt = router.last_messages[0].content
@@ -1010,7 +1010,7 @@ class SovereignAPITests(unittest.TestCase):
         streamed = client.post(
             f"/api/v1/workspaces/{workspace['id']}/chat/stream",
             headers=headers,
-            json={"message": "Tell me about my companion preference", "stance": "quiet"},
+            json={"message": "companion preference", "stance": "quiet"},
         )
         self.assertEqual(streamed.status_code, 200, streamed.text)
         stream_prompt = router.last_stream_messages[0].content
