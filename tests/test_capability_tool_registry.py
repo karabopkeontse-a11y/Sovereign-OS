@@ -31,6 +31,19 @@ class CapabilityToolRegistryTests(unittest.TestCase):
         self.assertTrue(capability_tool_availability(profile, "workspace.draw_illustration")[0])
         self.assertTrue(capability_tool_availability(profile, "workspace.pencil_sketch")[0])
 
+    def test_duplicate_capability_entries_fail_closed(self):
+        profile = build_capability_profile("General", "General workspace")
+        knowledge = next(
+            item for item in profile["capabilities"] if item["id"] == "knowledge_base"
+        )
+        profile["capabilities"].append(dict(knowledge, provisioning="core_workflow"))
+        allowed, reason, capability_id = capability_tool_availability(
+            profile, "workspace.list_files"
+        )
+        self.assertFalse(allowed)
+        self.assertIn("duplicated", reason)
+        self.assertEqual(capability_id, "knowledge_base")
+
     def test_missing_capability_is_denied_but_plugin_requirement_is_not_a_grant(self):
         profile = build_capability_profile("General", "General workspace")
         profile["capabilities"] = [
