@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 from sovereign_core.workspaces import WorkspaceService
+from sovereign_core.api import _workspace_operating_context
 
 
 class WorkspaceCapabilityProvisioningTests(unittest.TestCase):
@@ -80,6 +81,18 @@ class WorkspaceCapabilityProvisioningTests(unittest.TestCase):
         self.assertEqual(roles["Social Lead Hunter"], "research")
         self.assertEqual(roles["Hustle Pack BW"], "marketing")
         self.assertEqual(roles["SovereignOS"], "engineering")
+
+    def test_role_prompt_and_capability_blueprint_are_injected_into_model_context(self):
+        workspace = self.service.create_workspace(
+            "Client Success", "Serve local and international customers",
+            role_prompt="Own customer onboarding, retention and revenue recovery.",
+        )
+        context = _workspace_operating_context(self.service, workspace)
+        self.assertIn("Workspace operating role: support", context)
+        self.assertIn("Own customer onboarding, retention and revenue recovery.", context)
+        self.assertIn("Case ownership, escalation and resolution", context)
+        self.assertIn("case_to_resolution", context)
+        self.assertIn("plugin-required capabilities as unavailable", context)
 
     def test_general_workspace_receives_core_capabilities(self):
         workspace = self.service.create_workspace("Personal", "Everyday planning")
