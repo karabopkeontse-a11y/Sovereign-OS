@@ -1032,6 +1032,23 @@ def _execute_collaboration_run(state, workspace_id: str, run_id: str) -> None:
                 workspace_id, run_id, time.monotonic() - started,
             )
         except Exception as exc:
+            # A failure before run_collaboration takes ownership (for example, a
+            # workspace policy disappearing after queueing) must not strand the
+            # durable run in "running". Preserve any state already committed by
+            # run_collaboration; only repair the still-running preflight failure.
+            try:
+                current = tasks.get_agent_collaboration_run(workspace_id, run_id)
+                if current and current.get("status") == "running":
+                    detail = (
+                        "Workspace operating policy is unavailable; repair the role profile before retrying."
+                        if isinstance(exc, HTTPException) and exc.status_code == 403
+                        else "Collaboration worker stopped before a durable stage completed: " + type(exc).__name__
+                    )
+                    tasks.update_agent_collaboration_run(
+                        workspace_id, run_id, status="retryable", last_error=detail
+                    )
+            except Exception:
+                pass
             collaboration_logger.warning(
                 "run_retryable workspace=%s run=%s error_type=%s",
                 workspace_id, run_id, type(exc).__name__,
