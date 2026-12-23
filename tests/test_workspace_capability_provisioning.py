@@ -170,6 +170,13 @@ class WorkspaceCapabilityProvisioningTests(unittest.TestCase):
         with closing(self.service.capabilities._connect()) as db:
             db.execute(
                 "UPDATE workspace_capability_profiles SET profile_json=? WHERE workspace_id=?",
+                ('{"capabilities":"not-a-list","workflows":[],"safeguards":[]}', workspace.id),
+            )
+        self.assertIsNone(self.service.capabilities.get(workspace.id))
+
+        with closing(self.service.capabilities._connect()) as db:
+            db.execute(
+                "UPDATE workspace_capability_profiles SET profile_json=? WHERE workspace_id=?",
                 ("[]", workspace.id),
             )
         self.assertIsNone(self.service.capabilities.get(workspace.id))
