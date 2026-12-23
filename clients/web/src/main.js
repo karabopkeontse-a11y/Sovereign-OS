@@ -123,7 +123,7 @@ async function refreshMemoryVault(){
    const card=document.createElement("article");card.className="memory-vault-item";
    const top=document.createElement("div");top.className="memory-vault-item-top";
    const title=document.createElement("strong");title.textContent=memory.kind.toUpperCase();
-   const status=document.createElement("span");status.className="memory-vault-status "+(memory.status==="active"&&memory.verified?"verified":"unverified");
+   const status=document.createElement("span");status.className="memory-vault-status "+(memory.status!=="active"?"inactive":(memory.verified?"verified":"unverified"));
    status.textContent=memory.status==="active"?(memory.verified?"VERIFIED":"UNVERIFIED"):memory.status.toUpperCase();
    top.append(title,status);
    const content=document.createElement("p");content.textContent=memory.content;
