@@ -83,6 +83,9 @@ var
   PreviousInstallPath: string;
   PreviousWorkspaceDir: string;
   PreviousConfigDir: string;
+  RuntimePreparationFailed: Boolean;
+  RuntimePreparationSucceeded: Boolean;
+  RuntimePreparationError: string;
 
 function IsProtectedRelativePath(const RelativePath: string): Boolean;
 var
@@ -339,6 +342,9 @@ begin
   TransactionCommitted := False;
   TransactionStarted := False;
   RuntimeDirsManaged := False;
+  RuntimePreparationFailed := False;
+  RuntimePreparationSucceeded := False;
+  RuntimePreparationError := '';
   VenvWasPresent := False;
   NodeModulesWasPresent := False;
   RollbackRoot := ExpandConstant('{localappdata}\SovereignOS\InstallerRollback\Pending');
@@ -390,6 +396,7 @@ begin
         RestoreRuntimeDirectories();
         RestoreInstallationIdentity();
         Log('SovereignOS previous application files and runtime directories restored successfully.');
+        Log('Setup has been rolled back.');
         DelTree(RollbackRoot, True, True, True);
       except
         Log('CRITICAL: SovereignOS automatic file restoration failed: ' + GetExceptionMessage);
@@ -482,19 +489,34 @@ var
   Parameters: string;
 begin
   Log('SovereignOS runtime callback entered; installer test mode=' + GetEnv('SOVEREIGNOS_INSTALLER_TEST'));
-  if ShouldRunRuntimeSetup() then
+  if not ShouldRunRuntimeSetup() then
   begin
-    WizardForm.StatusLabel.Caption := 'Preparing SovereignOS and verifying required components...';
-    PowerShellPath := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
-    ScriptPath := ExpandConstant('{app}\scripts\Install-SovereignOS-OneClick.ps1');
-    Parameters := '-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + ScriptPath +
-      '" -WorkspaceDir "' + GetWorkspaceDir('') + '" -ConfigDir "' + GetConfigDir('') + '"';
-    if not Exec(PowerShellPath, Parameters, ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ResultCode) then
-      RaiseException('SovereignOS runtime preparation could not start: ' + SysErrorMessage(ResultCode));
-    Log('SovereignOS runtime preparation process exit code=' + IntToStr(ResultCode));
-    if ResultCode <> 0 then
-      RaiseException('SovereignOS runtime preparation failed with exit code ' + IntToStr(ResultCode) + '. Setup has been rolled back.');
+    RuntimePreparationSucceeded := True;
+    Exit;
   end;
+
+  WizardForm.StatusLabel.Caption := 'Preparing SovereignOS and verifying required components...';
+  PowerShellPath := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
+  ScriptPath := ExpandConstant('{app}\scripts\Install-SovereignOS-OneClick.ps1');
+  Parameters := '-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + ScriptPath +
+    '" -WorkspaceDir "' + GetWorkspaceDir('') + '" -ConfigDir "' + GetConfigDir('') + '"';
+  if not Exec(PowerShellPath, Parameters, ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+  begin
+    RuntimePreparationFailed := True;
+    RuntimePreparationError := 'SovereignOS runtime preparation could not start: ' + SysErrorMessage(ResultCode);
+    Log(RuntimePreparationError);
+    Exit;
+  end;
+
+  Log('SovereignOS runtime preparation process exit code=' + IntToStr(ResultCode));
+  if ResultCode <> 0 then
+  begin
+    RuntimePreparationFailed := True;
+    RuntimePreparationError := 'SovereignOS runtime preparation failed with exit code ' + IntToStr(ResultCode);
+    Log(RuntimePreparationError);
+    Exit;
+  end;
+  RuntimePreparationSucceeded := True;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -506,7 +528,32 @@ begin
   end
   else if CurStep = ssDone then
   begin
-    TransactionCommitted := True;
-    Log('SovereignOS upgrade transaction committed.');
+    if RuntimePreparationFailed then
+      Log('SovereignOS setup did not commit because runtime preparation failed.')
+    else
+    begin
+      TransactionCommitted := True;
+      Log('SovereignOS upgrade transaction committed.');
+    end;
+  end;
+end;
+
+function GetCustomSetupExitCode: Integer;
+begin
+  if RuntimePreparationFailed then
+    Result := 1
+  else
+    Result := 0;
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if (CurPageID = wpFinished) and RuntimePreparationFailed then
+  begin
+    WizardForm.FinishedHeadingLabel.Caption := 'SovereignOS setup could not complete';
+    WizardForm.FinishedLabel.Caption := RuntimePreparationError +
+      '. Your previous application files and runtime environments have been restored. Review the installer log before retrying.';
+    WizardForm.AdjustLabelHeight(WizardForm.FinishedHeadingLabel);
+    WizardForm.AdjustLabelHeight(WizardForm.FinishedLabel);
   end;
 end;
