@@ -10,6 +10,9 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .capability_tool_registry import capability_tool_availability
+from .workspace_capabilities import WorkspaceCapabilityStore
+
 from .agent_tools import (
     TOOLS,
     execute_workspace_tool,
@@ -65,7 +68,7 @@ def execute_registered_step(
         if selected_index is None:
             raise AgentStepExecutionError(404, "Plan step not found in this task")
         selected = steps[selected_index]
-        if any(item.status != "verified" for item in steps[:selected_index]):
+        if any(item.status not in {"verified", "cancelled"} for item in steps[:selected_index]):
             raise AgentStepExecutionError(
                 409, "Earlier plan steps must be verified before this step can execute."
             )
@@ -75,7 +78,7 @@ def execute_registered_step(
         # missing tool, pending approval, or failed state is a hard boundary:
         # never skip forward to a later step.
         for candidate in steps:
-            if candidate.status == "verified":
+            if candidate.status in {"verified", "cancelled"}:
                 continue
             candidate_spec = store.get_step_spec(candidate.id)
             candidate_receipt = (
@@ -96,6 +99,16 @@ def execute_registered_step(
         )
     if spec.get("tool_name") not in TOOLS:
         raise AgentStepExecutionError(403, "This step does not reference a registered workspace tool.")
+
+    capability_store = WorkspaceCapabilityStore(db_path)
+    capability_profile = capability_store.get(workspace.id)
+    if capability_profile is None:
+        raise AgentStepExecutionError(
+            403, "This workspace has no persisted capability profile; provision or repair its workspace role before execution."
+        )
+    available, reason, _capability_id = capability_tool_availability(capability_profile, spec.get("tool_name"))
+    if not available:
+        raise AgentStepExecutionError(403, reason)
 
     try:
         arguments = validate_tool_input(spec["tool_name"], json.loads(spec["input_json"]))
@@ -169,7 +182,7 @@ def execute_registered_step(
                 if not passed:
                     raise AgentStepExecutionError(500, "Recovered tool effect failed verification.")
                 remaining = store.list_steps(problem.id)
-                if remaining and all(item.status == "verified" for item in remaining):
+                if remaining and all(item.status in {"verified", "cancelled"} for item in remaining):
                     store.complete_problem(problem.id)
                 return {
                     "task_id": problem.id, "step": store.get_step(selected.id).__dict__,
@@ -198,7 +211,7 @@ def execute_registered_step(
             if not passed:
                 raise AgentStepExecutionError(500, "Recovered tool result failed verification.")
             remaining = store.list_steps(problem.id)
-            if remaining and all(item.status == "verified" for item in remaining):
+            if remaining and all(item.status in {"verified", "cancelled"} for item in remaining):
                 store.complete_problem(problem.id)
             return {
                 "task_id": problem.id, "step": store.get_step(selected.id).__dict__,
@@ -325,7 +338,7 @@ def execute_registered_step(
             raise AgentStepExecutionError(500, "The tool ran, but its verification check failed.")
 
         remaining = store.list_steps(problem.id)
-        if remaining and all(item.status == "verified" for item in remaining):
+        if remaining and all(item.status in {"verified", "cancelled"} for item in remaining):
             store.complete_problem(problem.id)
         output = dict(result)
         if isinstance(output.get("content"), str) and len(output["content"]) > 20000:
@@ -450,11 +463,17 @@ def registered_agent_step_executor(store, db_path, plugin_runtime=None):
             None,
         )
         if current_index is not None and all(
-            item.status == "verified" for item in ordered_steps[:current_index + 1]
+            item.status in {"verified", "cancelled"} for item in ordered_steps[:current_index + 1]
         ):
-            next_step = (
-                ordered_steps[current_index + 1]
-                if current_index + 1 < len(ordered_steps) else None
+            # Cancelled optional steps are resolved sequence boundaries.
+            # Continue to the first genuinely pending step, but never skip a
+            # failed, blocked, unapproved, or otherwise non-runnable step.
+            next_step = next(
+                (
+                    item for item in ordered_steps[current_index + 1:]
+                    if item.status not in {"verified", "cancelled"}
+                ),
+                None,
             )
             if next_step and next_step.status in {"planned", "approved"}:
                 next_spec = store.get_step_spec(next_step.id)

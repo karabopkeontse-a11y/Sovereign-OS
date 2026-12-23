@@ -8,6 +8,7 @@ from pathlib import Path
 
 from sovereign_core.agent_execution import AgentStepExecutionError, execute_registered_step
 from sovereign_core.store import TaskStore
+from sovereign_core.workspace_capabilities import WorkspaceCapabilityStore
 from sovereign_core.mailbox_security import MAILBOX_PLUGIN_ID, MailboxConnectionManager, register_builtin_mailbox_plugin
 from sovereign_core.plugin_lifecycle import PluginLifecycleStore
 from sovereign_core.plugin_runtime import PluginRuntime
@@ -20,6 +21,9 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
         self.store = TaskStore(self.db_path)
         self.workspace = self.store.create_workspace("Workspace A", "Private test workspace")
         self.other_workspace = self.store.create_workspace("Workspace B", "Separate test workspace")
+        self.capabilities = WorkspaceCapabilityStore(self.db_path)
+        self.capabilities.provision(self.workspace.id, self.workspace.name, self.workspace.purpose)
+        self.capabilities.provision(self.other_workspace.id, self.other_workspace.name, self.other_workspace.purpose)
 
     def tearDown(self):
         self.temp.cleanup()
@@ -220,6 +224,45 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
         self.assertIsNone(
             self.store.get_step_execution_receipt(self.workspace.id, second.id)
         )
+
+    def test_cancelled_predecessor_is_a_resolved_boundary_for_next_step(self):
+        problem, first = self.create_task()
+        second = self.store.add_plan_step(
+            problem.id, 2, "Continue after cancelled optional step", "read_only"
+        )
+        self.store.add_step_spec(
+            second.id, "workspace.list_files", json.dumps({}),
+            "The scoped workspace file listing is returned.",
+        )
+        self.store.update_step_status(first.id, "cancelled")
+
+        result = execute_registered_step(
+            self.store, self.db_path, self.workspace.id, problem.id
+        )
+
+        self.assertTrue(result["verified"])
+        self.assertEqual(result["step"]["id"], second.id)
+        self.assertEqual(self.store.get_step(first.id).status, "cancelled")
+        self.assertEqual(self.store.get_problem(problem.id).status, "completed")
+
+    def test_explicit_step_can_follow_cancelled_predecessor(self):
+        problem, first = self.create_task()
+        second = self.store.add_plan_step(
+            problem.id, 2, "Continue after cancelled optional step", "read_only"
+        )
+        self.store.add_step_spec(
+            second.id, "workspace.list_files", json.dumps({}),
+            "The scoped workspace file listing is returned.",
+        )
+        self.store.update_step_status(first.id, "cancelled")
+
+        result = execute_registered_step(
+            self.store, self.db_path, self.workspace.id, problem.id, second.id
+        )
+
+        self.assertTrue(result["verified"])
+        self.assertEqual(result["step"]["id"], second.id)
+        self.assertEqual(self.store.get_problem(problem.id).status, "completed")
 
     def test_execute_next_does_not_skip_a_first_step_without_a_registered_tool(self):
         problem = self.store.create_problem(

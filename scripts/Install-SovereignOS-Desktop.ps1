@@ -56,19 +56,36 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "Could not create project virtual environment." }
     }
     Write-Host "Installing SovereignOS Python dependencies into .venv..."
-    & $VenvPython -m pip install --upgrade pip
-    if ($LASTEXITCODE -ne 0) { throw "pip upgrade failed." }
-    & $VenvPython -m pip install -r (Join-Path $Root "requirements_sovereign.txt") -r (Join-Path $Root "requirements-desktop-native.txt")
+    $OfflineWheelhouse = Join-Path $Root "offline\python-wheels"
+    if (Test-Path -LiteralPath $OfflineWheelhouse -PathType Container) {
+        Write-Host "Using the bundled offline Python wheelhouse."
+        & $VenvPython -m pip install --no-index --find-links $OfflineWheelhouse --upgrade pip
+        if ($LASTEXITCODE -ne 0) { throw "Offline pip bootstrap failed; the bundled wheelhouse may be incomplete." }
+        & $VenvPython -m pip install --no-index --find-links $OfflineWheelhouse -r (Join-Path $Root "requirements_sovereign.txt") -r (Join-Path $Root "requirements-desktop-native.txt")
+    } else {
+        Write-Host "No offline wheelhouse found; using the configured Python package index."
+        & $VenvPython -m pip install --upgrade pip
+        if ($LASTEXITCODE -ne 0) { throw "pip upgrade failed." }
+        & $VenvPython -m pip install -r (Join-Path $Root "requirements_sovereign.txt") -r (Join-Path $Root "requirements-desktop-native.txt")
+    }
     if ($LASTEXITCODE -ne 0) { throw "Python dependency installation failed. Review the setup log." }
     $Node = Get-Command node.exe -ErrorAction SilentlyContinue
     $Npm = Get-Command npm.cmd -ErrorAction SilentlyContinue
     if (-not $Node -or -not $Npm) { throw "Node.js LTS and npm are required. Install Node.js LTS, reopen this installer, and retry." }
     $WebDir = Join-Path $Root "clients\web"
     Write-Host "Installing SovereignOS web dependencies..."
+    $OfflineNpmCache = Join-Path $Root "offline\npm-cache"
     Push-Location $WebDir
     try {
-        & $Npm.Source install
-        if ($LASTEXITCODE -ne 0) { throw "npm install failed in clients/web." }
+        if (Test-Path -LiteralPath $OfflineNpmCache -PathType Container) {
+            Write-Host "Using the bundled offline npm cache."
+            $NpmArgs = @("install", "--offline", "--cache", $OfflineNpmCache, "--no-audit", "--no-fund")
+            & $Npm.Source @NpmArgs
+        } else {
+            Write-Host "No offline npm cache found; using the configured npm registry."
+            & $Npm.Source install --no-audit --no-fund
+        }
+        if ($LASTEXITCODE -ne 0) { throw "npm dependency installation failed in clients/web." }
     } finally { Pop-Location }
     Write-Host "Checking native desktop imports..."
     & $VenvPython -c "import nicegui, fastapi, uvicorn, webview, pyaudio, edge_tts, speech_recognition, pydub, langchain_core, langchain_groq, dotenv, clr; print('Python desktop runtime: OK')"

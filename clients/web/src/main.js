@@ -774,6 +774,7 @@ const workspaceProfiles={
 let workspaceCapabilityPlugins=[];
 let workspaceCapabilityWorkspace="";
 let workspaceCapabilityError="";
+let workspaceProvisionedProfile=null;
 function capabilityPluginState(item){
  if(!item.pluginId)return null;
  const plugin=workspaceCapabilityPlugins.find(entry=>entry.plugin_id===item.pluginId);
@@ -782,20 +783,23 @@ function capabilityPluginState(item){
  return {ready,label:ready?"Adapter runtime registered; permission and approval still apply":"Installed, but no matching runtime adapter is available"};
 }
 async function loadWorkspaceCapabilityContext(){
- if(!apiConnected||!active){workspaceCapabilityPlugins=[];workspaceCapabilityWorkspace="";workspaceCapabilityError="";return;}
+ if(!apiConnected||!active){workspaceCapabilityPlugins=[];workspaceCapabilityWorkspace="";workspaceCapabilityError="";workspaceProvisionedProfile=null;return;}
  const workspaceAtStart=active;
- try{
-  const result=await api("/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/plugins");
-  if(active!==workspaceAtStart)return;
-  workspaceCapabilityPlugins=Array.isArray(result.plugins)?result.plugins:[];
-  workspaceCapabilityWorkspace=workspaceAtStart;
+ const [pluginsResult,profileResult]=await Promise.allSettled([
+  api("/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/plugins"),
+  api("/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/capabilities")
+ ]);
+ if(active!==workspaceAtStart)return;
+ if(pluginsResult.status==="fulfilled"){
+  workspaceCapabilityPlugins=Array.isArray(pluginsResult.value.plugins)?pluginsResult.value.plugins:[];
   workspaceCapabilityError="";
- }catch(error){
-  if(active!==workspaceAtStart)return;
+ }else{
   workspaceCapabilityPlugins=[];
-  workspaceCapabilityWorkspace=workspaceAtStart;
-  workspaceCapabilityError=error?.message||"Workspace adapter status could not be checked.";
+  workspaceCapabilityError=pluginsResult.reason?.message||"Workspace adapter status could not be checked.";
  }
+ workspaceProvisionedProfile=profileResult.status==="fulfilled"
+  ?profileResult.value.capability_profile||null:null;
+ workspaceCapabilityWorkspace=workspaceAtStart;
  renderWorkspaceProfile(workspaces.find(item=>item.id===workspaceAtStart));
 }
 function renderWorkspaceProfile(workspace){
@@ -838,6 +842,39 @@ function renderWorkspaceProfile(workspace){
   list.append(card);
  });
  outputs.append(list);host.append(outputs);
+ if(workspaceProvisionedProfile&&workspaceCapabilityWorkspace===workspace?.id){
+  const provisioned=document.createElement("article");provisioned.className="panel capability-panel";
+  const provisionedTitle=document.createElement("h3");provisionedTitle.textContent="Role-provisioned operating capabilities";
+  const provisionedSummary=document.createElement("p");provisionedSummary.className="muted";
+  const counts=workspaceProvisionedProfile.provisioning_summary||{};
+  const secondaryRoles=Array.isArray(workspaceProvisionedProfile.secondary_roles)?workspaceProvisionedProfile.secondary_roles:[];
+  provisionedSummary.textContent="Role: "+String(workspaceProvisionedProfile.role||"general")+
+   (secondaryRoles.length?" + "+secondaryRoles.join(", "):"")+
+   " · "+String(counts.core_workflow||0)+" core workflows · "+String(counts.plugin_required||0)+" plugin-dependent · "+
+   String(counts.approval_gated||0)+" approval-gated";
+  provisioned.append(provisionedTitle,provisionedSummary);
+  const capabilities=document.createElement("div");capabilities.className="capability-list";
+  (workspaceProvisionedProfile.capabilities||[]).forEach(item=>{
+   const card=document.createElement("article");card.className="capability-item";
+   const top=document.createElement("div");top.className="capability-item-top";
+   const name=document.createElement("strong");name.textContent=item.name||item.id;
+   const state=document.createElement("span");state.className="status-tag "+
+    (item.provisioning==="core_workflow"?"status-safe":item.provisioning==="approval_gated"?"status-warn":"status-idle");
+   state.textContent=item.provisioning==="core_workflow"?"Core workflow blueprint":
+    item.provisioning==="approval_gated"?"Approval required":"Plugin required";
+   top.append(name,state);
+   const detail=document.createElement("p");detail.textContent=item.provisioning==="core_workflow"
+    ?"Role-specific workflow blueprint is provisioned; execution still depends on the available model and connected tools."
+    :item.provisioning==="approval_gated"
+     ?"Capability is identified, but external execution remains behind explicit approval."
+     :"Connect and grant a suitable plugin before this integration can execute.";
+   card.append(top,detail);capabilities.append(card);
+  });
+  provisioned.append(capabilities);
+  const workflow=document.createElement("p");workflow.className="muted";
+  workflow.textContent="Operating workflows: "+(workspaceProvisionedProfile.workflows||[]).join(" · ");
+  provisioned.append(workflow);host.append(provisioned);
+ }
  const controls=document.createElement("article");controls.className="panel";
  const capTitle=document.createElement("h3");capTitle.textContent="Workspace controls";
  const links=[["Intelligence","chat"],["Agent Collaboration","agent"],["Plugins","plugins"],["Security Centre","security"]];
@@ -877,9 +914,13 @@ function renderWorkspaceManager(items,recovered,message=""){
    el("workspace").value=workspace.id;await el("workspace").onchange({target:el("workspace")});
    notice("Switched to "+workspace.name+".");
   }));
-  actions.append(workspaceActionButton("Edit","secondary",()=>{
+  actions.append(workspaceActionButton("Edit","secondary",async()=>{
    el("workspace-edit-id").value=workspace.id;el("workspace-name").value=workspace.name;
    el("workspace-purpose").value=workspace.purpose||"";
+   try{
+    const capability=await api("/api/v1/workspaces/"+encodeURIComponent(workspace.id)+"/capabilities");
+    el("workspace-role-prompt").value=capability.capability_profile?.role_prompt||"";
+   }catch{el("workspace-role-prompt").value="";}
    el("workspace-form-title").textContent="Edit workspace";
    el("workspace-form-mode").textContent="EDITING";
    el("workspace-submit").textContent="Save changes";
@@ -922,7 +963,7 @@ function renderWorkspaceManager(items,recovered,message=""){
  });
 }
 function resetWorkspaceForm(){
- el("workspace-form").reset();el("workspace-edit-id").value="";
+ el("workspace-form").reset();el("workspace-edit-id").value="";el("workspace-role-prompt").value="";
  el("workspace-form-title").textContent="Create a workspace";
  el("workspace-form-mode").textContent="NEW";
  el("workspace-submit").textContent="Create workspace";
@@ -932,14 +973,17 @@ function resetWorkspaceForm(){
 el("workspace-form")?.addEventListener("submit",async event=>{
  event.preventDefault();
  const name=el("workspace-name").value.trim(),purpose=el("workspace-purpose").value.trim();
+ const role_prompt=el("workspace-role-prompt").value.trim();
  const editId=el("workspace-edit-id").value,button=el("workspace-submit");
  if(!name){el("workspace-name").focus();return;}
  setBusy(button,true,editId?"Saving…":"Creating…");
  try{
   const result=await api(editId?"/api/v1/workspaces/"+encodeURIComponent(editId):"/api/v1/workspaces",{
-   method:editId?"PUT":"POST",body:JSON.stringify({name,purpose}),timeoutMs:30000
+   method:editId?"PUT":"POST",body:JSON.stringify({name,purpose,role_prompt}),timeoutMs:30000
   });
   const saved=result.workspace;
+  workspaceProvisionedProfile=result.capability_profile||null;
+  workspaceCapabilityWorkspace=saved.id;
   const current=await api("/api/v1/workspaces");workspaces=current.workspaces||[];
   if(!editId)active=saved.id;
   renderWorkspaces();resetWorkspaceForm();

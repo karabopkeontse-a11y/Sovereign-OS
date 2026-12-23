@@ -290,28 +290,31 @@ class MissionRuntimeStoreTests(unittest.TestCase):
 
     def test_heartbeat_requires_current_lease_owner(self):
         job = self.store.create_mission_job(self.workspace.id, "Heartbeat", {})
-        self.store.claim_mission_job(self.workspace.id, "worker-a")
+        claimed = self.store.claim_mission_job(self.workspace.id, "worker-a")
         with self.assertRaisesRegex(ValueError, "not owned"):
             self.store.heartbeat_mission_job(
-                self.workspace.id, job["id"], "worker-b"
+                self.workspace.id, job["id"], "worker-b",
+                expected_attempts=claimed["attempts"],
             )
         updated = self.store.heartbeat_mission_job(
-            self.workspace.id, job["id"], "worker-a", lease_seconds=120
+            self.workspace.id, job["id"], "worker-a", lease_seconds=120,
+            expected_attempts=claimed["attempts"],
         )
         self.assertTrue(updated["heartbeat_at"])
         self.assertTrue(updated["lease_expires_at"])
 
     def test_pause_resume_and_completion_are_guarded_and_audited(self):
         job = self.store.create_mission_job(self.workspace.id, "Lifecycle", {})
-        self.store.claim_mission_job(self.workspace.id, "worker-a")
+        first_claim = self.store.claim_mission_job(self.workspace.id, "worker-a")
         with self.assertRaisesRegex(ValueError, "lease owner"):
             self.store.set_mission_job_status(
                 self.workspace.id, job["id"], "completed",
-                worker_id="worker-b",
+                worker_id="worker-b", expected_attempts=first_claim["attempts"],
             )
         paused = self.store.set_mission_job_status(
             self.workspace.id, job["id"], "paused",
             worker_id="worker-a", detail="Waiting for user",
+            expected_attempts=first_claim["attempts"],
         )
         self.assertEqual(paused["status"], "paused")
         self.assertIsNone(
@@ -325,6 +328,7 @@ class MissionRuntimeStoreTests(unittest.TestCase):
         completed = self.store.set_mission_job_status(
             self.workspace.id, job["id"], "completed",
             worker_id="worker-b", result={"artifact": "report.md"},
+            expected_attempts=claimed["attempts"],
         )
         self.assertEqual(completed["result"], {"artifact": "report.md"})
         self.assertIsNotNone(completed["completed_at"])

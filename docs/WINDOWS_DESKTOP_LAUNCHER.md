@@ -32,3 +32,12 @@ If startup fails, the launcher shows a Windows error dialog pointing to these lo
 ## Graphics safety
 
 The launcher does not change Intel graphics drivers, WebView2 runtime settings, Windows policies, or the SovereignOS visual design. Because this device previously experienced whole-display flickering while SovereignOS was open, do not use the launcher to retest until a deliberate, supervised graphics-compatibility test has been prepared. A launcher standardizes the runtime; it does not itself prove that the GPU issue is resolved.
+
+
+## Offline installation package
+
+The Windows acceptance bundle carries an offline Python wheelhouse and npm cache alongside the application source. When these directories are present, runtime preparation installs Python and web dependencies without contacting package registries. If the caches are absent, setup retains its online installation path.
+
+The offline caches do not replace operating-system prerequisites. A machine still needs 64-bit Windows, Python 3.11, Node.js 20 or later with npm, and FFmpeg. The acceptance package carries offline Python and npm dependency caches, but it does not redistribute FFmpeg or the Python/Node.js Windows installers. Verify Python 3.11 and Node.js/npm before the connection expires, and install FFmpeg while internet access is still available (the one-click bootstrap uses winget when FFmpeg is missing).
+
+The acceptance workflow checks that the Python wheelhouse is populated and copies the npm package cache into the clean source/installer staging directory. The installer then carries those assets in its normal application payload.

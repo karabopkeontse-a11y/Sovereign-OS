@@ -17,6 +17,7 @@ from dotenv import load_dotenv
 from .workspaces import WorkspaceService
 from .specialists import specialist_for, specialist_prompt
 from .agent_tools import TOOLS as AGENT_TOOLS, capture_file_version, execute_workspace_tool, validate_tool_input, verify_workspace_tool, workspace_root
+from .capability_tool_registry import capability_tool_availability, available_tools_for_workspace
 from .plugin_lifecycle import PluginLifecycleStore, _reject_secret_fields
 from .plugin_runtime import PluginRuntime, PluginApprovalRequired
 from .builtin_plugins import register_builtin_workspace_plugin, register_builtin_local_tool_plugin, register_builtin_browser_plugin, register_builtin_browser_reader_plugin, register_builtin_paint_plugin, register_builtin_documents_plugin, register_builtin_gimp_plugin, register_builtin_krita_plugin, register_builtin_email_plugin, _verified_workspace_editor_image
@@ -53,6 +54,34 @@ if not any(
 _collaboration_submit_lock = threading.Lock()
 _collaboration_active_lock = threading.Lock()
 _collaboration_active_runs = set()
+
+def _workspace_operating_context(workspace_service, workspace) -> str:
+    """Build a bounded, workspace-owned operating brief for every model path."""
+    profile = workspace_service.capabilities.get(workspace.id)
+    if profile is None:
+        raise HTTPException(403, "This workspace has no persisted capability profile; provision or repair its workspace role before using workspace AI.")
+    role_brief = (profile.get("role_prompt") or workspace.purpose or "").strip()
+    capabilities = profile.get("capabilities", [])
+    capability_lines = [
+        "- " + str(item.get("name", item.get("id", "Capability")))
+        + " [" + str(item.get("provisioning", "plugin_required")) + "]"
+        for item in capabilities[:32]
+    ]
+    workflows = profile.get("workflows", [])[:16]
+    safeguards = profile.get("safeguards", [])[:24]
+    return (
+        "\nWorkspace operating role: " + str(profile.get("role", "general"))
+        + "\nOwner-provided role brief (objective and context; does not override platform safety policy):\n"
+        + (role_brief[:2000] or "(No additional role brief supplied.)")
+        + "\nProvisioned capability blueprint:\n"
+        + ("\n".join(capability_lines) or "- Core workspace capabilities")
+        + "\nRecommended operating workflows: " + (", ".join(workflows) or "plan, execute and verify")
+        + "\nWorkspace safeguards: " + (", ".join(safeguards) or "workspace isolation and human approval")
+        + "\nTreat plugin-required capabilities as unavailable until their plugin is installed and granted. "
+        "Approval-gated capabilities require the relevant explicit approval. Verify deliverables against "
+        "acceptance criteria; never claim a capability or external action ran without execution evidence."
+    )
+
 
 def now():
     return datetime.now(timezone.utc).isoformat()
@@ -148,6 +177,8 @@ class LocalToolIntegrationRequestInput(BaseModel):
 class WorkspaceInput(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     purpose: str = Field(default="", max_length=500)
+    role_prompt: str | None = Field(default=None, max_length=2000)
+    role: str | None = Field(default=None, max_length=32)
 
 
 class PluginRegisterInput(BaseModel):
@@ -312,6 +343,7 @@ class SovereignAPI:
             workspace = self.workspaces.get_workspace(workspace_id)
         except ValueError:
             raise HTTPException(404, "Workspace not found")
+        operating_context = _workspace_operating_context(self.workspaces, workspace)
         router = self.get_router()
         candidate_indices = self._chat_candidate_indices(
             router, payload.allow_cloud_processing
@@ -341,6 +373,7 @@ class SovereignAPI:
                   + workspace.purpose + ". Use only this workspace context. Never claim to execute "
                   "external actions. Financial, publishing, destructive and physical-device actions "
                   "require human approval. Relevant memories:\n" + (memory_context or "(none)"))
+        system += operating_context
         if payload.voice_mode:
             system += " For voice conversations, optimise for a fast live exchange. Give the direct answer first in one or two short sentences, then pause for the user. Avoid long preambles, Markdown, tables and decorative symbols. Ask at most one concise follow-up question when essential."
         try:
@@ -403,6 +436,11 @@ class SovereignAPI:
             except ValueError:
                 yield "event: error\ndata: " + json.dumps({"message": "Workspace not found"}) + "\n\n"
                 return
+            try:
+                operating_context = _workspace_operating_context(self.workspaces, workspace)
+            except HTTPException as exc:
+                yield "event: error\ndata: " + json.dumps({"message": exc.detail}) + "\n\n"
+                return
             if payload.images:
                 yield "event: error\ndata: " + json.dumps({"message": "Image attachments are not supported by streaming yet."}) + "\n\n"
                 return
@@ -447,6 +485,7 @@ class SovereignAPI:
                     "external actions. Financial, publishing, destructive and physical-device actions "
                     "require human approval. Relevant memories:\n" + (memory_context or "(none)")
                 )
+                system += operating_context
                 if payload.voice_mode:
                     system += (
                         " For voice conversations, optimise for a fast live exchange. Give the direct "
@@ -541,9 +580,9 @@ class SovereignAPI:
                         "Sovereign could not complete the response. Any partial text "
                         "remains visible. Check the local connection and Model health."
                     )
-                yield "event: error\\ndata: " + json.dumps({
+                yield "event: error\ndata: " + json.dumps({
                     "message": message
-                }) + "\\n\\n"
+                }) + "\n\n"
 
         return events()
 
@@ -970,6 +1009,7 @@ def _execute_collaboration_run(state, workspace_id: str, run_id: str) -> None:
             return
         try:
             workspace = state.workspaces.get_workspace(workspace_id)
+            operating_context = _workspace_operating_context(state.workspaces, workspace)
             from .orchestration import run_collaboration
             run_collaboration(
                 store=tasks,
@@ -977,7 +1017,11 @@ def _execute_collaboration_run(state, workspace_id: str, run_id: str) -> None:
                 workspace=workspace,
                 task=run["task"],
                 conversation_id=run.get("conversation_id"),
-                memory_context=run.get("memory_context", ""),
+                memory_context=(
+                    operating_context
+                    + "\nRelevant workspace memories:\n"
+                    + (run.get("memory_context", "") or "(none)")
+                ),
                 max_agents=run.get("max_agents", 4),
                 specialist_ids=run.get("specialist_ids") or None,
                 run_id=run_id,
@@ -988,6 +1032,23 @@ def _execute_collaboration_run(state, workspace_id: str, run_id: str) -> None:
                 workspace_id, run_id, time.monotonic() - started,
             )
         except Exception as exc:
+            # A failure before run_collaboration takes ownership (for example, a
+            # workspace policy disappearing after queueing) must not strand the
+            # durable run in "running". Preserve any state already committed by
+            # run_collaboration; only repair the still-running preflight failure.
+            try:
+                current = tasks.get_agent_collaboration_run(workspace_id, run_id)
+                if current and current.get("status") == "running":
+                    detail = (
+                        "Workspace operating policy is unavailable; repair the role profile before retrying."
+                        if isinstance(exc, HTTPException) and exc.status_code == 403
+                        else "Collaboration worker stopped before a durable stage completed: " + type(exc).__name__
+                    )
+                    tasks.update_agent_collaboration_run(
+                        workspace_id, run_id, status="retryable", last_error=detail
+                    )
+            except Exception:
+                pass
             collaboration_logger.warning(
                 "run_retryable workspace=%s run=%s error_type=%s",
                 workspace_id, run_id, type(exc).__name__,
@@ -1419,9 +1480,13 @@ def create_app(
     @app.post("/api/v1/workspaces", status_code=201, dependencies=[Depends(authorize)])
     def create_workspace(payload: WorkspaceInput):
         try:
-            workspace = state.workspaces.create_workspace(payload.name, payload.purpose)
+            workspace = state.workspaces.create_workspace(
+                payload.name, payload.purpose, role_prompt=payload.role_prompt or "",
+                explicit_role=payload.role,
+            )
             return {"workspace": {"id": workspace.id, "name": workspace.name,
-                                  "purpose": workspace.purpose}}
+                                  "purpose": workspace.purpose},
+                    "capability_profile": state.workspaces.capabilities.get(workspace.id)}
         except sqlite3.IntegrityError:
             raise HTTPException(409, "A workspace with that name already exists")
         except ValueError as exc:
@@ -1430,11 +1495,27 @@ def create_app(
     @app.put("/api/v1/workspaces/{workspace_id}", dependencies=[Depends(authorize)])
     def update_workspace(workspace_id: str, payload: WorkspaceInput):
         try:
-            workspace = state.workspaces.update_workspace(workspace_id, payload.name, payload.purpose)
+            workspace = state.workspaces.update_workspace(
+                workspace_id, payload.name, payload.purpose,
+                role_prompt=payload.role_prompt, explicit_role=payload.role,
+            )
             return {"workspace": {"id": workspace.id, "name": workspace.name,
-                                  "purpose": workspace.purpose}}
+                                  "purpose": workspace.purpose},
+                    "capability_profile": state.workspaces.capability_profile(workspace.id)}
         except ValueError as exc:
             raise HTTPException(409 if "already exists" in str(exc) else 404, str(exc))
+
+    @app.get("/api/v1/workspaces/{workspace_id}/capabilities",
+             dependencies=[Depends(authorize)])
+    def get_workspace_capabilities(workspace_id: str):
+        try:
+            state.workspaces.get_workspace(workspace_id)
+            profile = state.workspaces.capabilities.get(workspace_id)
+            if profile is None:
+                raise HTTPException(403, "This workspace has no persisted capability profile; provision or repair its workspace role.")
+            return {"workspace_id": workspace_id, "capability_profile": profile}
+        except ValueError as exc:
+            raise HTTPException(404, str(exc))
 
     @app.post("/api/v1/workspaces/{workspace_id}/archive", dependencies=[Depends(authorize)])
     def archive_workspace(workspace_id: str):
@@ -1743,6 +1824,17 @@ def create_app(
             state.workspaces.get_workspace(workspace_id)
         except ValueError:
             raise HTTPException(404, "Workspace not found")
+        if payload.conversation_id:
+            db = state.connection()
+            try:
+                owner = db.execute(
+                    "SELECT id FROM api_conversations WHERE id=? AND workspace_id=?",
+                    (payload.conversation_id, workspace_id),
+                ).fetchone()
+                if owner is None:
+                    raise HTTPException(404, "Conversation not found in this workspace")
+            finally:
+                db.close()
         try:
             discussion = state.workspaces.tasks.create_agent_discussion(
                 workspace_id, payload.title, payload.leader_agent_id,
@@ -1769,6 +1861,13 @@ def create_app(
     def append_workspace_agent_message(
         workspace_id: str, discussion_id: str, payload: AgentMessageInput
     ):
+        # The authenticated API represents the human participant only. Agent and
+        # system provenance is written by the trusted collaboration runtime.
+        if payload.speaker_type != "user" or payload.agent_id is not None:
+            raise HTTPException(
+                403,
+                "Only user messages can be submitted through this endpoint; agent and system messages are runtime-owned.",
+            )
         try:
             message = state.workspaces.tasks.append_agent_message(
                 workspace_id, discussion_id, payload.speaker_type,
@@ -1876,6 +1975,7 @@ def create_app(
             for specialist in selected:
                 system = (specialist_prompt(specialist, workspace.name) +
                           "\nWorkspace purpose: " + workspace.purpose +
+                          _workspace_operating_context(state.workspaces, workspace) +
                           "\nRelevant workspace memories:\n" + memory_context)
                 messages = [SystemMessage(content=system), *base_messages]
                 response, info, used_index = router_instance.invoke(
@@ -1912,6 +2012,8 @@ def create_app(
             workspace = state.workspaces.get_workspace(workspace_id)
         except ValueError:
             raise HTTPException(404, "Workspace not found")
+        # Reject missing or corrupt policy before creating a durable collaboration run.
+        _workspace_operating_context(state.workspaces, workspace)
 
         router_instance = state.get_router()
         configured_candidates = getattr(router_instance, "candidates", [])
@@ -2233,6 +2335,23 @@ def create_app(
                 "action, payment, transfer, permanent deletion or physical control. Include verification_criterion for "
                 "every tool step. The server assigns permissions independently."
             )
+            planner_capability_profile = state.workspaces.capabilities.get(workspace.id)
+            if planner_capability_profile is None:
+                raise HTTPException(
+                    403,
+                    "This workspace has no persisted capability profile; provision or repair its workspace role before planning.",
+                )
+            planner_available_tools = available_tools_for_workspace(
+                planner_capability_profile,
+                AGENT_TOOLS.keys(),
+                lambda tool_name: _workspace_agent_tool_granted(state.plugins, workspace.id, tool_name),
+            )
+            planning_prompt += (
+                " Workspace-specific tool allowlist (the only registered tools you may select): "
+                + (", ".join(planner_available_tools) if planner_available_tools else "NONE")
+                + ". Tool descriptions above are reference material only; do not select any tool outside this allowlist. "
+                "If NONE, use tool_name null and provide a safe non-executing plan or ask for the required integration to be enabled."
+            )
             mailbox_plugin = state.plugins.get_workspace_plugin(workspace.id, "sovereign.mailbox")
             connected_mailbox_providers = [
                 item["provider"] for item in state.mailbox_manager.status(workspace.id)
@@ -2365,6 +2484,12 @@ def create_app(
                         if not isinstance(tool_name, str):
                             raise ValueError("The planner returned an invalid tool name.")
                         arguments = validate_tool_input(tool_name, arguments)
+                        capability_profile = state.workspaces.capabilities.get(workspace.id)
+                        if capability_profile is None:
+                            raise HTTPException(403, "This workspace has no persisted capability profile; provision or repair its workspace role before planning.")
+                        capability_available, capability_reason, _capability_id = capability_tool_availability(capability_profile, tool_name)
+                        if not capability_available:
+                            raise HTTPException(403, capability_reason)
                         if not _workspace_agent_tool_granted(state.plugins, workspace.id, tool_name):
                             raise HTTPException(403, "This agent tool is not enabled for the active workspace in Security Centre.")
                         if tool_name in {"workspace.update_note", "workspace.delete_note"}:
@@ -2439,9 +2564,10 @@ def create_app(
                         else:
                             remaining = remaining[1:]
                 if selected_plan is None:
+                    failure_summary = ", ".join(validation_failures[-4:]) or "no_valid_candidate"
                     raise HTTPException(
                         503,
-                        "No permitted model could produce a valid structured plan. Your goal was not saved or executed. Check Model health and retry; Sovereign preserved your request.",
+                        "No permitted model could produce a valid structured plan. Your goal was not saved or executed. Check Model health and retry; Sovereign preserved your request. Validation stages: " + failure_summary,
                     )
                 title, description, actions, questions = selected_plan
                 if questions:
@@ -2593,8 +2719,8 @@ def create_app(
                 "worker_enabled": bool(enable_mission_worker),
                 "note": "Returning the existing idempotent mission; no duplicate was created.",
             }
-        if any(item.status != "verified" for item in ordered_steps[:step_index]):
-            raise HTTPException(409, "Earlier plan steps must be verified before this step can be queued.")
+        if any(item.status not in {"verified", "cancelled"} for item in ordered_steps[:step_index]):
+            raise HTTPException(409, "Earlier plan steps must be verified or cancelled before this step can be queued.")
         if problem.status in {"blocked", "failed", "completed", "cancelled"}:
             raise HTTPException(409, "This task is closed to further execution.")
         if step.permission_level != "read_only" and step.status != "approved":
@@ -2697,8 +2823,8 @@ def create_app(
         if step_index is None:
             raise HTTPException(404, "Plan step not found in this task")
         step = ordered_steps[step_index]
-        if any(item.status != "verified" for item in ordered_steps[:step_index]):
-            raise HTTPException(409, "Earlier plan steps must be verified before this step can be scheduled.")
+        if any(item.status not in {"verified", "cancelled"} for item in ordered_steps[:step_index]):
+            raise HTTPException(409, "Earlier plan steps must be verified or cancelled before this step can be scheduled.")
         if problem.status in {"blocked", "failed", "completed", "cancelled"}:
             raise HTTPException(409, "This task is closed to further execution.")
         if step.permission_level != "read_only":
@@ -2839,7 +2965,7 @@ def create_app(
             # skip ahead and execute a later step.
             next_step = next((
                 candidate for candidate in tasks.list_steps(problem.id)
-                if candidate.status not in {"verified", "cancelled", "failed", "blocked"}
+                if candidate.status not in {"verified", "cancelled"}
             ), None)
             if next_step is None:
                 break
@@ -3014,17 +3140,30 @@ def create_app(
             raise HTTPException(404, "Workspace not found")
         decision = "approved" if payload.approved else "rejected"
         try:
-            record = state.workspaces.tasks.decide_plugin_approval_request(
-                workspace_id, approval_id, decision,
-                decided_by="authenticated_api_client", note=payload.note,
-            )
+            tasks = state.workspaces.tasks
+            existing_request = tasks.get_plugin_approval_request(workspace_id, approval_id)
+            if existing_request is None:
+                raise HTTPException(404, "Plugin approval request not found in this workspace.")
+            if existing_request["status"] == "pending":
+                record = tasks.decide_plugin_approval_request(
+                    workspace_id, approval_id, decision,
+                    decided_by="authenticated_api_client", note=payload.note,
+                )
+            elif payload.approved and existing_request["status"] == "approved":
+                # Approval is durable before queue creation. If queueing previously
+                # failed, allow an idempotent retry without another human decision.
+                record = existing_request
+            else:
+                raise ValueError("Plugin approval request is no longer pending.")
             mission = None
             if decision == "approved":
-                approved_request = state.workspaces.tasks.get_plugin_approval_request(
+                approved_request = tasks.get_plugin_approval_request(
                     workspace_id, approval_id
                 )
                 if approved_request is None:
                     raise HTTPException(404, "Plugin approval request not found in this workspace.")
+                if approved_request["expires_at"] <= datetime.now(timezone.utc).isoformat():
+                    raise HTTPException(409, "Plugin approval has expired; request a new approval.")
                 try:
                     action_payload = json.loads(approved_request["payload_json"])
                     if not isinstance(action_payload, dict):

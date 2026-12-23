@@ -14,6 +14,24 @@ function Show-Failure([string]$Message) {
     } catch { Write-Error $body }
 }
 
+# A named mutex makes startup single-instance across desktop shortcuts, Start
+# Menu launches and accidental double-clicks. Acquire it before touching either
+# redirected runtime log so a second launcher cannot truncate or lock live logs.
+$LauncherMutex = [System.Threading.Mutex]::new($false, 'Local\SovereignOS.DesktopLauncher')
+$MutexAcquired = $false
+try {
+    try {
+        $MutexAcquired = $LauncherMutex.WaitOne(0)
+    } catch [System.Threading.AbandonedMutexException] {
+        # The previous launcher exited unexpectedly; ownership is granted here.
+        $MutexAcquired = $true
+    }
+    if (-not $MutexAcquired) { exit 0 }
+} catch {
+    $LauncherMutex.Dispose()
+    throw
+}
+
 try {
     New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
     "[$(Get-Date -Format o)] Launcher started; resolving installation identity." | Add-Content -Encoding UTF8 $LauncherLog
@@ -107,4 +125,9 @@ try {
     try { New-Item -ItemType Directory -Force -Path $LogDir | Out-Null; "[$(Get-Date -Format o)] ERROR: $($_.Exception.Message)" | Add-Content -Encoding UTF8 $LauncherLog } catch {}
     Show-Failure $_.Exception.Message
     exit 1
+} finally {
+    if ($MutexAcquired) {
+        try { $LauncherMutex.ReleaseMutex() } catch {}
+    }
+    $LauncherMutex.Dispose()
 }
