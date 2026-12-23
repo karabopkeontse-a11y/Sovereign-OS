@@ -221,11 +221,11 @@ begin
   TransactionStarted := False;
   RollbackRoot := ExpandConstant('{localappdata}\SovereignOS\InstallerRollback\Pending');
   if DirExists(RollbackRoot) then
-    if not DelTree(RollbackRoot, True, True, True) then
-    begin
-      Result := 'A previous installer recovery snapshot could not be cleared. Setup stopped without changing your installation.';
-      Exit;
-    end;
+  begin
+    Result := 'A previous SovereignOS recovery snapshot is still present at: ' + RollbackRoot +
+      '. Setup stopped without changing your installation so that recovery data is not overwritten. Contact support before retrying.';
+    Exit;
+  end;
   if not ForceDirectories(RollbackRoot) then
   begin
     Result := 'SovereignOS could not create a safe upgrade recovery snapshot. Setup stopped before changing existing files.';
