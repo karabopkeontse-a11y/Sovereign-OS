@@ -200,6 +200,51 @@ class MissionWorkerSupervisorTests(unittest.TestCase):
              self.store.list_mission_job_events(self.workspace.id, job["id"])],
         )
 
+    def test_reclaimed_lease_fences_old_attempt_even_when_worker_id_is_reused(self):
+        job = self.store.create_mission_job(
+            self.workspace.id, "Same worker identity after restart", {}, max_attempts=3
+        )
+        first = self.store.claim_mission_job(
+            self.workspace.id, "worker-reused", lease_seconds=10
+        )
+        self.assertEqual(first["attempts"], 1)
+
+        expired_at = (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()
+        with self.store._connection() as db:
+            db.execute(
+                "UPDATE mission_jobs SET lease_expires_at=? WHERE id=?",
+                (expired_at, job["id"]),
+            )
+
+        second = self.store.claim_mission_job(
+            self.workspace.id, "worker-reused", lease_seconds=10
+        )
+        self.assertEqual(second["attempts"], 2)
+
+        with self.assertRaisesRegex(ValueError, "attempt was superseded"):
+            self.store.set_mission_job_status(
+                self.workspace.id, job["id"], "completed",
+                worker_id="worker-reused", result={"stale": True},
+                expected_attempts=first["attempts"],
+            )
+        with self.assertRaisesRegex(ValueError, "lease is not owned"):
+            self.store.heartbeat_mission_job(
+                self.workspace.id, job["id"], "worker-reused",
+                lease_seconds=10, expected_attempts=first["attempts"],
+            )
+
+        current = self.store.get_mission_job(self.workspace.id, job["id"])
+        self.assertEqual(current["status"], "running")
+        self.assertEqual(current["attempts"], 2)
+        self.assertEqual(current["result"], {})
+        completed = self.store.set_mission_job_status(
+            self.workspace.id, job["id"], "completed",
+            worker_id="worker-reused", result={"fresh": True},
+            expected_attempts=second["attempts"],
+        )
+        self.assertEqual(completed["status"], "completed")
+        self.assertEqual(completed["result"], {"fresh": True})
+
     def test_heartbeat_failure_prevents_stale_worker_completion(self):
         job = self.store.create_mission_job(
             self.workspace.id, "Lease lost task", {}, max_attempts=2
