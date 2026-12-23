@@ -436,6 +436,11 @@ class SovereignAPI:
             except ValueError:
                 yield "event: error\ndata: " + json.dumps({"message": "Workspace not found"}) + "\n\n"
                 return
+            try:
+                operating_context = _workspace_operating_context(self.workspaces, workspace)
+            except HTTPException as exc:
+                yield "event: error\ndata: " + json.dumps({"message": exc.detail}) + "\n\n"
+                return
             if payload.images:
                 yield "event: error\ndata: " + json.dumps({"message": "Image attachments are not supported by streaming yet."}) + "\n\n"
                 return
@@ -480,7 +485,7 @@ class SovereignAPI:
                     "external actions. Financial, publishing, destructive and physical-device actions "
                     "require human approval. Relevant memories:\n" + (memory_context or "(none)")
                 )
-                system += _workspace_operating_context(self.workspaces, workspace)
+                system += operating_context
                 if payload.voice_mode:
                     system += (
                         " For voice conversations, optimise for a fast live exchange. Give the direct "
