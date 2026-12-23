@@ -1271,7 +1271,7 @@ class SovereignAPITests(unittest.TestCase):
                 "/api/v1/workspaces", headers=self.headers
             ).json()["workspaces"][0]
             state = app.state.sovereign
-            with closing(state.workspaces.capabilities._connect()) as db:
+            with state.workspaces.capabilities._connect() as db:
                 db.execute(
                     "DELETE FROM workspace_capability_profiles WHERE workspace_id=?",
                     (workspace["id"],),
@@ -1319,7 +1319,7 @@ class SovereignAPITests(unittest.TestCase):
                 ).fetchone()[0]
             self.assertEqual(conversation_count, 0)
 
-            with closing(state.workspaces.capabilities._connect()) as db:
+            with state.workspaces.capabilities._connect() as db:
                 db.execute(
                     "INSERT INTO workspace_capability_profiles(workspace_id,profile_json,updated_at) "
                     "VALUES(?,?,?) ON CONFLICT(workspace_id) DO UPDATE SET "
