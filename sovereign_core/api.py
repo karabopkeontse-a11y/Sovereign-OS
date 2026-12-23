@@ -1802,6 +1802,17 @@ def create_app(
             state.workspaces.get_workspace(workspace_id)
         except ValueError:
             raise HTTPException(404, "Workspace not found")
+        if payload.conversation_id:
+            db = state.connection()
+            try:
+                owner = db.execute(
+                    "SELECT id FROM api_conversations WHERE id=? AND workspace_id=?",
+                    (payload.conversation_id, workspace_id),
+                ).fetchone()
+                if owner is None:
+                    raise HTTPException(404, "Conversation not found in this workspace")
+            finally:
+                db.close()
         try:
             discussion = state.workspaces.tasks.create_agent_discussion(
                 workspace_id, payload.title, payload.leader_agent_id,
