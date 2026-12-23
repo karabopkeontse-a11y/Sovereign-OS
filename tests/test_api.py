@@ -1284,6 +1284,13 @@ class SovereignAPITests(unittest.TestCase):
             self.assertEqual(denied.status_code, 403, denied.text)
             self.assertIn("no persisted capability profile", denied.text.lower())
 
+            profile_read = client.get(
+                f"/api/v1/workspaces/{workspace['id']}/capabilities",
+                headers=self.headers,
+            )
+            self.assertEqual(profile_read.status_code, 403, profile_read.text)
+            self.assertIsNone(state.workspaces.capabilities.get(workspace["id"]))
+
     def test_agent_planner_interviews_before_saving_an_underspecified_business_mission(self):
         client = TestClient(create_app(
             Path(self.temp.name) / "interview.sqlite3",
