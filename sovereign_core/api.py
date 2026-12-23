@@ -1839,6 +1839,13 @@ def create_app(
     def append_workspace_agent_message(
         workspace_id: str, discussion_id: str, payload: AgentMessageInput
     ):
+        # The authenticated API represents the human participant only. Agent and
+        # system provenance is written by the trusted collaboration runtime.
+        if payload.speaker_type != "user" or payload.agent_id is not None:
+            raise HTTPException(
+                403,
+                "Only user messages can be submitted through this endpoint; agent and system messages are runtime-owned.",
+            )
         try:
             message = state.workspaces.tasks.append_agent_message(
                 workspace_id, discussion_id, payload.speaker_type,
