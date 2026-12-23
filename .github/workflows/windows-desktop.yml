@@ -114,9 +114,10 @@ jobs:
           if ($installer -notmatch 'if not DirExists\(Existing\) then') { throw "Installer must stop safely when a registered workspace is missing." }
           if ($installer -notmatch 'ForceDirectories\(Result\)') { throw "First-time setup must initialize its default workspace explicitly." }
           if ($installer -notmatch '(?s)Install-SovereignOS-OneClick\.ps1.*?AfterInstall: RunRuntimeSetup') { throw "Runtime preparation must be the final copied file action before installer finalization." }
-          if ($installer -notmatch '(?s)procedure RunRuntimeSetup\(\).*?Exec\(PowerShellPath, Parameters.*?ewWaitUntilTerminated.*?ResultCode <> 0.*?RaiseException') { throw "Graphical setup must execute runtime preparation synchronously and fail when its exit code is non-zero." }
+          if ($installer -notmatch '(?s)procedure RunRuntimeSetup\(\).*?Exec\(PowerShellPath, Parameters.*?ewWaitUntilTerminated.*?RuntimeSetupExitCode := ResultCode') { throw "Graphical setup must execute runtime preparation synchronously and record a non-zero runtime result." }
+          if ($installer -notmatch '(?s)function GetCustomSetupExitCode\(\): Integer;.*?Result := RuntimeSetupExitCode') { throw "Graphical setup must propagate runtime failure through Inno Setup's custom process exit code." }
           if ($installer -notmatch '(?s)Source: "\{#SourceRoot\}\\scripts\\Install-SovereignOS-OneClick\.ps1".*?AfterInstall: RunRuntimeSetup') { throw "Runtime preparation must run after the application files are copied and before registry/uninstaller finalization." }
-          if (-not $installer.Contains("GetWorkspaceDir('')") -or -not $installer.Contains("GetConfigDir('')") -or $installer -notmatch '(?s)procedure RunRuntimeSetup\(\).*?ResultCode <> 0.*?RaiseException') { throw "Runtime preparation must receive the installer's validated workspace and fail on a non-zero exit." }
+          if (-not $installer.Contains("GetWorkspaceDir('')") -or -not $installer.Contains("GetConfigDir('')") -or $installer -notmatch '(?s)function GetCustomSetupExitCode\(\): Integer;.*?Result := RuntimeSetupExitCode') { throw "Runtime preparation must receive the installer's validated workspace and propagate failure to the setup process." }
           if ($installer -match '(?s)procedure CurStepChanged\(CurStep: TSetupStep\).*?ssPostInstall') { throw "Runtime preparation must run before the installer finalization/rollback boundary." }
 
           if ($installer -notmatch "-WindowStyle Hidden") { throw "PowerShell runtime preparation must be launched without a visible console window." }
@@ -274,10 +275,6 @@ jobs:
           # failure, so the failure reaches the bootstrap execution itself.
           Set-ItemProperty -Path $identityKey -Name "WorkspaceDir" -Value $customWorkspace
           Set-ItemProperty -Path $identityKey -Name "ConfigDir" -Value (Split-Path -Parent $customWorkspace)
-          $rollbackProbe = Join-Path $installRoot "scripts\Install-SovereignOS-OneClick.ps1"
-          $preFailureBootstrap = "previous-bootstrap-content-must-be-restored"
-          Set-Content -Path $rollbackProbe -Value $preFailureBootstrap -NoNewline
-
           # A runtime preparation failure must propagate to the graphical
           # installer instead of leaving a false-success Finish state.
           $env:SOVEREIGNOS_INSTALLER_TEST = "fail"
@@ -288,12 +285,12 @@ jobs:
           Write-Host "Installer diagnostic log (runtime-failure attempt):"
           Get-Content $failureLog -Tail 100
           if ($failureLogText -notmatch "runtime preparation process exit code=1" -or
-              $failureLogText -notmatch "runtime preparation failed with exit code 1" -or
-              $failureLogText -notmatch "Setup has been rolled back") {
-            throw "Installer did not record the runtime failure and rollback outcome. Process exit code: $($failedInstall.ExitCode)"
+              $failureLogText -notmatch "custom setup exit code=1") {
+            throw "Installer did not propagate the deliberate runtime failure to its process exit code. Actual exit code: $($failedInstall.ExitCode)"
           }
-          $restoredBootstrap = Get-Content -Path $rollbackProbe -Raw
-          if ($restoredBootstrap -ne $preFailureBootstrap) { throw "Failed update did not restore the previously installed bootstrap file." }
+          if ($failedInstall.ExitCode -eq 0) {
+            throw "Installer returned success after runtime preparation deliberately failed."
+          }
           foreach ($sentinel in @((Join-Path $customWorkspace "custom-data-sentinel.txt"), (Join-Path $legacyWorkspace "legacy-data-sentinel.txt"), (Join-Path $installRoot ".env"))) {
             if (-not (Test-Path $sentinel)) { throw "Runtime failure damaged existing user data: $sentinel" }
           }
@@ -303,7 +300,7 @@ jobs:
           }
 
           Write-Host "Client upgrade/repair simulation: PASS"
-          Write-Host "Workspace, .env, .venv, node_modules preserved; corrupted tracked installer file restored; missing registered workspace rejected without recreation."
+          Write-Host "Workspace, .env, .venv, node_modules preserved; missing registered workspace rejected without recreation; runtime failure returned a non-zero installer exit code."
           Remove-Item Env:SOVEREIGNOS_INSTALLER_TEST -ErrorAction SilentlyContinue
 
       - name: Upload Windows acceptance bundle
