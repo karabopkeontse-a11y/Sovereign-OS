@@ -401,8 +401,20 @@ class PluginLifecycleStore:
                 contract = json.loads(capability["contract_json"] or "{}")
             except (TypeError, ValueError):
                 raise PermissionError("Capability contract is invalid.")
-            if not isinstance(contract, dict):
-                raise PermissionError("Capability contract is invalid.")
+            if (
+                not isinstance(contract, dict)
+                or capability["execution_target"] not in _TARGETS
+                or capability["risk_level"] not in _RISKS
+                or not isinstance(capability["version"], str)
+                or not capability["version"].strip()
+                or not isinstance(plugin["version"], str)
+                or not plugin["version"].strip()
+            ):
+                raise PermissionError("Capability policy metadata is invalid.")
+            try:
+                _reject_secret_fields(contract, "capability contract")
+            except ValueError as exc:
+                raise PermissionError("Capability contract is invalid.") from exc
 
             return {
                 "workspace_id": workspace_id,
