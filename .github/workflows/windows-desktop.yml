@@ -94,6 +94,19 @@ jobs:
           $global:LASTEXITCODE = 0
           npm run build
 
+      - name: Bundle portable FFmpeg runtime
+        shell: pwsh
+        run: |
+          $ffmpeg = Get-Command ffmpeg.exe -ErrorAction SilentlyContinue
+          if (-not $ffmpeg) { throw "Windows runner does not provide ffmpeg.exe; cannot create a complete offline audio runtime." }
+          $sourceBin = Split-Path -Parent $ffmpeg.Source
+          $offlineBin = Join-Path $env:GITHUB_WORKSPACE "offline\ffmpeg\bin"
+          New-Item -ItemType Directory -Force -Path $offlineBin | Out-Null
+          robocopy $sourceBin $offlineBin /E /R:2 /W:2
+          if ($LASTEXITCODE -ge 8) { throw "Could not bundle portable FFmpeg (robocopy exit $LASTEXITCODE)." }
+          if (-not (Test-Path (Join-Path $offlineBin "ffmpeg.exe"))) { throw "Portable FFmpeg bundle is incomplete." }
+          $global:LASTEXITCODE = 0
+
       - name: Generate official SovereignOS Windows branding assets
         shell: pwsh
         run: |
