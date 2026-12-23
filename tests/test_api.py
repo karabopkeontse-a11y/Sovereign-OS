@@ -1291,6 +1291,19 @@ class SovereignAPITests(unittest.TestCase):
             self.assertEqual(profile_read.status_code, 403, profile_read.text)
             self.assertIsNone(state.workspaces.capabilities.get(workspace["id"]))
 
+            chat_denied = client.post(
+                f"/api/v1/workspaces/{workspace['id']}/chat",
+                headers=self.headers,
+                json={"message": "Hello"},
+            )
+            self.assertEqual(chat_denied.status_code, 403, chat_denied.text)
+            with state.connection() as db:
+                conversation_count = db.execute(
+                    "SELECT COUNT(*) FROM api_conversations WHERE workspace_id=?",
+                    (workspace["id"],),
+                ).fetchone()[0]
+            self.assertEqual(conversation_count, 0)
+
     def test_agent_planner_interviews_before_saving_an_underspecified_business_mission(self):
         client = TestClient(create_app(
             Path(self.temp.name) / "interview.sqlite3",
