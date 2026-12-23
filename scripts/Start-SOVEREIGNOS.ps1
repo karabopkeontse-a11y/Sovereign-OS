@@ -17,7 +17,7 @@ function Show-Failure([string]$Message) {
 # A named mutex makes startup single-instance across desktop shortcuts, Start
 # Menu launches and accidental double-clicks. Acquire it before touching either
 # redirected runtime log so a second launcher cannot truncate or lock live logs.
-$LauncherMutex = New-Object System.Threading.Mutex($false, "Local\SovereignOS.DesktopLauncher")
+$LauncherMutex = [System.Threading.Mutex]::new($false, 'Local\SovereignOS.DesktopLauncher')
 $MutexAcquired = $false
 try {
     try {
