@@ -1,0 +1,222 @@
+"""Role-driven workspace capability provisioning.
+
+A role/prompt is interpreted as an outcome brief, not a limit on the workspace.
+The generated blueprint is persisted per workspace. Native capabilities are
+identified separately from plugin prerequisites and approval-gated actions.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import sqlite3
+from typing import Any
+
+
+CAPABILITY_PACKS: dict[str, tuple[dict[str, str], ...]] = {
+    "general": (
+        {"id": "task_management", "name": "Task and mission management", "provisioning": "native"},
+        {"id": "deliverable_tracking", "name": "Deliverables and acceptance criteria", "provisioning": "native"},
+        {"id": "knowledge_base", "name": "Workspace knowledge and memory", "provisioning": "native"},
+        {"id": "quality_assurance", "name": "Quality checks and evidence", "provisioning": "native"},
+        {"id": "analytics", "name": "Progress and outcome reporting", "provisioning": "native"},
+    ),
+    "sales": (
+        {"id": "prospect_research", "name": "Prospect discovery and qualification", "provisioning": "native"},
+        {"id": "lead_pipeline", "name": "Lead pipeline and CRM", "provisioning": "native"},
+        {"id": "proposal_builder", "name": "Proposal, quote and offer generation", "provisioning": "native"},
+        {"id": "followup_management", "name": "Follow-up scheduling and reminders", "provisioning": "native"},
+        {"id": "customer_onboarding", "name": "Customer onboarding and fulfilment tracking", "provisioning": "native"},
+        {"id": "payments_checkout", "name": "Payment links, checkout and order tracking", "provisioning": "plugin_required"},
+        {"id": "revenue_reporting", "name": "Revenue, conversion and pipeline reporting", "provisioning": "native"},
+        {"id": "outbound_messaging", "name": "Email and WhatsApp outreach", "provisioning": "approval_gated"},
+    ),
+    "marketing": (
+        {"id": "campaign_planning", "name": "Campaign planning and channel strategy", "provisioning": "native"},
+        {"id": "creative_production", "name": "Campaign creative and copy production", "provisioning": "native"},
+        {"id": "audience_research", "name": "Audience and competitor research", "provisioning": "native"},
+        {"id": "consent_management", "name": "Audience consent and suppression controls", "provisioning": "native"},
+        {"id": "paid_campaigns", "name": "Paid campaign publishing and budget controls", "provisioning": "approval_gated"},
+        {"id": "campaign_analytics", "name": "Campaign performance reporting", "provisioning": "plugin_required"},
+    ),
+    "engineering": (
+        {"id": "architecture_design", "name": "Architecture and technical design", "provisioning": "native"},
+        {"id": "repository_workflows", "name": "Repository and issue management", "provisioning": "plugin_required"},
+        {"id": "implementation", "name": "Code implementation and refactoring", "provisioning": "plugin_required"},
+        {"id": "automated_testing", "name": "Automated tests and regression checks", "provisioning": "native"},
+        {"id": "security_review", "name": "Security and dependency review", "provisioning": "native"},
+        {"id": "release_packaging", "name": "Build, package and release validation", "provisioning": "plugin_required"},
+        {"id": "deployment_operations", "name": "Deployment and runtime operations", "provisioning": "approval_gated"},
+    ),
+    "creative": (
+        {"id": "brand_strategy", "name": "Brand strategy and identity system", "provisioning": "native"},
+        {"id": "creative_assets", "name": "Creative asset production and library", "provisioning": "plugin_required"},
+        {"id": "content_calendar", "name": "Editorial and content calendar", "provisioning": "native"},
+        {"id": "campaign_delivery", "name": "Campaign and client deliverable management", "provisioning": "native"},
+        {"id": "rights_provenance", "name": "Asset rights, source and provenance tracking", "provisioning": "native"},
+    ),
+    "research": (
+        {"id": "source_discovery", "name": "Multi-source research and discovery", "provisioning": "plugin_required"},
+        {"id": "evidence_verification", "name": "Evidence verification and confidence scoring", "provisioning": "native"},
+        {"id": "citation_register", "name": "Source and citation register", "provisioning": "native"},
+        {"id": "opportunity_tracking", "name": "Opportunity and insight tracking", "provisioning": "native"},
+        {"id": "research_briefs", "name": "Decision-ready research briefs", "provisioning": "native"},
+    ),
+    "finance": (
+        {"id": "pricing_models", "name": "Pricing, margin and break-even models", "provisioning": "native"},
+        {"id": "invoicing", "name": "Quotes, invoices and receipts", "provisioning": "plugin_required"},
+        {"id": "payment_reconciliation", "name": "Payment and settlement reconciliation", "provisioning": "plugin_required"},
+        {"id": "cashflow_reporting", "name": "Cashflow and financial reporting", "provisioning": "native"},
+        {"id": "financial_approvals", "name": "Financial action approval controls", "provisioning": "native"},
+    ),
+    "operations": (
+        {"id": "workflow_automation", "name": "Repeatable workflows and automation", "provisioning": "native"},
+        {"id": "sla_deadline_tracking", "name": "Deadlines, SLA and dependency tracking", "provisioning": "native"},
+        {"id": "customer_support", "name": "Customer support and issue tracking", "provisioning": "native"},
+        {"id": "process_compliance", "name": "Process and compliance checklists", "provisioning": "native"},
+        {"id": "operational_analytics", "name": "Capacity and operational reporting", "provisioning": "native"},
+    ),
+    "support": (
+        {"id": "support_inbox", "name": "Customer support inbox and triage", "provisioning": "plugin_required"},
+        {"id": "knowledge_responses", "name": "Knowledge-based response drafting", "provisioning": "native"},
+        {"id": "case_management", "name": "Case ownership, escalation and resolution", "provisioning": "native"},
+        {"id": "customer_feedback", "name": "Customer feedback and service quality", "provisioning": "native"},
+    ),
+    "security": (
+        {"id": "risk_register", "name": "Risk register and threat assessment", "provisioning": "native"},
+        {"id": "access_reviews", "name": "Access and permission review", "provisioning": "native"},
+        {"id": "security_audit", "name": "Security evidence and audit trail", "provisioning": "native"},
+        {"id": "incident_response", "name": "Incident response and recovery workflows", "provisioning": "native"},
+    ),
+}
+
+ROLE_RULES = (
+    ("sales", ("sales", "business development", "closer", "account executive", "sell", "selling")),
+    ("marketing", ("marketing", "advertising", "campaign", "social media", "growth")),
+    ("engineering", ("engineer", "software", "developer", "coding", "programming", "devops", "technical")),
+    ("creative", ("creative", "design studio", "designer", "branding", "editorial", "content studio")),
+    ("research", ("research", "opportunity finder", "lead hunter", "intelligence", "investigation")),
+    ("finance", ("finance", "accounting", "bookkeeping", "treasury", "cashflow")),
+    ("operations", ("operations", "project management", "delivery manager", "logistics", "workflow")),
+    ("support", ("support", "customer service", "help desk", "client success")),
+    ("security", ("security", "cybersecurity", "compliance", "risk management")),
+)
+
+WORKFLOWS = {
+    "general": ("intake_and_prioritisation", "plan_execute_verify", "weekly_outcome_review"),
+    "sales": ("prospect_to_customer", "proposal_to_payment", "onboarding_and_retention"),
+    "marketing": ("research_to_campaign", "creative_review_and_approval", "campaign_measurement"),
+    "engineering": ("issue_to_verified_release", "code_review_and_security", "incident_to_recovery"),
+    "creative": ("brief_to_approved_asset", "brand_quality_review", "client_delivery_and_revision"),
+    "research": ("question_to_evidence_brief", "source_cross_verification", "insight_to_opportunity"),
+    "finance": ("quote_to_reconciliation", "cashflow_and_variance_review", "approval_and_audit"),
+    "operations": ("request_to_delivery", "dependency_and_sla_management", "exception_and_recovery"),
+    "support": ("case_to_resolution", "escalation_and_followup", "customer_satisfaction_review"),
+    "security": ("risk_to_mitigation", "access_and_compliance_review", "incident_response"),
+}
+
+SUCCESS_METRICS = {
+    "general": ("on_time_delivery_rate", "verified_completion_rate", "open_blockers"),
+    "sales": ("qualified_pipeline_value", "proposal_win_rate", "cash_collected", "time_to_first_response"),
+    "marketing": ("qualified_leads", "cost_per_acquisition", "campaign_return", "consent_compliance"),
+    "engineering": ("build_and_test_pass_rate", "release_frequency", "escaped_defects", "security_findings"),
+    "creative": ("on_time_client_delivery", "approval_rate", "revision_cycles", "asset_reuse"),
+    "research": ("source_quality", "evidence_coverage", "validated_opportunities", "decision_usefulness"),
+    "finance": ("cashflow_accuracy", "reconciliation_rate", "overdue_receivables", "margin"),
+    "operations": ("sla_attainment", "cycle_time", "blocked_work", "rework_rate"),
+    "support": ("first_response_time", "resolution_time", "reopen_rate", "customer_satisfaction"),
+    "security": ("risk_remediation_rate", "access_review_coverage", "incident_recovery_time"),
+}
+
+
+def infer_workspace_role(name: str, purpose: str = "", role_prompt: str = "") -> str:
+    text = " ".join((name or "", purpose or "", role_prompt or "")).casefold()
+    for role, phrases in ROLE_RULES:
+        if any(phrase in text for phrase in phrases):
+            return role
+    return "general"
+
+
+def build_capability_profile(
+    name: str, purpose: str = "", role_prompt: str = "", explicit_role: str | None = None,
+) -> dict[str, Any]:
+    role = (explicit_role or infer_workspace_role(name, purpose, role_prompt)).strip().casefold()
+    if role not in CAPABILITY_PACKS:
+        role = "general"
+    prompt = (role_prompt or purpose or "").strip()
+    capabilities = list(CAPABILITY_PACKS["general"])
+    if role != "general":
+        known = {item["id"] for item in capabilities}
+        capabilities.extend(item for item in CAPABILITY_PACKS[role] if item["id"] not in known)
+    safeguards = [
+        "workspace_data_isolation",
+        "least_privilege_plugin_access",
+        "evidence_backed_completion",
+        "audit_and_recovery",
+        "privacy_and_consent_checks",
+        "budget_and_resource_limits",
+    ]
+    if role in {"sales", "marketing", "finance"}:
+        safeguards.extend(("verified_payment_before_fulfilment", "no_unapproved_customer_outreach"))
+    if role == "engineering":
+        safeguards.extend(("no_unapproved_production_deployments", "secret_scanning", "rollback_readiness"))
+    return {
+        "schema_version": 1,
+        "workspace_name": name.strip(),
+        "role": role,
+        "role_prompt": prompt,
+        "capabilities": [dict(item) for item in capabilities],
+        "workflows": list(WORKFLOWS[role]),
+        "success_metrics": list(SUCCESS_METRICS[role]),
+        "safeguards": safeguards,
+        "provisioning_summary": {
+            "native": sum(item["provisioning"] == "native" for item in capabilities),
+            "plugin_required": sum(item["provisioning"] == "plugin_required" for item in capabilities),
+            "approval_gated": sum(item["provisioning"] == "approval_gated" for item in capabilities),
+        },
+    }
+
+
+class WorkspaceCapabilityStore:
+    def __init__(self, db_path: str | Path):
+        self.db_path = str(db_path)
+        self._initialize()
+
+    def _connect(self):
+        db = sqlite3.connect(self.db_path, timeout=15)
+        db.row_factory = sqlite3.Row
+        return db
+
+    def _initialize(self):
+        with self._connect() as db:
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS workspace_capability_profiles (
+                    workspace_id TEXT PRIMARY KEY,
+                    profile_json TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    FOREIGN KEY(workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE
+                )
+            """)
+
+    def provision(
+        self, workspace_id: str, name: str, purpose: str = "",
+        role_prompt: str = "", explicit_role: str | None = None,
+    ) -> dict[str, Any]:
+        profile = build_capability_profile(name, purpose, role_prompt, explicit_role)
+        encoded = json.dumps(profile, ensure_ascii=False, sort_keys=True)
+        with self._connect() as db:
+            db.execute(
+                """INSERT INTO workspace_capability_profiles(workspace_id,profile_json,updated_at)
+                   VALUES(?,?,?) ON CONFLICT(workspace_id) DO UPDATE SET
+                   profile_json=excluded.profile_json, updated_at=excluded.updated_at""",
+                (workspace_id, encoded, datetime.now(timezone.utc).isoformat()),
+            )
+        return profile
+
+    def get(self, workspace_id: str) -> dict[str, Any] | None:
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT profile_json FROM workspace_capability_profiles WHERE workspace_id=?",
+                (workspace_id,),
+            ).fetchone()
+        return json.loads(row["profile_json"]) if row else None
