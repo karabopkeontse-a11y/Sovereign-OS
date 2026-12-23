@@ -166,7 +166,7 @@ def build_capability_profile(
 ) -> dict[str, Any]:
     roles = infer_workspace_roles(name, purpose, role_prompt, explicit_role)
     role = roles[0]
-    prompt = (role_prompt or purpose or "").strip()
+    prompt = (role_prompt or "").strip()
     capabilities = list(CAPABILITY_PACKS["general"])
     known = {item["id"] for item in capabilities}
     for selected_role in roles:
