@@ -17,6 +17,7 @@ from dotenv import load_dotenv
 from .workspaces import WorkspaceService
 from .specialists import specialist_for, specialist_prompt
 from .agent_tools import TOOLS as AGENT_TOOLS, capture_file_version, execute_workspace_tool, validate_tool_input, verify_workspace_tool, workspace_root
+from .capability_tool_registry import capability_tool_availability
 from .plugin_lifecycle import PluginLifecycleStore, _reject_secret_fields
 from .plugin_runtime import PluginRuntime, PluginApprovalRequired
 from .builtin_plugins import register_builtin_workspace_plugin, register_builtin_local_tool_plugin, register_builtin_browser_plugin, register_builtin_browser_reader_plugin, register_builtin_paint_plugin, register_builtin_documents_plugin, register_builtin_gimp_plugin, register_builtin_krita_plugin, register_builtin_email_plugin, _verified_workspace_editor_image
@@ -2415,6 +2416,10 @@ def create_app(
                         if not isinstance(tool_name, str):
                             raise ValueError("The planner returned an invalid tool name.")
                         arguments = validate_tool_input(tool_name, arguments)
+                        capability_profile = state.workspaces.capability_profile(workspace.id)
+                        capability_available, capability_reason, _capability_id = capability_tool_availability(capability_profile, tool_name)
+                        if not capability_available:
+                            raise HTTPException(403, capability_reason)
                         if not _workspace_agent_tool_granted(state.plugins, workspace.id, tool_name):
                             raise HTTPException(403, "This agent tool is not enabled for the active workspace in Security Centre.")
                         if tool_name in {"workspace.update_note", "workspace.delete_note"}:
