@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from sovereign_core.agent_execution import registered_agent_step_executor
 from sovereign_core.store import TaskStore
+from sovereign_core.workspace_capabilities import WorkspaceCapabilityStore
 from sovereign_core.worker import MissionWorkerSupervisor
 
 
@@ -17,6 +18,9 @@ class RegisteredAgentWorkerTests(unittest.TestCase):
         self.db_path = Path(self.temp.name) / "worker.sqlite3"
         self.store = TaskStore(self.db_path)
         self.workspace = self.store.create_workspace("Agent Worker", "Integration")
+        WorkspaceCapabilityStore(self.db_path).provision(
+            self.workspace.id, self.workspace.name, self.workspace.purpose
+        )
         self.executor = registered_agent_step_executor(self.store, self.db_path)
 
     def tearDown(self):
@@ -167,6 +171,44 @@ class RegisteredAgentWorkerTests(unittest.TestCase):
         self.assertEqual(len(second_jobs), 1)
         self.assertEqual(second_jobs[0]["status"], "completed")
         self.assertTrue(second_jobs[0]["result"]["verified"])
+
+    def test_worker_continues_after_cancelled_optional_step(self):
+        problem, first = self.create_step()
+        cancelled = self.store.add_plan_step(
+            problem.id, 2, "Optional step no longer needed", "read_only"
+        )
+        self.store.add_step_spec(
+            cancelled.id, "workspace.list_files", json.dumps({}),
+            "Optional step listing is returned.",
+        )
+        self.store.update_step_status(cancelled.id, "cancelled")
+        final_step = self.store.add_plan_step(
+            problem.id, 3, "Complete the remaining work", "read_only"
+        )
+        self.store.add_step_spec(
+            final_step.id, "workspace.list_files", json.dumps({}),
+            "The remaining work listing is returned.",
+        )
+        first_job = self.create_job(problem, first)
+
+        self.worker().run_once()
+
+        saved_steps = self.store.list_steps(problem.id)
+        self.assertEqual(
+            [item.status for item in saved_steps],
+            ["verified", "cancelled", "verified"],
+        )
+        self.assertEqual(
+            self.store.get_mission_job(self.workspace.id, first_job["id"])["status"],
+            "completed",
+        )
+        final_jobs = [
+            job for job in self.store.list_mission_jobs(self.workspace.id)
+            if job["payload"].get("step_id") == final_step.id
+        ]
+        self.assertEqual(len(final_jobs), 1)
+        self.assertEqual(final_jobs[0]["status"], "completed")
+        self.assertTrue(final_jobs[0]["result"]["verified"])
 
     def test_worker_stops_automatic_chain_at_unapproved_step(self):
         problem, first = self.create_step()
