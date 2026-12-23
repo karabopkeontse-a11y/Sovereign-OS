@@ -211,7 +211,7 @@ def execute_registered_step(
             if not passed:
                 raise AgentStepExecutionError(500, "Recovered tool result failed verification.")
             remaining = store.list_steps(problem.id)
-            if remaining and all(item.status == "verified" for item in remaining):
+            if remaining and all(item.status in {"verified", "cancelled"} for item in remaining):
                 store.complete_problem(problem.id)
             return {
                 "task_id": problem.id, "step": store.get_step(selected.id).__dict__,
@@ -338,7 +338,7 @@ def execute_registered_step(
             raise AgentStepExecutionError(500, "The tool ran, but its verification check failed.")
 
         remaining = store.list_steps(problem.id)
-        if remaining and all(item.status == "verified" for item in remaining):
+        if remaining and all(item.status in {"verified", "cancelled"} for item in remaining):
             store.complete_problem(problem.id)
         output = dict(result)
         if isinstance(output.get("content"), str) and len(output["content"]) > 20000:
