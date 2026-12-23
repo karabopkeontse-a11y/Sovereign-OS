@@ -986,6 +986,7 @@ class SovereignAPITests(unittest.TestCase):
             router=router, token="test-secret",
         ))
         self._extra_clients.append(client)
+        client.__enter__()
         headers = {"Authorization": "Bearer test-secret"}
         workspaces = client.get("/api/v1/workspaces", headers=headers).json()["workspaces"]
         workspace, other_workspace = workspaces[0], workspaces[1]
