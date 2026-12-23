@@ -1952,6 +1952,27 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(own_read.status_code, 200)
         self.assertEqual(len(own_read.json()["messages"]), 1)
 
+    def test_api_rejects_foreign_conversation_as_discussion_context(self):
+        ncs = self._workspace_id("Nikolai Creative Studio")
+        smartflow = self._workspace_id("SmartFlow BW")
+        state = self.client.app.state.sovereign
+        foreign_conversation_id = "foreign-workspace-conversation"
+        with closing(state.connection()) as db:
+            db.execute(
+                "INSERT INTO api_conversations (id, workspace_id, title, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (foreign_conversation_id, ncs, "Private conversation", "2026-01-01", "2026-01-01"),
+            )
+        rejected = self.client.post(
+            f"/api/v1/workspaces/{smartflow}/agent-discussions",
+            headers=self.headers,
+            json={"title": "Cross-workspace context must be rejected",
+                  "conversation_id": foreign_conversation_id},
+        )
+        self.assertEqual(rejected.status_code, 404, rejected.text)
+        discussions = state.workspaces.tasks.list_agent_discussions(smartflow)
+        self.assertEqual(discussions, [])
+
     def test_api_rejects_foreign_workspace_agent_as_discussion_leader(self):
         ncs = self._workspace_id("Nikolai Creative Studio")
         smartflow = self._workspace_id("SmartFlow BW")
