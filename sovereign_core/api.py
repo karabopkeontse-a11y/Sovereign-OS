@@ -1481,6 +1481,7 @@ def create_app(
              dependencies=[Depends(authorize)])
     def get_workspace_capabilities(workspace_id: str):
         try:
+            state.workspaces.get_workspace(workspace_id)
             profile = state.workspaces.capabilities.get(workspace_id)
             if profile is None:
                 raise HTTPException(403, "This workspace has no persisted capability profile; provision or repair its workspace role.")
