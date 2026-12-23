@@ -51,8 +51,8 @@ FinishedLabel=Your SovereignOS installation is ready. Select Finish to close set
 
 [Files]
 Source: "{#SourceRoot}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: ".git\*,.venv\*,node_modules\*,sovereign_workspace\*,.env,INSTALL-SOVEREIGNOS-*.bat,scripts\Install-SovereignOS-OneClick.ps1"
-; Run the bootstrap as the final copied file, before Inno Setup finalizes the uninstall log.
-Source: "{#SourceRoot}\scripts\Install-SovereignOS-OneClick.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion; AfterInstall: RunRuntimeSetup
+; Runtime preparation is invoked from CurStepChanged(ssPostInstall), not an AfterInstall expression.
+Source: "{#SourceRoot}\scripts\Install-SovereignOS-OneClick.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion
 
 [InstallDelete]
 ; Remove legacy script-based customer entry points left by earlier packages.
@@ -330,15 +330,6 @@ begin
   end;
 end;
 
-procedure CurStepChanged(CurStep: TSetupStep);
-begin
-  if CurStep = ssDone then
-  begin
-    TransactionCommitted := True;
-    Log('SovereignOS upgrade transaction committed.');
-  end;
-end;
-
 procedure DeinitializeSetup();
 begin
   if TransactionStarted then
@@ -461,5 +452,19 @@ begin
     Log('SovereignOS runtime preparation process exit code=' + IntToStr(ResultCode));
     if ResultCode <> 0 then
       RaiseException('SovereignOS runtime preparation failed with exit code ' + IntToStr(ResultCode) + '. Setup has been rolled back.');
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+  begin
+    Log('SovereignOS runtime preparation starting in ssPostInstall.');
+    RunRuntimeSetup();
+  end
+  else if CurStep = ssDone then
+  begin
+    TransactionCommitted := True;
+    Log('SovereignOS upgrade transaction committed.');
   end;
 end;
