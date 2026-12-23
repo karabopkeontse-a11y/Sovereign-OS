@@ -1018,6 +1018,67 @@ class SovereignAPITests(unittest.TestCase):
         self.assertNotIn("unverified companion preference must stay out", stream_prompt)
         self.assertNotIn("from another workspace", stream_prompt)
 
+    def test_workspace_memory_vault_is_authenticated_scoped_and_user_controlled(self):
+        client = TestClient(create_app(
+            Path(self.temp.name) / "memory-vault-api.sqlite3",
+            router=FakeRouter(), token="test-secret",
+        ))
+        self._extra_clients.append(client)
+        client.__enter__()
+        workspaces = client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
+        workspace, other_workspace = workspaces[0], workspaces[1]
+        base = f"/api/v1/workspaces/{workspace['id']}/memories"
+        other_base = f"/api/v1/workspaces/{other_workspace['id']}/memories"
+
+        self.assertEqual(client.get(base).status_code, 401)
+        created = client.post(base, headers=self.headers, json={
+            "content": "Prefers concise, evidence-led companion responses.",
+            "kind": "preference",
+        })
+        self.assertEqual(created.status_code, 201, created.text)
+        record = created.json()["memory"]
+        self.assertFalse(record["verified"])
+        self.assertEqual(record["source"], "user explicitly saved in Memory Vault")
+
+        listed = client.get(base, headers=self.headers).json()["memories"]
+        self.assertEqual([item["id"] for item in listed], [record["id"]])
+
+        verified = client.post(
+            f"{base}/{record['id']}/verify", headers=self.headers,
+        )
+        self.assertEqual(verified.status_code, 200, verified.text)
+        self.assertTrue(verified.json()["memory"]["verified"])
+
+        corrected = client.put(
+            f"{base}/{record['id']}", headers=self.headers,
+            json={"content": "Prefers concise, verified and evidence-led companion responses.",
+                  "kind": "preference"},
+        )
+        self.assertEqual(corrected.status_code, 200, corrected.text)
+        successor = corrected.json()["memory"]
+        self.assertNotEqual(successor["id"], record["id"])
+        self.assertEqual(successor["status"], "active")
+        self.assertFalse(successor["verified"])
+        history = client.get(
+            f"{base}/{record['id']}/history", headers=self.headers,
+        )
+        self.assertEqual(history.status_code, 200)
+        self.assertGreaterEqual(len(history.json()["revisions"]), 1)
+
+        cross_scope = client.post(
+            f"{other_base}/{record['id']}/verify", headers=self.headers,
+        )
+        self.assertEqual(cross_scope.status_code, 404)
+        exported = client.get(base + "/export", headers=self.headers)
+        self.assertEqual(exported.status_code, 200)
+        self.assertIn(successor["content"], exported.text)
+
+        deleted = client.delete(f"{base}/{successor['id']}", headers=self.headers)
+        self.assertEqual(deleted.status_code, 200, deleted.text)
+        self.assertTrue(deleted.json()["deleted"])
+        missing = client.delete(f"{other_base}/{record['id']}", headers=self.headers)
+        self.assertEqual(missing.status_code, 404)
+
     def test_cross_workspace_conversation_id_rejected(self):
         ws=self.client.get("/api/v1/workspaces",headers=self.headers).json()["workspaces"]
         a,b=ws[0],ws[1]
