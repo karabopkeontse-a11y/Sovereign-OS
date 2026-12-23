@@ -1261,7 +1261,7 @@ class SovereignAPITests(unittest.TestCase):
             ).json()["tasks"]
             self.assertEqual(saved[0]["tool_specs"][0]["tool_name"], "browser.read_public_page")
 
-    def test_agent_planner_fails_closed_when_persisted_capability_profile_is_missing(self):
+    def test_workspace_ai_and_capability_reads_fail_closed_when_profile_is_missing(self):
         app = create_app(
             Path(self.temp.name) / "missing-planner-profile.sqlite3",
             router=FakePlanningRouter(), token="test-secret",
@@ -1271,7 +1271,7 @@ class SovereignAPITests(unittest.TestCase):
                 "/api/v1/workspaces", headers=self.headers
             ).json()["workspaces"][0]
             state = app.state.sovereign
-            with state.workspaces.capabilities._connect() as db:
+            with closing(state.workspaces.capabilities._connect()) as db:
                 db.execute(
                     "DELETE FROM workspace_capability_profiles WHERE workspace_id=?",
                     (workspace["id"],),
