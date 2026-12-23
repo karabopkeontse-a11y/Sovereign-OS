@@ -21,6 +21,8 @@ CAPABILITY_PACKS: dict[str, tuple[dict[str, str], ...]] = {
         {"id": "knowledge_base", "name": "Workspace knowledge and memory", "provisioning": "core_workflow"},
         {"id": "quality_assurance", "name": "Quality checks and evidence", "provisioning": "core_workflow"},
         {"id": "analytics", "name": "Progress and outcome reporting", "provisioning": "core_workflow"},
+        {"id": "connected_mailbox_read", "name": "Connected mailbox search and reading", "provisioning": "plugin_required"},
+        {"id": "public_web_research", "name": "Public web page research", "provisioning": "plugin_required"},
     ),
     "sales": (
         {"id": "prospect_research", "name": "Prospect discovery and qualification", "provisioning": "core_workflow"},
