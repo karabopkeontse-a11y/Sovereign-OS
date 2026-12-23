@@ -17,7 +17,7 @@ from dotenv import load_dotenv
 from .workspaces import WorkspaceService
 from .specialists import specialist_for, specialist_prompt
 from .agent_tools import TOOLS as AGENT_TOOLS, capture_file_version, execute_workspace_tool, validate_tool_input, verify_workspace_tool, workspace_root
-from .capability_tool_registry import capability_tool_availability
+from .capability_tool_registry import capability_tool_availability, available_tools_for_workspace
 from .plugin_lifecycle import PluginLifecycleStore, _reject_secret_fields
 from .plugin_runtime import PluginRuntime, PluginApprovalRequired
 from .builtin_plugins import register_builtin_workspace_plugin, register_builtin_local_tool_plugin, register_builtin_browser_plugin, register_builtin_browser_reader_plugin, register_builtin_paint_plugin, register_builtin_documents_plugin, register_builtin_gimp_plugin, register_builtin_krita_plugin, register_builtin_email_plugin, _verified_workspace_editor_image
@@ -2283,6 +2283,18 @@ def create_app(
                 "when no listed tool fits. Never invent a path, shell command, code, script, network request, publishing "
                 "action, payment, transfer, permanent deletion or physical control. Include verification_criterion for "
                 "every tool step. The server assigns permissions independently."
+            )
+            planner_capability_profile = state.workspaces.capability_profile(workspace.id)
+            planner_available_tools = available_tools_for_workspace(
+                planner_capability_profile,
+                AGENT_TOOLS.keys(),
+                lambda tool_name: _workspace_agent_tool_granted(state.plugins, workspace.id, tool_name),
+            )
+            planning_prompt += (
+                " Workspace-specific tool allowlist (the only registered tools you may select): "
+                + (", ".join(planner_available_tools) if planner_available_tools else "NONE")
+                + ". Tool descriptions above are reference material only; do not select any tool outside this allowlist. "
+                "If NONE, use tool_name null and provide a safe non-executing plan or ask for the required integration to be enabled."
             )
             mailbox_plugin = state.plugins.get_workspace_plugin(workspace.id, "sovereign.mailbox")
             connected_mailbox_providers = [
