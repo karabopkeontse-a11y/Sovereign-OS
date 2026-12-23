@@ -1,0 +1,564 @@
+; SovereignOS customer-facing graphical Windows setup package.
+; Runtime preparation runs invisibly inside the wizard; customers do not operate scripts.
+; Build with ISCC /DSourceRoot=<staged-source> /DOutputDir=<artifact-output>.
+
+#ifndef SourceRoot
+  #error SourceRoot must point to the staged SovereignOS source tree.
+#endif
+#ifndef OutputDir
+  #error OutputDir must point to the build artifact directory.
+#endif
+
+#define SovereignVersion "0.1.0"
+
+[Setup]
+AppId={{B9F01D67-7E9A-4C12-9B34-9B87E9C4A1D2}
+AppName=SovereignOS
+AppVersion={#SovereignVersion}
+AppPublisher=SovereignOS
+DefaultDirName={localappdata}\Programs\SovereignOS
+DefaultGroupName=SovereignOS
+DisableProgramGroupPage=yes
+PrivilegesRequired=lowest
+PrivilegesRequiredOverridesAllowed=dialog
+OutputDir={#OutputDir}
+OutputBaseFilename=SovereignOS-Windows-Setup
+Compression=lzma2
+SolidCompression=yes
+WizardStyle=modern dynamic
+SetupIconFile={#SourceRoot}\branding\sovereignos.ico
+WizardImageFile={#SourceRoot}\branding\installer-panel.png
+WizardSmallImageFile={#SourceRoot}\branding\sovereignos-icon.png
+DisableWelcomePage=no
+DisableDirPage=no
+DisableReadyPage=no
+DisableFinishedPage=no
+ShowLanguageDialog=no
+Uninstallable=yes
+ArchitecturesInstallIn64BitMode=x64
+ArchitecturesAllowed=x64
+SetupLogging=yes
+UninstallDisplayName=SovereignOS
+
+[Messages]
+WelcomeLabel1=Welcome to SovereignOS Setup
+WelcomeLabel2=Install or update SovereignOS. Your workspaces and personal configuration are kept during supported upgrades.
+SelectDirLabel3=Setup will install SovereignOS in the following folder. Existing installations are updated in place.
+ReadyLabel1=You are ready to install SovereignOS.
+ReadyLabel2=Click Install to apply the update and prepare the application. Setup runs required checks in the background.
+FinishedHeadingLabel=Completing SovereignOS Setup
+FinishedLabel=Your SovereignOS installation is ready. Select Finish to close setup.
+
+[Files]
+Source: "{#SourceRoot}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: ".git\*,.venv\*,node_modules\*,sovereign_workspace\*,.env,INSTALL-SOVEREIGNOS-*.bat,scripts\Install-SovereignOS-OneClick.ps1"
+; Runtime preparation is invoked from CurStepChanged(ssPostInstall), not an AfterInstall expression.
+Source: "{#SourceRoot}\scripts\Install-SovereignOS-OneClick.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion
+
+[InstallDelete]
+; Remove legacy script-based customer entry points left by earlier packages.
+Type: files; Name: "{app}\INSTALL-SOVEREIGNOS-ONE-CLICK.bat"
+Type: files; Name: "{app}\INSTALL-SOVEREIGNOS-DESKTOP.bat"
+
+[Registry]
+; Persistent per-user installation identity. The workspace pointer survives app updates and uninstall.
+Root: HKCU; Subkey: "Software\SovereignOS\Installations\Current"; ValueType: string; ValueName: "InstallPath"; ValueData: "{app}"
+Root: HKCU; Subkey: "Software\SovereignOS\Installations\Current"; ValueType: string; ValueName: "WorkspaceDir"; ValueData: "{code:GetWorkspaceDir}"
+Root: HKCU; Subkey: "Software\SovereignOS\Installations\Current"; ValueType: string; ValueName: "ConfigDir"; ValueData: "{code:GetConfigDir}"
+
+[Code]
+var
+  TransactionStarted: Boolean;
+  TransactionCommitted: Boolean;
+  RollbackRoot: string;
+  RuntimeDirsManaged: Boolean;
+  VenvWasPresent: Boolean;
+  NodeModulesWasPresent: Boolean;
+  VenvPath: string;
+  VenvBackupPath: string;
+  NodeModulesPath: string;
+  NodeModulesBackupPath: string;
+  HadInstallPath: Boolean;
+  HadWorkspaceDir: Boolean;
+  HadConfigDir: Boolean;
+  PreviousInstallPath: string;
+  PreviousWorkspaceDir: string;
+  PreviousConfigDir: string;
+  RuntimePreparationFailed: Boolean;
+  RuntimePreparationSucceeded: Boolean;
+  RuntimePreparationError: string;
+
+function IsProtectedRelativePath(const RelativePath: string): Boolean;
+var
+  FirstPart: string;
+  SeparatorAt: Integer;
+begin
+  SeparatorAt := Pos('\', RelativePath);
+  if SeparatorAt > 0 then
+    FirstPart := Copy(RelativePath, 1, SeparatorAt - 1)
+  else
+    FirstPart := RelativePath;
+  Result := (CompareText(FirstPart, '.git') = 0) or
+    (CompareText(FirstPart, '.venv') = 0) or
+    (CompareText(FirstPart, 'node_modules') = 0) or
+    (CompareText(FirstPart, 'sovereign_workspace') = 0) or
+    (CompareText(FirstPart, '.env') = 0) or
+    (CompareText(FirstPart, 'INSTALL-SOVEREIGNOS-ONE-CLICK.bat') = 0) or
+    (CompareText(FirstPart, 'INSTALL-SOVEREIGNOS-DESKTOP.bat') = 0);
+end;
+
+procedure SnapshotInstallationIdentity();
+begin
+  HadInstallPath := RegQueryStringValue(HKCU, 'Software\SovereignOS\Installations\Current', 'InstallPath', PreviousInstallPath);
+  HadWorkspaceDir := RegQueryStringValue(HKCU, 'Software\SovereignOS\Installations\Current', 'WorkspaceDir', PreviousWorkspaceDir);
+  HadConfigDir := RegQueryStringValue(HKCU, 'Software\SovereignOS\Installations\Current', 'ConfigDir', PreviousConfigDir);
+end;
+
+procedure RestoreInstallationIdentity();
+begin
+  if HadInstallPath then
+  begin
+    if not RegWriteStringValue(HKCU, 'Software\SovereignOS\Installations\Current', 'InstallPath', PreviousInstallPath) then
+      RaiseException('Could not restore the previous SovereignOS installation path in the registry.');
+  end
+  else
+    RegDeleteValue(HKCU, 'Software\SovereignOS\Installations\Current', 'InstallPath');
+
+  if HadWorkspaceDir then
+  begin
+    if not RegWriteStringValue(HKCU, 'Software\SovereignOS\Installations\Current', 'WorkspaceDir', PreviousWorkspaceDir) then
+      RaiseException('Could not restore the previous SovereignOS workspace identity in the registry.');
+  end
+  else
+    RegDeleteValue(HKCU, 'Software\SovereignOS\Installations\Current', 'WorkspaceDir');
+
+  if HadConfigDir then
+  begin
+    if not RegWriteStringValue(HKCU, 'Software\SovereignOS\Installations\Current', 'ConfigDir', PreviousConfigDir) then
+      RaiseException('Could not restore the previous SovereignOS configuration identity in the registry.');
+  end
+  else
+    RegDeleteValue(HKCU, 'Software\SovereignOS\Installations\Current', 'ConfigDir');
+end;
+
+procedure BackupPackageTree(const SourceDir, DestDir, BackupDir, RelativeDir: string);
+var
+  FindRec: TFindRec;
+  SourcePath: string;
+  DestPath: string;
+  BackupPath: string;
+  RelativePath: string;
+begin
+  if FindFirst(SourceDir + '\*', FindRec) then
+  begin
+    try
+      repeat
+        if (FindRec.Name <> '.') and (FindRec.Name <> '..') then
+        begin
+          if RelativeDir = '' then
+            RelativePath := FindRec.Name
+          else
+            RelativePath := RelativeDir + '\' + FindRec.Name;
+          if not IsProtectedRelativePath(RelativePath) then
+          begin
+            SourcePath := SourceDir + '\' + FindRec.Name;
+            DestPath := DestDir + '\' + RelativePath;
+            BackupPath := BackupDir + '\' + RelativePath;
+            if DirExists(SourcePath) then
+              BackupPackageTree(SourcePath, DestDir, BackupDir, RelativePath)
+            else if FileExists(DestPath) then
+            begin
+              if not ForceDirectories(ExtractFileDir(BackupPath)) then
+                RaiseException('Could not create the installer rollback directory: ' + ExtractFileDir(BackupPath));
+              if not FileCopy(DestPath, BackupPath, False) then
+                RaiseException('Could not protect an existing SovereignOS file before upgrade: ' + DestPath);
+            end;
+          end;
+        end;
+      until not FindNext(FindRec);
+    finally
+      FindClose(FindRec);
+    end;
+  end;
+end;
+
+procedure RestorePackageTree(const SourceDir, DestDir, BackupDir, RelativeDir: string);
+var
+  FindRec: TFindRec;
+  SourcePath: string;
+  DestPath: string;
+  BackupPath: string;
+  RelativePath: string;
+begin
+  if FindFirst(SourceDir + '\*', FindRec) then
+  begin
+    try
+      repeat
+        if (FindRec.Name <> '.') and (FindRec.Name <> '..') then
+        begin
+          if RelativeDir = '' then
+            RelativePath := FindRec.Name
+          else
+            RelativePath := RelativeDir + '\' + FindRec.Name;
+          if not IsProtectedRelativePath(RelativePath) then
+          begin
+            SourcePath := SourceDir + '\' + FindRec.Name;
+            DestPath := DestDir + '\' + RelativePath;
+            BackupPath := BackupDir + '\' + RelativePath;
+            if DirExists(SourcePath) then
+              RestorePackageTree(SourcePath, DestDir, BackupDir, RelativePath)
+            else if FileExists(BackupPath) then
+            begin
+              if not ForceDirectories(ExtractFileDir(DestPath)) or
+                 not FileCopy(BackupPath, DestPath, False) then
+                RaiseException('Could not restore the previous SovereignOS file: ' + DestPath);
+            end
+            else if FileExists(DestPath) then
+            begin
+              if not DeleteFile(DestPath) then
+                RaiseException('Could not remove a new file from the failed SovereignOS update: ' + DestPath);
+            end;
+          end;
+        end;
+      until not FindNext(FindRec);
+    finally
+      FindClose(FindRec);
+    end;
+  end;
+end;
+
+procedure BackupLegacyEntryPoints();
+var
+  SourcePath: string;
+  BackupPath: string;
+begin
+  SourcePath := ExpandConstant('{app}\INSTALL-SOVEREIGNOS-ONE-CLICK.bat');
+  if FileExists(SourcePath) then
+  begin
+    BackupPath := RollbackRoot + '\INSTALL-SOVEREIGNOS-ONE-CLICK.bat';
+    if not FileCopy(SourcePath, BackupPath, False) then
+      RaiseException('Could not protect the previous SovereignOS launcher before upgrade.');
+  end;
+  SourcePath := ExpandConstant('{app}\INSTALL-SOVEREIGNOS-DESKTOP.bat');
+  if FileExists(SourcePath) then
+  begin
+    BackupPath := RollbackRoot + '\INSTALL-SOVEREIGNOS-DESKTOP.bat';
+    if not FileCopy(SourcePath, BackupPath, False) then
+      RaiseException('Could not protect the previous SovereignOS desktop entry point before upgrade.');
+  end;
+end;
+
+procedure RestoreLegacyEntryPoints();
+var
+  BackupPath: string;
+  DestPath: string;
+begin
+  BackupPath := RollbackRoot + '\INSTALL-SOVEREIGNOS-ONE-CLICK.bat';
+  DestPath := ExpandConstant('{app}\INSTALL-SOVEREIGNOS-ONE-CLICK.bat');
+  if FileExists(BackupPath) then
+    if not FileCopy(BackupPath, DestPath, False) then
+      RaiseException('Could not restore the previous SovereignOS one-click entry point.');
+  BackupPath := RollbackRoot + '\INSTALL-SOVEREIGNOS-DESKTOP.bat';
+  DestPath := ExpandConstant('{app}\INSTALL-SOVEREIGNOS-DESKTOP.bat');
+  if FileExists(BackupPath) then
+    if not FileCopy(BackupPath, DestPath, False) then
+      RaiseException('Could not restore the previous SovereignOS desktop entry point.');
+end;
+
+procedure MoveRuntimeDirectoriesToRecovery();
+begin
+  RuntimeDirsManaged := GetEnv('SOVEREIGNOS_INSTALLER_TEST') <> '1';
+  VenvWasPresent := False;
+  NodeModulesWasPresent := False;
+  if not RuntimeDirsManaged then
+    Exit;
+
+  VenvPath := ExpandConstant('{app}\.venv');
+  VenvBackupPath := ExpandConstant('{app}\.sovereignos-rollback-venv');
+  NodeModulesPath := ExpandConstant('{app}\clients\web\node_modules');
+  NodeModulesBackupPath := ExpandConstant('{app}\clients\web\.sovereignos-rollback-node_modules');
+
+  VenvWasPresent := DirExists(VenvPath);
+  NodeModulesWasPresent := DirExists(NodeModulesPath);
+  if DirExists(VenvBackupPath) or DirExists(NodeModulesBackupPath) then
+  begin
+    RuntimeDirsManaged := False;
+    RaiseException('A previous runtime recovery directory is still present. Setup stopped to protect the existing Python or web environment.');
+  end;
+
+  { Rename on the same volume is fast and preserves the old environments without copying gigabytes. }
+  if NodeModulesWasPresent and not RenameFile(NodeModulesPath, NodeModulesBackupPath) then
+    RaiseException('Could not safely move the existing web dependencies aside. Close development tools and retry.');
+  if VenvWasPresent and not RenameFile(VenvPath, VenvBackupPath) then
+    RaiseException('Could not safely move the existing Python environment aside. Close SovereignOS and retry.');
+end;
+
+procedure RestoreRuntimeDirectories();
+begin
+  if not RuntimeDirsManaged then
+    Exit;
+
+  if VenvWasPresent then
+  begin
+    if DirExists(VenvBackupPath) then
+    begin
+      if DirExists(VenvPath) and not DelTree(VenvPath, True, True, True) then
+        RaiseException('Could not remove the incomplete Python environment created by the failed update.');
+      if not RenameFile(VenvBackupPath, VenvPath) then
+        RaiseException('Could not restore the previous Python environment from ' + VenvBackupPath);
+    end;
+  end
+  else if DirExists(VenvPath) and not DelTree(VenvPath, True, True, True) then
+    RaiseException('Could not remove the incomplete Python environment created by the failed update.');
+
+  if NodeModulesWasPresent then
+  begin
+    if DirExists(NodeModulesBackupPath) then
+    begin
+      if DirExists(NodeModulesPath) and not DelTree(NodeModulesPath, True, True, True) then
+        RaiseException('Could not remove the incomplete web dependencies created by the failed update.');
+      if not RenameFile(NodeModulesBackupPath, NodeModulesPath) then
+        RaiseException('Could not restore the previous web dependencies from ' + NodeModulesBackupPath);
+    end;
+  end
+  else if DirExists(NodeModulesPath) and not DelTree(NodeModulesPath, True, True, True) then
+    RaiseException('Could not remove the incomplete web dependencies created by the failed update.');
+end;
+
+procedure DiscardRuntimeDirectoryBackups();
+begin
+  if not RuntimeDirsManaged then
+    Exit;
+  if VenvWasPresent and DirExists(VenvBackupPath) then
+    if not DelTree(VenvBackupPath, True, True, True) then
+      Log('Warning: previous Python environment backup could not be deleted: ' + VenvBackupPath);
+  if NodeModulesWasPresent and DirExists(NodeModulesBackupPath) then
+    if not DelTree(NodeModulesBackupPath, True, True, True) then
+      Log('Warning: previous web dependency backup could not be deleted: ' + NodeModulesBackupPath);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): string;
+begin
+  Result := '';
+  TransactionCommitted := False;
+  TransactionStarted := False;
+  RuntimeDirsManaged := False;
+  RuntimePreparationFailed := False;
+  RuntimePreparationSucceeded := False;
+  RuntimePreparationError := '';
+  VenvWasPresent := False;
+  NodeModulesWasPresent := False;
+  RollbackRoot := ExpandConstant('{localappdata}\SovereignOS\InstallerRollback\Pending');
+  SnapshotInstallationIdentity();
+  if DirExists(RollbackRoot) then
+  begin
+    Result := 'A previous SovereignOS recovery snapshot is still present at: ' + RollbackRoot +
+      '. Setup stopped without changing your installation so that recovery data is not overwritten. Contact support before retrying.';
+    Exit;
+  end;
+  if not ForceDirectories(RollbackRoot) then
+  begin
+    Result := 'SovereignOS could not create a safe upgrade recovery snapshot. Setup stopped before changing existing files.';
+    Exit;
+  end;
+  try
+    BackupPackageTree('{#SourceRoot}', ExpandConstant('{app}'), RollbackRoot, '');
+    BackupLegacyEntryPoints();
+    MoveRuntimeDirectoriesToRecovery();
+    TransactionStarted := True;
+    Log('SovereignOS upgrade transaction snapshot created at ' + RollbackRoot);
+  except
+    Result := 'SovereignOS could not protect the existing installation before upgrade: ' + GetExceptionMessage;
+    try
+      RestoreRuntimeDirectories();
+    except
+      Log('CRITICAL: could not restore runtime directories during pre-install preparation: ' + GetExceptionMessage);
+    end;
+    DelTree(RollbackRoot, True, True, True);
+  end;
+end;
+
+procedure DeinitializeSetup();
+begin
+  if TransactionStarted then
+  begin
+    if TransactionCommitted then
+    begin
+      Log('Removing committed SovereignOS upgrade recovery snapshot.');
+      DiscardRuntimeDirectoryBackups();
+      DelTree(RollbackRoot, True, True, True);
+    end
+    else
+    begin
+      Log('SovereignOS setup did not commit; restoring the previous application files.');
+      try
+        RestorePackageTree('{#SourceRoot}', ExpandConstant('{app}'), RollbackRoot, '');
+        RestoreLegacyEntryPoints();
+        RestoreRuntimeDirectories();
+        RestoreInstallationIdentity();
+        Log('SovereignOS previous application files and runtime directories restored successfully.');
+        Log('Setup has been rolled back.');
+        DelTree(RollbackRoot, True, True, True);
+      except
+        Log('CRITICAL: SovereignOS automatic file restoration failed: ' + GetExceptionMessage);
+        MsgBox('SovereignOS could not fully restore the previous application files. The recovery snapshot has been retained at:' + #13#10 + RollbackRoot + #13#10 + 'Please contact support before launching the application.', mbError, MB_OK);
+      end;
+    end;
+  end;
+end;
+
+function HasWorkspaceData(const Dir: string): Boolean;
+var
+  FindRec: TFindRec;
+begin
+  Result := False;
+  if not DirExists(Dir) then
+    Exit;
+  if FindFirst(Dir + '\*', FindRec) then
+  begin
+    try
+      repeat
+        if (FindRec.Name <> '.') and (FindRec.Name <> '..') then
+        begin
+          Result := True;
+          Exit;
+        end;
+      until not FindNext(FindRec);
+    finally
+      FindClose(FindRec);
+    end;
+  end;
+end;
+
+function GetWorkspaceDir(Param: string): string;
+var
+  Existing: string;
+  Candidate: string;
+begin
+  { A previously registered data path is authoritative; never guess over it. }
+  if RegQueryStringValue(HKCU, 'Software\SovereignOS\Installations\Current',
+       'WorkspaceDir', Existing) then
+  begin
+    if not DirExists(Existing) then
+      RaiseException('The registered SovereignOS workspace cannot be found: ' + Existing +
+        '. Setup stopped to protect your data. Restore the original workspace or contact support before repairing.');
+    Result := Existing;
+    Exit;
+  end;
+
+  { One-time compatibility discovery for known legacy workspace roots. }
+  Candidate := ExpandConstant('{sd}\SovereignOS\sovereign_workspace');
+  if HasWorkspaceData(Candidate) then
+  begin
+    Result := Candidate;
+    Exit;
+  end;
+  Candidate := ExpandConstant('{userprofile}\SovereignOS\sovereign_workspace');
+  if HasWorkspaceData(Candidate) then
+  begin
+    Result := Candidate;
+    Exit;
+  end;
+  Candidate := ExpandConstant('{app}\sovereign_workspace');
+  if HasWorkspaceData(Candidate) then
+  begin
+    Result := Candidate;
+    Exit;
+  end;
+
+  Result := ExpandConstant('{localappdata}\SovereignOS\Data\sovereign_workspace');
+  if not ForceDirectories(Result) then
+    RaiseException('SovereignOS could not create its initial workspace at: ' + Result);
+end;
+
+function GetConfigDir(Param: string): string;
+begin
+  Result := ExtractFileDir(GetWorkspaceDir(''));
+end;
+
+function ShouldRunRuntimeSetup(): Boolean;
+begin
+  { CI uses this switch to test file-level upgrade/repair without reinstalling dependencies. }
+  Result := GetEnv('SOVEREIGNOS_INSTALLER_TEST') <> '1';
+end;
+
+procedure RunRuntimeSetup();
+var
+  ResultCode: Integer;
+  PowerShellPath: string;
+  ScriptPath: string;
+  Parameters: string;
+begin
+  Log('SovereignOS runtime callback entered; installer test mode=' + GetEnv('SOVEREIGNOS_INSTALLER_TEST'));
+  if not ShouldRunRuntimeSetup() then
+  begin
+    RuntimePreparationSucceeded := True;
+    Exit;
+  end;
+
+  WizardForm.StatusLabel.Caption := 'Preparing SovereignOS and verifying required components...';
+  PowerShellPath := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
+  ScriptPath := ExpandConstant('{app}\scripts\Install-SovereignOS-OneClick.ps1');
+  Parameters := '-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + ScriptPath +
+    '" -WorkspaceDir "' + GetWorkspaceDir('') + '" -ConfigDir "' + GetConfigDir('') + '"';
+  if not Exec(PowerShellPath, Parameters, ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+  begin
+    RuntimePreparationFailed := True;
+    RuntimePreparationError := 'SovereignOS runtime preparation could not start: ' + SysErrorMessage(ResultCode);
+    Log(RuntimePreparationError);
+    Exit;
+  end;
+
+  Log('SovereignOS runtime preparation process exit code=' + IntToStr(ResultCode));
+  if ResultCode <> 0 then
+  begin
+    RuntimePreparationFailed := True;
+    RuntimePreparationError := 'SovereignOS runtime preparation failed with exit code ' + IntToStr(ResultCode);
+    Log(RuntimePreparationError);
+    Exit;
+  end;
+  RuntimePreparationSucceeded := True;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+  begin
+    Log('SovereignOS runtime preparation starting in ssPostInstall.');
+    RunRuntimeSetup();
+  end
+  else if CurStep = ssDone then
+  begin
+    if not RuntimePreparationSucceeded and not RuntimePreparationFailed then
+    begin
+      RuntimePreparationFailed := True;
+      RuntimePreparationError := 'SovereignOS runtime preparation did not complete';
+    end;
+    if RuntimePreparationFailed then
+      Log('SovereignOS setup did not commit because runtime preparation failed.')
+    else
+    begin
+      TransactionCommitted := True;
+      Log('SovereignOS upgrade transaction committed.');
+    end;
+  end;
+end;
+
+function GetCustomSetupExitCode: Integer;
+begin
+  if RuntimePreparationFailed then
+    Result := 1
+  else
+    Result := 0;
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if (CurPageID = wpFinished) and RuntimePreparationFailed then
+  begin
+    WizardForm.FinishedHeadingLabel.Caption := 'SovereignOS setup could not complete';
+    WizardForm.FinishedLabel.Caption := RuntimePreparationError +
+      '. Setup is restoring the previous application state. Review the installer log before retrying.';
+    WizardForm.AdjustLabelHeight(WizardForm.FinishedHeadingLabel);
+    WizardForm.AdjustLabelHeight(WizardForm.FinishedLabel);
+  end;
+end;

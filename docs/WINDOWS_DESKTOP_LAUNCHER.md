@@ -2,14 +2,14 @@
 
 The supported Windows desktop entry point is START-SOVEREIGNOS-DESKTOP.bat. It uses the project-local .venv Python 3.11 interpreter and explicitly requests the native PyWebView/WebView2 shell. It never chooses a Python interpreter through PATH at launch time.
 
-## First-time setup
+## Customer installation
 
-1. Install Python 3.11 x64 (with the Python Launcher) and Node.js LTS.
-2. Run INSTALL-SOVEREIGNOS-DESKTOP.bat.
-3. The installer creates .venv only if it does not already exist, installs requirements_sovereign.txt and requirements-desktop-native.txt, installs the Vite client dependencies, verifies imports, and creates Desktop and Start Menu shortcuts.
-4. Launch SovereignOS from the desktop shortcut.
+Customers install SovereignOS by opening the Windows setup executable. It presents the modern graphical setup wizard for welcome, destination, installation progress and completion. Runtime checks and preparation run invisibly inside the wizard; PowerShell and batch windows are not part of the customer experience. The Finish page appears only after setup completes.
 
-The installer deliberately does not delete or replace an existing virtual environment. If an existing .venv is not Python 3.11, setup stops and asks for inspection rather than destroying the environment.
+The installer performs an in-place upgrade/repair when SovereignOS is already installed. It preserves the workspace, local environment configuration, project virtual environment and installed web dependencies while repairing packaged application files. Customers do not need to uninstall a previous version or run a separate setup script.
+
+Legacy batch entry points remain available for developer diagnostics only; they are not customer installation instructions.
+
 
 ## Normal launch
 

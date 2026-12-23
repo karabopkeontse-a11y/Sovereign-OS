@@ -10,9 +10,10 @@ The existing NiceGUI desktop client now supports an optional native application 
 
 For Windows, use the one-time setup and dedicated launcher rather than calling Python manually:
 
-1. Install Python 3.11 x64 and Node.js LTS.
-2. Run `INSTALL-SOVEREIGNOS-DESKTOP.bat` once. It prepares the project-local `.venv`, installs the native PyWebView bridge and web dependencies, verifies the runtime, and creates Desktop and Start Menu shortcuts.
-3. Open SovereignOS from the new desktop shortcut, or run `START-SOVEREIGNOS-DESKTOP.bat`.
+1. Run `INSTALL-SOVEREIGNOS-ONE-CLICK.bat`. It checks for Python 3.11 x64 and Node.js LTS and, when missing, attempts to install them through Microsoft's Windows Package Manager (winget). It then invokes the existing desktop setup, prepares the project-local `.venv`, installs dependencies, verifies the runtime, and creates Desktop and Start Menu shortcuts.
+2. Open SovereignOS from the new desktop shortcut, or run `START-SOVEREIGNOS-DESKTOP.bat`.
+
+The graphical installer validates installed Python 3.11, Node.js/npm and FFmpeg before attempting to install missing prerequisites. Working runtimes are accepted even when winget reports that no upgrade is available. Existing installations are upgraded/repaired in place without deleting workspace data or local configuration. Developer batch entry points remain available for diagnostics, not as the customer installation experience.
 
 The Windows launcher always uses `.venv\\Scripts\\python.exe`, explicitly selects native WebView2 mode, checks required modules before startup, and records runtime output under `sovereign_workspace/logs/`. It does not change GPU settings or remove visual effects. See [Windows desktop launcher guide](docs/WINDOWS_DESKTOP_LAUNCHER.md).
 

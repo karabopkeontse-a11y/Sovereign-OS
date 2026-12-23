@@ -1,12 +1,36 @@
 [CmdletBinding()]
-param()
+param(
+    [string]$WorkspaceDir,
+    [string]$ConfigDir
+)
 $ErrorActionPreference = "Stop"
-$Root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
-$LogDir = Join-Path $Root "sovereign_workspace\logs"
+$LogDir = Join-Path $env:LOCALAPPDATA "SovereignOS\Logs"
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 $Log = Join-Path $LogDir "desktop-install.log"
 Start-Transcript -Path $Log -Append | Out-Null
 try {
+    $Root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+    $Identity = Get-ItemProperty -Path "HKCU:\Software\SovereignOS\Installations\Current" -ErrorAction SilentlyContinue
+    if ([string]::IsNullOrWhiteSpace($WorkspaceDir)) {
+        if ($Identity -and $Identity.WorkspaceDir) {
+            $WorkspaceDir = [Environment]::ExpandEnvironmentVariables([string]$Identity.WorkspaceDir)
+        } else {
+            $WorkspaceDir = Join-Path $env:LOCALAPPDATA "SovereignOS\Data\sovereign_workspace"
+            New-Item -ItemType Directory -Force -Path $WorkspaceDir | Out-Null
+        }
+    }
+    if (-not (Test-Path -LiteralPath $WorkspaceDir -PathType Container)) {
+        throw "The selected or registered SovereignOS workspace is missing: $WorkspaceDir. Setup has stopped to protect your data; no replacement workspace was created."
+    }
+    if ([string]::IsNullOrWhiteSpace($ConfigDir)) {
+        if ($Identity -and $Identity.ConfigDir) {
+            $ConfigDir = [Environment]::ExpandEnvironmentVariables([string]$Identity.ConfigDir)
+        } else {
+            $ConfigDir = Split-Path -Parent $WorkspaceDir
+        }
+    }
+    $env:SOVEREIGN_WORKSPACE_DIR = $WorkspaceDir
+    $env:SOVEREIGN_CONFIG_DIR = $ConfigDir
     Write-Host "=== SovereignOS desktop setup ===" -ForegroundColor Cyan
     $PyLauncher = Get-Command py.exe -ErrorAction SilentlyContinue
     if ($PyLauncher) {
@@ -50,6 +74,8 @@ try {
     & $VenvPython -c "import nicegui, fastapi, uvicorn, webview, pyaudio, edge_tts, speech_recognition, pydub, langchain_core, langchain_groq, dotenv, clr; print('Python desktop runtime: OK')"
     if ($LASTEXITCODE -ne 0) { throw "Desktop runtime verification failed." }
     $Launcher = Join-Path $Root "START-SOVEREIGNOS-DESKTOP.bat"
+$IconPath = Join-Path $Root "branding\sovereignos.ico"
+if (-not (Test-Path -LiteralPath $IconPath -PathType Leaf)) { throw "The SovereignOS brand icon is missing from the installation package." }
     $Shell = New-Object -ComObject WScript.Shell
     $Desktop = [Environment]::GetFolderPath("Desktop")
     $StartMenu = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs"
@@ -59,7 +85,7 @@ try {
         $Shortcut.TargetPath = $Launcher
         $Shortcut.WorkingDirectory = $Root
         $Shortcut.Description = "Launch SovereignOS desktop"
-        $Shortcut.IconLocation = "$env:SystemRoot\System32\imageres.dll,2"
+        $Shortcut.IconLocation = "$IconPath,0"
         $Shortcut.Save()
         Write-Host "Shortcut created: $ShortcutPath"
     }

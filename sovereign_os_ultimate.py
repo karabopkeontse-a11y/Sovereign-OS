@@ -100,7 +100,11 @@ from sovereign_core.model_router import ModelRouter, ModelRoutingError, ModelInf
 # example.env / .enc filenames. Environment variables already set in Windows
 # take precedence over values stored in files.
 BASE_DIR = Path(__file__).resolve().parent
-ENV_CANDIDATES = [BASE_DIR / ".env", BASE_DIR / "example.env", BASE_DIR / ".enc", BASE_DIR / ".env.txt", BASE_DIR / "example.env.txt", BASE_DIR / ".env.example"]
+CONFIG_DIR = Path(os.getenv("SOVEREIGN_CONFIG_DIR", str(BASE_DIR))).expanduser().resolve()
+ENV_CANDIDATES = list(dict.fromkeys(
+    [CONFIG_DIR / name for name in (".env", "example.env", ".enc", ".env.txt", "example.env.txt", ".env.example")]
+    + [BASE_DIR / name for name in (".env", "example.env", ".enc", ".env.txt", "example.env.txt", ".env.example")]
+))
 ENV_FILE = next(
     (candidate for candidate in ENV_CANDIDATES
      if candidate.is_file() and any(
@@ -126,8 +130,16 @@ os.environ["GROQ_MODEL"] = MODEL_NAME
 MAX_TOKENS = int(os.getenv("SOVEREIGN_MAX_OUTPUT_TOKENS", "800"))
 DEFAULT_VOICE = "en-US-AriaNeural"
 
-WORKSPACE_DIR = BASE_DIR / "sovereign_workspace"
-WORKSPACE_DIR.mkdir(exist_ok=True)
+# User data is independent from the replaceable application installation.
+# The Windows launcher discovers and supplies the existing workspace path so
+# upgrades never silently create a fresh, empty workspace beside the binaries.
+_workspace_override = os.getenv("SOVEREIGN_WORKSPACE_DIR", "").strip()
+WORKSPACE_DIR = (
+    Path(_workspace_override).expanduser()
+    if _workspace_override
+    else BASE_DIR / "sovereign_workspace"
+).resolve()
+WORKSPACE_DIR.mkdir(parents=True, exist_ok=True)
 WORKSPACE_DB = WORKSPACE_DIR / "sovereign_tasks.sqlite3"
 WORKSPACE_SERVICE = WorkspaceService(WORKSPACE_DB)
 WORKSPACES = WORKSPACE_SERVICE.ensure_default_workspaces()
@@ -148,7 +160,16 @@ SAVE_LOCATIONS = {
     "downloads": Path.home() / "Downloads",
 }
 
-CHAT_HISTORY_FILE = BASE_DIR / "sovereign_chat_history.json"
+# Keep the legacy General-workspace chat history with the user data.
+CHAT_HISTORY_FILE = WORKSPACE_DIR / "sovereign_chat_history.json"
+_LEGACY_CHAT_HISTORY_FILES = (
+    CONFIG_DIR / "sovereign_chat_history.json",
+    BASE_DIR / "sovereign_chat_history.json",
+)
+if not CHAT_HISTORY_FILE.exists():
+    _legacy_history = next((p for p in _LEGACY_CHAT_HISTORY_FILES if p.is_file()), None)
+    if _legacy_history is not None:
+        shutil.copy2(_legacy_history, CHAT_HISTORY_FILE)
 
 TEXT_EXTENSIONS = {".txt", ".md", ".py", ".json", ".csv", ".log", ".js", ".html", ".css", ".yaml", ".yml"}
 DOCX_EXTENSIONS = {".docx"}
@@ -2000,7 +2021,7 @@ def start_web_client():
     if not vite_entry.is_file():
         raise RuntimeError("SovereignOS web dependencies are missing. Restore the clients/web dependencies with npm install before launching.")
 
-    vite_log_dir = BASE_DIR / "sovereign_workspace" / "logs"
+    vite_log_dir = WORKSPACE_DIR / "logs"
     vite_log_dir.mkdir(parents=True, exist_ok=True)
     build_log_path = vite_log_dir / "web-build.log"
     build_command = [node, str(npm_cli), "run", "build"]
