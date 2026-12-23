@@ -160,21 +160,21 @@ class WorkspaceCapabilityProvisioningTests(unittest.TestCase):
 
     def test_corrupt_or_non_object_persisted_profiles_fail_closed(self):
         workspace = self.service.create_workspace("Corrupt Profile", "Test policy integrity")
-        with closing(self.service.capabilities._connect()) as db:
+        with self.service.capabilities._connect() as db:
             db.execute(
                 "UPDATE workspace_capability_profiles SET profile_json=? WHERE workspace_id=?",
                 ("{invalid-json", workspace.id),
             )
         self.assertIsNone(self.service.capabilities.get(workspace.id))
 
-        with closing(self.service.capabilities._connect()) as db:
+        with self.service.capabilities._connect() as db:
             db.execute(
                 "UPDATE workspace_capability_profiles SET profile_json=? WHERE workspace_id=?",
                 ('{"capabilities":"not-a-list","workflows":[],"safeguards":[]}', workspace.id),
             )
         self.assertIsNone(self.service.capabilities.get(workspace.id))
 
-        with closing(self.service.capabilities._connect()) as db:
+        with self.service.capabilities._connect() as db:
             db.execute(
                 "UPDATE workspace_capability_profiles SET profile_json=? WHERE workspace_id=?",
                 ("[]", workspace.id),
