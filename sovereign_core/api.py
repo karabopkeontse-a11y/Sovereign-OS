@@ -2906,7 +2906,7 @@ def create_app(
             # skip ahead and execute a later step.
             next_step = next((
                 candidate for candidate in tasks.list_steps(problem.id)
-                if candidate.status not in {"verified", "cancelled", "failed", "blocked"}
+                if candidate.status not in {"verified", "cancelled"}
             ), None)
             if next_step is None:
                 break
