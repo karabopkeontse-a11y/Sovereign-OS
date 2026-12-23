@@ -10,6 +10,9 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .capability_tool_registry import capability_tool_availability
+from .workspace_capabilities import WorkspaceCapabilityStore, build_capability_profile
+
 from .agent_tools import (
     TOOLS,
     execute_workspace_tool,
@@ -96,6 +99,14 @@ def execute_registered_step(
         )
     if spec.get("tool_name") not in TOOLS:
         raise AgentStepExecutionError(403, "This step does not reference a registered workspace tool.")
+
+    capability_store = WorkspaceCapabilityStore(db_path)
+    capability_profile = capability_store.get(workspace.id)
+    if capability_profile is None:
+        capability_profile = build_capability_profile(workspace.name, workspace.purpose or "")
+    available, reason, _capability_id = capability_tool_availability(capability_profile, spec.get("tool_name"))
+    if not available:
+        raise AgentStepExecutionError(403, reason)
 
     try:
         arguments = validate_tool_input(spec["tool_name"], json.loads(spec["input_json"]))
