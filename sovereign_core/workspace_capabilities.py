@@ -262,4 +262,11 @@ class WorkspaceCapabilityStore:
                 "SELECT profile_json FROM workspace_capability_profiles WHERE workspace_id=?",
                 (workspace_id,),
             ).fetchone()
-        return json.loads(row["profile_json"]) if row else None
+        if row is None:
+            return None
+        try:
+            profile = json.loads(row["profile_json"])
+        except (TypeError, ValueError):
+            # Corrupt persisted policy is not permission to reconstruct defaults.
+            return None
+        return profile if isinstance(profile, dict) else None
