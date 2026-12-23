@@ -264,76 +264,87 @@ begin
       RaiseException('Could not restore the previous SovereignOS desktop entry point.');
 end;
 
+procedure CopyRuntimeDirectory(const SourcePath, BackupPath, FailureMessage: string);
+var
+  ResultCode: Integer;
+  Parameters: string;
+begin
+  Parameters := '"' + SourcePath + '" "' + BackupPath +
+    '" /E /COPY:DAT /DCOPY:DAT /R:1 /W:1 /XJ /NFL /NDL /NJH /NJS';
+  if not Exec(ExpandConstant('{sys}\\robocopy.exe'), Parameters, '',
+       SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+    RaiseException(FailureMessage + ' Robocopy could not start.');
+  { Robocopy exit codes 0 through 7 are successful copy outcomes. }
+  if ResultCode >= 8 then
+    RaiseException(FailureMessage + ' Robocopy exit code: ' + IntToStr(ResultCode));
+end;
+
 procedure MoveRuntimeDirectoriesToRecovery();
 begin
-  RuntimeDirsManaged := GetEnv('SOVEREIGNOS_INSTALLER_TEST') <> '1';
+  { Keep the live runtime directories at their original paths during upgrades.
+    A copy-on-recovery snapshot protects rollback without taking the existing
+    environments offline or silently replacing them on successful setup. }
+  RuntimeDirsManaged := False;
   VenvWasPresent := False;
   NodeModulesWasPresent := False;
-  if not RuntimeDirsManaged then
-    Exit;
-
-  VenvPath := ExpandConstant('{app}\.venv');
-  VenvBackupPath := ExpandConstant('{app}\.sovereignos-rollback-venv');
-  NodeModulesPath := ExpandConstant('{app}\clients\web\node_modules');
-  NodeModulesBackupPath := ExpandConstant('{app}\clients\web\.sovereignos-rollback-node_modules');
+  VenvPath := ExpandConstant('{app}\\.venv');
+  VenvBackupPath := RollbackRoot + '\\Runtime\\.venv';
+  NodeModulesPath := ExpandConstant('{app}\\clients\\web\\node_modules');
+  NodeModulesBackupPath := RollbackRoot + '\\Runtime\\node_modules';
 
   VenvWasPresent := DirExists(VenvPath);
   NodeModulesWasPresent := DirExists(NodeModulesPath);
-  if DirExists(VenvBackupPath) or DirExists(NodeModulesBackupPath) then
-  begin
-    RuntimeDirsManaged := False;
-    RaiseException('A previous runtime recovery directory is still present. Setup stopped to protect the existing Python or web environment.');
-  end;
+  if VenvWasPresent then
+    CopyRuntimeDirectory(VenvPath, VenvBackupPath,
+      'Could not snapshot the existing Python environment before upgrade.');
+  if NodeModulesWasPresent then
+    CopyRuntimeDirectory(NodeModulesPath, NodeModulesBackupPath,
+      'Could not snapshot the existing web dependencies before upgrade.');
 
-  { Rename on the same volume is fast and preserves the old environments without copying gigabytes. }
-  if NodeModulesWasPresent and not RenameFile(NodeModulesPath, NodeModulesBackupPath) then
-    RaiseException('Could not safely move the existing web dependencies aside. Close development tools and retry.');
-  if VenvWasPresent and not RenameFile(VenvPath, VenvBackupPath) then
-    RaiseException('Could not safely move the existing Python environment aside. Close SovereignOS and retry.');
+  { Mark managed only after every required snapshot has completed. }
+  RuntimeDirsManaged := True;
+  Log('Existing .venv and node_modules remain in place; rollback copies are protected under ' + RollbackRoot + '\\Runtime');
 end;
 
 procedure RestoreRuntimeDirectories();
+var
+  ResultCode: Integer;
+  Parameters: string;
 begin
   if not RuntimeDirsManaged then
     Exit;
 
   if VenvWasPresent then
   begin
-    if DirExists(VenvBackupPath) then
-    begin
-      if DirExists(VenvPath) and not DelTree(VenvPath, True, True, True) then
-        RaiseException('Could not remove the incomplete Python environment created by the failed update.');
-      if not RenameFile(VenvBackupPath, VenvPath) then
-        RaiseException('Could not restore the previous Python environment from ' + VenvBackupPath);
-    end;
+    if not DirExists(VenvBackupPath) then
+      RaiseException('The protected Python environment snapshot is missing: ' + VenvBackupPath);
+    if DirExists(VenvPath) and not DelTree(VenvPath, True, True, True) then
+      RaiseException('Could not clear the updated Python environment before rollback.');
+    CopyRuntimeDirectory(VenvBackupPath, VenvPath,
+      'Could not restore the previous Python environment.');
   end
   else if DirExists(VenvPath) and not DelTree(VenvPath, True, True, True) then
-    RaiseException('Could not remove the incomplete Python environment created by the failed update.');
+    RaiseException('Could not remove the Python environment created by the failed update.');
 
   if NodeModulesWasPresent then
   begin
-    if DirExists(NodeModulesBackupPath) then
-    begin
-      if DirExists(NodeModulesPath) and not DelTree(NodeModulesPath, True, True, True) then
-        RaiseException('Could not remove the incomplete web dependencies created by the failed update.');
-      if not RenameFile(NodeModulesBackupPath, NodeModulesPath) then
-        RaiseException('Could not restore the previous web dependencies from ' + NodeModulesBackupPath);
-    end;
+    if not DirExists(NodeModulesBackupPath) then
+      RaiseException('The protected web dependency snapshot is missing: ' + NodeModulesBackupPath);
+    if DirExists(NodeModulesPath) and not DelTree(NodeModulesPath, True, True, True) then
+      RaiseException('Could not clear the updated web dependencies before rollback.');
+    CopyRuntimeDirectory(NodeModulesBackupPath, NodeModulesPath,
+      'Could not restore the previous web dependencies.');
   end
   else if DirExists(NodeModulesPath) and not DelTree(NodeModulesPath, True, True, True) then
-    RaiseException('Could not remove the incomplete web dependencies created by the failed update.');
+    RaiseException('Could not remove the web dependencies created by the failed update.');
 end;
 
 procedure DiscardRuntimeDirectoryBackups();
 begin
-  if not RuntimeDirsManaged then
-    Exit;
-  if VenvWasPresent and DirExists(VenvBackupPath) then
-    if not DelTree(VenvBackupPath, True, True, True) then
-      Log('Warning: previous Python environment backup could not be deleted: ' + VenvBackupPath);
-  if NodeModulesWasPresent and DirExists(NodeModulesBackupPath) then
-    if not DelTree(NodeModulesBackupPath, True, True, True) then
-      Log('Warning: previous web dependency backup could not be deleted: ' + NodeModulesBackupPath);
+  { The installer transaction root contains the snapshots; its normal commit
+    cleanup removes them only after runtime preparation has succeeded. }
+  if RuntimeDirsManaged then
+    Log('Committed runtime directories in place; discarding rollback copies with the transaction snapshot.');
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): string;
