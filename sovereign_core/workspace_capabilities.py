@@ -269,4 +269,20 @@ class WorkspaceCapabilityStore:
         except (TypeError, ValueError):
             # Corrupt persisted policy is not permission to reconstruct defaults.
             return None
-        return profile if isinstance(profile, dict) else None
+        if not isinstance(profile, dict):
+            return None
+        capabilities = profile.get("capabilities")
+        workflows = profile.get("workflows")
+        safeguards = profile.get("safeguards")
+        if (
+            not isinstance(capabilities, list)
+            or any(not isinstance(item, dict) for item in capabilities)
+            or not isinstance(workflows, list)
+            or any(not isinstance(item, str) for item in workflows)
+            or not isinstance(safeguards, list)
+            or any(not isinstance(item, str) for item in safeguards)
+            or not isinstance(profile.get("role", "general"), str)
+            or not isinstance(profile.get("role_prompt", ""), str)
+        ):
+            return None
+        return profile
