@@ -89,7 +89,7 @@ class WorkspaceService:
         # reclassify an established Support workspace as Operations.
         effective_role = explicit_role or (
             existing_profile.get("role")
-            if existing_profile and not role_prompt else None
+            if existing_profile and role_prompt in ("", existing_profile.get("role_prompt", "")) else None
         )
         workspace = self.tasks.update_workspace(workspace_id, name, purpose)
         self.capabilities.provision(
