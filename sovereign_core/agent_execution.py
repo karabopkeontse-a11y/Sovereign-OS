@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .capability_tool_registry import capability_tool_availability
-from .workspace_capabilities import WorkspaceCapabilityStore, build_capability_profile
+from .workspace_capabilities import WorkspaceCapabilityStore
 
 from .agent_tools import (
     TOOLS,
@@ -103,7 +103,9 @@ def execute_registered_step(
     capability_store = WorkspaceCapabilityStore(db_path)
     capability_profile = capability_store.get(workspace.id)
     if capability_profile is None:
-        capability_profile = build_capability_profile(workspace.name, workspace.purpose or "")
+        raise AgentStepExecutionError(
+            403, "This workspace has no persisted capability profile; provision or repair its workspace role before execution."
+        )
     available, reason, _capability_id = capability_tool_availability(capability_profile, spec.get("tool_name"))
     if not available:
         raise AgentStepExecutionError(403, reason)
