@@ -848,7 +848,7 @@ function renderWorkspaceProfile(workspace){
   const provisionedSummary=document.createElement("p");provisionedSummary.className="muted";
   const counts=workspaceProvisionedProfile.provisioning_summary||{};
   provisionedSummary.textContent="Role: "+String(workspaceProvisionedProfile.role||"general")+
-   " · "+String(counts.native||0)+" native · "+String(counts.plugin_required||0)+" plugin-dependent · "+
+   " · "+String(counts.core_workflow||0)+" core workflows · "+String(counts.plugin_required||0)+" plugin-dependent · "+
    String(counts.approval_gated||0)+" approval-gated";
   provisioned.append(provisionedTitle,provisionedSummary);
   const capabilities=document.createElement("div");capabilities.className="capability-list";
@@ -857,12 +857,12 @@ function renderWorkspaceProfile(workspace){
    const top=document.createElement("div");top.className="capability-item-top";
    const name=document.createElement("strong");name.textContent=item.name||item.id;
    const state=document.createElement("span");state.className="status-tag "+
-    (item.provisioning==="native"?"status-safe":item.provisioning==="approval_gated"?"status-warn":"status-idle");
-   state.textContent=item.provisioning==="native"?"Native workflow":
+    (item.provisioning==="core_workflow"?"status-safe":item.provisioning==="approval_gated"?"status-warn":"status-idle");
+   state.textContent=item.provisioning==="native"?"Core workflow blueprint":
     item.provisioning==="approval_gated"?"Approval required":"Plugin required";
    top.append(name,state);
    const detail=document.createElement("p");detail.textContent=item.provisioning==="native"
-    ?"Provisioned in the workspace capability blueprint."
+    ?"Role-specific workflow blueprint is provisioned; execution still depends on the available model and connected tools."
     :item.provisioning==="approval_gated"
      ?"Capability is identified, but external execution remains behind explicit approval."
      :"Connect and grant a suitable plugin before this integration can execute.";
