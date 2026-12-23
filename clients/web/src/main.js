@@ -129,17 +129,32 @@ async function refreshMemoryVault(){
    const content=document.createElement("p");content.textContent=memory.content;
    const source=document.createElement("small");source.textContent="Source: "+memory.source+" · Revision "+memory.revision;
    const actions=document.createElement("div");actions.className="memory-vault-item-actions";
-   if(memory.status==="active"&&!memory.verified){
-    actions.append(memoryVaultButton("Verify","secondary",async()=>{
-     try{await api("/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/memories/"+encodeURIComponent(memory.id)+"/verify",{method:"POST",body:"{}"});await refreshMemoryVault();notice("Memory verified. It may now inform chat in this workspace.");}
-     catch(error){notice("Could not verify memory: "+error.message,"error");}
+   if(memory.status==="active"){
+    if(!memory.verified){
+     actions.append(memoryVaultButton("Verify","secondary",async()=>{
+      try{await api("/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/memories/"+encodeURIComponent(memory.id)+"/verify",{method:"POST",body:"{}"});await refreshMemoryVault();notice("Memory verified. It may now inform chat in this workspace.");}
+      catch(error){notice("Could not verify memory: "+error.message,"error");}
+     }));
+    }
+    actions.append(memoryVaultButton("Correct","secondary",async()=>{
+     const corrected=window.prompt("Correct this memory. The previous revision will be preserved.",memory.content);
+     if(corrected===null||!corrected.trim())return;
+     try{await api("/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/memories/"+encodeURIComponent(memory.id),{method:"PUT",body:JSON.stringify({content:corrected,kind:memory.kind})});await refreshMemoryVault();notice("Correction saved as a new memory revision. Verify it before it informs chat.");}
+     catch(error){notice("Could not correct memory: "+error.message,"error");}
     }));
    }
-   actions.append(memoryVaultButton("Correct","secondary",async()=>{
-    const corrected=window.prompt("Correct this memory. The previous revision will be preserved.",memory.content);
-    if(corrected===null||!corrected.trim())return;
-    try{await api("/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/memories/"+encodeURIComponent(memory.id),{method:"PUT",body:JSON.stringify({content:corrected,kind:memory.kind})});await refreshMemoryVault();notice("Correction saved as a new memory revision. Verify it before it informs chat.");}
-    catch(error){notice("Could not correct memory: "+error.message,"error");}
+   actions.append(memoryVaultButton("View history","secondary",async()=>{
+    try{
+     const history=await api("/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/memories/"+encodeURIComponent(memory.id)+"/history");
+     const details=document.createElement("details");details.className="memory-vault-history";
+     const summary=document.createElement("summary");summary.textContent="Revision history · "+(history.revisions||[]).length+" entries";details.append(summary);
+     (history.revisions||[]).forEach(revision=>{
+      const entry=document.createElement("div");entry.className="memory-vault-revision";
+      const meta=document.createElement("small");meta.textContent="Revision "+revision.revision+" · "+revision.status+" · "+new Date(revision.changed_at).toLocaleString();
+      const text=document.createElement("p");text.textContent=revision.content;entry.append(meta,text);details.append(entry);
+     });
+     card.querySelector(".memory-vault-history")?.remove();card.append(details);
+    }catch(error){notice("Could not load memory history: "+error.message,"error");}
    }));
    actions.append(memoryVaultButton("Forget permanently","danger",async()=>{
     const approved=await inAppConfirm({title:"Permanently forget this memory?",message:"This erases the memory and its revision history from this workspace. This cannot be undone.",confirmLabel:"Forget permanently"});
