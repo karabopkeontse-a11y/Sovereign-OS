@@ -2660,8 +2660,8 @@ def create_app(
                 "worker_enabled": bool(enable_mission_worker),
                 "note": "Returning the existing idempotent mission; no duplicate was created.",
             }
-        if any(item.status != "verified" for item in ordered_steps[:step_index]):
-            raise HTTPException(409, "Earlier plan steps must be verified before this step can be queued.")
+        if any(item.status not in {"verified", "cancelled"} for item in ordered_steps[:step_index]):
+            raise HTTPException(409, "Earlier plan steps must be verified or cancelled before this step can be queued.")
         if problem.status in {"blocked", "failed", "completed", "cancelled"}:
             raise HTTPException(409, "This task is closed to further execution.")
         if step.permission_level != "read_only" and step.status != "approved":
@@ -2764,8 +2764,8 @@ def create_app(
         if step_index is None:
             raise HTTPException(404, "Plan step not found in this task")
         step = ordered_steps[step_index]
-        if any(item.status != "verified" for item in ordered_steps[:step_index]):
-            raise HTTPException(409, "Earlier plan steps must be verified before this step can be scheduled.")
+        if any(item.status not in {"verified", "cancelled"} for item in ordered_steps[:step_index]):
+            raise HTTPException(409, "Earlier plan steps must be verified or cancelled before this step can be scheduled.")
         if problem.status in {"blocked", "failed", "completed", "cancelled"}:
             raise HTTPException(409, "This task is closed to further execution.")
         if step.permission_level != "read_only":
