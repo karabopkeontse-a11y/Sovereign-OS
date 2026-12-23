@@ -41,6 +41,13 @@ results = memory.search("my-project", "SQLite local device", verified_only=True)
 - Memory writes are explicit API calls. The store does not silently infer or save facts from chat.
 - Existing legacy `memory_records` data is not migrated or modified by this module. A separate reviewed migration is required before adopting any old records.
 
+## Companion chat retrieval boundary
+
+- The workspace chat runtime supplies only **user-verified** memory records to the model, for both normal and streamed responses.
+- Unverified records remain available for review in the local Memory Vault, but are not treated as trusted conversational context.
+- Retrieval always uses the active workspace ID; records from another workspace are never included.
+- Saving a memory remains an explicit user-requested action. Chat content is not silently converted into a memory.
+
 ## Verification
 
 Run the offline suite with:
