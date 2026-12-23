@@ -8,6 +8,7 @@ from pathlib import Path
 
 from sovereign_core.agent_execution import AgentStepExecutionError, execute_registered_step
 from sovereign_core.store import TaskStore
+from sovereign_core.workspace_capabilities import WorkspaceCapabilityStore
 from sovereign_core.mailbox_security import MAILBOX_PLUGIN_ID, MailboxConnectionManager, register_builtin_mailbox_plugin
 from sovereign_core.plugin_lifecycle import PluginLifecycleStore
 from sovereign_core.plugin_runtime import PluginRuntime
@@ -20,6 +21,9 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
         self.store = TaskStore(self.db_path)
         self.workspace = self.store.create_workspace("Workspace A", "Private test workspace")
         self.other_workspace = self.store.create_workspace("Workspace B", "Separate test workspace")
+        self.capabilities = WorkspaceCapabilityStore(self.db_path)
+        self.capabilities.provision(self.workspace.id, self.workspace.name, self.workspace.purpose)
+        self.capabilities.provision(self.other_workspace.id, self.other_workspace.name, self.other_workspace.purpose)
 
     def tearDown(self):
         self.temp.cleanup()
