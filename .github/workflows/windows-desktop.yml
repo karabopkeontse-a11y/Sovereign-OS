@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/sovereign-2030-actualization
+      - release/christmas-eve-integrated-candidate
   pull_request:
     branches:
       - "**"
