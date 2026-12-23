@@ -95,41 +95,6 @@ jobs:
           $global:LASTEXITCODE = 0
           npm run build
 
-      - name: Download and verify LGPL portable FFmpeg runtime
-        shell: pwsh
-        run: |
-          $ffmpegName = "ffmpeg-master-latest-win64-lgpl.zip"
-          $ffmpegUrl = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/$ffmpegName"
-          $ffmpegZip = Join-Path $env:RUNNER_TEMP $ffmpegName
-          $ffmpegHashFile = Join-Path $env:RUNNER_TEMP "$ffmpegName.sha256"
-          Invoke-WebRequest -Uri $ffmpegUrl -OutFile $ffmpegZip -TimeoutSec 240
-          Invoke-WebRequest -Uri "$ffmpegUrl.sha256" -OutFile $ffmpegHashFile -TimeoutSec 60
-          $expectedHash = ((Get-Content $ffmpegHashFile -Raw).Trim() -split '\s+')[0].ToUpperInvariant()
-          $actualHash = (Get-FileHash $ffmpegZip -Algorithm SHA256).Hash.ToUpperInvariant()
-          if ($expectedHash -notmatch '^[A-F0-9]{64}$' -or $actualHash -ne $expectedHash) {
-            throw "FFmpeg LGPL archive SHA-256 verification failed."
-          }
-          $extractRoot = Join-Path $env:RUNNER_TEMP "ffmpeg-lgpl-extract"
-          Expand-Archive -Path $ffmpegZip -DestinationPath $extractRoot -Force
-          $ffmpegExe = Get-ChildItem -Path $extractRoot -Filter "ffmpeg.exe" -Recurse -File | Select-Object -First 1
-          if (-not $ffmpegExe) { throw "Verified FFmpeg LGPL archive did not contain ffmpeg.exe." }
-          $sourceBin = $ffmpegExe.Directory.FullName
-          $offlineBin = Join-Path $env:GITHUB_WORKSPACE "offline\ffmpeg\bin"
-          New-Item -ItemType Directory -Force -Path $offlineBin | Out-Null
-          Copy-Item -Path (Join-Path $sourceBin "*") -Destination $offlineBin -Recurse -Force
-          $bundledFFmpeg = Join-Path $offlineBin "ffmpeg.exe"
-          & $bundledFFmpeg -version
-          if ($LASTEXITCODE -ne 0) { throw "Bundled FFmpeg LGPL executable failed its smoke test." }
-          @(
-            "FFmpeg portable runtime: BtbN FFmpeg-Builds LGPL variant"
-            "Archive: $ffmpegName"
-            "Archive SHA-256: $actualHash"
-            "Source/build repository: https://github.com/BtbN/FFmpeg-Builds"
-            "FFmpeg source: https://ffmpeg.org/"
-            "Retain the FFmpeg LGPL license and source references with this package."
-          ) | Set-Content (Join-Path (Split-Path -Parent $offlineBin) "NOTICE.txt") -Encoding UTF8
-          Write-Host "FFmpeg LGPL archive SHA-256 verified: $actualHash"
-
       - name: Generate official SovereignOS Windows branding assets
         shell: pwsh
         run: |
