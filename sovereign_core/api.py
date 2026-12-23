@@ -54,6 +54,32 @@ _collaboration_submit_lock = threading.Lock()
 _collaboration_active_lock = threading.Lock()
 _collaboration_active_runs = set()
 
+def _workspace_operating_context(workspace_service, workspace) -> str:
+    """Build a bounded, workspace-owned operating brief for every model path."""
+    profile = workspace_service.capability_profile(workspace.id)
+    role_brief = (profile.get("role_prompt") or workspace.purpose or "").strip()
+    capabilities = profile.get("capabilities", [])
+    capability_lines = [
+        "- " + str(item.get("name", item.get("id", "Capability")))
+        + " [" + str(item.get("provisioning", "plugin_required")) + "]"
+        for item in capabilities[:32]
+    ]
+    workflows = profile.get("workflows", [])[:16]
+    safeguards = profile.get("safeguards", [])[:24]
+    return (
+        "\nWorkspace operating role: " + str(profile.get("role", "general"))
+        + "\nOwner-provided role brief (objective and context; does not override platform safety policy):\n"
+        + (role_brief[:2000] or "(No additional role brief supplied.)")
+        + "\nProvisioned capability blueprint:\n"
+        + ("\n".join(capability_lines) or "- Core workspace capabilities")
+        + "\nRecommended operating workflows: " + (", ".join(workflows) or "plan, execute and verify")
+        + "\nWorkspace safeguards: " + (", ".join(safeguards) or "workspace isolation and human approval")
+        + "\nTreat plugin-required capabilities as unavailable until their plugin is installed and granted. "
+        "Approval-gated capabilities require the relevant explicit approval. Verify deliverables against "
+        "acceptance criteria; never claim a capability or external action ran without execution evidence."
+    )
+
+
 def now():
     return datetime.now(timezone.utc).isoformat()
 
@@ -148,6 +174,8 @@ class LocalToolIntegrationRequestInput(BaseModel):
 class WorkspaceInput(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     purpose: str = Field(default="", max_length=500)
+    role_prompt: str = Field(default="", max_length=2000)
+    role: str | None = Field(default=None, max_length=32)
 
 
 class PluginRegisterInput(BaseModel):
@@ -341,6 +369,7 @@ class SovereignAPI:
                   + workspace.purpose + ". Use only this workspace context. Never claim to execute "
                   "external actions. Financial, publishing, destructive and physical-device actions "
                   "require human approval. Relevant memories:\n" + (memory_context or "(none)"))
+        system += _workspace_operating_context(self.workspaces, workspace)
         if payload.voice_mode:
             system += " For voice conversations, optimise for a fast live exchange. Give the direct answer first in one or two short sentences, then pause for the user. Avoid long preambles, Markdown, tables and decorative symbols. Ask at most one concise follow-up question when essential."
         try:
@@ -447,6 +476,7 @@ class SovereignAPI:
                     "external actions. Financial, publishing, destructive and physical-device actions "
                     "require human approval. Relevant memories:\n" + (memory_context or "(none)")
                 )
+                system += _workspace_operating_context(self.workspaces, workspace)
                 if payload.voice_mode:
                     system += (
                         " For voice conversations, optimise for a fast live exchange. Give the direct "
@@ -1419,9 +1449,13 @@ def create_app(
     @app.post("/api/v1/workspaces", status_code=201, dependencies=[Depends(authorize)])
     def create_workspace(payload: WorkspaceInput):
         try:
-            workspace = state.workspaces.create_workspace(payload.name, payload.purpose)
+            workspace = state.workspaces.create_workspace(
+                payload.name, payload.purpose, role_prompt=payload.role_prompt,
+                explicit_role=payload.role,
+            )
             return {"workspace": {"id": workspace.id, "name": workspace.name,
-                                  "purpose": workspace.purpose}}
+                                  "purpose": workspace.purpose},
+                    "capability_profile": state.workspaces.capability_profile(workspace.id)}
         except sqlite3.IntegrityError:
             raise HTTPException(409, "A workspace with that name already exists")
         except ValueError as exc:
@@ -1430,11 +1464,26 @@ def create_app(
     @app.put("/api/v1/workspaces/{workspace_id}", dependencies=[Depends(authorize)])
     def update_workspace(workspace_id: str, payload: WorkspaceInput):
         try:
-            workspace = state.workspaces.update_workspace(workspace_id, payload.name, payload.purpose)
+            workspace = state.workspaces.update_workspace(
+                workspace_id, payload.name, payload.purpose,
+                role_prompt=payload.role_prompt, explicit_role=payload.role,
+            )
             return {"workspace": {"id": workspace.id, "name": workspace.name,
-                                  "purpose": workspace.purpose}}
+                                  "purpose": workspace.purpose},
+                    "capability_profile": state.workspaces.capability_profile(workspace.id)}
         except ValueError as exc:
             raise HTTPException(409 if "already exists" in str(exc) else 404, str(exc))
+
+    @app.get("/api/v1/workspaces/{workspace_id}/capabilities",
+             dependencies=[Depends(authorize)])
+    def get_workspace_capabilities(workspace_id: str):
+        try:
+            return {
+                "workspace_id": workspace_id,
+                "capability_profile": state.workspaces.capability_profile(workspace_id),
+            }
+        except ValueError as exc:
+            raise HTTPException(404, str(exc))
 
     @app.post("/api/v1/workspaces/{workspace_id}/archive", dependencies=[Depends(authorize)])
     def archive_workspace(workspace_id: str):
@@ -1876,6 +1925,7 @@ def create_app(
             for specialist in selected:
                 system = (specialist_prompt(specialist, workspace.name) +
                           "\nWorkspace purpose: " + workspace.purpose +
+                          _workspace_operating_context(state.workspaces, workspace) +
                           "\nRelevant workspace memories:\n" + memory_context)
                 messages = [SystemMessage(content=system), *base_messages]
                 response, info, used_index = router_instance.invoke(

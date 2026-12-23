@@ -1,0 +1,121 @@
+"""Tests for role-driven workspace capability provisioning."""
+import tempfile
+import unittest
+from pathlib import Path
+
+from sovereign_core.workspaces import WorkspaceService
+from sovereign_core.api import _workspace_operating_context
+
+
+class WorkspaceCapabilityProvisioningTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.service = WorkspaceService(Path(self.temp.name) / "sovereign.sqlite3")
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_sales_role_overdelivers_complete_customer_to_cashflow_workflows(self):
+        workspace = self.service.create_workspace(
+            "Sales", "Find clients and grow revenue"
+        )
+        profile = self.service.capability_profile(workspace.id)
+        ids = {item["id"] for item in profile["capabilities"]}
+        self.assertEqual(profile["role"], "sales")
+        self.assertTrue({
+            "prospect_research", "lead_pipeline", "proposal_builder",
+            "followup_management", "customer_onboarding", "payments_checkout",
+            "revenue_reporting", "outbound_messaging", "task_management",
+        }.issubset(ids))
+        self.assertIn("proposal_to_payment", profile["workflows"])
+        self.assertIn("verified_payment_before_fulfilment", profile["safeguards"])
+
+    def test_engineering_role_includes_verified_release_and_recovery(self):
+        workspace = self.service.create_workspace(
+            "Engineering", "Build and ship production software"
+        )
+        profile = self.service.capability_profile(workspace.id)
+        ids = {item["id"] for item in profile["capabilities"]}
+        self.assertEqual(profile["role"], "engineering")
+        self.assertIn("automated_testing", ids)
+        self.assertIn("release_packaging", ids)
+        self.assertIn("incident_to_recovery", profile["workflows"])
+        self.assertIn("no_unapproved_production_deployments", profile["safeguards"])
+
+    def test_role_prompt_can_supply_intent_beyond_workspace_name(self):
+        workspace = self.service.create_workspace(
+            "Project Alpha", "A team workspace",
+            role_prompt="Operate as a customer support and client success centre",
+        )
+        self.assertEqual(self.service.capability_profile(workspace.id)["role"], "support")
+
+    def test_plugin_requirements_and_approval_gates_are_not_misrepresented_as_enabled(self):
+        workspace = self.service.create_workspace("Marketing", "Run campaigns")
+        profile = self.service.capability_profile(workspace.id)
+        states = {item["id"]: item["provisioning"] for item in profile["capabilities"]}
+        self.assertEqual(states["paid_campaigns"], "approval_gated")
+        self.assertEqual(states["campaign_analytics"], "plugin_required")
+
+    def test_profile_persists_across_service_restart_and_is_workspace_scoped(self):
+        sales = self.service.create_workspace("Sales", "Sell services")
+        research = self.service.create_workspace("Research", "Investigate opportunities")
+        saved = self.service.capability_profile(sales.id)
+        reopened = WorkspaceService(Path(self.temp.name) / "sovereign.sqlite3")
+        self.assertEqual(reopened.capability_profile(sales.id), saved)
+        self.assertEqual(reopened.capability_profile(research.id)["role"], "research")
+        self.assertNotEqual(
+            reopened.capability_profile(sales.id)["capabilities"],
+            reopened.capability_profile(research.id)["capabilities"],
+        )
+
+    def test_commercial_workspace_receives_complementary_sales_and_marketing_packs(self):
+        workspace = self.service.create_workspace(
+            "Hustle Pack BW",
+            "Business tools, startup packs, document creation and marketing resources",
+        )
+        profile = self.service.capability_profile(workspace.id)
+        ids = {item["id"] for item in profile["capabilities"]}
+        self.assertEqual(profile["role"], "marketing")
+        self.assertIn("sales", profile["secondary_roles"])
+        self.assertTrue({
+            "campaign_planning", "lead_pipeline", "proposal_builder",
+            "payments_checkout", "revenue_reporting",
+        }.issubset(ids))
+        self.assertIn("proposal_to_payment", profile["workflows"])
+        self.assertIn("campaign_measurement", profile["workflows"])
+
+    def test_default_sovereign_workspaces_receive_intended_operating_roles(self):
+        self.service.ensure_default_workspaces()
+        roles = {
+            workspace.name: self.service.capability_profile(workspace.id)["role"]
+            for workspace in self.service.list_workspaces()
+        }
+        self.assertEqual(roles["Nikolai Creative Studio"], "creative")
+        self.assertEqual(roles["Yard Truths"], "creative")
+        self.assertEqual(roles["SmartFlow BW"], "engineering")
+        self.assertEqual(roles["Opportunity Finder"], "research")
+        self.assertEqual(roles["Social Lead Hunter"], "research")
+        self.assertEqual(roles["Hustle Pack BW"], "marketing")
+        self.assertEqual(roles["SovereignOS"], "engineering")
+
+    def test_role_prompt_and_capability_blueprint_are_injected_into_model_context(self):
+        workspace = self.service.create_workspace(
+            "Client Success", "Serve local and international customers",
+            role_prompt="Own customer onboarding, retention and revenue recovery.",
+        )
+        context = _workspace_operating_context(self.service, workspace)
+        self.assertIn("Workspace operating role: support", context)
+        self.assertIn("Own customer onboarding, retention and revenue recovery.", context)
+        self.assertIn("Case ownership, escalation and resolution", context)
+        self.assertIn("case_to_resolution", context)
+        self.assertIn("plugin-required capabilities as unavailable", context)
+
+    def test_general_workspace_receives_core_capabilities(self):
+        workspace = self.service.create_workspace("Personal", "Everyday planning")
+        profile = self.service.capability_profile(workspace.id)
+        self.assertEqual(profile["role"], "general")
+        self.assertGreaterEqual(profile["provisioning_summary"]["core_workflow"], 5)
+
+
+if __name__ == "__main__":
+    unittest.main()
