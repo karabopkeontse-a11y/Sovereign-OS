@@ -78,9 +78,16 @@ class WorkspaceService:
         self, workspace_id: str, name: str, purpose: str = "", *,
         role_prompt: str = "", explicit_role: str | None = None,
     ) -> Workspace:
+        # A metadata-only rename/edit must not silently erase the saved operating
+        # brief. An explicitly supplied new role_prompt replaces the old brief.
+        existing_profile = self.capabilities.get(workspace_id)
+        effective_role_prompt = role_prompt or (
+            existing_profile.get("role_prompt", "") if existing_profile else ""
+        )
         workspace = self.tasks.update_workspace(workspace_id, name, purpose)
         self.capabilities.provision(
-            workspace.id, workspace.name, workspace.purpose, role_prompt, explicit_role
+            workspace.id, workspace.name, workspace.purpose,
+            effective_role_prompt, explicit_role
         )
         return workspace
 
