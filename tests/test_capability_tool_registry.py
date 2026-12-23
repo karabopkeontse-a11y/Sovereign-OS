@@ -47,7 +47,8 @@ class CapabilityToolRegistryTests(unittest.TestCase):
             store.add_step_spec(step.id, "workspace.list_files", json.dumps({}), "List is returned.")
 
             profiles = WorkspaceCapabilityStore(db_path)
-            profile = build_capability_profile(workspace.name, workspace.purpose or "")
+            profiles.provision(workspace.id, workspace.name, workspace.purpose or "")
+            profile = profiles.get(workspace.id)
             profile["capabilities"] = [
                 item for item in profile["capabilities"]
                 if item["id"] != "knowledge_base"
