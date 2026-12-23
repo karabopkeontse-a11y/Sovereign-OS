@@ -1009,6 +1009,7 @@ def _execute_collaboration_run(state, workspace_id: str, run_id: str) -> None:
             return
         try:
             workspace = state.workspaces.get_workspace(workspace_id)
+            operating_context = _workspace_operating_context(state.workspaces, workspace)
             from .orchestration import run_collaboration
             run_collaboration(
                 store=tasks,
@@ -1016,7 +1017,11 @@ def _execute_collaboration_run(state, workspace_id: str, run_id: str) -> None:
                 workspace=workspace,
                 task=run["task"],
                 conversation_id=run.get("conversation_id"),
-                memory_context=run.get("memory_context", ""),
+                memory_context=(
+                    operating_context
+                    + "\\nRelevant workspace memories:\\n"
+                    + (run.get("memory_context", "") or "(none)")
+                ),
                 max_agents=run.get("max_agents", 4),
                 specialist_ids=run.get("specialist_ids") or None,
                 run_id=run_id,
@@ -1990,6 +1995,8 @@ def create_app(
             workspace = state.workspaces.get_workspace(workspace_id)
         except ValueError:
             raise HTTPException(404, "Workspace not found")
+        # Reject missing or corrupt policy before creating a durable collaboration run.
+        _workspace_operating_context(state.workspaces, workspace)
 
         router_instance = state.get_router()
         configured_candidates = getattr(router_instance, "candidates", [])
