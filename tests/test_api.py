@@ -221,7 +221,7 @@ class FakeDocumentPlanningRouter(FakeRouter):
                 '"steps":[{"action":"Create the approved business launch document",'
                 '"tool_name":"workspace.create_document",'
                 '"arguments":{"filename":"business-launch-kit.odt",'
-                '"content":"Business launch kit\nTarget customer: local households.\nOffer: weekly delivery."},'
+                '"content":"Business launch kit\\nTarget customer: local households.\\nOffer: weekly delivery."},'
                 '"verification_criterion":"The ODT package is valid and saved in the active workspace documents folder."},'
                 '{"action":"Verify the created document and report its workspace path",'
                 '"verification_criterion":"The saved document is present and readable."}]}'
@@ -243,7 +243,7 @@ class FakeToolPlanningRouter(FakeRouter):
                        '"verification_criterion":"The file list is returned from the scoped folder."},'
                        '{"action":"Create the approved Markdown draft",'
                        '"tool_name":"workspace.create_note",'
-                       '"arguments":{"filename":"approved-draft.md","content":"# Local draft\nCreated by the approved agent tool."},'
+                       '"arguments":{"filename":"approved-draft.md","content":"# Local draft\\nCreated by the approved agent tool."},'
                        '"verification_criterion":"Read the new note back and confirm its content."}]}')
         class Info:
             provider = "Test"
