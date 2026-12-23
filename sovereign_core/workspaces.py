@@ -84,10 +84,17 @@ class WorkspaceService:
         effective_role_prompt = role_prompt or (
             existing_profile.get("role_prompt", "") if existing_profile else ""
         )
+        # A metadata-only edit must also retain the selected primary role.
+        # Otherwise a rename such as "Customer Operations" can silently
+        # reclassify an established Support workspace as Operations.
+        effective_role = explicit_role or (
+            existing_profile.get("role")
+            if existing_profile and not role_prompt else None
+        )
         workspace = self.tasks.update_workspace(workspace_id, name, purpose)
         self.capabilities.provision(
             workspace.id, workspace.name, workspace.purpose,
-            effective_role_prompt, explicit_role
+            effective_role_prompt, effective_role
         )
         return workspace
 
