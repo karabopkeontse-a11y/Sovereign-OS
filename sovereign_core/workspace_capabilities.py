@@ -98,12 +98,12 @@ ROLE_RULES = (
     ("creative", ("creative", "design studio", "designer", "branding", "editorial", "content studio")),
     ("sales", ("sales", "business development", "closer", "account executive", "sell", "selling")),
     ("marketing", ("marketing", "advertising", "campaign", "social media", "growth")),
+    ("security", ("security", "cybersecurity", "compliance", "risk management")),
     ("engineering", ("engineer", "software", "developer", "coding", "programming", "devops", "technical", "product development")),
     ("research", ("research", "opportunity finder", "lead hunter", "intelligence", "investigation")),
     ("finance", ("finance", "accounting", "bookkeeping", "treasury", "cashflow")),
     ("operations", ("operations", "project management", "delivery manager", "logistics", "workflow")),
     ("support", ("support", "customer service", "help desk", "client success")),
-    ("security", ("security", "cybersecurity", "compliance", "risk management")),
 )
 
 WORKFLOWS = {
