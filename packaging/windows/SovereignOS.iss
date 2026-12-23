@@ -66,6 +66,216 @@ Root: HKCU; Subkey: "Software\SovereignOS\Installations\Current"; ValueType: str
 Root: HKCU; Subkey: "Software\SovereignOS\Installations\Current"; ValueType: string; ValueName: "ConfigDir"; ValueData: "{code:GetConfigDir}"
 
 [Code]
+var
+  TransactionStarted: Boolean;
+  TransactionCommitted: Boolean;
+  RollbackRoot: string;
+
+function IsProtectedRelativePath(const RelativePath: string): Boolean;
+var
+  FirstPart: string;
+  SeparatorAt: Integer;
+begin
+  SeparatorAt := Pos('\\', RelativePath);
+  if SeparatorAt > 0 then
+    FirstPart := Copy(RelativePath, 1, SeparatorAt - 1)
+  else
+    FirstPart := RelativePath;
+  Result := (CompareText(FirstPart, '.git') = 0) or
+    (CompareText(FirstPart, '.venv') = 0) or
+    (CompareText(FirstPart, 'node_modules') = 0) or
+    (CompareText(FirstPart, 'sovereign_workspace') = 0) or
+    (CompareText(FirstPart, '.env') = 0) or
+    (CompareText(FirstPart, 'INSTALL-SOVEREIGNOS-ONE-CLICK.bat') = 0) or
+    (CompareText(FirstPart, 'INSTALL-SOVEREIGNOS-DESKTOP.bat') = 0);
+end;
+
+procedure BackupPackageTree(const SourceDir, DestDir, BackupDir, RelativeDir: string);
+var
+  FindRec: TFindRec;
+  SourcePath: string;
+  DestPath: string;
+  BackupPath: string;
+  RelativePath: string;
+begin
+  if FindFirst(SourceDir + '\\*', FindRec) then
+  begin
+    try
+      repeat
+        if (FindRec.Name <> '.') and (FindRec.Name <> '..') then
+        begin
+          if RelativeDir = '' then
+            RelativePath := FindRec.Name
+          else
+            RelativePath := RelativeDir + '\\' + FindRec.Name;
+          if not IsProtectedRelativePath(RelativePath) then
+          begin
+            SourcePath := SourceDir + '\\' + FindRec.Name;
+            DestPath := DestDir + '\\' + RelativePath;
+            BackupPath := BackupDir + '\\' + RelativePath;
+            if DirExists(SourcePath) then
+              BackupPackageTree(SourcePath, DestDir, BackupDir, RelativePath)
+            else if FileExists(DestPath) then
+            begin
+              if not ForceDirectories(ExtractFileDir(BackupPath)) then
+                RaiseException('Could not create the installer rollback directory: ' + ExtractFileDir(BackupPath));
+              if not FileCopy(DestPath, BackupPath, False) then
+                RaiseException('Could not protect an existing SovereignOS file before upgrade: ' + DestPath);
+            end;
+          end;
+        end;
+      until not FindNext(FindRec);
+    finally
+      FindClose(FindRec);
+    end;
+  end;
+end;
+
+procedure RestorePackageTree(const SourceDir, DestDir, BackupDir, RelativeDir: string);
+var
+  FindRec: TFindRec;
+  SourcePath: string;
+  DestPath: string;
+  BackupPath: string;
+  RelativePath: string;
+begin
+  if FindFirst(SourceDir + '\\*', FindRec) then
+  begin
+    try
+      repeat
+        if (FindRec.Name <> '.') and (FindRec.Name <> '..') then
+        begin
+          if RelativeDir = '' then
+            RelativePath := FindRec.Name
+          else
+            RelativePath := RelativeDir + '\\' + FindRec.Name;
+          if not IsProtectedRelativePath(RelativePath) then
+          begin
+            SourcePath := SourceDir + '\\' + FindRec.Name;
+            DestPath := DestDir + '\\' + RelativePath;
+            BackupPath := BackupDir + '\\' + RelativePath;
+            if DirExists(SourcePath) then
+              RestorePackageTree(SourcePath, DestDir, BackupDir, RelativePath)
+            else if FileExists(BackupPath) then
+            begin
+              if not ForceDirectories(ExtractFileDir(DestPath)) or
+                 not FileCopy(BackupPath, DestPath, False) then
+                RaiseException('Could not restore the previous SovereignOS file: ' + DestPath);
+            end
+            else if FileExists(DestPath) then
+            begin
+              if not DeleteFile(DestPath) then
+                RaiseException('Could not remove a new file from the failed SovereignOS update: ' + DestPath);
+            end;
+          end;
+        end;
+      until not FindNext(FindRec);
+    finally
+      FindClose(FindRec);
+    end;
+  end;
+end;
+
+procedure BackupLegacyEntryPoints();
+var
+  SourcePath: string;
+  BackupPath: string;
+begin
+  SourcePath := ExpandConstant('{app}\\INSTALL-SOVEREIGNOS-ONE-CLICK.bat');
+  if FileExists(SourcePath) then
+  begin
+    BackupPath := RollbackRoot + '\\INSTALL-SOVEREIGNOS-ONE-CLICK.bat';
+    if not FileCopy(SourcePath, BackupPath, False) then
+      RaiseException('Could not protect the previous SovereignOS launcher before upgrade.');
+  end;
+  SourcePath := ExpandConstant('{app}\\INSTALL-SOVEREIGNOS-DESKTOP.bat');
+  if FileExists(SourcePath) then
+  begin
+    BackupPath := RollbackRoot + '\\INSTALL-SOVEREIGNOS-DESKTOP.bat';
+    if not FileCopy(SourcePath, BackupPath, False) then
+      RaiseException('Could not protect the previous SovereignOS desktop entry point before upgrade.');
+  end;
+end;
+
+procedure RestoreLegacyEntryPoints();
+var
+  BackupPath: string;
+  DestPath: string;
+begin
+  BackupPath := RollbackRoot + '\\INSTALL-SOVEREIGNOS-ONE-CLICK.bat';
+  DestPath := ExpandConstant('{app}\\INSTALL-SOVEREIGNOS-ONE-CLICK.bat');
+  if FileExists(BackupPath) then
+    if not FileCopy(BackupPath, DestPath, False) then
+      RaiseException('Could not restore the previous SovereignOS one-click entry point.');
+  BackupPath := RollbackRoot + '\\INSTALL-SOVEREIGNOS-DESKTOP.bat';
+  DestPath := ExpandConstant('{app}\\INSTALL-SOVEREIGNOS-DESKTOP.bat');
+  if FileExists(BackupPath) then
+    if not FileCopy(BackupPath, DestPath, False) then
+      RaiseException('Could not restore the previous SovereignOS desktop entry point.');
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): string;
+begin
+  Result := '';
+  TransactionCommitted := False;
+  TransactionStarted := False;
+  RollbackRoot := ExpandConstant('{localappdata}\\SovereignOS\\InstallerRollback\\Pending');
+  if DirExists(RollbackRoot) then
+    if not DelTree(RollbackRoot, True, True, True) then
+    begin
+      Result := 'A previous installer recovery snapshot could not be cleared. Setup stopped without changing your installation.';
+      Exit;
+    end;
+  if not ForceDirectories(RollbackRoot) then
+  begin
+    Result := 'SovereignOS could not create a safe upgrade recovery snapshot. Setup stopped before changing existing files.';
+    Exit;
+  end;
+  try
+    BackupPackageTree('{#SourceRoot}', ExpandConstant('{app}'), RollbackRoot, '');
+    BackupLegacyEntryPoints();
+    TransactionStarted := True;
+    Log('SovereignOS upgrade transaction snapshot created at ' + RollbackRoot);
+  except
+    Result := 'SovereignOS could not protect the existing installation before upgrade: ' + GetExceptionMessage;
+    DelTree(RollbackRoot, True, True, True);
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssDone then
+  begin
+    TransactionCommitted := True;
+    Log('SovereignOS upgrade transaction committed.');
+  end;
+end;
+
+procedure DeinitializeSetup();
+begin
+  if TransactionStarted then
+  begin
+    if TransactionCommitted then
+    begin
+      Log('Removing committed SovereignOS upgrade recovery snapshot.');
+      DelTree(RollbackRoot, True, True, True);
+    end
+    else
+    begin
+      Log('SovereignOS setup did not commit; restoring the previous application files.');
+      try
+        RestorePackageTree('{#SourceRoot}', ExpandConstant('{app}'), RollbackRoot, '');
+        RestoreLegacyEntryPoints();
+        Log('SovereignOS previous application files restored successfully.');
+        DelTree(RollbackRoot, True, True, True);
+      except
+        Log('CRITICAL: SovereignOS automatic file restoration failed: ' + GetExceptionMessage);
+        MsgBox('SovereignOS could not fully restore the previous application files. The recovery snapshot has been retained at:' + #13#10 + RollbackRoot + #13#10 + 'Please contact support before launching the application.', mbError, MB_OK);
+      end;
+    end;
+  end;
+end;
+
 function HasWorkspaceData(const Dir: string): Boolean;
 var
   FindRec: TFindRec;
