@@ -272,8 +272,8 @@ jobs:
               -not (Test-Path $nodeModules -PathType Container)) {
             throw "Successful upgrade replaced or removed a live runtime directory."
           }
-          if ((Get-Content (Join-Path $venv "client-venv-sentinel.txt") -Raw) -ne "preserve-venv" -or
-              (Get-Content (Join-Path $nodeModules "client-node-sentinel.txt") -Raw) -ne "preserve-node-modules") {
+          if ((Get-Content (Join-Path $venv "client-venv-sentinel.txt") -Raw).Trim() -ne "preserve-venv" -or
+              (Get-Content (Join-Path $nodeModules "client-node-sentinel.txt") -Raw).Trim() -ne "preserve-node-modules") {
             throw "Successful upgrade changed the contents of an existing runtime preservation sentinel."
           }
           $pendingRollback = Join-Path $env:LOCALAPPDATA "SovereignOS\InstallerRollback\Pending"
@@ -332,8 +332,8 @@ jobs:
               -not (Test-Path $nodeModules -PathType Container)) {
             throw "Failed upgrade did not restore both runtime directories at their original live paths."
           }
-          if ((Get-Content (Join-Path $venv "client-venv-sentinel.txt") -Raw) -ne "preserve-venv" -or
-              (Get-Content (Join-Path $nodeModules "client-node-sentinel.txt") -Raw) -ne "preserve-node-modules") {
+          if ((Get-Content (Join-Path $venv "client-venv-sentinel.txt") -Raw).Trim() -ne "preserve-venv" -or
+              (Get-Content (Join-Path $nodeModules "client-node-sentinel.txt") -Raw).Trim() -ne "preserve-node-modules") {
             throw "Failed upgrade did not restore the exact runtime sentinel contents."
           }
           if (Test-Path $pendingRollback) { throw "Failed upgrade left the transaction recovery snapshot behind after successful rollback." }
