@@ -76,7 +76,7 @@ var
   FirstPart: string;
   SeparatorAt: Integer;
 begin
-  SeparatorAt := Pos('\\', RelativePath);
+  SeparatorAt := Pos('\', RelativePath);
   if SeparatorAt > 0 then
     FirstPart := Copy(RelativePath, 1, SeparatorAt - 1)
   else
@@ -98,7 +98,7 @@ var
   BackupPath: string;
   RelativePath: string;
 begin
-  if FindFirst(SourceDir + '\\*', FindRec) then
+  if FindFirst(SourceDir + '\*', FindRec) then
   begin
     try
       repeat
@@ -107,12 +107,12 @@ begin
           if RelativeDir = '' then
             RelativePath := FindRec.Name
           else
-            RelativePath := RelativeDir + '\\' + FindRec.Name;
+            RelativePath := RelativeDir + '\' + FindRec.Name;
           if not IsProtectedRelativePath(RelativePath) then
           begin
-            SourcePath := SourceDir + '\\' + FindRec.Name;
-            DestPath := DestDir + '\\' + RelativePath;
-            BackupPath := BackupDir + '\\' + RelativePath;
+            SourcePath := SourceDir + '\' + FindRec.Name;
+            DestPath := DestDir + '\' + RelativePath;
+            BackupPath := BackupDir + '\' + RelativePath;
             if DirExists(SourcePath) then
               BackupPackageTree(SourcePath, DestDir, BackupDir, RelativePath)
             else if FileExists(DestPath) then
@@ -139,7 +139,7 @@ var
   BackupPath: string;
   RelativePath: string;
 begin
-  if FindFirst(SourceDir + '\\*', FindRec) then
+  if FindFirst(SourceDir + '\*', FindRec) then
   begin
     try
       repeat
@@ -148,12 +148,12 @@ begin
           if RelativeDir = '' then
             RelativePath := FindRec.Name
           else
-            RelativePath := RelativeDir + '\\' + FindRec.Name;
+            RelativePath := RelativeDir + '\' + FindRec.Name;
           if not IsProtectedRelativePath(RelativePath) then
           begin
-            SourcePath := SourceDir + '\\' + FindRec.Name;
-            DestPath := DestDir + '\\' + RelativePath;
-            BackupPath := BackupDir + '\\' + RelativePath;
+            SourcePath := SourceDir + '\' + FindRec.Name;
+            DestPath := DestDir + '\' + RelativePath;
+            BackupPath := BackupDir + '\' + RelativePath;
             if DirExists(SourcePath) then
               RestorePackageTree(SourcePath, DestDir, BackupDir, RelativePath)
             else if FileExists(BackupPath) then
@@ -181,17 +181,17 @@ var
   SourcePath: string;
   BackupPath: string;
 begin
-  SourcePath := ExpandConstant('{app}\\INSTALL-SOVEREIGNOS-ONE-CLICK.bat');
+  SourcePath := ExpandConstant('{app}\INSTALL-SOVEREIGNOS-ONE-CLICK.bat');
   if FileExists(SourcePath) then
   begin
-    BackupPath := RollbackRoot + '\\INSTALL-SOVEREIGNOS-ONE-CLICK.bat';
+    BackupPath := RollbackRoot + '\INSTALL-SOVEREIGNOS-ONE-CLICK.bat';
     if not FileCopy(SourcePath, BackupPath, False) then
       RaiseException('Could not protect the previous SovereignOS launcher before upgrade.');
   end;
-  SourcePath := ExpandConstant('{app}\\INSTALL-SOVEREIGNOS-DESKTOP.bat');
+  SourcePath := ExpandConstant('{app}\INSTALL-SOVEREIGNOS-DESKTOP.bat');
   if FileExists(SourcePath) then
   begin
-    BackupPath := RollbackRoot + '\\INSTALL-SOVEREIGNOS-DESKTOP.bat';
+    BackupPath := RollbackRoot + '\INSTALL-SOVEREIGNOS-DESKTOP.bat';
     if not FileCopy(SourcePath, BackupPath, False) then
       RaiseException('Could not protect the previous SovereignOS desktop entry point before upgrade.');
   end;
@@ -202,13 +202,13 @@ var
   BackupPath: string;
   DestPath: string;
 begin
-  BackupPath := RollbackRoot + '\\INSTALL-SOVEREIGNOS-ONE-CLICK.bat';
-  DestPath := ExpandConstant('{app}\\INSTALL-SOVEREIGNOS-ONE-CLICK.bat');
+  BackupPath := RollbackRoot + '\INSTALL-SOVEREIGNOS-ONE-CLICK.bat';
+  DestPath := ExpandConstant('{app}\INSTALL-SOVEREIGNOS-ONE-CLICK.bat');
   if FileExists(BackupPath) then
     if not FileCopy(BackupPath, DestPath, False) then
       RaiseException('Could not restore the previous SovereignOS one-click entry point.');
-  BackupPath := RollbackRoot + '\\INSTALL-SOVEREIGNOS-DESKTOP.bat';
-  DestPath := ExpandConstant('{app}\\INSTALL-SOVEREIGNOS-DESKTOP.bat');
+  BackupPath := RollbackRoot + '\INSTALL-SOVEREIGNOS-DESKTOP.bat';
+  DestPath := ExpandConstant('{app}\INSTALL-SOVEREIGNOS-DESKTOP.bat');
   if FileExists(BackupPath) then
     if not FileCopy(BackupPath, DestPath, False) then
       RaiseException('Could not restore the previous SovereignOS desktop entry point.');
@@ -219,7 +219,7 @@ begin
   Result := '';
   TransactionCommitted := False;
   TransactionStarted := False;
-  RollbackRoot := ExpandConstant('{localappdata}\\SovereignOS\\InstallerRollback\\Pending');
+  RollbackRoot := ExpandConstant('{localappdata}\SovereignOS\InstallerRollback\Pending');
   if DirExists(RollbackRoot) then
     if not DelTree(RollbackRoot, True, True, True) then
     begin
