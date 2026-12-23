@@ -117,6 +117,9 @@ jobs:
           if ($installer -notmatch '(?s)procedure RunRuntimeSetup\(\).*?Exec\(PowerShellPath, Parameters.*?ewWaitUntilTerminated.*?ResultCode <> 0.*?RuntimePreparationFailed := True') { throw "Graphical setup must execute runtime preparation synchronously and fail when its exit code is non-zero." }
           if ($installer -notmatch '(?s)function PrepareToInstall.*?BackupPackageTree.*?procedure DeinitializeSetup.*?RestorePackageTree') { throw "Installer must snapshot existing application files before changes and restore them if setup does not commit." }
           if ($installer -notmatch 'TransactionCommitted := True') { throw "Installer rollback snapshot must only be discarded after a committed setup." }
+          if ($installer -notmatch '(?s)procedure MoveRuntimeDirectoriesToRecovery\(\).*?CopyRuntimeDirectory\(VenvPath, VenvBackupPath.*?CopyRuntimeDirectory\(NodeModulesPath, NodeModulesBackupPath') { throw "Upgrade must snapshot existing runtime directories without moving them out of their live paths." }
+          if ($installer -match 'RuntimeDirsManaged := GetEnv\(''SOVEREIGNOS_INSTALLER_TEST''') { throw "Installer test mode must not bypass production runtime-directory preservation." }
+          if ($installer -match 'RenameFile\(VenvPath|RenameFile\(NodeModulesPath') { throw "Successful upgrades must not move existing runtime directories away from their live paths." }
           if ($installer -notmatch '(?s)function GetCustomSetupExitCode.*?RuntimePreparationFailed.*?Result := 1') { throw "Runtime preparation failures must produce a non-zero installer exit code." }
           if ($installer -notmatch '(?s)if RuntimePreparationFailed then.*?Log\(''SovereignOS setup did not commit') { throw "Failed runtime preparation must never commit the installer transaction." }
           if ($installer -notmatch '(?s)Source: "\{#SourceRoot\}\\scripts\\Install-SovereignOS-OneClick\.ps1".*?Flags: ignoreversion') { throw "The runtime bootstrap must be installed as an application file before the ssPostInstall preparation event." }
@@ -262,6 +265,19 @@ jobs:
           foreach ($path in $expected) {
             if (-not (Test-Path $path)) { throw "Upgrade/repair did not preserve user data: $path" }
           }
+          # This runs the real Inno Setup PrepareToInstall snapshot path. The
+          # test switch suppresses dependency installation only; it cannot
+          # bypass the runtime-directory preservation code above.
+          if (-not (Test-Path $venv -PathType Container) -or
+              -not (Test-Path $nodeModules -PathType Container)) {
+            throw "Successful upgrade replaced or removed a live runtime directory."
+          }
+          if ((Get-Content (Join-Path $venv "client-venv-sentinel.txt") -Raw) -ne "preserve-venv" -or
+              (Get-Content (Join-Path $nodeModules "client-node-sentinel.txt") -Raw) -ne "preserve-node-modules") {
+            throw "Successful upgrade changed the contents of an existing runtime preservation sentinel."
+          }
+          $pendingRollback = Join-Path $env:LOCALAPPDATA "SovereignOS\InstallerRollback\Pending"
+          if (Test-Path $pendingRollback) { throw "Successful upgrade left its runtime rollback snapshot behind." }
           $repaired = Get-Content $bootstrap -Raw
           if ($repaired -notmatch "Test-NodeLtsRuntime") { throw "Upgrade/repair did not restore the corrupted application bootstrap." }
 
@@ -312,9 +328,15 @@ jobs:
           if ([IO.Path]::GetFullPath($registeredAfterFailure).TrimEnd('\') -ne [IO.Path]::GetFullPath($customWorkspace).TrimEnd('\')) {
             throw "Failed update changed the registered workspace identity: $registeredAfterFailure"
           }
-          if ((Test-Path (Join-Path $installRoot ".sovereignos-rollback-venv")) -or (Test-Path (Join-Path $installRoot "clients\web\.sovereignos-rollback-node_modules"))) {
-            throw "Runtime environment recovery directories were left behind after rollback."
+          if (-not (Test-Path $venv -PathType Container) -or
+              -not (Test-Path $nodeModules -PathType Container)) {
+            throw "Failed upgrade did not restore both runtime directories at their original live paths."
           }
+          if ((Get-Content (Join-Path $venv "client-venv-sentinel.txt") -Raw) -ne "preserve-venv" -or
+              (Get-Content (Join-Path $nodeModules "client-node-sentinel.txt") -Raw) -ne "preserve-node-modules") {
+            throw "Failed upgrade did not restore the exact runtime sentinel contents."
+          }
+          if (Test-Path $pendingRollback) { throw "Failed upgrade left the transaction recovery snapshot behind after successful rollback." }
           foreach ($sentinel in @((Join-Path $customWorkspace "custom-data-sentinel.txt"), (Join-Path $legacyWorkspace "legacy-data-sentinel.txt"), (Join-Path $installRoot ".env"), (Join-Path $venv "client-venv-sentinel.txt"), (Join-Path $nodeModules "client-node-sentinel.txt"))) {
             if (-not (Test-Path $sentinel)) { throw "Runtime failure damaged existing user data: $sentinel" }
           }
