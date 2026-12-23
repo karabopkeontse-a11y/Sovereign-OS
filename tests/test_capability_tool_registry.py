@@ -1,6 +1,7 @@
 """Regression tests for workspace capability to registered-tool enforcement."""
 import json
 import sqlite3
+from contextlib import closing
 import tempfile
 import unittest
 from pathlib import Path
@@ -53,11 +54,16 @@ class CapabilityToolRegistryTests(unittest.TestCase):
                 item for item in profile["capabilities"]
                 if item["id"] != "knowledge_base"
             ]
-            with sqlite3.connect(db_path) as db:
-                db.execute(
-                    "UPDATE workspace_capability_profiles SET profile_json=? WHERE workspace_id=?",
-                    (json.dumps(profile), workspace.id),
-                )
+            with closing(sqlite3.connect(db_path)) as db:
+                try:
+                    db.execute(
+                        "UPDATE workspace_capability_profiles SET profile_json=? WHERE workspace_id=?",
+                        (json.dumps(profile), workspace.id),
+                    )
+                    db.commit()
+                except Exception:
+                    db.rollback()
+                    raise
 
             with self.assertRaises(AgentStepExecutionError) as raised:
                 execute_registered_step(store, db_path, workspace.id, problem.id, step.id)
