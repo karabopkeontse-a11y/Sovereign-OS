@@ -137,19 +137,42 @@ def infer_workspace_role(name: str, purpose: str = "", role_prompt: str = "") ->
     return "general"
 
 
+def infer_workspace_roles(
+    name: str, purpose: str = "", role_prompt: str = "", explicit_role: str | None = None,
+) -> list[str]:
+    text = " ".join((name or "", purpose or "", role_prompt or "")).casefold()
+    primary = (explicit_role or infer_workspace_role(name, purpose, role_prompt)).strip().casefold()
+    if primary not in CAPABILITY_PACKS:
+        if explicit_role:
+            raise ValueError("Unsupported workspace role.")
+        primary = "general"
+    matched = [
+        role for role, phrases in ROLE_RULES
+        if any(phrase in text for phrase in phrases)
+    ]
+    # Commercial workspaces routinely combine acquisition, marketing, delivery
+    # and finance. Add sales operations when the brief signals a business,
+    # startup, client or revenue objective, even if sales was not named.
+    commercial_signals = ("business", "startup", "hustle", "revenue", "client acquisition", "commercial")
+    if any(signal in text for signal in commercial_signals) and "sales" not in matched:
+        matched.append("sales")
+    ordered = [primary] + [role for role in matched if role != primary]
+    return list(dict.fromkeys(ordered))
+
+
 def build_capability_profile(
     name: str, purpose: str = "", role_prompt: str = "", explicit_role: str | None = None,
 ) -> dict[str, Any]:
-    role = (explicit_role or infer_workspace_role(name, purpose, role_prompt)).strip().casefold()
-    if role not in CAPABILITY_PACKS:
-        if explicit_role:
-            raise ValueError("Unsupported workspace role.")
-        role = "general"
+    roles = infer_workspace_roles(name, purpose, role_prompt, explicit_role)
+    role = roles[0]
     prompt = (role_prompt or purpose or "").strip()
     capabilities = list(CAPABILITY_PACKS["general"])
-    if role != "general":
-        known = {item["id"] for item in capabilities}
-        capabilities.extend(item for item in CAPABILITY_PACKS[role] if item["id"] not in known)
+    known = {item["id"] for item in capabilities}
+    for selected_role in roles:
+        capabilities.extend(
+            dict(item) for item in CAPABILITY_PACKS[selected_role]
+            if item["id"] not in known and not known.add(item["id"])
+        )
     safeguards = [
         "workspace_data_isolation",
         "least_privilege_plugin_access",
@@ -158,18 +181,19 @@ def build_capability_profile(
         "privacy_and_consent_checks",
         "budget_and_resource_limits",
     ]
-    if role in {"sales", "marketing", "finance"}:
+    if set(roles).intersection({"sales", "marketing", "finance"}):
         safeguards.extend(("verified_payment_before_fulfilment", "no_unapproved_customer_outreach"))
-    if role == "engineering":
+    if "engineering" in roles:
         safeguards.extend(("no_unapproved_production_deployments", "secret_scanning", "rollback_readiness"))
     return {
         "schema_version": 1,
         "workspace_name": name.strip(),
         "role": role,
+        "secondary_roles": roles[1:],
         "role_prompt": prompt,
         "capabilities": [dict(item) for item in capabilities],
-        "workflows": list(WORKFLOWS[role]),
-        "success_metrics": list(SUCCESS_METRICS[role]),
+        "workflows": list(dict.fromkeys(workflow for selected_role in roles for workflow in WORKFLOWS[selected_role])),
+        "success_metrics": list(dict.fromkeys(metric for selected_role in roles for metric in SUCCESS_METRICS[selected_role])),
         "safeguards": safeguards,
         "provisioning_summary": {
             "core_workflow": sum(item["provisioning"] == "core_workflow" for item in capabilities),
