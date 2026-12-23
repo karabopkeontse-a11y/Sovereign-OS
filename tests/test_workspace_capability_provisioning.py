@@ -1,6 +1,7 @@
 """Tests for role-driven workspace capability provisioning."""
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 
 from sovereign_core.workspaces import WorkspaceService
@@ -156,6 +157,22 @@ class WorkspaceCapabilityProvisioningTests(unittest.TestCase):
         restored = self.service.restore_workspace(workspace.id)
         self.assertEqual(restored.id, workspace.id)
         self.assertEqual(self.service.capability_profile(restored.id), original_profile)
+
+    def test_corrupt_or_non_object_persisted_profiles_fail_closed(self):
+        workspace = self.service.create_workspace("Corrupt Profile", "Test policy integrity")
+        with closing(self.service.capabilities._connect()) as db:
+            db.execute(
+                "UPDATE workspace_capability_profiles SET profile_json=? WHERE workspace_id=?",
+                ("{invalid-json", workspace.id),
+            )
+        self.assertIsNone(self.service.capabilities.get(workspace.id))
+
+        with closing(self.service.capabilities._connect()) as db:
+            db.execute(
+                "UPDATE workspace_capability_profiles SET profile_json=? WHERE workspace_id=?",
+                ("[]", workspace.id),
+            )
+        self.assertIsNone(self.service.capabilities.get(workspace.id))
 
     def test_general_workspace_receives_core_capabilities(self):
         workspace = self.service.create_workspace("Personal", "Everyday planning")
