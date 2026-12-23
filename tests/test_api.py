@@ -248,6 +248,25 @@ class FakeToolPlanningRouter(FakeRouter):
         return Reply(), Info(), 0
 
 
+class FakeCancelledStepPlanningRouter(FakeRouter):
+    def invoke(self, messages, **kwargs):
+        class Reply:
+            content = ('{"title":"Inspect workspace knowledge",'
+                       '"description":"List and search only the active workspace files.",'
+                       '"steps":[{"action":"List workspace files",'
+                       '"tool_name":"workspace.list_files","arguments":{},'
+                       '"verification_criterion":"The scoped workspace file list is returned."},'
+                       '{"action":"Search workspace filenames",'
+                       '"tool_name":"workspace.search_files",'
+                       '"arguments":{"query":"brief","limit":5},'
+                       '"verification_criterion":"Matching filenames are returned from this workspace only."}]}')
+        class Info:
+            provider = "Test"
+            model = "cancelled-step-planner"
+            runtime = "local"
+        return Reply(), Info(), 0
+
+
 class FakeSearchToolPlanningRouter(FakeRouter):
     def invoke(self, messages, **kwargs):
         class Reply:
@@ -1899,6 +1918,58 @@ class SovereignAPITests(unittest.TestCase):
         )
         self.assertEqual(rejected.status_code, 404)
 
+
+
+    def test_cancelled_predecessor_allows_mission_enqueue_and_scheduling(self):
+        client = TestClient(create_app(
+            Path(self.temp.name)/"cancelled-predecessor-api.sqlite3",
+            router=FakeCancelledStepPlanningRouter(), token="test-secret",
+        ))
+        with client:
+            workspaces = client.get(
+                "/api/v1/workspaces", headers=self.headers
+            ).json()["workspaces"]
+            workspace_id = workspaces[0]["id"]
+            planned = client.post(
+                f"/api/v1/workspaces/{workspace_id}/agent/plan",
+                headers=self.headers,
+                json={"goal": "Inspect workspace files and verify filename search."},
+            )
+            self.assertEqual(planned.status_code, 200, planned.text)
+            task_id = planned.json()["task"]["id"]
+            first_step, second_step = planned.json()["steps"]
+
+            tasks = client.app.state.sovereign.workspaces.tasks
+            tasks.update_step_status(first_step["id"], "cancelled")
+
+            queued = client.post(
+                f"/api/v1/workspaces/{workspace_id}/agent/tasks/{task_id}/steps/{second_step['id']}/enqueue",
+                headers=self.headers,
+            )
+            self.assertEqual(queued.status_code, 202, queued.text)
+            self.assertEqual(
+                queued.json()["mission"]["payload"]["step_id"], second_step["id"]
+            )
+
+            scheduled = client.post(
+                f"/api/v1/workspaces/{workspace_id}/mission-schedules",
+                headers=self.headers,
+                json={
+                    "title": "Continue after cancelled optional step",
+                    "payload": {
+                        "kind": "registered_agent_step",
+                        "problem_id": task_id,
+                        "step_id": second_step["id"],
+                    },
+                    "run_at": "2035-01-02T09:00:00+00:00",
+                    "timezone_name": "UTC",
+                    "priority": 5,
+                    "max_attempts": 1,
+                    "idempotency_key": "cancelled-predecessor-schedule",
+                },
+            )
+            self.assertEqual(scheduled.status_code, 201, scheduled.text)
+            self.assertEqual(scheduled.json()["schedule"]["status"], "scheduled")
 
     def test_workspace_mission_schedules_are_scoped_idempotent_and_cancellable(self):
         client = TestClient(create_app(
