@@ -1,6 +1,6 @@
 """Authoritative mapping between workspace capabilities and registered agent tools."""
 from __future__ import annotations
-from typing import Any
+from typing import Any, Callable, Iterable
 
 TOOL_CAPABILITY_REQUIREMENTS: dict[str, str] = {
     "workspace.list_files": "knowledge_base",
@@ -45,3 +45,17 @@ def capability_tool_availability(
     if provisioning not in {"core_workflow", "plugin_required"}:
         return False, "The workspace capability has an unsupported provisioning state.", capability_id
     return True, "", capability_id
+
+
+def available_tools_for_workspace(
+    profile: dict[str, Any] | None,
+    registered_tool_names: Iterable[str],
+    grant_checker: Callable[[str], bool],
+) -> list[str]:
+    """Return only registered tools provisioned and independently granted here."""
+    available: list[str] = []
+    for tool_name in registered_tool_names:
+        provisioned, _reason, _capability_id = capability_tool_availability(profile, tool_name)
+        if provisioned and grant_checker(tool_name):
+            available.append(tool_name)
+    return available
