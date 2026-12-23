@@ -70,6 +70,13 @@ var
   TransactionStarted: Boolean;
   TransactionCommitted: Boolean;
   RollbackRoot: string;
+  RuntimeDirsManaged: Boolean;
+  VenvWasPresent: Boolean;
+  NodeModulesWasPresent: Boolean;
+  VenvPath: string;
+  VenvBackupPath: string;
+  NodeModulesPath: string;
+  NodeModulesBackupPath: string;
 
 function IsProtectedRelativePath(const RelativePath: string): Boolean;
 var
@@ -214,6 +221,75 @@ begin
       RaiseException('Could not restore the previous SovereignOS desktop entry point.');
 end;
 
+procedure MoveRuntimeDirectoriesToRecovery();
+begin
+  RuntimeDirsManaged := GetEnv('SOVEREIGNOS_INSTALLER_TEST') <> '1';
+  VenvWasPresent := False;
+  NodeModulesWasPresent := False;
+  if not RuntimeDirsManaged then
+    Exit;
+
+  VenvPath := ExpandConstant('{app}\\.venv');
+  VenvBackupPath := ExpandConstant('{app}\\.sovereignos-rollback-venv');
+  NodeModulesPath := ExpandConstant('{app}\\clients\\web\\node_modules');
+  NodeModulesBackupPath := ExpandConstant('{app}\\clients\\web\\.sovereignos-rollback-node_modules');
+
+  if DirExists(VenvBackupPath) or DirExists(NodeModulesBackupPath) then
+    RaiseException('A previous runtime recovery directory is still present. Setup stopped to protect the existing Python or web environment.');
+
+  if DirExists(VenvPath) then
+  begin
+    if not RenameFile(VenvPath, VenvBackupPath) then
+      RaiseException('Could not safely move the existing Python environment aside. Close SovereignOS and retry.');
+    VenvWasPresent := True;
+  end;
+
+  if DirExists(NodeModulesPath) then
+  begin
+    if not ForceDirectories(ExtractFileDir(NodeModulesBackupPath)) or
+       not RenameFile(NodeModulesPath, NodeModulesBackupPath) then
+    begin
+      if VenvWasPresent then
+        RenameFile(VenvBackupPath, VenvPath);
+      VenvWasPresent := False;
+      RaiseException('Could not safely move the existing web dependencies aside. Close development tools and retry.');
+    end;
+    NodeModulesWasPresent := True;
+  end;
+end;
+
+procedure RestoreRuntimeDirectories();
+begin
+  if not RuntimeDirsManaged then
+    Exit;
+
+  if DirExists(VenvPath) then
+    if not DelTree(VenvPath, True, True, True) then
+      RaiseException('Could not remove the incomplete Python environment created by the failed update.');
+  if VenvWasPresent then
+    if not RenameFile(VenvBackupPath, VenvPath) then
+      RaiseException('Could not restore the previous Python environment from ' + VenvBackupPath);
+
+  if DirExists(NodeModulesPath) then
+    if not DelTree(NodeModulesPath, True, True, True) then
+      RaiseException('Could not remove the incomplete web dependencies created by the failed update.');
+  if NodeModulesWasPresent then
+    if not RenameFile(NodeModulesBackupPath, NodeModulesPath) then
+      RaiseException('Could not restore the previous web dependencies from ' + NodeModulesBackupPath);
+end;
+
+procedure DiscardRuntimeDirectoryBackups();
+begin
+  if not RuntimeDirsManaged then
+    Exit;
+  if VenvWasPresent and DirExists(VenvBackupPath) then
+    if not DelTree(VenvBackupPath, True, True, True) then
+      Log('Warning: previous Python environment backup could not be deleted: ' + VenvBackupPath);
+  if NodeModulesWasPresent and DirExists(NodeModulesBackupPath) then
+    if not DelTree(NodeModulesBackupPath, True, True, True) then
+      Log('Warning: previous web dependency backup could not be deleted: ' + NodeModulesBackupPath);
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): string;
 begin
   Result := '';
@@ -234,10 +310,16 @@ begin
   try
     BackupPackageTree('{#SourceRoot}', ExpandConstant('{app}'), RollbackRoot, '');
     BackupLegacyEntryPoints();
+    MoveRuntimeDirectoriesToRecovery();
     TransactionStarted := True;
     Log('SovereignOS upgrade transaction snapshot created at ' + RollbackRoot);
   except
     Result := 'SovereignOS could not protect the existing installation before upgrade: ' + GetExceptionMessage;
+    try
+      RestoreRuntimeDirectories();
+    except
+      Log('CRITICAL: could not restore runtime directories during pre-install preparation: ' + GetExceptionMessage);
+    end;
     DelTree(RollbackRoot, True, True, True);
   end;
 end;
@@ -258,6 +340,7 @@ begin
     if TransactionCommitted then
     begin
       Log('Removing committed SovereignOS upgrade recovery snapshot.');
+      DiscardRuntimeDirectoryBackups();
       DelTree(RollbackRoot, True, True, True);
     end
     else
@@ -266,7 +349,8 @@ begin
       try
         RestorePackageTree('{#SourceRoot}', ExpandConstant('{app}'), RollbackRoot, '');
         RestoreLegacyEntryPoints();
-        Log('SovereignOS previous application files restored successfully.');
+        RestoreRuntimeDirectories();
+        Log('SovereignOS previous application files and runtime directories restored successfully.');
         DelTree(RollbackRoot, True, True, True);
       except
         Log('CRITICAL: SovereignOS automatic file restoration failed: ' + GetExceptionMessage);
