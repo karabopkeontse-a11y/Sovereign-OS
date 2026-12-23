@@ -74,9 +74,14 @@ class WorkspaceService:
         )
         return workspace
 
-    def update_workspace(self, workspace_id: str, name: str, purpose: str = "") -> Workspace:
+    def update_workspace(
+        self, workspace_id: str, name: str, purpose: str = "", *,
+        role_prompt: str = "", explicit_role: str | None = None,
+    ) -> Workspace:
         workspace = self.tasks.update_workspace(workspace_id, name, purpose)
-        self.capabilities.provision(workspace.id, workspace.name, workspace.purpose)
+        self.capabilities.provision(
+            workspace.id, workspace.name, workspace.purpose, role_prompt, explicit_role
+        )
         return workspace
 
     def capability_profile(self, workspace_id: str) -> dict:
