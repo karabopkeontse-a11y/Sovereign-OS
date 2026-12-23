@@ -358,7 +358,7 @@ class SovereignAPI:
                                "ORDER BY created_at DESC LIMIT " + ("6" if payload.voice_mode else "12"), (conversation_id,)).fetchall()
         finally:
             db.close()
-        memories = self.workspaces.search(workspace.id, payload.message, limit=2 if payload.voice_mode else 5)
+        memories = self.workspaces.search(workspace.id, payload.message, limit=2 if payload.voice_mode else 5, verified_only=True)
         memory_context = "\n".join("- " + item.content for item in memories)
         assistant_name = "Thothi, the customer-facing SmartFlow BW assistant powered by SovereignOS" if workspace.name == "SmartFlow BW" else "SovereignOS"
         system = ("You are " + assistant_name + " in the " + workspace.name + " workspace. Purpose: "
@@ -459,7 +459,8 @@ class SovereignAPI:
 
             try:
                 memories = self.workspaces.search(
-                    workspace.id, payload.message, limit=2 if payload.voice_mode else 5
+                    workspace.id, payload.message, limit=2 if payload.voice_mode else 5,
+                    verified_only=True,
                 )
                 memory_context = "\n".join("- " + item.content for item in memories)
                 assistant_name = (
