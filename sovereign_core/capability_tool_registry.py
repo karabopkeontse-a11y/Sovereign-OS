@@ -32,13 +32,13 @@ def capability_tool_availability(
     capabilities = profile.get("capabilities", [])
     if not isinstance(capabilities, list):
         return False, "The workspace capability profile is invalid.", capability_id
-    capability = next(
-        (item for item in capabilities
-         if isinstance(item, dict) and item.get("id") == capability_id),
-        None,
-    )
-    if capability is None:
-        return False, "The required workspace capability is not provisioned: " + capability_id, capability_id
+    matching = [
+        item for item in capabilities
+        if isinstance(item, dict) and item.get("id") == capability_id
+    ]
+    if len(matching) != 1:
+        return False, "The required workspace capability is missing or duplicated: " + capability_id, capability_id
+    capability = matching[0]
     provisioning = capability.get("provisioning")
     if provisioning == "approval_gated":
         return False, "This capability requires a separate explicit capability approval: " + capability_id, capability_id
