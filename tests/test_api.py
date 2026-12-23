@@ -350,6 +350,44 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(fetched.status_code, 200, fetched.text)
         self.assertEqual(fetched.json()["capability_profile"], profile)
 
+    def test_workspace_update_distinguishes_omitted_and_empty_role_brief(self):
+        created = self.client.post(
+            "/api/v1/workspaces",
+            headers=self.headers,
+            json={
+                "name": "Client Success API Test",
+                "purpose": "Serve customers",
+                "role_prompt": "Operate as a customer support and client success centre",
+            },
+        )
+        self.assertEqual(created.status_code, 201, created.text)
+        workspace_id = created.json()["workspace"]["id"]
+
+        metadata_only = self.client.put(
+            f"/api/v1/workspaces/{workspace_id}",
+            headers=self.headers,
+            json={"name": "Customer Operations API Test", "purpose": "Serve customers globally"},
+        )
+        self.assertEqual(metadata_only.status_code, 200, metadata_only.text)
+        preserved = metadata_only.json()["capability_profile"]
+        self.assertEqual(
+            preserved["role_prompt"],
+            "Operate as a customer support and client success centre",
+        )
+        self.assertEqual(preserved["role"], "support")
+
+        cleared = self.client.put(
+            f"/api/v1/workspaces/{workspace_id}",
+            headers=self.headers,
+            json={
+                "name": "Customer Operations API Test",
+                "purpose": "Serve customers globally",
+                "role_prompt": "",
+            },
+        )
+        self.assertEqual(cleared.status_code, 200, cleared.text)
+        self.assertEqual(cleared.json()["capability_profile"]["role_prompt"], "")
+
     def test_workspace_capability_endpoint_rejects_unknown_workspace(self):
         response = self.client.get(
             "/api/v1/workspaces/not-a-real-workspace/capabilities",
