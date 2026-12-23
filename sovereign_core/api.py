@@ -472,8 +472,8 @@ class SovereignAPI:
                     "external actions. Financial, publishing, destructive and physical-device actions "
                     "require human approval. Relevant memories:\n" + (memory_context or "(none)")
                 )
-                                system += _companion_stance_instruction(payload.stance)
-        if payload.voice_mode:
+                system += _companion_stance_instruction(payload.stance)
+                if payload.voice_mode:
                     system += (
                         " For voice conversations, optimise for a fast live exchange. Give the direct "
                         "answer first in one or two short sentences, then pause for the user. Avoid long "
