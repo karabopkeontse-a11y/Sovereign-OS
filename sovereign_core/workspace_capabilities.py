@@ -26,6 +26,7 @@ CAPABILITY_PACKS: dict[str, tuple[dict[str, str], ...]] = {
         {"id": "public_web_research", "name": "Public web page research", "provisioning": "plugin_required"},
     ),
     "sales": (
+        {"id": "knowledge_base", "name": "Workspace knowledge and memory", "provisioning": "core_workflow"},
         {"id": "prospect_research", "name": "Prospect discovery and qualification", "provisioning": "core_workflow"},
         {"id": "lead_pipeline", "name": "Lead pipeline and CRM", "provisioning": "core_workflow"},
         {"id": "proposal_builder", "name": "Proposal, quote and offer generation", "provisioning": "core_workflow"},
@@ -36,6 +37,7 @@ CAPABILITY_PACKS: dict[str, tuple[dict[str, str], ...]] = {
         {"id": "outbound_messaging", "name": "Email and WhatsApp outreach", "provisioning": "approval_gated"},
     ),
     "marketing": (
+        {"id": "knowledge_base", "name": "Workspace knowledge and memory", "provisioning": "core_workflow"},
         {"id": "campaign_planning", "name": "Campaign planning and channel strategy", "provisioning": "core_workflow"},
         {"id": "creative_production", "name": "Campaign creative and copy production", "provisioning": "core_workflow"},
         {"id": "audience_research", "name": "Audience and competitor research", "provisioning": "core_workflow"},
@@ -44,6 +46,7 @@ CAPABILITY_PACKS: dict[str, tuple[dict[str, str], ...]] = {
         {"id": "campaign_analytics", "name": "Campaign performance reporting", "provisioning": "plugin_required"},
     ),
     "engineering": (
+        {"id": "knowledge_base", "name": "Workspace knowledge and memory", "provisioning": "core_workflow"},
         {"id": "architecture_design", "name": "Architecture and technical design", "provisioning": "core_workflow"},
         {"id": "repository_workflows", "name": "Repository and issue management", "provisioning": "plugin_required"},
         {"id": "implementation", "name": "Code implementation and refactoring", "provisioning": "plugin_required"},
@@ -53,13 +56,15 @@ CAPABILITY_PACKS: dict[str, tuple[dict[str, str], ...]] = {
         {"id": "deployment_operations", "name": "Deployment and runtime operations", "provisioning": "approval_gated"},
     ),
     "creative": (
+        {"id": "knowledge_base", "name": "Workspace knowledge and memory", "provisioning": "core_workflow"},
         {"id": "brand_strategy", "name": "Brand strategy and identity system", "provisioning": "core_workflow"},
-        {"id": "creative_assets", "name": "Creative asset production and library", "provisioning": "plugin_required"},
+        {"id": "creative_assets", "name": "Creative asset production and library", "provisioning": "core_workflow"},
         {"id": "content_calendar", "name": "Editorial and content calendar", "provisioning": "core_workflow"},
         {"id": "campaign_delivery", "name": "Campaign and client deliverable management", "provisioning": "core_workflow"},
         {"id": "rights_provenance", "name": "Asset rights, source and provenance tracking", "provisioning": "core_workflow"},
     ),
     "research": (
+        {"id": "knowledge_base", "name": "Workspace knowledge and memory", "provisioning": "core_workflow"},
         {"id": "source_discovery", "name": "Multi-source research and discovery", "provisioning": "plugin_required"},
         {"id": "evidence_verification", "name": "Evidence verification and confidence scoring", "provisioning": "core_workflow"},
         {"id": "citation_register", "name": "Source and citation register", "provisioning": "core_workflow"},
@@ -67,6 +72,7 @@ CAPABILITY_PACKS: dict[str, tuple[dict[str, str], ...]] = {
         {"id": "research_briefs", "name": "Decision-ready research briefs", "provisioning": "core_workflow"},
     ),
     "finance": (
+        {"id": "knowledge_base", "name": "Workspace knowledge and memory", "provisioning": "core_workflow"},
         {"id": "pricing_models", "name": "Pricing, margin and break-even models", "provisioning": "core_workflow"},
         {"id": "invoicing", "name": "Quotes, invoices and receipts", "provisioning": "plugin_required"},
         {"id": "payment_reconciliation", "name": "Payment and settlement reconciliation", "provisioning": "plugin_required"},
@@ -74,6 +80,7 @@ CAPABILITY_PACKS: dict[str, tuple[dict[str, str], ...]] = {
         {"id": "financial_approvals", "name": "Financial action approval controls", "provisioning": "core_workflow"},
     ),
     "operations": (
+        {"id": "knowledge_base", "name": "Workspace knowledge and memory", "provisioning": "core_workflow"},
         {"id": "workflow_automation", "name": "Repeatable workflows and automation", "provisioning": "core_workflow"},
         {"id": "sla_deadline_tracking", "name": "Deadlines, SLA and dependency tracking", "provisioning": "core_workflow"},
         {"id": "customer_support", "name": "Customer support and issue tracking", "provisioning": "core_workflow"},
@@ -81,12 +88,14 @@ CAPABILITY_PACKS: dict[str, tuple[dict[str, str], ...]] = {
         {"id": "operational_analytics", "name": "Capacity and operational reporting", "provisioning": "core_workflow"},
     ),
     "support": (
+        {"id": "knowledge_base", "name": "Workspace knowledge and memory", "provisioning": "core_workflow"},
         {"id": "support_inbox", "name": "Customer support inbox and triage", "provisioning": "plugin_required"},
         {"id": "knowledge_responses", "name": "Knowledge-based response drafting", "provisioning": "core_workflow"},
         {"id": "case_management", "name": "Case ownership, escalation and resolution", "provisioning": "core_workflow"},
         {"id": "customer_feedback", "name": "Customer feedback and service quality", "provisioning": "core_workflow"},
     ),
     "security": (
+        {"id": "knowledge_base", "name": "Workspace knowledge and memory", "provisioning": "core_workflow"},
         {"id": "risk_register", "name": "Risk register and threat assessment", "provisioning": "core_workflow"},
         {"id": "access_reviews", "name": "Access and permission review", "provisioning": "core_workflow"},
         {"id": "security_audit", "name": "Security evidence and audit trail", "provisioning": "core_workflow"},
