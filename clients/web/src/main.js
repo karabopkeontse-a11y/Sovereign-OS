@@ -103,6 +103,55 @@ function safeMissionError(value){
 function notice(msg,kind="info"){const stack=el("notification-stack");if(!stack)return;const card=document.createElement("article");card.className="toast toast-"+(kind==="error"?"error":kind==="warning"?"warning":"info");const icon=document.createElement("span");icon.className="toast-icon";icon.textContent=kind==="error"?"!":kind==="warning"?"△":"✦";const copy=document.createElement("div");copy.className="toast-copy";const title=document.createElement("b");title.textContent=kind==="error"?"Needs attention":kind==="warning"?"System notice":"SovereignOS";const body=document.createElement("p");body.textContent=msg;copy.append(title,body);const close=document.createElement("button");close.className="toast-close";close.type="button";close.setAttribute("aria-label","Dismiss notification");close.textContent="×";close.onclick=()=>card.remove();card.append(icon,copy,close);stack.append(card);notificationSound();const duration=Math.max(6,Number(prefs.noticeSeconds)||10)*1000;if(kind!=="error")window.setTimeout(()=>{card.classList.add("toast-leaving");window.setTimeout(()=>card.remove(),350);},duration);while(stack.children.length>5){const removable=[...stack.children].find(item=>!item.classList.contains("toast-error"));if(!removable)break;removable.remove();}}
 function setBusy(button,busy,label){if(!button)return;button.disabled=busy;if(busy){button.dataset.label=button.textContent;button.textContent=label||"Working…";}else if(button.dataset.label){button.textContent=button.dataset.label;delete button.dataset.label;}}
 async function api(path,options={}){if(!base||!token)throw Error("The local SovereignOS session has not been established. Restart the desktop launcher and reconnect.");const {timeoutMs=45000,...request}=options;const signal=request.signal||AbortSignal.timeout(timeoutMs);const r=await fetch(base.replace(/\/$/,"")+path,{...request,signal,headers:{"Content-Type":"application/json","Authorization":"Bearer "+token,...request.headers}});const d=await r.json().catch(()=>({detail:"Invalid response"}));if(!r.ok)throw Error(d.detail||("HTTP "+r.status));return d;}
+function memoryVaultButton(label,kind,handler){
+ const button=document.createElement("button");button.type="button";button.className=kind;button.textContent=label;
+ button.addEventListener("click",handler);return button;
+}
+async function refreshMemoryVault(){
+ const host=el("memory-vault-list"),count=el("memory-vault-count");
+ if(!host||!active||!apiConnected)return;
+ const workspaceAtStart=active;host.replaceChildren();
+ const loading=document.createElement("p");loading.className="muted";loading.textContent="Loading workspace memories…";host.append(loading);
+ try{
+  const data=await api("/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/memories?include_inactive=true");
+  if(active!==workspaceAtStart)return;
+  const memories=data.memories||[];
+  if(count)count.textContent=memories.length+" RECORD"+(memories.length===1?"":"S");
+  host.replaceChildren();
+  if(!memories.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="No saved memories in this workspace. Sovereign does not silently save chat content.";host.append(empty);return;}
+  memories.forEach(memory=>{
+   const card=document.createElement("article");card.className="memory-vault-item";
+   const top=document.createElement("div");top.className="memory-vault-item-top";
+   const title=document.createElement("strong");title.textContent=memory.kind.toUpperCase();
+   const status=document.createElement("span");status.className="memory-vault-status "+(memory.status==="active"&&memory.verified?"verified":"unverified");
+   status.textContent=memory.status==="active"?(memory.verified?"VERIFIED":"UNVERIFIED"):memory.status.toUpperCase();
+   top.append(title,status);
+   const content=document.createElement("p");content.textContent=memory.content;
+   const source=document.createElement("small");source.textContent="Source: "+memory.source+" · Revision "+memory.revision;
+   const actions=document.createElement("div");actions.className="memory-vault-item-actions";
+   if(memory.status==="active"&&!memory.verified){
+    actions.append(memoryVaultButton("Verify","secondary",async()=>{
+     try{await api("/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/memories/"+encodeURIComponent(memory.id)+"/verify",{method:"POST",body:"{}"});await refreshMemoryVault();notice("Memory verified. It may now inform chat in this workspace.");}
+     catch(error){notice("Could not verify memory: "+error.message,"error");}
+    }));
+   }
+   actions.append(memoryVaultButton("Correct","secondary",async()=>{
+    const corrected=window.prompt("Correct this memory. The previous revision will be preserved.",memory.content);
+    if(corrected===null||!corrected.trim())return;
+    try{await api("/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/memories/"+encodeURIComponent(memory.id),{method:"PUT",body:JSON.stringify({content:corrected,kind:memory.kind})});await refreshMemoryVault();notice("Correction saved as a new memory revision. Verify it before it informs chat.");}
+    catch(error){notice("Could not correct memory: "+error.message,"error");}
+   }));
+   actions.append(memoryVaultButton("Forget permanently","danger",async()=>{
+    const approved=await inAppConfirm({title:"Permanently forget this memory?",message:"This erases the memory and its revision history from this workspace. This cannot be undone.",confirmLabel:"Forget permanently"});
+    if(!approved)return;
+    try{await api("/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/memories/"+encodeURIComponent(memory.id),{method:"DELETE"});await refreshMemoryVault();notice("Memory and its revision history permanently erased.");}
+    catch(error){notice("Could not forget memory: "+error.message,"error");}
+   }));
+   card.append(top,content,source,actions);host.append(card);
+  });
+ }catch(error){host.replaceChildren();const failed=document.createElement("p");failed.className="muted";failed.textContent="Memory Vault unavailable: "+error.message;host.append(failed);if(count)count.textContent="UNAVAILABLE";}
+}
+
 function setCoreState(state){document.body.dataset.coreState=state;document.querySelectorAll(".orb-wrap,.chat-welcome,.call-shell").forEach(node=>{node.dataset.coreState=state;});const indicator=el("chat-state");if(indicator){const labels={idle:"CORE READY",thinking:"PROCESSING",speaking:"RESPONDING",listening:"LISTENING",error:"ATTENTION REQUIRED",connecting:"CONNECTING"};indicator.textContent=labels[state]||"CORE READY";indicator.dataset.state=state;}}
 function briefingCard(target,title,body){
  const host=el(target);if(!host)return;
@@ -992,6 +1041,7 @@ async function connect(){
   active=workspaces.some(w=>w.id===active)?active:(workspaces[0]?.id||"");
   renderWorkspaces();
   apiConnected=true;
+  refreshMemoryVault().catch(error=>console.warn("Memory Vault refresh failed",error));
   loadWorkspaceCapabilityContext().catch(error=>console.warn("Capability status refresh failed",error));
   updateCallSupport();
   el("dot").classList.add("online");
@@ -2710,13 +2760,33 @@ async function sendMessage(msg,{voice=false,voiceSession=callSession,images=[],o
   setCoreState("error");throw error;
  }finally{if(voice&&voiceStreamController===streamController)voiceStreamController=null;}
 }
-el("workspace").onchange=async e=>{active=e.target.value;clearWorkspaceImagePreview();clearWorkspaceImageEditor();restoreConversationContexts();renderWorkspaces();updateCallSupport();try{await Promise.all([el("view-workspaces").classList.contains("hidden")?Promise.resolve():loadWorkspaceManager(),loadWorkspaceCapabilityContext(),conversations(),approvals(),loadAgentTasks(),loadCollaborationHistory(),loadAgentCouncil(),loadSpecialists(),el("view-plugins").classList.contains("hidden")?Promise.resolve():loadPlugins(),el("view-briefing").classList.contains("hidden")?Promise.resolve():loadWorkspaceBriefing(),el("view-files").classList.contains("hidden")?Promise.resolve():loadWorkspaceFiles()]);}catch(err){notice(err.message,"error");}};
+el("workspace").onchange=async e=>{active=e.target.value;clearWorkspaceImagePreview();clearWorkspaceImageEditor();restoreConversationContexts();renderWorkspaces();updateCallSupport();try{await Promise.all([el("view-workspaces").classList.contains("hidden")?Promise.resolve():loadWorkspaceManager(),loadWorkspaceCapabilityContext(),conversations(),approvals(),loadAgentTasks(),loadCollaborationHistory(),loadAgentCouncil(),loadSpecialists(),refreshMemoryVault(),el("view-plugins").classList.contains("hidden")?Promise.resolve():loadPlugins(),el("view-briefing").classList.contains("hidden")?Promise.resolve():loadWorkspaceBriefing(),el("view-files").classList.contains("hidden")?Promise.resolve():loadWorkspaceFiles()]);}catch(err){notice(err.message,"error");}};
 el("connect").onclick=()=>{if(base&&token)connect();else view("settings");};
 el("save").onclick=autoConnectLocal;
 function populateVoiceOptions(){const select=el("voice-choice");if(!select||!window.speechSynthesis)return;const current=prefs.voiceName;select.replaceChildren();const automatic=document.createElement("option");automatic.value="";automatic.textContent="Automatic · recommended";select.append(automatic);window.speechSynthesis.getVoices().forEach(v=>{const o=document.createElement("option");o.value=v.name;o.textContent=v.name+" · "+v.lang;select.append(o);});select.value=current;}
 function bindPreferences(){const sound=el("notification-sound"),duration=el("notification-duration"),rate=el("voice-rate"),language=el("voice-language"),voice=el("voice-choice");if(sound){sound.checked=!!prefs.sound;sound.onchange=()=>{prefs.sound=sound.checked;savePrefs();if(prefs.sound)notificationSound();};}if(duration){duration.value=String(prefs.noticeSeconds);duration.onchange=()=>{prefs.noticeSeconds=Number(duration.value)||10;savePrefs();};}if(rate){rate.value=String(prefs.voiceRate);el("voice-rate-value").textContent=Number(prefs.voiceRate).toFixed(2)+"×";rate.oninput=()=>{prefs.voiceRate=Number(rate.value);el("voice-rate-value").textContent=prefs.voiceRate.toFixed(2)+"×";savePrefs();};}if(language){language.value=prefs.voiceLanguage;language.onchange=()=>{prefs.voiceLanguage=language.value;savePrefs();populateVoiceOptions();};}if(voice){populateVoiceOptions();voice.onchange=()=>{prefs.voiceName=voice.value;savePrefs();};}}
 window.setInterval(()=>{const panel=el('view-agent');if(apiConnected&&active&&panel&&!panel.classList.contains('hidden'))loadAgentTasks();},3000);
- bindPreferences();if(window.speechSynthesis)window.speechSynthesis.onvoiceschanged=populateVoiceOptions;
+ el("memory-vault-form")?.addEventListener("submit",async event=>{
+ event.preventDefault();const content=el("memory-vault-content-input").value.trim();if(!content||!active)return;
+ const button=el("memory-vault-save");setBusy(button,true,"Saving…");
+ try{
+  await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/memories",{method:"POST",body:JSON.stringify({content,kind:el("memory-vault-kind").value})});
+  el("memory-vault-content-input").value="";await refreshMemoryVault();notice("Memory saved as unverified. Verify it before Sovereign can use it in chat.");
+ }catch(error){notice("Memory could not be saved: "+error.message,"error");}
+ finally{setBusy(button,false);}
+});
+el("memory-vault-refresh")?.addEventListener("click",()=>refreshMemoryVault().catch(error=>notice(error.message,"error")));
+el("memory-vault-export")?.addEventListener("click",async()=>{
+ if(!active)return;const button=el("memory-vault-export");setBusy(button,true,"Preparing export…");
+ try{
+  const data=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/memories/export");
+  const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"});
+  const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;link.download="sovereign-memory-"+active+".json";link.click();URL.revokeObjectURL(url);
+  notice("Workspace memory export prepared.");
+ }catch(error){notice("Memory export failed: "+error.message,"error");}
+ finally{setBusy(button,false);}
+});
+bindPreferences();if(window.speechSynthesis)window.speechSynthesis.onvoiceschanged=populateVoiceOptions;
 document.querySelectorAll("[data-prompt]").forEach(b=>b.onclick=()=>{const field=el("message");field.value=b.dataset.prompt;field.dispatchEvent(new Event("input",{bubbles:true}));field.focus();});
 el("model-activate").onclick=activateModel;el("agent-plan-button").onclick=createAgentPlan;
 el("run-group-chat").onclick=runSpecialistGroup;
