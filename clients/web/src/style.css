@@ -1411,3 +1411,10 @@ video.workspace-media-full{width:100%;height:100%}
 .memory-vault-item-actions{justify-content:flex-end}
 .memory-vault-item-actions .danger{border-color:#75434a;color:#ffb8bd}
 @media(max-width:620px){.memory-vault{width:calc(100% - 18px)}.memory-vault>summary{padding:12px}.memory-vault-content{padding:0 11px 12px}.memory-vault-form-actions{align-items:stretch;flex-direction:column}.memory-vault-form-actions select,.memory-vault-form-actions button{width:100%}.memory-vault-item-actions{justify-content:flex-start}}
+
+.memory-vault-status.inactive{background:#283246;color:#aab8ca}
+.memory-vault-history{margin-top:10px;border-top:1px solid #263f59;padding-top:8px}
+.memory-vault-history>summary{cursor:pointer;color:#9bc4df;font-size:10px}
+.memory-vault-revision{padding:8px 0;border-bottom:1px solid #20354c}
+.memory-vault-revision small{color:#7f9ab4;font-size:9px}
+.memory-vault-revision p{margin:5px 0;color:#d8e5f1;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}
