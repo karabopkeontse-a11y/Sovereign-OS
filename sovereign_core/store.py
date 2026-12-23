@@ -2213,6 +2213,8 @@ class TaskStore:
                 now, expires, now, mission_id, workspace_id, worker_id, now,
                 expected_attempts, expected_attempts,
             ))
+            if expected_attempts is None:
+                raise ValueError("Claim attempt is required to renew a mission lease")
             if cursor.rowcount != 1:
                 raise ValueError("Mission lease is not owned by this worker")
             row = db.execute("""
@@ -2274,6 +2276,8 @@ class TaskStore:
                 not row["lease_expires_at"] or row["lease_expires_at"] <= now
             ):
                 raise ValueError("Mission lease has expired; an expired worker cannot change mission state")
+            if row["status"] == "running" and expected_attempts is None:
+                raise ValueError("Claim attempt is required to change a running mission")
             if status == "queued" and row["status"] not in {"paused", "retryable"}:
                 raise ValueError("Only paused or retryable missions can be resumed")
             if status == "queued":
