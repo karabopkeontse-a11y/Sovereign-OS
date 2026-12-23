@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from sovereign_core.agent_execution import registered_agent_step_executor
 from sovereign_core.store import TaskStore
+from sovereign_core.workspace_capabilities import WorkspaceCapabilityStore
 from sovereign_core.worker import MissionWorkerSupervisor
 
 
@@ -17,6 +18,9 @@ class RegisteredAgentWorkerTests(unittest.TestCase):
         self.db_path = Path(self.temp.name) / "worker.sqlite3"
         self.store = TaskStore(self.db_path)
         self.workspace = self.store.create_workspace("Agent Worker", "Integration")
+        WorkspaceCapabilityStore(self.db_path).provision(
+            self.workspace.id, self.workspace.name, self.workspace.purpose
+        )
         self.executor = registered_agent_step_executor(self.store, self.db_path)
 
     def tearDown(self):
