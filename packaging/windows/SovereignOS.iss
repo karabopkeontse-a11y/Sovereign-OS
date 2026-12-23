@@ -229,33 +229,21 @@ begin
   if not RuntimeDirsManaged then
     Exit;
 
-  VenvPath := ExpandConstant('{app}\\.venv');
-  VenvBackupPath := ExpandConstant('{app}\\.sovereignos-rollback-venv');
-  NodeModulesPath := ExpandConstant('{app}\\clients\\web\\node_modules');
-  NodeModulesBackupPath := ExpandConstant('{app}\\clients\\web\\.sovereignos-rollback-node_modules');
+  VenvPath := ExpandConstant('{app}\.venv');
+  VenvBackupPath := ExpandConstant('{app}\.sovereignos-rollback-venv');
+  NodeModulesPath := ExpandConstant('{app}\clients\web\node_modules');
+  NodeModulesBackupPath := ExpandConstant('{app}\clients\web\.sovereignos-rollback-node_modules');
 
+  VenvWasPresent := DirExists(VenvPath);
+  NodeModulesWasPresent := DirExists(NodeModulesPath);
   if DirExists(VenvBackupPath) or DirExists(NodeModulesBackupPath) then
     RaiseException('A previous runtime recovery directory is still present. Setup stopped to protect the existing Python or web environment.');
 
-  if DirExists(VenvPath) then
-  begin
-    if not RenameFile(VenvPath, VenvBackupPath) then
-      RaiseException('Could not safely move the existing Python environment aside. Close SovereignOS and retry.');
-    VenvWasPresent := True;
-  end;
-
-  if DirExists(NodeModulesPath) then
-  begin
-    if not ForceDirectories(ExtractFileDir(NodeModulesBackupPath)) or
-       not RenameFile(NodeModulesPath, NodeModulesBackupPath) then
-    begin
-      if VenvWasPresent then
-        RenameFile(VenvBackupPath, VenvPath);
-      VenvWasPresent := False;
-      RaiseException('Could not safely move the existing web dependencies aside. Close development tools and retry.');
-    end;
-    NodeModulesWasPresent := True;
-  end;
+  { Rename on the same volume is fast and preserves the old environments without copying gigabytes. }
+  if NodeModulesWasPresent and not RenameFile(NodeModulesPath, NodeModulesBackupPath) then
+    RaiseException('Could not safely move the existing web dependencies aside. Close development tools and retry.');
+  if VenvWasPresent and not RenameFile(VenvPath, VenvBackupPath) then
+    RaiseException('Could not safely move the existing Python environment aside. Close SovereignOS and retry.');
 end;
 
 procedure RestoreRuntimeDirectories();
@@ -263,19 +251,31 @@ begin
   if not RuntimeDirsManaged then
     Exit;
 
-  if DirExists(VenvPath) then
-    if not DelTree(VenvPath, True, True, True) then
-      RaiseException('Could not remove the incomplete Python environment created by the failed update.');
   if VenvWasPresent then
-    if not RenameFile(VenvBackupPath, VenvPath) then
-      RaiseException('Could not restore the previous Python environment from ' + VenvBackupPath);
+  begin
+    if DirExists(VenvBackupPath) then
+    begin
+      if DirExists(VenvPath) and not DelTree(VenvPath, True, True, True) then
+        RaiseException('Could not remove the incomplete Python environment created by the failed update.');
+      if not RenameFile(VenvBackupPath, VenvPath) then
+        RaiseException('Could not restore the previous Python environment from ' + VenvBackupPath);
+    end;
+  end
+  else if DirExists(VenvPath) and not DelTree(VenvPath, True, True, True) then
+    RaiseException('Could not remove the incomplete Python environment created by the failed update.');
 
-  if DirExists(NodeModulesPath) then
-    if not DelTree(NodeModulesPath, True, True, True) then
-      RaiseException('Could not remove the incomplete web dependencies created by the failed update.');
   if NodeModulesWasPresent then
-    if not RenameFile(NodeModulesBackupPath, NodeModulesPath) then
-      RaiseException('Could not restore the previous web dependencies from ' + NodeModulesBackupPath);
+  begin
+    if DirExists(NodeModulesBackupPath) then
+    begin
+      if DirExists(NodeModulesPath) and not DelTree(NodeModulesPath, True, True, True) then
+        RaiseException('Could not remove the incomplete web dependencies created by the failed update.');
+      if not RenameFile(NodeModulesBackupPath, NodeModulesPath) then
+        RaiseException('Could not restore the previous web dependencies from ' + NodeModulesBackupPath);
+    end;
+  end
+  else if DirExists(NodeModulesPath) and not DelTree(NodeModulesPath, True, True, True) then
+    RaiseException('Could not remove the incomplete web dependencies created by the failed update.');
 end;
 
 procedure DiscardRuntimeDirectoryBackups();
