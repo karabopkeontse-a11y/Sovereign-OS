@@ -67,6 +67,20 @@ class WorkspaceCapabilityProvisioningTests(unittest.TestCase):
             reopened.capability_profile(research.id)["capabilities"],
         )
 
+    def test_default_sovereign_workspaces_receive_intended_operating_roles(self):
+        self.service.ensure_default_workspaces()
+        roles = {
+            workspace.name: self.service.capability_profile(workspace.id)["role"]
+            for workspace in self.service.list_workspaces()
+        }
+        self.assertEqual(roles["Nikolai Creative Studio"], "creative")
+        self.assertEqual(roles["Yard Truths"], "creative")
+        self.assertEqual(roles["SmartFlow BW"], "engineering")
+        self.assertEqual(roles["Opportunity Finder"], "research")
+        self.assertEqual(roles["Social Lead Hunter"], "research")
+        self.assertEqual(roles["Hustle Pack BW"], "marketing")
+        self.assertEqual(roles["SovereignOS"], "engineering")
+
     def test_general_workspace_receives_core_capabilities(self):
         workspace = self.service.create_workspace("Personal", "Everyday planning")
         profile = self.service.capability_profile(workspace.id)
