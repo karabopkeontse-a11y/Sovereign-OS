@@ -76,20 +76,18 @@ class WorkspaceService:
 
     def update_workspace(
         self, workspace_id: str, name: str, purpose: str = "", *,
-        role_prompt: str = "", explicit_role: str | None = None,
+        role_prompt: str | None = None, explicit_role: str | None = None,
     ) -> Workspace:
-        # A metadata-only rename/edit must not silently erase the saved operating
-        # brief. An explicitly supplied new role_prompt replaces the old brief.
+        # An omitted role brief means metadata-only edit; an explicit empty string
+        # means the owner intentionally cleared the saved brief.
         existing_profile = self.capabilities.get(workspace_id)
-        effective_role_prompt = role_prompt or (
-            existing_profile.get("role_prompt", "") if existing_profile else ""
-        )
-        # A metadata-only edit must also retain the selected primary role.
-        # Otherwise a rename such as "Customer Operations" can silently
-        # reclassify an established Support workspace as Operations.
+        saved_role_prompt = existing_profile.get("role_prompt", "") if existing_profile else ""
+        effective_role_prompt = saved_role_prompt if role_prompt is None else role_prompt
+        # Preserve the selected role unless the owner supplies a different brief
+        # or an explicit replacement role.
         effective_role = explicit_role or (
             existing_profile.get("role")
-            if existing_profile and role_prompt in ("", existing_profile.get("role_prompt", "")) else None
+            if existing_profile and role_prompt in (None, saved_role_prompt) else None
         )
         workspace = self.tasks.update_workspace(workspace_id, name, purpose)
         self.capabilities.provision(
