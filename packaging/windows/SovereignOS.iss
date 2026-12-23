@@ -528,6 +528,11 @@ begin
   end
   else if CurStep = ssDone then
   begin
+    if not RuntimePreparationSucceeded and not RuntimePreparationFailed then
+    begin
+      RuntimePreparationFailed := True;
+      RuntimePreparationError := 'SovereignOS runtime preparation did not complete';
+    end;
     if RuntimePreparationFailed then
       Log('SovereignOS setup did not commit because runtime preparation failed.')
     else
@@ -552,7 +557,7 @@ begin
   begin
     WizardForm.FinishedHeadingLabel.Caption := 'SovereignOS setup could not complete';
     WizardForm.FinishedLabel.Caption := RuntimePreparationError +
-      '. Your previous application files and runtime environments have been restored. Review the installer log before retrying.';
+      '. Setup is restoring the previous application state. Review the installer log before retrying.';
     WizardForm.AdjustLabelHeight(WizardForm.FinishedHeadingLabel);
     WizardForm.AdjustLabelHeight(WizardForm.FinishedLabel);
   end;
