@@ -35,6 +35,7 @@ class FakeRouter:
         yield Chunk("First "), Info(), 0
         yield Chunk("streamed answer."), Info(), 0
     def invoke(self, messages, **kwargs):
+        self.last_messages = messages
         class Reply:
             content = "Test response"
         class Info:
@@ -937,6 +938,29 @@ class SovereignAPITests(unittest.TestCase):
                          headers=self.headers).json()["conversations"]),1)
         self.assertEqual(self.client.get("/api/v1/workspaces/"+b["id"]+"/conversations",
                          headers=self.headers).json()["conversations"],[])
+    def test_companion_listen_stance_reaches_model_prompt_and_invalid_stance_is_rejected(self):
+        router = FakeRouter()
+        client = TestClient(create_app(
+            Path(self.temp.name) / "companion-stance.sqlite3",
+            router=router, token="test-secret",
+        ))
+        self._extra_clients.append(client)
+        headers = {"Authorization": "Bearer test-secret"}
+        workspace = client.get("/api/v1/workspaces", headers=headers).json()["workspaces"][0]
+        response = client.post(
+            f"/api/v1/workspaces/{workspace['id']}/chat",
+            headers=headers,
+            json={"message": "I had a difficult day", "stance": "listen"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("user explicitly wants listening", router.last_messages[0].content)
+        invalid = client.post(
+            f"/api/v1/workspaces/{workspace['id']}/chat",
+            headers=headers,
+            json={"message": "Hello", "stance": "therapist"},
+        )
+        self.assertEqual(invalid.status_code, 422)
+
     def test_cross_workspace_conversation_id_rejected(self):
         ws=self.client.get("/api/v1/workspaces",headers=self.headers).json()["workspaces"]
         a,b=ws[0],ws[1]
