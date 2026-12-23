@@ -2,12 +2,6 @@
 param()
 $ErrorActionPreference = "Stop"
 $Root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
-
-# Prefer the bundled portable FFmpeg runtime for offline audio decoding.
-$BundledFFmpegBin = Join-Path $Root "offline\ffmpeg\bin"
-if (Test-Path -LiteralPath (Join-Path $BundledFFmpegBin "ffmpeg.exe") -PathType Leaf) {
-    $env:Path = "$BundledFFmpegBin;$env:Path"
-}
 $Python = Join-Path $Root ".venv\Scripts\python.exe"
 $IdentityKey = "HKCU:\Software\SovereignOS\Installations\Current"
 $LogDir = Join-Path $env:LOCALAPPDATA "SovereignOS\Logs"
