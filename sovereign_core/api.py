@@ -2284,7 +2284,12 @@ def create_app(
                 "action, payment, transfer, permanent deletion or physical control. Include verification_criterion for "
                 "every tool step. The server assigns permissions independently."
             )
-            planner_capability_profile = state.workspaces.capability_profile(workspace.id)
+            planner_capability_profile = state.workspaces.capabilities.get(workspace.id)
+            if planner_capability_profile is None:
+                raise HTTPException(
+                    403,
+                    "This workspace has no persisted capability profile; provision or repair its workspace role before planning.",
+                )
             planner_available_tools = available_tools_for_workspace(
                 planner_capability_profile,
                 AGENT_TOOLS.keys(),
