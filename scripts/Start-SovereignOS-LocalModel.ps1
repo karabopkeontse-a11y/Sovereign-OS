@@ -7,6 +7,10 @@ $RegisteredWorkspace = if ($Identity -and $Identity.WorkspaceDir) {
   [Environment]::ExpandEnvironmentVariables([string]$Identity.WorkspaceDir)
 } else { "" }
 $WorkspaceRoot = if ($WorkspaceRoot) { $WorkspaceRoot } elseif ($RegisteredWorkspace) { $RegisteredWorkspace } elseif ($env:SOVEREIGN_WORKSPACE_DIR) { $env:SOVEREIGN_WORKSPACE_DIR } elseif ($env:SOVEREIGN_WORKSPACE_ROOT) { $env:SOVEREIGN_WORKSPACE_ROOT } else { Join-Path $ProjectRoot "sovereign_workspace" }
+$UserEnvironment = Get-ItemProperty -Path "HKCU:\Environment" -ErrorAction SilentlyContinue
+if ([string]::IsNullOrWhiteSpace($env:LLAMACPP_API_KEY) -and $UserEnvironment) {
+  $env:LLAMACPP_API_KEY = [string]$UserEnvironment.LLAMACPP_API_KEY
+}
 if (-not (Test-Path -LiteralPath $WorkspaceRoot -PathType Container)) { throw "Registered SovereignOS workspace is missing: $WorkspaceRoot" }
 if (-not $ModelPath) { $ModelPath = Join-Path $WorkspaceRoot "models\Qwen3.5-0.8B-Q4_0.gguf" }
 if (-not $ServerPath -and $env:LLAMACPP_SERVER_PATH) { $ServerPath = $env:LLAMACPP_SERVER_PATH }
