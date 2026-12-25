@@ -143,7 +143,7 @@ if (-not (Test-LlamaServer $RuntimeServer)) { throw "Pinned llama.cpp runtime fa
 $keyBytes = New-Object byte[] 32
 $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
 try { $rng.GetBytes($keyBytes) } finally { $rng.Dispose() }
-$LocalApiKey = [Convert]::ToBase64String($keyBytes).TrimEnd("=").Replace("+", "-").Replace("/", "_")
+$LocalApiKey = [BitConverter]::ToString($keyBytes).Replace("-", "").ToLowerInvariant()
 [Environment]::SetEnvironmentVariable("LLAMACPP_API_KEY", $LocalApiKey, "User")
 [Environment]::SetEnvironmentVariable("LLAMACPP_MODEL", "Qwen3.5-0.8B-Q4_0", "User")
 [Environment]::SetEnvironmentVariable("LLAMACPP_MAX_TOKENS", "512", "User")
