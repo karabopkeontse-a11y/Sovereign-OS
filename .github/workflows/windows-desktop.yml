@@ -117,6 +117,7 @@ jobs:
           if ($modelInstaller -match 'winget.exe|ggml.llamacpp') { throw "4 GB profile must not install the generic Vulkan llama.cpp package." }
           if ($modelInstaller -notmatch 'SOVEREIGN_WORKSPACE_DIR' -or $modelInstaller -notmatch 'WorkspaceWasExplicit') { throw "Local model must remain inside the selected workspace and reject missing explicit workspace paths." }
           if ($modelInstaller -notmatch 'HKCU:\\Software\\SovereignOS\\Installations\\Current' -or $modelInstaller -notmatch 'RegisteredWorkspace') { throw "Standalone model setup must resolve the installer's registered workspace before using a project-local default." }
+          if ($modelLauncher -notmatch 'HKCU:\\Environment' -or $modelLauncher -notmatch 'LLAMACPP_API_KEY') { throw "The local server launcher must hydrate the user-scoped API key in an existing shell." }
           $modelLauncher = Get-Content "scripts/Start-SovereignOS-LocalModel.ps1" -Raw
           if ($modelLauncher -notmatch 'HKCU:\\Software\\SovereignOS\\Installations\\Current' -or $modelLauncher -notmatch 'RegisteredWorkspace') { throw "Local model launcher must use the registered workspace identity." }
           $desktopLauncher = Get-Content "scripts/Start-SOVEREIGNOS.ps1" -Raw
