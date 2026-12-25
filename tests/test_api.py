@@ -1043,8 +1043,16 @@ class SovereignAPITests(unittest.TestCase):
         listed = client.get(base, headers=self.headers).json()["memories"]
         self.assertEqual([item["id"] for item in listed], [record["id"]])
 
+        stale_verification = client.post(
+            f"{base}/{record['id']}/verify", headers=self.headers,
+            json={"expected_revision": record["revision"] + 1},
+        )
+        self.assertEqual(stale_verification.status_code, 409, stale_verification.text)
+        still_unverified = client.get(base, headers=self.headers).json()["memories"][0]
+        self.assertFalse(still_unverified["verified"])
         verified = client.post(
             f"{base}/{record['id']}/verify", headers=self.headers,
+            json={"expected_revision": record["revision"]},
         )
         self.assertEqual(verified.status_code, 200, verified.text)
         self.assertTrue(verified.json()["memory"]["verified"])
