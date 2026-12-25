@@ -164,7 +164,7 @@ async function refreshMemoryVault(){
    }));
    card.append(top,content,source,actions);host.append(card);
   });
- }catch(error){host.replaceChildren();const failed=document.createElement("p");failed.className="muted";failed.textContent="Memory Vault unavailable: "+error.message;host.append(failed);if(count)count.textContent="UNAVAILABLE";}
+ }catch(error){if(active!==workspaceAtStart)return;host.replaceChildren();const failed=document.createElement("p");failed.className="muted";failed.textContent="Memory Vault unavailable: "+error.message;host.append(failed);if(count)count.textContent="UNAVAILABLE";}
 }
 
 function setCoreState(state){document.body.dataset.coreState=state;document.querySelectorAll(".orb-wrap,.chat-welcome,.call-shell").forEach(node=>{node.dataset.coreState=state;});const indicator=el("chat-state");if(indicator){const labels={idle:"CORE READY",thinking:"PROCESSING",speaking:"RESPONDING",listening:"LISTENING",error:"ATTENTION REQUIRED",connecting:"CONNECTING"};indicator.textContent=labels[state]||"CORE READY";indicator.dataset.state=state;}}
