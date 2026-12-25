@@ -126,6 +126,7 @@ if (-not (Test-LlamaServer $RuntimeServer)) {
 if (-not (Test-LlamaServer $RuntimeServer)) { throw "Pinned llama.cpp runtime failed its final executable check: $RuntimeServer" }
 
 [Environment]::SetEnvironmentVariable("LLAMACPP_MODEL", "Qwen3.5-0.8B-Q4_0", "User")
+[Environment]::SetEnvironmentVariable("LLAMACPP_MAX_TOKENS", "512", "User")
 [Environment]::SetEnvironmentVariable("LLAMACPP_BASE_URL", "http://127.0.0.1:8080/v1", "User")
 [Environment]::SetEnvironmentVariable("LLAMACPP_SERVER_PATH", $RuntimeServer, "User")
 [Environment]::SetEnvironmentVariable("SOVEREIGN_MODEL_ORDER", "llamacpp,ollama,groq,openrouter,cloudflare,zai,sambanova,nvidia", "User")
