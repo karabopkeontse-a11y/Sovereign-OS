@@ -41,6 +41,28 @@ class WorkspaceBriefingTests(unittest.TestCase):
         self.assertEqual(result["recent_missions"][0]["failure_category"], "unclassified")
         self.assertIn("Inspect the saved mission timeline", result["recent_missions"][0]["next_action"])
 
+    def test_open_commitments_are_prioritised_before_routine_work(self):
+        workspace = {"id": "w1", "name": "PA"}
+        problems = [
+            {"id": "routine", "title": "Routine follow-up", "status": "new",
+             "priority": "normal", "updated_at": "2026-12-24"},
+            {"id": "urgent", "title": "Urgent commitment", "status": "new",
+             "priority": "high", "updated_at": "2026-12-20"},
+            {"id": "blocked", "title": "Blocked work", "status": "blocked",
+             "priority": "high", "updated_at": "2026-12-21"},
+            {"id": "low", "title": "Low priority", "status": "planned",
+             "priority": "low", "updated_at": "2026-12-24"},
+            {"id": "done", "title": "Finished", "status": "completed",
+             "priority": "high", "updated_at": "2026-12-25"},
+        ]
+        result = build_workspace_briefing(workspace, [], problems, [], [])
+        self.assertEqual(
+            [item["id"] for item in result["attention"]],
+            ["blocked", "urgent", "routine", "low"],
+        )
+        self.assertEqual(result["attention"][0]["priority"], "high")
+        self.assertNotIn("done", [item["id"] for item in result["attention"]])
+
     def test_never_returns_raw_payloads_or_event_details(self):
         workspace = {"id": "w1", "name": "Private"}
         mission = {"id": "m1", "title": "Safe", "status": "completed",
