@@ -98,12 +98,36 @@ def edge_tts_voice_for_language(language: str) -> str:
     return voices.get(locale, "en-ZA-LeahNeural")
 
 
+def _companion_stance_instruction(stance: str) -> str:
+    """Return concise, user-controlled guidance for the assistant's interaction stance."""
+    guidance = {
+        "auto": " Infer whether the user wants listening, collaborative thinking, execution planning, candid feedback, celebration or low-pressure company from their words and context. If uncertain, ask one brief clarifying question. Do not force casual or emotional conversation into productivity.",
+        "listen": " The user explicitly wants listening. Reflect the substance and emotion with care; do not offer advice or action plans unless requested.",
+        "think": " The user wants to think together. Explore options, surface assumptions, compare trade-offs and brainstorm constructively. Do not take external action.",
+        "act": " The user wants help acting. Turn the request into useful next steps and carry out only actions permitted by existing workspace permissions and explicit authorization. Never claim an action happened unless verified.",
+        "candid": " The user wants candid feedback. Be direct, tactful and evidence-led; explain uncertainty and challenge weak assumptions without flattery or hostility.",
+        "celebrate": " The user wants to celebrate progress. Acknowledge concrete achievements warmly and naturally; do not manufacture a task.",
+        "quiet": " The user wants low-pressure company. Keep the exchange calm and natural, without manufacturing questions, tasks, advice or productivity goals."
+    }
+    return " Companion interaction stance: " + guidance.get(stance, guidance["auto"])
+
+
 class ChatInput(BaseModel):
     message: str = Field(min_length=1, max_length=12000)
     conversation_id: str | None = None
     voice_mode: bool = False
     images: list[str] = Field(default_factory=list, max_length=4)
     allow_cloud_processing: bool = False
+    stance: str = "auto"
+
+    @field_validator("stance")
+    @classmethod
+    def validate_stance(cls, value):
+        allowed = {"auto", "listen", "think", "act", "candid", "celebrate", "quiet"}
+        normalized = (value or "auto").strip().lower()
+        if normalized not in allowed:
+            raise ValueError("Stance must be auto, listen, think, act, candid, celebrate or quiet.")
+        return normalized
 
     @field_validator("images")
     @classmethod
@@ -130,6 +154,28 @@ class OrchestrationInput(BaseModel):
     )
     allow_cloud_processing: bool = False
 
+class PACaptureInput(BaseModel):
+    title: str = Field(min_length=1, max_length=240)
+    details: str = Field(min_length=1, max_length=4000)
+    priority: str = "normal"
+
+    @field_validator("title", "details")
+    @classmethod
+    def validate_capture_text(cls, value):
+        value = value.strip()
+        if not value:
+            raise ValueError("A commitment title and details are required.")
+        return value
+
+    @field_validator("priority")
+    @classmethod
+    def validate_capture_priority(cls, value):
+        normalized = (value or "normal").strip().lower()
+        if normalized not in {"high", "normal", "low"}:
+            raise ValueError("Priority must be high, normal or low.")
+        return normalized
+
+
 class MissionScheduleInput(BaseModel):
     title: str = Field(min_length=1, max_length=240)
     payload: dict = Field(default_factory=dict)
@@ -143,6 +189,32 @@ class MissionScheduleInput(BaseModel):
 class LocalToolIntegrationRequestInput(BaseModel):
     candidate_id: str = Field(min_length=1, max_length=120)
     requested_workflow: str = Field(min_length=10, max_length=2000)
+
+
+class WorkspaceMemoryVerifyInput(BaseModel):
+    expected_revision: int | None = Field(default=None, ge=1)
+
+
+class WorkspaceMemoryInput(BaseModel):
+    content: str = Field(min_length=1, max_length=4000)
+    kind: str = Field(default="fact", min_length=1, max_length=40)
+    expected_revision: int | None = Field(default=None, ge=1)
+
+    @field_validator("content")
+    @classmethod
+    def validate_memory_content(cls, value):
+        value = value.strip()
+        if not value:
+            raise ValueError("Memory content cannot be blank.")
+        return value
+
+    @field_validator("kind")
+    @classmethod
+    def validate_memory_kind(cls, value):
+        value = value.strip().lower()
+        if value not in {"fact", "preference", "decision", "procedure", "context"}:
+            raise ValueError("Memory kind must be fact, preference, decision, procedure or context.")
+        return value
 
 
 class WorkspaceInput(BaseModel):
@@ -334,13 +406,14 @@ class SovereignAPI:
                                "ORDER BY created_at DESC LIMIT " + ("6" if payload.voice_mode else "12"), (conversation_id,)).fetchall()
         finally:
             db.close()
-        memories = self.workspaces.search(workspace.id, payload.message, limit=2 if payload.voice_mode else 5)
+        memories = self.workspaces.search(workspace.id, payload.message, limit=2 if payload.voice_mode else 5, verified_only=True)
         memory_context = "\n".join("- " + item.content for item in memories)
         assistant_name = "Thothi, the customer-facing SmartFlow BW assistant powered by SovereignOS" if workspace.name == "SmartFlow BW" else "SovereignOS"
         system = ("You are " + assistant_name + " in the " + workspace.name + " workspace. Purpose: "
                   + workspace.purpose + ". Use only this workspace context. Never claim to execute "
                   "external actions. Financial, publishing, destructive and physical-device actions "
                   "require human approval. Relevant memories:\n" + (memory_context or "(none)"))
+        system += _companion_stance_instruction(payload.stance)
         if payload.voice_mode:
             system += " For voice conversations, optimise for a fast live exchange. Give the direct answer first in one or two short sentences, then pause for the user. Avoid long preambles, Markdown, tables and decorative symbols. Ask at most one concise follow-up question when essential."
         try:
@@ -434,7 +507,8 @@ class SovereignAPI:
 
             try:
                 memories = self.workspaces.search(
-                    workspace.id, payload.message, limit=2 if payload.voice_mode else 5
+                    workspace.id, payload.message, limit=2 if payload.voice_mode else 5,
+                    verified_only=True,
                 )
                 memory_context = "\n".join("- " + item.content for item in memories)
                 assistant_name = (
@@ -447,6 +521,7 @@ class SovereignAPI:
                     "external actions. Financial, publishing, destructive and physical-device actions "
                     "require human approval. Relevant memories:\n" + (memory_context or "(none)")
                 )
+                system += _companion_stance_instruction(payload.stance)
                 if payload.voice_mode:
                     system += (
                         " For voice conversations, optimise for a fast live exchange. Give the direct "
@@ -1779,6 +1854,106 @@ def create_app(
             if "does not belong" in str(exc) or "not found" in str(exc):
                 raise HTTPException(404, "Discussion or agent not found in this workspace")
             raise HTTPException(400, str(exc))
+    @app.get("/api/v1/workspaces/{workspace_id}/memories", dependencies=[Depends(authorize)])
+    def list_workspace_memories(workspace_id: str, include_inactive: bool = False):
+        try:
+            records = state.workspaces.list_memories(
+                workspace_id, include_inactive=include_inactive
+            )
+            return {"memories": [record.__dict__ for record in records]}
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+
+    @app.post(
+        "/api/v1/workspaces/{workspace_id}/memories",
+        status_code=201, dependencies=[Depends(authorize)],
+    )
+    def create_workspace_memory(workspace_id: str, payload: WorkspaceMemoryInput):
+        try:
+            record = state.workspaces.remember(
+                workspace_id, payload.content, kind=payload.kind,
+                source="user explicitly saved in Memory Vault",
+                confidence=1.0, verified=False,
+            )
+            return {"memory": record.__dict__}
+        except ValueError as exc:
+            raise HTTPException(404 if "Workspace" in str(exc) else 422, str(exc))
+
+    @app.post(
+        "/api/v1/workspaces/{workspace_id}/memories/{memory_id}/verify",
+        dependencies=[Depends(authorize)],
+    )
+    def verify_workspace_memory(
+        workspace_id: str, memory_id: str,
+        payload: WorkspaceMemoryVerifyInput = WorkspaceMemoryVerifyInput(),
+    ):
+        try:
+            record = state.workspaces.verify(
+                workspace_id, memory_id, payload.expected_revision
+            )
+            return {"memory": record.__dict__}
+        except ValueError as exc:
+            if "changed after it was displayed" in str(exc):
+                raise HTTPException(409, str(exc))
+            raise HTTPException(404, "Memory not found in this workspace")
+
+    @app.put(
+        "/api/v1/workspaces/{workspace_id}/memories/{memory_id}",
+        dependencies=[Depends(authorize)],
+    )
+    def correct_workspace_memory(
+        workspace_id: str, memory_id: str, payload: WorkspaceMemoryInput
+    ):
+        try:
+            record = state.workspaces.correct(
+                workspace_id, memory_id, payload.content,
+                source="user correction in Memory Vault", confidence=1.0,
+                expected_revision=payload.expected_revision,
+            )
+            return {"memory": record.__dict__}
+        except ValueError as exc:
+            if "changed after it was displayed" in str(exc):
+                raise HTTPException(409, str(exc))
+            raise HTTPException(404 if "does not belong" in str(exc) or "does not exist" in str(exc) else 422, str(exc))
+
+    @app.get(
+        "/api/v1/workspaces/{workspace_id}/memories/{memory_id}/history",
+        dependencies=[Depends(authorize)],
+    )
+    def workspace_memory_history(workspace_id: str, memory_id: str):
+        try:
+            revisions = state.workspaces.history(workspace_id, memory_id)
+            return {"revisions": [revision.__dict__ for revision in revisions]}
+        except ValueError:
+            raise HTTPException(404, "Memory not found in this workspace")
+
+    @app.delete(
+        "/api/v1/workspaces/{workspace_id}/memories/{memory_id}",
+        dependencies=[Depends(authorize)],
+    )
+    def forget_workspace_memory(workspace_id: str, memory_id: str):
+        try:
+            if not state.workspaces.forget(workspace_id, memory_id):
+                raise HTTPException(404, "Memory not found in this workspace")
+            return {"deleted": True, "memory_id": memory_id}
+        except ValueError:
+            raise HTTPException(404, "Memory not found in this workspace")
+
+    @app.get(
+        "/api/v1/workspaces/{workspace_id}/memories/export",
+        dependencies=[Depends(authorize)],
+    )
+    def export_workspace_memories(workspace_id: str):
+        try:
+            exported = state.workspaces.export_json(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        return Response(
+            content=exported, media_type="application/json",
+            headers={"Content-Disposition": 'attachment; filename="sovereign-memory-export.json"',
+                     "Cache-Control": "private, no-store"},
+        )
+
     @app.get("/api/v1/workspaces/{workspace_id}/conversations", dependencies=[Depends(authorize)])
     def list_conversations(workspace_id: str):
         try:
@@ -2508,6 +2683,28 @@ def create_app(
             raise
         except Exception as exc:
             raise HTTPException(503, "Could not create a validated agent plan: " + type(exc).__name__ + ": " + str(exc))
+
+    @app.post(
+        "/api/v1/workspaces/{workspace_id}/agent/commitments",
+        status_code=201, dependencies=[Depends(authorize)],
+    )
+    def capture_pa_commitment(workspace_id: str, payload: PACaptureInput):
+        """Persist a user-authored PA commitment without planning or executing it."""
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        try:
+            task = state.workspaces.tasks.create_problem(
+                workspace.id, payload.title, payload.details, priority=payload.priority
+            )
+            return {
+                "commitment": task.__dict__,
+                "execution_started": False,
+                "note": "Commitment saved in this workspace. No plan, tool or external action was started.",
+            }
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
 
     @app.get("/api/v1/workspaces/{workspace_id}/agent/tasks", dependencies=[Depends(authorize)])
     def list_agent_tasks(workspace_id: str):

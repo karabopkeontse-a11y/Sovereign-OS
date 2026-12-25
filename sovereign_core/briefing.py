@@ -61,17 +61,31 @@ def build_workspace_briefing(
     actionable = []
     for problem in problems:
         status = str(_value(problem, "status", "unknown"))
-        if status in {"awaiting_approval", "blocked", "failed", "running", "verifying"}:
+        if status in {"new", "planned", "awaiting_approval", "blocked", "failed", "running", "verifying"}:
+            priority = str(_value(problem, "priority", "normal") or "normal").lower()
+            if priority not in {"high", "normal", "low"}:
+                priority = "normal"
             actionable.append({
                 "id": _value(problem, "id"),
                 "title": str(_value(problem, "title", "Untitled task"))[:240],
                 "status": status,
+                "priority": priority,
                 "updated_at": _value(problem, "updated_at"),
             })
 
+    priority_order = {"high": 0, "normal": 1, "low": 2}
+    status_order = {
+        "awaiting_approval": 0, "blocked": 1, "failed": 2,
+        "running": 3, "verifying": 4, "new": 5, "planned": 6,
+    }
     actionable.sort(
-        key=lambda item: (item.get("updated_at") or "", item["id"] or ""),
-        reverse=True,
+        key=lambda item: (
+            priority_order.get(item["priority"], 1),
+            status_order.get(item["status"], 9),
+            item.get("updated_at") or "",
+            item["id"] or "",
+        ),
+        reverse=False,
     )
 
     safe_missions = []

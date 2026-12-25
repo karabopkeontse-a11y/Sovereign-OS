@@ -25,6 +25,7 @@ class FakeRouter:
             raise ValueError("That model is not configured")
         return {"provider": provider, "model": model, "runtime": "cloud", "active": True}
     def stream(self, messages, **kwargs):
+        self.last_stream_messages = messages
         class Chunk:
             def __init__(self, content):
                 self.content = content
@@ -35,6 +36,7 @@ class FakeRouter:
         yield Chunk("First "), Info(), 0
         yield Chunk("streamed answer."), Info(), 0
     def invoke(self, messages, **kwargs):
+        self.last_messages = messages
         class Reply:
             content = "Test response"
         class Info:
@@ -937,6 +939,163 @@ class SovereignAPITests(unittest.TestCase):
                          headers=self.headers).json()["conversations"]),1)
         self.assertEqual(self.client.get("/api/v1/workspaces/"+b["id"]+"/conversations",
                          headers=self.headers).json()["conversations"],[])
+    def test_companion_listen_stance_reaches_model_prompt_and_invalid_stance_is_rejected(self):
+        router = FakeRouter()
+        client = TestClient(create_app(
+            Path(self.temp.name) / "companion-stance.sqlite3",
+            router=router, token="test-secret",
+        ))
+        self._extra_clients.append(client)
+        headers = {"Authorization": "Bearer test-secret"}
+        workspace = client.get("/api/v1/workspaces", headers=headers).json()["workspaces"][0]
+        response = client.post(
+            f"/api/v1/workspaces/{workspace['id']}/chat",
+            headers=headers,
+            json={"message": "I had a difficult day", "stance": "listen"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("user explicitly wants listening", router.last_messages[0].content)
+        invalid = client.post(
+            f"/api/v1/workspaces/{workspace['id']}/chat",
+            headers=headers,
+            json={"message": "Hello", "stance": "therapist"},
+        )
+        self.assertEqual(invalid.status_code, 422)
+
+    def test_companion_stance_is_applied_to_streamed_chat(self):
+        router = FakeRouter()
+        client = TestClient(create_app(
+            Path(self.temp.name) / "companion-stream-stance.sqlite3",
+            router=router, token="test-secret",
+        ))
+        self._extra_clients.append(client)
+        headers = {"Authorization": "Bearer test-secret"}
+        workspace = client.get("/api/v1/workspaces", headers=headers).json()["workspaces"][0]
+        response = client.post(
+            f"/api/v1/workspaces/{workspace['id']}/chat/stream",
+            headers=headers,
+            json={"message": "Stay with me for a moment", "stance": "quiet"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("low-pressure company", router.last_stream_messages[0].content)
+
+    def test_companion_uses_only_verified_memories_from_the_active_workspace(self):
+        router = FakeRouter()
+        client = TestClient(create_app(
+            Path(self.temp.name) / "companion-verified-memory.sqlite3",
+            router=router, token="test-secret",
+        ))
+        self._extra_clients.append(client)
+        client.__enter__()
+        headers = {"Authorization": "Bearer test-secret"}
+        workspaces = client.get("/api/v1/workspaces", headers=headers).json()["workspaces"]
+        workspace, other_workspace = workspaces[0], workspaces[1]
+        service = client.app.state.sovereign.workspaces
+        service.remember(workspace["id"], "verified companion preference stays in this workspace",
+                         kind="preference", verified=True, source="user verified")
+        service.remember(workspace["id"], "unverified companion preference must stay out",
+                         kind="preference", verified=False, source="unverified draft")
+        service.remember(other_workspace["id"], "verified companion preference from another workspace",
+                         kind="preference", verified=True, source="other workspace")
+        response = client.post(
+            f"/api/v1/workspaces/{workspace['id']}/chat",
+            headers=headers,
+            json={"message": "companion preference"},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        prompt = router.last_messages[0].content
+        self.assertIn("verified companion preference stays in this workspace", prompt)
+        self.assertNotIn("unverified companion preference must stay out", prompt)
+        self.assertNotIn("from another workspace", prompt)
+        streamed = client.post(
+            f"/api/v1/workspaces/{workspace['id']}/chat/stream",
+            headers=headers,
+            json={"message": "companion preference", "stance": "quiet"},
+        )
+        self.assertEqual(streamed.status_code, 200, streamed.text)
+        stream_prompt = router.last_stream_messages[0].content
+        self.assertIn("verified companion preference stays in this workspace", stream_prompt)
+        self.assertNotIn("unverified companion preference must stay out", stream_prompt)
+        self.assertNotIn("from another workspace", stream_prompt)
+
+    def test_workspace_memory_vault_is_authenticated_scoped_and_user_controlled(self):
+        client = TestClient(create_app(
+            Path(self.temp.name) / "memory-vault-api.sqlite3",
+            router=FakeRouter(), token="test-secret",
+        ))
+        self._extra_clients.append(client)
+        client.__enter__()
+        workspaces = client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
+        workspace, other_workspace = workspaces[0], workspaces[1]
+        base = f"/api/v1/workspaces/{workspace['id']}/memories"
+        other_base = f"/api/v1/workspaces/{other_workspace['id']}/memories"
+
+        self.assertEqual(client.get(base).status_code, 401)
+        created = client.post(base, headers=self.headers, json={
+            "content": "Prefers concise, evidence-led companion responses.",
+            "kind": "preference",
+        })
+        self.assertEqual(created.status_code, 201, created.text)
+        record = created.json()["memory"]
+        self.assertFalse(record["verified"])
+        self.assertEqual(record["source"], "user explicitly saved in Memory Vault")
+
+        listed = client.get(base, headers=self.headers).json()["memories"]
+        self.assertEqual([item["id"] for item in listed], [record["id"]])
+
+        stale_verification = client.post(
+            f"{base}/{record['id']}/verify", headers=self.headers,
+            json={"expected_revision": record["revision"] + 1},
+        )
+        self.assertEqual(stale_verification.status_code, 409, stale_verification.text)
+        still_unverified = client.get(base, headers=self.headers).json()["memories"][0]
+        self.assertFalse(still_unverified["verified"])
+        verified = client.post(
+            f"{base}/{record['id']}/verify", headers=self.headers,
+            json={"expected_revision": record["revision"]},
+        )
+        self.assertEqual(verified.status_code, 200, verified.text)
+        self.assertTrue(verified.json()["memory"]["verified"])
+
+        stale_correction = client.put(
+            f"{base}/{record['id']}", headers=self.headers,
+            json={"content": "Stale edit must not replace newer verified content.",
+                  "kind": "preference", "expected_revision": record["revision"]},
+        )
+        self.assertEqual(stale_correction.status_code, 409, stale_correction.text)
+        self.assertEqual(client.get(base, headers=self.headers).json()["memories"][0]["id"], record["id"])
+
+        reviewed_revision = client.get(base, headers=self.headers).json()["memories"][0]["revision"]
+        corrected = client.put(
+            f"{base}/{record['id']}", headers=self.headers,
+            json={"content": "Prefers concise, verified and evidence-led companion responses.",
+                  "kind": "preference", "expected_revision": reviewed_revision},
+        )
+        self.assertEqual(corrected.status_code, 200, corrected.text)
+        successor = corrected.json()["memory"]
+        self.assertNotEqual(successor["id"], record["id"])
+        self.assertEqual(successor["status"], "active")
+        self.assertFalse(successor["verified"])
+        history = client.get(
+            f"{base}/{record['id']}/history", headers=self.headers,
+        )
+        self.assertEqual(history.status_code, 200)
+        self.assertGreaterEqual(len(history.json()["revisions"]), 1)
+
+        cross_scope = client.post(
+            f"{other_base}/{record['id']}/verify", headers=self.headers,
+        )
+        self.assertEqual(cross_scope.status_code, 404)
+        exported = client.get(base + "/export", headers=self.headers)
+        self.assertEqual(exported.status_code, 200)
+        self.assertIn(successor["content"], exported.text)
+
+        deleted = client.delete(f"{base}/{successor['id']}", headers=self.headers)
+        self.assertEqual(deleted.status_code, 200, deleted.text)
+        self.assertTrue(deleted.json()["deleted"])
+        missing = client.delete(f"{other_base}/{record['id']}", headers=self.headers)
+        self.assertEqual(missing.status_code, 404)
+
     def test_cross_workspace_conversation_id_rejected(self):
         ws=self.client.get("/api/v1/workspaces",headers=self.headers).json()["workspaces"]
         a,b=ws[0],ws[1]
@@ -1393,6 +1552,41 @@ class SovereignAPITests(unittest.TestCase):
         remaining = client.get("/api/v1/approvals?workspace_id="+workspace["id"],
                                headers=self.headers).json()["approvals"]
         self.assertEqual(len(remaining), 1)
+
+    def test_pa_commitment_capture_is_workspace_scoped_and_does_not_execute(self):
+        client = self.client
+        workspaces = client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
+        workspace, other = workspaces[0], workspaces[1]
+        base = f"/api/v1/workspaces/{workspace['id']}/agent/commitments"
+        created = client.post(
+            base, headers=self.headers,
+            json={"title": "Call the supplier", "details": "Confirm the delivery date.", "priority": "high"},
+        )
+        self.assertEqual(created.status_code, 201, created.text)
+        body = created.json()
+        self.assertEqual(body["commitment"]["title"], "Call the supplier")
+        self.assertEqual(body["commitment"]["priority"], "high")
+        self.assertEqual(body["commitment"]["status"], "new")
+        self.assertFalse(body["execution_started"])
+        self.assertIn("No plan", body["note"])
+
+        listed = client.get(
+            f"/api/v1/workspaces/{workspace['id']}/agent/tasks", headers=self.headers
+        )
+        self.assertEqual(listed.status_code, 200)
+        self.assertEqual(len(listed.json()["tasks"]), 1)
+        self.assertEqual(listed.json()["tasks"][0]["task"]["id"], body["commitment"]["id"])
+        other_tasks = client.get(
+            f"/api/v1/workspaces/{other['id']}/agent/tasks", headers=self.headers
+        )
+        self.assertEqual(other_tasks.status_code, 200)
+        self.assertEqual(other_tasks.json()["tasks"], [])
+
+        invalid = client.post(
+            base, headers=self.headers,
+            json={"title": "Bad priority", "details": "Do not accept arbitrary priority.", "priority": "urgent"},
+        )
+        self.assertEqual(invalid.status_code, 422, invalid.text)
 
     def test_agent_task_cannot_be_read_from_another_workspace(self):
         client = TestClient(create_app(Path(self.temp.name)/"scope.sqlite3",

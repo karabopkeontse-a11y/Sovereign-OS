@@ -1373,3 +1373,48 @@ video.workspace-media-full{width:100%;height:100%}
 .workspace-manager-intro h2{font-size:clamp(21px,2vw,27px);line-height:1.2;letter-spacing:-.025em;margin:0}
 .workspace-manager-intro p{max-width:760px;font-size:12px;line-height:1.55}
 .workspace-form-panel .panelhead h3,.workspace-manager-list-panel .panelhead h3,.workspace-recovery-panel .panelhead h3{font-size:15px;letter-spacing:-.01em}
+
+
+/* Companion stance: compact, keyboard-accessible control that stays secondary to the conversation. */
+.companion-stance-row{display:flex;align-items:center;justify-content:flex-end;gap:10px;padding:0 2px 10px}
+.companion-stance-row label{font-size:.62rem;letter-spacing:.11em;color:#8d9bb7;font-weight:700}
+.companion-stance-row select{max-width:190px;min-width:150px;padding:7px 30px 7px 10px;border:1px solid #34415c;border-radius:9px;background:#111a2d;color:#eaf0ff;font:inherit;font-size:.78rem}
+.companion-stance-row select:focus-visible{outline:2px solid #73ead7;outline-offset:2px}
+@media(max-width:620px){.companion-stance-row{justify-content:space-between}.companion-stance-row label{font-size:.56rem}.companion-stance-row select{max-width:52%;min-width:0}}
+
+
+/* Workspace-isolated Memory Vault */
+.memory-vault{width:min(calc(100% - 36px),980px);margin:0 auto 22px;padding:0;overflow:hidden;border:1px solid #24405e;background:linear-gradient(145deg,#0b1a2b,#091322)}
+.memory-vault>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:15px 18px;cursor:pointer;list-style:none;color:#e7f3ff;font-weight:700}
+.memory-vault>summary::-webkit-details-marker{display:none}
+.memory-vault>summary:after{content:"＋";color:#69d8d1;font-size:18px}
+.memory-vault[open]>summary:after{content:"−"}
+.memory-vault-summary{font-size:9px;letter-spacing:.12em;color:#7da6c7;font-weight:600}
+.memory-vault-content{padding:0 18px 18px;border-top:1px solid #203a54}
+.memory-vault-content>p{font-size:12px;line-height:1.6;color:#91a9c1}
+.memory-vault-form{display:grid;gap:8px;padding:12px;border:1px solid #263f59;border-radius:12px;background:#071426}
+.memory-vault-form label{font-size:11px;color:#c6d8e9;font-weight:700}
+.memory-vault-form textarea{width:100%;min-height:56px;resize:vertical;padding:10px;border:1px solid #2c4b69;border-radius:9px;background:#0b1b30;color:#edf6ff;font:inherit;font-size:13px}
+.memory-vault-form-actions,.memory-vault-actions,.memory-vault-item-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.memory-vault-form-actions{justify-content:space-between}
+.memory-vault-form-actions select{min-width:130px;padding:9px;border:1px solid #2c4b69;border-radius:8px;background:#0b1b30;color:#edf6ff}
+.memory-vault-form-actions button,.memory-vault-actions button,.memory-vault-item-actions button{font-size:10px;padding:8px 11px}
+.memory-vault-actions{justify-content:flex-end;margin:12px 0}
+.memory-vault-list{display:grid;gap:9px}
+.memory-vault-item{padding:12px;border:1px solid #263f59;border-radius:11px;background:#0a1728}
+.memory-vault-item-top{display:flex;align-items:center;justify-content:space-between;gap:8px;color:#cfe4f7;font-size:10px;letter-spacing:.08em}
+.memory-vault-status{font-size:8px;letter-spacing:.1em;padding:4px 7px;border-radius:99px;background:#26364a;color:#b4c7da}
+.memory-vault-status.verified{background:#123d3c;color:#8ce8d4}
+.memory-vault-status.unverified{background:#49391c;color:#f1d18a}
+.memory-vault-item>p{margin:9px 0;color:#e0ebf6;font-size:13px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
+.memory-vault-item>small{display:block;color:#7f9ab4;font-size:9px;margin-bottom:10px}
+.memory-vault-item-actions{justify-content:flex-end}
+.memory-vault-item-actions .danger{border-color:#75434a;color:#ffb8bd}
+@media(max-width:620px){.memory-vault{width:calc(100% - 18px)}.memory-vault>summary{padding:12px}.memory-vault-content{padding:0 11px 12px}.memory-vault-form-actions{align-items:stretch;flex-direction:column}.memory-vault-form-actions select,.memory-vault-form-actions button{width:100%}.memory-vault-item-actions{justify-content:flex-start}}
+
+.memory-vault-status.inactive{background:#283246;color:#aab8ca}
+.memory-vault-history{margin-top:10px;border-top:1px solid #263f59;padding-top:8px}
+.memory-vault-history>summary{cursor:pointer;color:#9bc4df;font-size:10px}
+.memory-vault-revision{padding:8px 0;border-bottom:1px solid #20354c}
+.memory-vault-revision small{color:#7f9ab4;font-size:9px}
+.memory-vault-revision p{margin:5px 0;color:#d8e5f1;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}

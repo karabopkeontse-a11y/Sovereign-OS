@@ -41,6 +41,35 @@ class MemoryStoreTests(unittest.TestCase):
         self.assertEqual([item.id for item in self.store.list_memories("p1")], [new.id])
         self.assertEqual(self.store.history(old.id)[-1].status, MemoryStore.SUPERSEDED)
 
+    def test_supersede_requires_the_reviewed_revision(self):
+        saved = self.store.remember("p1", "Original preference")
+        with self.assertRaisesRegex(ValueError, "changed after it was displayed"):
+            self.store.supersede(
+                saved.id, "Stale correction", source="user correction",
+                expected_revision=saved.revision + 1,
+            )
+        self.assertEqual(self.store.get(saved.id).status, MemoryStore.ACTIVE)
+        self.assertEqual(self.store.get(saved.id).content, "Original preference")
+        corrected = self.store.supersede(
+            saved.id, "Reviewed correction", source="user correction",
+            expected_revision=saved.revision,
+        )
+        self.assertEqual(corrected.content, "Reviewed correction")
+        self.assertEqual(self.store.get(saved.id).status, MemoryStore.SUPERSEDED)
+
+
+    def test_verify_requires_the_reviewed_revision_and_workspace(self):
+        saved = self.store.remember("p1", "A memory awaiting confirmation")
+        with self.assertRaisesRegex(ValueError, "changed after it was displayed"):
+            self.store.verify("p1", saved.id, expected_revision=saved.revision + 1)
+        self.assertFalse(self.store.get(saved.id).verified)
+        with self.assertRaisesRegex(ValueError, "does not belong"):
+            self.store.verify("p2", saved.id, expected_revision=saved.revision)
+        verified = self.store.verify("p1", saved.id, expected_revision=saved.revision)
+        self.assertTrue(verified.verified)
+        self.assertEqual(verified.revision, saved.revision + 1)
+        self.assertTrue(self.store.history(saved.id)[-1].verified)
+
     def test_search_can_require_verified_memories(self):
         self.store.remember("p1", "The water sensor uses a float switch",
                             source="unverified note", verified=False)

@@ -318,3 +318,38 @@ test("agent planner connects saved plans to explicit Agent Council execution and
  assert.match(js,/No available model completed this stage/);
  assert.match(html,/id="agent-plan-actions"/);
 });
+
+test("Companion Memory Vault exposes explicit save, verify, correction, export and permanent forget controls",async()=>{
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ for(const id of ["memory-vault","memory-vault-form","memory-vault-content-input","memory-vault-kind","memory-vault-save","memory-vault-refresh","memory-vault-export","memory-vault-list"])assert.match(html,new RegExp('id="'+id+'"'));
+ assert.match(js,/Memory saved as unverified/);
+ assert.match(js,/encodeURIComponent\(memory\.id\)\+"\/verify"/);
+ assert.match(js,/method:"PUT",body:JSON\.stringify\(\{content:corrected,kind:memory\.kind,expected_revision:memory\.revision\}\)/);
+ assert.match(js,/Forget permanently/);
+ assert.match(js,/View history/);
+ assert.match(js,/if\(memory.status==="active"\)/);
+ assert.match(js,/catch\(error\)\{if\(active!==workspaceAtStart\)return;host\.replaceChildren\(\)/);
+ assert.match(js,/method:"DELETE"/);
+ assert.match(js,/\/memories\/export/);
+});
+test("PA commitment capture saves only to the active workspace",async()=>{
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ for(const id of ["pa-commitment-form","pa-commitment-title","pa-commitment-details","pa-commitment-priority","pa-commitment-save"])assert.match(html,new RegExp('id="'+id+'"'));
+ assert.match(html,/SAVE ONLY · NO EXECUTION/);
+ assert.match(js,/\/agent\/commitments/);
+ assert.match(js,/encodeURIComponent\(active\)/);
+ assert.match(js,/await loadAgentTasks\(\)/);
+});
+test("chat exposes the companion interaction stance and sends it with each turn",async()=>{
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(html,/id="companion-stance"/);
+ for(const stance of ["auto","listen","think","act","candid","celebrate","quiet"])assert.match(html,new RegExp('value="'+stance+'"'));
+ assert.match(js,/stance:el\("companion-stance"\)\?\.value\|\|"auto"/);
+ assert.match(js,/allowedStances\.includes\(prefs\.companionStance\)\?prefs\.companionStance:"auto"/);
+ assert.match(js,/prefs\.companionStance=companionStance\.value;savePrefs\(\)/);
+ assert.match(js,/allow_cloud_processing:allowCloudProcessing,stance/);
+ assert.match(js,/stance=stance\|\|el\("companion-stance"\)\?\.value\|\|"auto"/);
+});

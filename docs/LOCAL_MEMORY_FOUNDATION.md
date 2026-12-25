@@ -41,6 +41,13 @@ results = memory.search("my-project", "SQLite local device", verified_only=True)
 - Memory writes are explicit API calls. The store does not silently infer or save facts from chat.
 - Existing legacy `memory_records` data is not migrated or modified by this module. A separate reviewed migration is required before adopting any old records.
 
+## Companion chat retrieval boundary
+
+- The workspace chat runtime supplies only **user-verified** memory records to the model, for both normal and streamed responses.
+- Unverified records remain available for review in the local Memory Vault, but are not treated as trusted conversational context.
+- Retrieval always uses the active workspace ID; records from another workspace are never included.
+- Saving a memory remains an explicit user-requested action. Chat content is not silently converted into a memory.
+
 ## Verification
 
 Run the offline suite with:
@@ -50,15 +57,15 @@ python -m unittest discover -s tests -v
 ```
 
 
-## Desktop chat integration
+## Chat and shared Memory Vault integration
 
-The desktop assistant uses the same SQLite file at `sovereign_workspace/sovereign_tasks.sqlite3` and a dedicated `general` memory scope.
+The desktop assistant uses the same SQLite file at `sovereign_workspace/sovereign_tasks.sqlite3`. The shared API exposes workspace-scoped memory operations for Windows, web and mobile clients.
 
-- Relevant keyword-matched memories are retrieved locally and supplied to the assistant before a model call.
+- Relevant keyword-matched, **verified-only** memories from the active workspace are supplied to the assistant before a model call, in both normal and streamed chat.
 - The assistant can save a memory only after an explicit user request.
-- Saved items begin unverified. The user can mark them verified in the Memory Vault.
-- The Memory Vault lists active general memories, exports JSON, and permanently deletes a selected record and its revision history.
+- Saved items begin unverified. The user can mark them verified in the Memory Vault; unverified items are not included in model context.
+- The shared Memory Vault API supports workspace-scoped list, explicit save, verify, correct/supersede, revision-history inspection, JSON export and permanent deletion.
 - Chat tools support explicit remember, search, list, correct/supersede, revision-history inspection and forget operations.
 - Corrections create a new active record and retain the old record as superseded; they do not silently overwrite the old fact.
 
-This first chat integration is intentionally limited to the general scope. Project-specific memory selection and authenticated multi-device synchronization are not yet implemented. The chat still uses the configured Groq model for responses; local memory retrieval itself does not consume model tokens.
+The shared API and chat retrieval are workspace-scoped. Authenticated multi-device synchronization and encryption-at-rest are not yet implemented. Model processing follows the configured local/cloud routing and consent policy; memory retrieval itself is local and does not consume model tokens.
