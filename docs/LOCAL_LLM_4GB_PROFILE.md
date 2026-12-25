@@ -42,4 +42,6 @@ Restart SovereignOS so its API process reads the new user environment variables.
 
 - Model: https://huggingface.co/ggml-org/Qwen3.5-0.8B-GGUF
 - Pinned file: https://huggingface.co/ggml-org/Qwen3.5-0.8B-GGUF/blob/9447f74101aeb4e93621884dfa36ee8effb8831b/Qwen3.5-0.8B-Q4_0.gguf
+- llama.cpp Windows CPU runtime: https://github.com/ggml-org/llama.cpp/releases/tag/b13638
+- Runtime archive SHA-256: `a95433848762a7c73f20f34df741c4b537e4b4b64b7807c09fd927f0ff731079`
 - llama.cpp setup: https://huggingface.co/docs/hub/en/gguf-llamacpp
