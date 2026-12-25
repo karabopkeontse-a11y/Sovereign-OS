@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param([switch]$SkipRuntimeInstall, [string]$WorkspaceRoot = "")
 $ErrorActionPreference = "Stop"
+Add-Type -AssemblyName System.Net.Http
 $ModelName = "Qwen3.5-0.8B-Q4_0.gguf"
 $ModelRevision = "9447f74101aeb4e93621884dfa36ee8effb8831b"
 $ModelUrl = "https://huggingface.co/ggml-org/Qwen3.5-0.8B-GGUF/resolve/$ModelRevision/$ModelName"
@@ -44,7 +45,7 @@ if (-not $SkipRuntimeInstall -and -not (Get-Command llama-server.exe -ErrorActio
   if (-not (Get-Command winget.exe -ErrorAction SilentlyContinue)) { Write-Warning "winget not found; install llama.cpp and rerun with -SkipRuntimeInstall." }
   else {
     Write-Host "Installing llama.cpp CPU runtime..." -ForegroundColor Yellow
-    winget install --id llama.cpp --exact --accept-package-agreements --accept-source-agreements
+    winget install --id ggml.llamacpp --exact --accept-package-agreements --accept-source-agreements
     if ($LASTEXITCODE -ne 0) { throw "llama.cpp installation failed (exit $LASTEXITCODE); verified model retained." }
   }
   $machinePath = [Environment]::GetEnvironmentVariable("Path", "Machine")
