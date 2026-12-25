@@ -1554,9 +1554,9 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(len(remaining), 1)
 
     def test_pa_commitment_capture_is_workspace_scoped_and_does_not_execute(self):
-        client = self.client()
-        workspace = self.create_workspace(client, "PA Commitments")
-        other = self.create_workspace(client, "Other PA Commitments")
+        client = self.client
+        workspaces = client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
+        workspace, other = workspaces[0], workspaces[1]
         base = f"/api/v1/workspaces/{workspace['id']}/agent/commitments"
         created = client.post(
             base, headers=self.headers,
