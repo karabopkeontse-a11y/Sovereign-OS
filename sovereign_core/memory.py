@@ -312,6 +312,40 @@ class MemoryStore:
             cursor = db.execute("DELETE FROM memory_records_v2 WHERE id=?", (memory_id,))
         return cursor.rowcount > 0
 
+    def verify(self, workspace_id: str, memory_id: str, expected_revision: int | None = None) -> MemoryRecord:
+        """Verify exactly the revision the user reviewed; reject stale UI state."""
+        workspace_id = (workspace_id or "").strip()
+        if not workspace_id:
+            raise ValueError("workspace_id is required")
+        now = _now()
+        with self._connection() as db:
+            row = db.execute(
+                "SELECT * FROM memory_records_v2 WHERE id=? AND workspace_id=?",
+                (memory_id, workspace_id),
+            ).fetchone()
+            if row is None:
+                raise ValueError("Memory does not belong to this workspace")
+            current = self._record(row)
+            if current.status != self.ACTIVE:
+                raise ValueError("Only active memories can be verified")
+            if expected_revision is not None and current.revision != expected_revision:
+                raise ValueError("Memory changed after it was displayed; refresh before verifying")
+            updated = MemoryRecord(
+                current.id, current.workspace_id, current.kind, current.content,
+                "user verified in workspace memory panel", current.confidence,
+                True, self.ACTIVE, current.revision + 1, current.supersedes_id,
+                current.created_at, now,
+            )
+            cursor = db.execute(
+                """UPDATE memory_records_v2 SET source=?, verified=1, revision=?, updated_at=?
+                   WHERE id=? AND workspace_id=? AND revision=? AND status='active'""",
+                (updated.source, updated.revision, now, memory_id, workspace_id, current.revision),
+            )
+            if cursor.rowcount != 1:
+                raise ValueError("Memory changed after it was displayed; refresh before verifying")
+            self._snapshot(db, updated, now)
+        return updated
+
     def export_workspace(self, workspace_id: str) -> dict:
         records = self.list_memories(workspace_id, include_inactive=True)
         with self._connection() as db:
