@@ -41,6 +41,23 @@ class MemoryStoreTests(unittest.TestCase):
         self.assertEqual([item.id for item in self.store.list_memories("p1")], [new.id])
         self.assertEqual(self.store.history(old.id)[-1].status, MemoryStore.SUPERSEDED)
 
+    def test_supersede_requires_the_reviewed_revision(self):
+        saved = self.store.remember("p1", "Original preference")
+        with self.assertRaisesRegex(ValueError, "changed after it was displayed"):
+            self.store.supersede(
+                saved.id, "Stale correction", source="user correction",
+                expected_revision=saved.revision + 1,
+            )
+        self.assertEqual(self.store.get(saved.id).status, MemoryStore.ACTIVE)
+        self.assertEqual(self.store.get(saved.id).content, "Original preference")
+        corrected = self.store.supersede(
+            saved.id, "Reviewed correction", source="user correction",
+            expected_revision=saved.revision,
+        )
+        self.assertEqual(corrected.content, "Reviewed correction")
+        self.assertEqual(self.store.get(saved.id).status, MemoryStore.SUPERSEDED)
+
+
     def test_verify_requires_the_reviewed_revision_and_workspace(self):
         saved = self.store.remember("p1", "A memory awaiting confirmation")
         with self.assertRaisesRegex(ValueError, "changed after it was displayed"):
