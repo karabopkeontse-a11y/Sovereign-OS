@@ -241,7 +241,8 @@ class MemoryStore:
         return updated
 
     def supersede(self, memory_id: str, content: str, source: str,
-                  confidence: float = 1.0, verified: bool = False) -> MemoryRecord:
+                  confidence: float = 1.0, verified: bool = False,
+                  expected_revision: int | None = None) -> MemoryRecord:
         content = (content or "").strip()
         source = (source or "").strip()
         confidence = float(confidence)
@@ -255,6 +256,8 @@ class MemoryStore:
             old = self._record(row)
             if old.status != self.ACTIVE:
                 raise ValueError("Only active memories can be superseded")
+            if expected_revision is not None and old.revision != expected_revision:
+                raise ValueError("Memory changed after it was displayed; refresh before correcting")
             new = MemoryRecord(str(uuid4()), old.workspace_id, old.kind, content, source,
                                confidence, bool(verified), self.ACTIVE, 1, old.id, now, now)
             db.execute(
@@ -270,10 +273,13 @@ class MemoryStore:
                 old.confidence, old.verified, self.SUPERSEDED, old.revision + 1,
                 old.supersedes_id, old.created_at, now
             )
-            db.execute(
-                "UPDATE memory_records_v2 SET status=?, revision=?, updated_at=? WHERE id=?",
-                (replaced.status, replaced.revision, now, old.id),
+            cursor = db.execute(
+                """UPDATE memory_records_v2 SET status=?, revision=?, updated_at=?
+                   WHERE id=? AND workspace_id=? AND revision=? AND status='active'""",
+                (replaced.status, replaced.revision, now, old.id, old.workspace_id, old.revision),
             )
+            if cursor.rowcount != 1:
+                raise ValueError("Memory changed after it was displayed; refresh before correcting")
             self._snapshot(db, replaced, now)
         return new
 
