@@ -105,11 +105,13 @@ jobs:
           $modelInstaller = Get-Content "scripts/Install-SovereignOS-LocalModel.ps1" -Raw
           if ($modelInstaller -notmatch '57d1997790d1744fba5b40a7317df71ea5e2acee28c47e78f0cce39c0703f8cf') { throw "Local model installer must pin and verify the expected model SHA-256." }
           if ($modelInstaller -notmatch 'Test-LlamaServer' -or $modelInstaller -notmatch 'llama-server\.exe') { throw "Local model installer must verify the llama.cpp server executable before enabling local routing." }
+          if ($modelInstaller -notmatch 'a95433848762a7c73f20f34df741c4b537e4b4b64b7807c09fd927f0ff731079' -or $modelInstaller -notmatch 'bin-win-cpu-x64') { throw "Local model installer must pin and verify the upstream Windows CPU-only runtime." }
+          if ($modelInstaller -match 'winget.exe|ggml.llamacpp') { throw "4 GB profile must not install the generic Vulkan llama.cpp package." }
           if ($modelInstaller -notmatch 'SOVEREIGN_WORKSPACE_DIR' -or $modelInstaller -notmatch 'WorkspaceWasExplicit') { throw "Local model must remain inside the selected workspace and reject missing explicit workspace paths." }
           $desktopLauncher = Get-Content "scripts/Start-SOVEREIGNOS.ps1" -Raw
-          if ($desktopLauncher -notmatch 'HKCU:\\Environment' -or $desktopLauncher -notmatch 'LLAMACPP_MODEL' -or $desktopLauncher -notmatch 'SOVEREIGN_MODEL_ORDER') { throw "Desktop launcher must hydrate persisted user-scoped local model settings before starting the API." }
+          if ($desktopLauncher -notmatch 'HKCU:\\Environment' -or $desktopLauncher -notmatch 'LLAMACPP_MODEL' -or $desktopLauncher -notmatch 'LLAMACPP_SERVER_PATH' -or $desktopLauncher -notmatch 'SOVEREIGN_MODEL_ORDER') { throw "Desktop launcher must hydrate persisted user-scoped local model settings before starting the API." }
           $modelLauncher = Get-Content "scripts/Start-SovereignOS-LocalModel.ps1" -Raw
-          if ($modelLauncher -notmatch '--host 127\.0\.0\.1' -or $modelLauncher -notmatch '--n-gpu-layers 0' -or $modelLauncher -notmatch '--parallel 1') { throw "Local inference must remain loopback-only, CPU-only, and single-slot on the 4 GB profile." }
+          if ($modelLauncher -notmatch '--host 127\.0\.0\.1' -or $modelLauncher -notmatch '--n-gpu-layers 0' -or $modelLauncher -notmatch '--parallel 1' -or $modelLauncher -notmatch 'b13638\\llama-server\.exe') { throw "Local inference must remain loopback-only, CPU-only, and single-slot on the 4 GB profile." }
           if (-not (Test-Path "INSTALL-SOVEREIGNOS-ONE-CLICK.bat")) { throw "Developer bootstrap entry point is missing." }
           foreach ($asset in @("branding/sovereignos.ico", "branding/sovereignos-icon.png", "branding/installer-panel.png")) {
             if (-not (Test-Path $asset)) { throw "Official SovereignOS branding asset is missing: $asset" }
