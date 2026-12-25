@@ -66,7 +66,7 @@ try {
     # User-scoped model settings are written by the local-model installer.
     # Explorer may still hold an older environment snapshot, so hydrate these
     # values into this launcher process before the API child process is created.
-    $UserEnvironment = Get-ItemProperty -Path "HKCU:\\Environment" -ErrorAction SilentlyContinue
+    $UserEnvironment = Get-ItemProperty -Path "HKCU:\Environment" -ErrorAction SilentlyContinue
     foreach ($Name in @("LLAMACPP_MODEL", "LLAMACPP_BASE_URL", "SOVEREIGN_MODEL_ORDER")) {
         $Value = if ($UserEnvironment) { [string]$UserEnvironment.$Name } else { "" }
         if (-not [string]::IsNullOrWhiteSpace($Value)) {
