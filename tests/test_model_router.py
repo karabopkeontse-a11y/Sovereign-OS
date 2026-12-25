@@ -499,7 +499,9 @@ class ModelRouterTests(unittest.TestCase):
 
     def test_open_source_local_runtime_endpoints_register_as_local(self):
         router = ModelRouter(environ={
-            "LLAMACPP_MODEL": "qwen-small-q4",
+            "LLAMACPP_MODEL": "Qwen3.5-0.8B-Q4_0",
+            "LLAMACPP_BASE_URL": "http://127.0.0.1:8080/v1",
+            "LLAMACPP_API_KEY": "test-local-key",
             "LOCALAI_MODEL": "llama-small-q4",
             "VLLM_MODEL": "mistral-small",
             "SOVEREIGN_MODEL_ORDER": "llamacpp,localai,vllm",
@@ -511,7 +513,41 @@ class ModelRouterTests(unittest.TestCase):
             ["llama.cpp", "LocalAI", "vLLM"],
         )
         self.assertTrue(all(item.info.runtime == "local" for item in router.candidates))
+        self.assertEqual(router.candidates[0].info.model, "Qwen3.5-0.8B-Q4_0")
         self.assertEqual(factory.call_count, 3)
+        self.assertEqual(factory.call_args_list[0].args[1], "test-local-key")
+        selected = router.select_model("llama.cpp", "Qwen3.5-0.8B-Q4_0")
+        self.assertEqual(selected, {
+            "provider": "llama.cpp",
+            "model": "Qwen3.5-0.8B-Q4_0",
+            "runtime": "local",
+            "active": True,
+        })
+
+    def test_llamacpp_output_budget_is_bounded_for_low_memory_devices(self):
+        router = ModelRouter(environ={
+            "LLAMACPP_MAX_TOKENS": "512",
+            "SOVEREIGN_MODEL_ORDER": "llamacpp",
+        })
+        fake_module = ModuleType("langchain_openai")
+        fake_module.ChatOpenAI = lambda **kwargs: kwargs
+        with patch.dict("sys.modules", {"langchain_openai": fake_module}):
+            client = router._openai_compatible(
+                "llama.cpp", "local", "Qwen3.5-0.8B-Q4_0",
+                "http://127.0.0.1:8080/v1", "local",
+            )
+        self.assertEqual(client["max_tokens"], 512)
+
+    def test_llamacpp_output_budget_is_clamped_to_safe_range(self):
+        router = ModelRouter(environ={"LLAMACPP_MAX_TOKENS": "99999"})
+        fake_module = ModuleType("langchain_openai")
+        fake_module.ChatOpenAI = lambda **kwargs: kwargs
+        with patch.dict("sys.modules", {"langchain_openai": fake_module}):
+            client = router._openai_compatible(
+                "llama.cpp", "local", "Qwen3.5-0.8B-Q4_0",
+                "http://127.0.0.1:8080/v1", "local",
+            )
+        self.assertEqual(client["max_tokens"], 2048)
 
     def test_remote_endpoint_is_never_mislabeled_as_local(self):
         router = ModelRouter(environ={

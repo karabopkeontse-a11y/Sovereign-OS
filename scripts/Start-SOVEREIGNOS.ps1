@@ -62,6 +62,17 @@ try {
     New-Item -ItemType Directory -Force -Path $ExistingWorkspace | Out-Null
     $env:SOVEREIGN_WORKSPACE_DIR = $ExistingWorkspace
     $env:SOVEREIGN_CONFIG_DIR = Split-Path -Parent $ExistingWorkspace
+
+    # User-scoped model settings are written by the local-model installer.
+    # Explorer may still hold an older environment snapshot, so hydrate these
+    # values into this launcher process before the API child process is created.
+    $UserEnvironment = Get-ItemProperty -Path "HKCU:\Environment" -ErrorAction SilentlyContinue
+    foreach ($Name in @("LLAMACPP_API_KEY", "LLAMACPP_MODEL", "LLAMACPP_BASE_URL", "LLAMACPP_SERVER_PATH", "LLAMACPP_MAX_TOKENS", "SOVEREIGN_MODEL_ORDER")) {
+        $Value = if ($UserEnvironment) { [string]$UserEnvironment.$Name } else { "" }
+        if (-not [string]::IsNullOrWhiteSpace($Value)) {
+            [Environment]::SetEnvironmentVariable($Name, $Value, "Process")
+        }
+    }
     $LogDir = Join-Path $ExistingWorkspace "logs"
     $Stdout = Join-Path $LogDir "desktop-runtime.stdout.log"
     $Stderr = Join-Path $LogDir "desktop-runtime.stderr.log"
@@ -70,6 +81,22 @@ try {
 
     New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
     "[$(Get-Date -Format o)] Launcher started. Root: $Root; workspace: $ExistingWorkspace" | Add-Content -Encoding UTF8 $LauncherLog
+
+    # Do not advertise a local model candidate to the router unless its server
+    # is already healthy. The user starts it explicitly to avoid unexpected
+    # memory pressure on 4 GB devices.
+    if ($env:LLAMACPP_MODEL) {
+        try {
+            $LocalHealth = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:8080/health" -TimeoutSec 2
+            if ($LocalHealth.StatusCode -ne 200) { throw "Local model health endpoint returned HTTP $($LocalHealth.StatusCode)." }
+            "[$(Get-Date -Format o)] Local llama.cpp server health check passed; local model routing enabled." | Add-Content -Encoding UTF8 $LauncherLog
+        } catch {
+            foreach ($Name in @("LLAMACPP_API_KEY", "LLAMACPP_MODEL", "LLAMACPP_BASE_URL", "LLAMACPP_SERVER_PATH", "LLAMACPP_MAX_TOKENS")) {
+                [Environment]::SetEnvironmentVariable($Name, $null, "Process")
+            }
+            "[$(Get-Date -Format o)] Local model is installed but not running; local candidate disabled for this session. Start scripts\Start-SovereignOS-LocalModel.ps1 before launching SovereignOS to enable it." | Add-Content -Encoding UTF8 $LauncherLog
+        }
+    }
     if (-not (Test-Path -LiteralPath $Python -PathType Leaf)) { throw "SovereignOS runtime files are incomplete. Open SovereignOS Setup and choose Repair. Your workspace remains untouched." }
     $Version = & $Python -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')"
     if ($LASTEXITCODE -ne 0 -or $Version.Trim() -ne "3.11") { throw "The installed SovereignOS Python runtime is not valid. Open SovereignOS Setup and choose Repair." }

@@ -164,6 +164,20 @@ try {
     & powershell.exe -NoLogo -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File $SetupScript -WorkspaceDir $WorkspaceDir -ConfigDir $ConfigDir
     if ($LASTEXITCODE -ne 0) { throw "SovereignOS application setup failed (exit $LASTEXITCODE). Review %LOCALAPPDATA%\\SovereignOS\\Logs\\desktop-install.log." }
 
+    # Local inference is part of the standard install. A model/runtime failure must
+    # not roll back the working desktop app or touch existing workspace data.
+    $LocalModelInstaller = Join-Path $PSScriptRoot "Install-SovereignOS-LocalModel.ps1"
+    if (Test-Path -LiteralPath $LocalModelInstaller) {
+        try {
+            & powershell.exe -NoLogo -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File $LocalModelInstaller -WorkspaceRoot $WorkspaceDir
+            if ($LASTEXITCODE -ne 0) { throw "Local model setup exited with code $LASTEXITCODE." }
+            Refresh-ProcessPath
+        } catch {
+            Write-Warning "SovereignOS desktop is installed, but local model setup needs attention: $($_.Exception.Message)"
+            Write-Warning "Rerun scripts\\Install-SovereignOS-LocalModel.ps1 when an internet connection is available."
+        }
+    }
+
     Write-Host ""
     Write-Host "SovereignOS setup completed. A desktop shortcut and Start Menu entry are ready." -ForegroundColor Green
     Write-Host "For this device, keep the first graphics compatibility launch controlled; setup has not changed GPU drivers or graphics settings."
