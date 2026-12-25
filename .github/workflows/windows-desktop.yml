@@ -113,9 +113,9 @@ jobs:
           if ($modelInstaller -notmatch 'LLAMACPP_MAX_TOKENS') { throw "Local model installer must configure a bounded output-token budget for low-memory devices." }
           if ($modelInstaller -match 'winget.exe|ggml.llamacpp') { throw "4 GB profile must not install the generic Vulkan llama.cpp package." }
           if ($modelInstaller -notmatch 'SOVEREIGN_WORKSPACE_DIR' -or $modelInstaller -notmatch 'WorkspaceWasExplicit') { throw "Local model must remain inside the selected workspace and reject missing explicit workspace paths." }
-          if ($modelInstaller -notmatch 'HKCU:\\\\Software\\\\SovereignOS\\\\Installations\\\\Current' -or $modelInstaller -notmatch 'RegisteredWorkspace') { throw "Standalone model setup must resolve the installer's registered workspace before using a project-local default." }
+          if ($modelInstaller -notmatch 'HKCU:\\Software\\SovereignOS\\Installations\\Current' -or $modelInstaller -notmatch 'RegisteredWorkspace') { throw "Standalone model setup must resolve the installer's registered workspace before using a project-local default." }
           $modelLauncher = Get-Content "scripts/Start-SovereignOS-LocalModel.ps1" -Raw
-          if ($modelLauncher -notmatch 'HKCU:\\\\Software\\\\SovereignOS\\\\Installations\\\\Current' -or $modelLauncher -notmatch 'RegisteredWorkspace') { throw "Local model launcher must use the registered workspace identity." }
+          if ($modelLauncher -notmatch 'HKCU:\\Software\\SovereignOS\\Installations\\Current' -or $modelLauncher -notmatch 'RegisteredWorkspace') { throw "Local model launcher must use the registered workspace identity." }
           $desktopLauncher = Get-Content "scripts/Start-SOVEREIGNOS.ps1" -Raw
           if ($desktopLauncher -notmatch 'HKCU:\\Environment' -or $desktopLauncher -notmatch 'LLAMACPP_MODEL' -or $desktopLauncher -notmatch 'LLAMACPP_SERVER_PATH' -or $desktopLauncher -notmatch 'SOVEREIGN_MODEL_ORDER') { throw "Desktop launcher must hydrate persisted user-scoped local model settings before starting the API." }
           if ($desktopLauncher -notmatch '/health' -or $desktopLauncher -notmatch 'Local model is installed but not running') { throw "Desktop launcher must health-gate local model registration to avoid dead candidates and unexpected memory use." }
