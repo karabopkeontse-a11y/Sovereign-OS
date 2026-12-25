@@ -1,8 +1,13 @@
 [CmdletBinding()]
-param([string]$ModelPath = "", [string]$ServerPath = "")
+param([string]$ModelPath = "", [string]$ServerPath = "", [string]$WorkspaceRoot = "")
 $ErrorActionPreference = "Stop"
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
-$WorkspaceRoot = if ($env:SOVEREIGN_WORKSPACE_DIR) { $env:SOVEREIGN_WORKSPACE_DIR } elseif ($env:SOVEREIGN_WORKSPACE_ROOT) { $env:SOVEREIGN_WORKSPACE_ROOT } else { Join-Path $ProjectRoot "sovereign_workspace" }
+$Identity = Get-ItemProperty -Path "HKCU:\Software\SovereignOS\Installations\Current" -ErrorAction SilentlyContinue
+$RegisteredWorkspace = if ($Identity -and $Identity.WorkspaceDir) {
+  [Environment]::ExpandEnvironmentVariables([string]$Identity.WorkspaceDir)
+} else { "" }
+$WorkspaceRoot = if ($WorkspaceRoot) { $WorkspaceRoot } elseif ($RegisteredWorkspace) { $RegisteredWorkspace } elseif ($env:SOVEREIGN_WORKSPACE_DIR) { $env:SOVEREIGN_WORKSPACE_DIR } elseif ($env:SOVEREIGN_WORKSPACE_ROOT) { $env:SOVEREIGN_WORKSPACE_ROOT } else { Join-Path $ProjectRoot "sovereign_workspace" }
+if (-not (Test-Path -LiteralPath $WorkspaceRoot -PathType Container)) { throw "Registered SovereignOS workspace is missing: $WorkspaceRoot" }
 if (-not $ModelPath) { $ModelPath = Join-Path $WorkspaceRoot "models\Qwen3.5-0.8B-Q4_0.gguf" }
 if (-not $ServerPath -and $env:LLAMACPP_SERVER_PATH) { $ServerPath = $env:LLAMACPP_SERVER_PATH }
 if (-not $ServerPath) { $ServerPath = Join-Path $WorkspaceRoot "runtime\llama.cpp\b13638\llama-server.exe" }
