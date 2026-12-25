@@ -2,7 +2,7 @@
 param([string]$ModelPath = "")
 $ErrorActionPreference = "Stop"
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
-$WorkspaceRoot = if ($env:SOVEREIGN_WORKSPACE_ROOT) { $env:SOVEREIGN_WORKSPACE_ROOT } else { Join-Path $ProjectRoot "sovereign_workspace" }
+$WorkspaceRoot = if ($env:SOVEREIGN_WORKSPACE_DIR) { $env:SOVEREIGN_WORKSPACE_DIR } elseif ($env:SOVEREIGN_WORKSPACE_ROOT) { $env:SOVEREIGN_WORKSPACE_ROOT } else { Join-Path $ProjectRoot "sovereign_workspace" }
 if (-not $ModelPath) { $ModelPath = Join-Path $WorkspaceRoot "models\Qwen3.5-0.8B-Q4_0.gguf" }
 $Server = Get-Command llama-server.exe -ErrorAction SilentlyContinue
 if (-not $Server) { throw "llama-server.exe not found. Run the local-model installer first." }
