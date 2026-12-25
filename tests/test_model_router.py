@@ -499,7 +499,8 @@ class ModelRouterTests(unittest.TestCase):
 
     def test_open_source_local_runtime_endpoints_register_as_local(self):
         router = ModelRouter(environ={
-            "LLAMACPP_MODEL": "qwen-small-q4",
+            "LLAMACPP_MODEL": "Qwen3.5-0.8B-Q4_0",
+            "LLAMACPP_BASE_URL": "http://127.0.0.1:8080/v1",
             "LOCALAI_MODEL": "llama-small-q4",
             "VLLM_MODEL": "mistral-small",
             "SOVEREIGN_MODEL_ORDER": "llamacpp,localai,vllm",
@@ -511,7 +512,15 @@ class ModelRouterTests(unittest.TestCase):
             ["llama.cpp", "LocalAI", "vLLM"],
         )
         self.assertTrue(all(item.info.runtime == "local" for item in router.candidates))
+        self.assertEqual(router.candidates[0].info.model, "Qwen3.5-0.8B-Q4_0")
         self.assertEqual(factory.call_count, 3)
+        selected = router.select_model("llama.cpp", "Qwen3.5-0.8B-Q4_0")
+        self.assertEqual(selected, {
+            "provider": "llama.cpp",
+            "model": "Qwen3.5-0.8B-Q4_0",
+            "runtime": "local",
+            "active": True,
+        })
 
     def test_remote_endpoint_is_never_mislabeled_as_local(self):
         router = ModelRouter(environ={
