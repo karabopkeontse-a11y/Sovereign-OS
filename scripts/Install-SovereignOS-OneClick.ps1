@@ -169,7 +169,7 @@ try {
     $LocalModelInstaller = Join-Path $PSScriptRoot "Install-SovereignOS-LocalModel.ps1"
     if (Test-Path -LiteralPath $LocalModelInstaller) {
         try {
-            & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File $LocalModelInstaller -WorkspaceRoot $WorkspaceDir
+            & powershell.exe -NoLogo -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File $LocalModelInstaller -WorkspaceRoot $WorkspaceDir
             if ($LASTEXITCODE -ne 0) { throw "Local model setup exited with code $LASTEXITCODE." }
             Refresh-ProcessPath
         } catch {
