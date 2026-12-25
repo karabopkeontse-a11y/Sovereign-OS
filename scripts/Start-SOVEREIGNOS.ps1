@@ -67,7 +67,7 @@ try {
     # Explorer may still hold an older environment snapshot, so hydrate these
     # values into this launcher process before the API child process is created.
     $UserEnvironment = Get-ItemProperty -Path "HKCU:\Environment" -ErrorAction SilentlyContinue
-    foreach ($Name in @("LLAMACPP_MODEL", "LLAMACPP_BASE_URL", "SOVEREIGN_MODEL_ORDER")) {
+    foreach ($Name in @("LLAMACPP_MODEL", "LLAMACPP_BASE_URL", "LLAMACPP_SERVER_PATH", "SOVEREIGN_MODEL_ORDER")) {
         $Value = if ($UserEnvironment) { [string]$UserEnvironment.$Name } else { "" }
         if (-not [string]::IsNullOrWhiteSpace($Value)) {
             [Environment]::SetEnvironmentVariable($Name, $Value, "Process")
