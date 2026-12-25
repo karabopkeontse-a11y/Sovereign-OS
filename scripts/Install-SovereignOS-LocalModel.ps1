@@ -9,6 +9,9 @@ $ModelUrl = "https://huggingface.co/ggml-org/Qwen3.5-0.8B-GGUF/resolve/$ModelRev
 $ExpectedSha256 = "57d1997790d1744fba5b40a7317df71ea5e2acee28c47e78f0cce39c0703f8cf"
 $ExpectedBytes = 590000000
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
+$WorkspaceWasExplicit = -not [string]::IsNullOrWhiteSpace($WorkspaceRoot) -or
+  -not [string]::IsNullOrWhiteSpace($env:SOVEREIGN_WORKSPACE_DIR) -or
+  -not [string]::IsNullOrWhiteSpace($env:SOVEREIGN_WORKSPACE_ROOT)
 $WorkspaceRoot = if ($WorkspaceRoot) { $WorkspaceRoot } elseif ($env:SOVEREIGN_WORKSPACE_DIR) { $env:SOVEREIGN_WORKSPACE_DIR } elseif ($env:SOVEREIGN_WORKSPACE_ROOT) { $env:SOVEREIGN_WORKSPACE_ROOT } else { Join-Path $ProjectRoot "sovereign_workspace" }
 $ModelDirectory = Join-Path $WorkspaceRoot "models"
 $ModelPath = Join-Path $ModelDirectory $ModelName
@@ -32,7 +35,10 @@ Write-Host "SovereignOS Local Intelligence setup" -ForegroundColor Cyan
 Write-Host "Qwen3.5 0.8B Q4_0 GGUF; approximately 563 MB"
 Write-Host "Destination: $ModelPath"
 if (-not (Test-Path -LiteralPath $WorkspaceRoot -PathType Container)) {
-  throw "Selected workspace does not exist; refusing to create a detached model store: $WorkspaceRoot"
+  if ($WorkspaceWasExplicit) {
+    throw "Selected workspace does not exist; refusing to create a detached model store: $WorkspaceRoot"
+  }
+  New-Item -ItemType Directory -Force -Path $WorkspaceRoot | Out-Null
 }
 New-Item -ItemType Directory -Force -Path $ModelDirectory | Out-Null
 
