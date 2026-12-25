@@ -154,6 +154,28 @@ class OrchestrationInput(BaseModel):
     )
     allow_cloud_processing: bool = False
 
+class PACaptureInput(BaseModel):
+    title: str = Field(min_length=1, max_length=240)
+    details: str = Field(min_length=1, max_length=4000)
+    priority: str = "normal"
+
+    @field_validator("title", "details")
+    @classmethod
+    def validate_capture_text(cls, value):
+        value = value.strip()
+        if not value:
+            raise ValueError("A commitment title and details are required.")
+        return value
+
+    @field_validator("priority")
+    @classmethod
+    def validate_capture_priority(cls, value):
+        normalized = (value or "normal").strip().lower()
+        if normalized not in {"high", "normal", "low"}:
+            raise ValueError("Priority must be high, normal or low.")
+        return normalized
+
+
 class MissionScheduleInput(BaseModel):
     title: str = Field(min_length=1, max_length=240)
     payload: dict = Field(default_factory=dict)
@@ -2661,6 +2683,28 @@ def create_app(
             raise
         except Exception as exc:
             raise HTTPException(503, "Could not create a validated agent plan: " + type(exc).__name__ + ": " + str(exc))
+
+    @app.post(
+        "/api/v1/workspaces/{workspace_id}/agent/commitments",
+        status_code=201, dependencies=[Depends(authorize)],
+    )
+    def capture_pa_commitment(workspace_id: str, payload: PACaptureInput):
+        """Persist a user-authored PA commitment without planning or executing it."""
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        try:
+            task = state.workspaces.tasks.create_problem(
+                workspace.id, payload.title, payload.details, priority=payload.priority
+            )
+            return {
+                "commitment": task.__dict__,
+                "execution_started": False,
+                "note": "Commitment saved in this workspace. No plan, tool or external action was started.",
+            }
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
 
     @app.get("/api/v1/workspaces/{workspace_id}/agent/tasks", dependencies=[Depends(authorize)])
     def list_agent_tasks(workspace_id: str):
