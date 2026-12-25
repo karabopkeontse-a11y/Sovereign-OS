@@ -1553,6 +1553,41 @@ class SovereignAPITests(unittest.TestCase):
                                headers=self.headers).json()["approvals"]
         self.assertEqual(len(remaining), 1)
 
+    def test_pa_commitment_capture_is_workspace_scoped_and_does_not_execute(self):
+        client = self.client()
+        workspace = self.create_workspace(client, "PA Commitments")
+        other = self.create_workspace(client, "Other PA Commitments")
+        base = f"/api/v1/workspaces/{workspace['id']}/agent/commitments"
+        created = client.post(
+            base, headers=self.headers,
+            json={"title": "Call the supplier", "details": "Confirm the delivery date.", "priority": "high"},
+        )
+        self.assertEqual(created.status_code, 201, created.text)
+        body = created.json()
+        self.assertEqual(body["commitment"]["title"], "Call the supplier")
+        self.assertEqual(body["commitment"]["priority"], "high")
+        self.assertEqual(body["commitment"]["status"], "new")
+        self.assertFalse(body["execution_started"])
+        self.assertIn("No plan", body["note"])
+
+        listed = client.get(
+            f"/api/v1/workspaces/{workspace['id']}/agent/tasks", headers=self.headers
+        )
+        self.assertEqual(listed.status_code, 200)
+        self.assertEqual(len(listed.json()["tasks"]), 1)
+        self.assertEqual(listed.json()["tasks"][0]["task"]["id"], body["commitment"]["id"])
+        other_tasks = client.get(
+            f"/api/v1/workspaces/{other['id']}/agent/tasks", headers=self.headers
+        )
+        self.assertEqual(other_tasks.status_code, 200)
+        self.assertEqual(other_tasks.json()["tasks"], [])
+
+        invalid = client.post(
+            base, headers=self.headers,
+            json={"title": "Bad priority", "details": "Do not accept arbitrary priority.", "priority": "urgent"},
+        )
+        self.assertEqual(invalid.status_code, 422, invalid.text)
+
     def test_agent_task_cannot_be_read_from_another_workspace(self):
         client = TestClient(create_app(Path(self.temp.name)/"scope.sqlite3",
                                        router=FakePlanningRouter(), token="test-secret"))
