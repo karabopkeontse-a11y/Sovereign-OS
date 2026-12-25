@@ -301,11 +301,10 @@ class ModelRouter:
         candidate_max_tokens = self.max_tokens
         if provider.casefold() == "llama.cpp":
             try:
-                candidate_max_tokens = max(64, min(
+                candidate_max_tokens = min(
                     self.max_tokens,
-                    int(self.env.get("LLAMACPP_MAX_TOKENS", "512")),
-                    2048,
-                ))
+                    max(64, min(int(self.env.get("LLAMACPP_MAX_TOKENS", "512")), 2048)),
+                )
             except (TypeError, ValueError):
                 candidate_max_tokens = min(self.max_tokens, 512)
                 self.configuration_warnings.append(
