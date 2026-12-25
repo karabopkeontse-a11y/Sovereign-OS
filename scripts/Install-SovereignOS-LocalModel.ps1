@@ -17,10 +17,15 @@ $RuntimeUrl = "https://github.com/ggml-org/llama.cpp/releases/download/$RuntimeV
 $RuntimeSha256 = "a95433848762a7c73f20f34df741c4b537e4b4b64b7807c09fd927f0ff731079"
 
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
+$Identity = Get-ItemProperty -Path "HKCU:\Software\SovereignOS\Installations\Current" -ErrorAction SilentlyContinue
+$RegisteredWorkspace = if ($Identity -and $Identity.WorkspaceDir) {
+  [Environment]::ExpandEnvironmentVariables([string]$Identity.WorkspaceDir)
+} else { "" }
 $WorkspaceWasExplicit = -not [string]::IsNullOrWhiteSpace($WorkspaceRoot) -or
+  -not [string]::IsNullOrWhiteSpace($RegisteredWorkspace) -or
   -not [string]::IsNullOrWhiteSpace($env:SOVEREIGN_WORKSPACE_DIR) -or
   -not [string]::IsNullOrWhiteSpace($env:SOVEREIGN_WORKSPACE_ROOT)
-$WorkspaceRoot = if ($WorkspaceRoot) { $WorkspaceRoot } elseif ($env:SOVEREIGN_WORKSPACE_DIR) { $env:SOVEREIGN_WORKSPACE_DIR } elseif ($env:SOVEREIGN_WORKSPACE_ROOT) { $env:SOVEREIGN_WORKSPACE_ROOT } else { Join-Path $ProjectRoot "sovereign_workspace" }
+$WorkspaceRoot = if ($WorkspaceRoot) { $WorkspaceRoot } elseif ($RegisteredWorkspace) { $RegisteredWorkspace } elseif ($env:SOVEREIGN_WORKSPACE_DIR) { $env:SOVEREIGN_WORKSPACE_DIR } elseif ($env:SOVEREIGN_WORKSPACE_ROOT) { $env:SOVEREIGN_WORKSPACE_ROOT } else { Join-Path $ProjectRoot "sovereign_workspace" }
 $ModelDirectory = Join-Path $WorkspaceRoot "models"
 $ModelPath = Join-Path $ModelDirectory $ModelName
 $ModelPartialPath = "$ModelPath.partial"
