@@ -2141,6 +2141,20 @@ el("agent-run-history")?.addEventListener("click",event=>{
  const button=event.target.closest("button[data-run-id]");if(!button)return;
  openSavedLeaderReport(button.dataset.runId,button);
 });
+el("pa-commitment-form")?.addEventListener("submit",async event=>{
+ event.preventDefault();if(!active)return;
+ const title=el("pa-commitment-title").value.trim(),details=el("pa-commitment-details").value.trim();
+ if(!title||!details)return;
+ const button=el("pa-commitment-save");setBusy(button,true,"Saving…");
+ try{
+  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent/commitments",{method:"POST",body:JSON.stringify({title,details,priority:el("pa-commitment-priority").value})});
+  el("pa-commitment-title").value="";el("pa-commitment-details").value="";
+  el("pa-commitment-feedback").textContent="Saved · "+(result.commitment?.priority||"normal")+" priority · no action executed.";
+  notice("Commitment saved to this workspace. No plan or action was started.");
+  await loadAgentTasks();
+ }catch(error){notice("Commitment could not be saved: "+error.message,"error");}
+ finally{setBusy(button,false);}
+});
 async function loadAgentTasks(){
  const list=el("agent-task-list");if(!list||!active)return;
  if(agentTasksLoading){agentTasksRefreshRequested=true;return;}
