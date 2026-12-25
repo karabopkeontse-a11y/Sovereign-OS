@@ -174,7 +174,7 @@ try {
             Refresh-ProcessPath
         } catch {
             Write-Warning "SovereignOS desktop is installed, but local model setup needs attention: $($_.Exception.Message)"
-            Write-Warning "Rerun scripts\\Install-SovereignOS-LocalModel.ps1 when internet and Windows Package Manager are available."
+            Write-Warning "Rerun scripts\\Install-SovereignOS-LocalModel.ps1 when an internet connection is available."
         }
     }
 
