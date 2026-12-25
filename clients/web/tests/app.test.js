@@ -338,6 +338,8 @@ test("chat exposes the companion interaction stance and sends it with each turn"
  assert.match(html,/id="companion-stance"/);
  for(const stance of ["auto","listen","think","act","candid","celebrate","quiet"])assert.match(html,new RegExp('value="'+stance+'"'));
  assert.match(js,/stance:el\("companion-stance"\)\?\.value\|\|"auto"/);
+ assert.match(js,/prefs\.companionStance\|\|"auto"/);
+ assert.match(js,/prefs\.companionStance=companionStance\.value;savePrefs\(\)/);
  assert.match(js,/allow_cloud_processing:allowCloudProcessing,stance/);
  assert.match(js,/stance=stance\|\|el\("companion-stance"\)\?\.value\|\|"auto"/);
 });
