@@ -132,7 +132,7 @@ async function refreshMemoryVault(){
    if(memory.status==="active"){
     if(!memory.verified){
      actions.append(memoryVaultButton("Verify","secondary",async()=>{
-      try{await api("/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/memories/"+encodeURIComponent(memory.id)+"/verify",{method:"POST",body:"{}"});await refreshMemoryVault();notice("Memory verified. It may now inform chat in this workspace.");}
+      try{await api("/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/memories/"+encodeURIComponent(memory.id)+"/verify",{method:"POST",body:JSON.stringify({expected_revision:memory.revision})});await refreshMemoryVault();notice("Memory verified. It may now inform chat in this workspace.");}
       catch(error){notice("Could not verify memory: "+error.message,"error");}
      }));
     }
