@@ -329,6 +329,7 @@ test("Companion Memory Vault exposes explicit save, verify, correction, export a
  assert.match(js,/Forget permanently/);
  assert.match(js,/View history/);
  assert.match(js,/if\(memory.status==="active"\)/);
+ assert.match(js,/catch\(error\)\{if\(active!==workspaceAtStart\)return;host\.replaceChildren\(\)/);
  assert.match(js,/method:"DELETE"/);
  assert.match(js,/\/memories\/export/);
 });
