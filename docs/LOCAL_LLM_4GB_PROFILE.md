@@ -28,7 +28,7 @@ The installer stores the model under sovereign_workspace\models (or SOVEREIGN_WO
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Start-SovereignOS-LocalModel.ps1
 ```
 
-Restart SovereignOS so its API process reads the new user environment variables. The server listens only on 127.0.0.1:8080, not the LAN or internet. The runtime is kept at `sovereign_workspace\\runtime\\llama.cpp\\b13638` and is preserved with workspace data.
+Start the local server first and leave its terminal open, then launch (or restart) SovereignOS so the API process reads the user environment variables. The desktop launcher checks `http://127.0.0.1:8080/health` and only registers the local model when the server is healthy; if it is not running, the local candidate is omitted for that session rather than causing chat requests to fail. The server listens only on 127.0.0.1:8080, not the LAN or internet. The runtime is kept at `sovereign_workspace\\runtime\\llama.cpp\\b13638` and is preserved with workspace data.
 
 ## Resource safeguards
 
