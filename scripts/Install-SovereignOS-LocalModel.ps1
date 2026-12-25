@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([switch]$SkipRuntimeInstall, [string]$WorkspaceRoot = "")
+param([string]$WorkspaceRoot = "")
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Net.Http
 
@@ -108,7 +108,6 @@ if (-not (Test-LlamaServer $RuntimeServer)) {
     $runtimeZipHash = (Get-FileHash -LiteralPath $RuntimeZipPath -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($runtimeZipHash -ne $RuntimeSha256) { throw "Existing llama.cpp archive failed SHA-256 verification; file left untouched: $RuntimeZipPath" }
   } else {
-    if ($SkipRuntimeInstall) { throw "Pinned llama.cpp CPU runtime is missing and -SkipRuntimeInstall was specified." }
     Write-Host "Downloading pinned CPU-only llama.cpp runtime..." -ForegroundColor Yellow
     Save-VerifiedDownload -Url $RuntimeUrl -PartialPath $RuntimeZipPartialPath -FinalPath $RuntimeZipPath -Sha256 $RuntimeSha256 -MinimumBytes 10000000
   }
