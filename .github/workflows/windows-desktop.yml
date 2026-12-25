@@ -107,7 +107,7 @@ jobs:
             }
           }
           $oneClickInstaller = Get-Content "scripts/Install-SovereignOS-OneClick.ps1" -Raw
-          if ($oneClickInstaller -notmatch 'WindowStyle Hidden.*Install-SovereignOS-LocalModel') { throw "Graphical setup must not expose a PowerShell console during the model download." }
+          if ($oneClickInstaller -notmatch 'WindowStyle Hidden' -or $oneClickInstaller -notmatch '\$LocalModelInstaller' -or $oneClickInstaller -notmatch '-File \$LocalModelInstaller') { throw "Graphical setup must invoke the local model installer through a hidden PowerShell process." }
           $modelInstaller = Get-Content "scripts/Install-SovereignOS-LocalModel.ps1" -Raw
           if ($modelInstaller -notmatch '57d1997790d1744fba5b40a7317df71ea5e2acee28c47e78f0cce39c0703f8cf') { throw "Local model installer must pin and verify the expected model SHA-256." }
           if ($modelInstaller -notmatch 'Test-LlamaServer' -or $modelInstaller -notmatch 'llama-server\.exe') { throw "Local model installer must verify the llama.cpp server executable before enabling local routing." }
