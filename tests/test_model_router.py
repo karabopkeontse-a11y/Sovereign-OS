@@ -522,6 +522,31 @@ class ModelRouterTests(unittest.TestCase):
             "active": True,
         })
 
+    def test_llamacpp_output_budget_is_bounded_for_low_memory_devices(self):
+        router = ModelRouter(environ={
+            "LLAMACPP_MAX_TOKENS": "512",
+            "SOVEREIGN_MODEL_ORDER": "llamacpp",
+        })
+        fake_module = ModuleType("langchain_openai")
+        fake_module.ChatOpenAI = lambda **kwargs: kwargs
+        with patch.dict("sys.modules", {"langchain_openai": fake_module}):
+            client = router._openai_compatible(
+                "llama.cpp", "local", "Qwen3.5-0.8B-Q4_0",
+                "http://127.0.0.1:8080/v1", "local",
+            )
+        self.assertEqual(client["max_tokens"], 512)
+
+    def test_llamacpp_output_budget_is_clamped_to_safe_range(self):
+        router = ModelRouter(environ={"LLAMACPP_MAX_TOKENS": "99999"})
+        fake_module = ModuleType("langchain_openai")
+        fake_module.ChatOpenAI = lambda **kwargs: kwargs
+        with patch.dict("sys.modules", {"langchain_openai": fake_module}):
+            client = router._openai_compatible(
+                "llama.cpp", "local", "Qwen3.5-0.8B-Q4_0",
+                "http://127.0.0.1:8080/v1", "local",
+            )
+        self.assertEqual(client["max_tokens"], 2048)
+
     def test_remote_endpoint_is_never_mislabeled_as_local(self):
         router = ModelRouter(environ={
             "LLAMACPP_MODEL": "remote-model",
