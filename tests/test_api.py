@@ -1057,10 +1057,21 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(verified.status_code, 200, verified.text)
         self.assertTrue(verified.json()["memory"]["verified"])
 
+        stale_correction = client.put(
+            f"{base}/{record['id']}", headers=self.headers,
+            json={"content": "Stale edit must not replace newer verified content.",
+                  "kind": "preference", "expected_revision": record["revision"]},
+        )
+        self.assertEqual(stale_correction.status_code, 409, stale_correction.text)
+        self.assertEqual(client.get(base, headers=self.headers).json()["memories"][0]["id"], record["id"])
+
+        current_record = client.get(base + "?include_inactive=true", headers=self.headers)
+        self.assertEqual(current_record.status_code, 200)
+        reviewed_revision = client.get(base, headers=self.headers).json()["memories"][0]["revision"]
         corrected = client.put(
             f"{base}/{record['id']}", headers=self.headers,
             json={"content": "Prefers concise, verified and evidence-led companion responses.",
-                  "kind": "preference"},
+                  "kind": "preference", "expected_revision": reviewed_revision},
         )
         self.assertEqual(corrected.status_code, 200, corrected.text)
         successor = corrected.json()["memory"]
