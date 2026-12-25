@@ -6,10 +6,6 @@ $WorkspaceRoot = if ($env:SOVEREIGN_WORKSPACE_DIR) { $env:SOVEREIGN_WORKSPACE_DI
 if (-not $ModelPath) { $ModelPath = Join-Path $WorkspaceRoot "models\Qwen3.5-0.8B-Q4_0.gguf" }
 if (-not $ServerPath -and $env:LLAMACPP_SERVER_PATH) { $ServerPath = $env:LLAMACPP_SERVER_PATH }
 if (-not $ServerPath) { $ServerPath = Join-Path $WorkspaceRoot "runtime\llama.cpp\b13638\llama-server.exe" }
-if (-not (Test-Path -LiteralPath $ServerPath -PathType Leaf)) {
-  $command = Get-Command llama-server.exe -ErrorAction SilentlyContinue
-  if ($command) { $ServerPath = $command.Source }
-}
 if (-not (Test-Path -LiteralPath $ServerPath -PathType Leaf)) { throw "llama-server.exe not found. Run the local-model installer first." }
 if (-not (Test-Path -LiteralPath $ModelPath -PathType Leaf)) { throw "Local model missing: $ModelPath" }
 $previousLocation = Get-Location
