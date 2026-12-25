@@ -501,6 +501,7 @@ class ModelRouterTests(unittest.TestCase):
         router = ModelRouter(environ={
             "LLAMACPP_MODEL": "Qwen3.5-0.8B-Q4_0",
             "LLAMACPP_BASE_URL": "http://127.0.0.1:8080/v1",
+            "LLAMACPP_API_KEY": "test-local-key",
             "LOCALAI_MODEL": "llama-small-q4",
             "VLLM_MODEL": "mistral-small",
             "SOVEREIGN_MODEL_ORDER": "llamacpp,localai,vllm",
@@ -514,6 +515,7 @@ class ModelRouterTests(unittest.TestCase):
         self.assertTrue(all(item.info.runtime == "local" for item in router.candidates))
         self.assertEqual(router.candidates[0].info.model, "Qwen3.5-0.8B-Q4_0")
         self.assertEqual(factory.call_count, 3)
+        self.assertEqual(factory.call_args_list[0].args[1], "test-local-key")
         selected = router.select_model("llama.cpp", "Qwen3.5-0.8B-Q4_0")
         self.assertEqual(selected, {
             "provider": "llama.cpp",
