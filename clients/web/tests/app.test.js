@@ -325,7 +325,7 @@ test("Companion Memory Vault exposes explicit save, verify, correction, export a
  for(const id of ["memory-vault","memory-vault-form","memory-vault-content-input","memory-vault-kind","memory-vault-save","memory-vault-refresh","memory-vault-export","memory-vault-list"])assert.match(html,new RegExp('id="'+id+'"'));
  assert.match(js,/Memory saved as unverified/);
  assert.match(js,/encodeURIComponent\(memory\.id\)\+"\/verify"/);
- assert.match(js,/method:"PUT",body:JSON\.stringify\(\{content:corrected,kind:memory\.kind\}\)/);
+ assert.match(js,/method:"PUT",body:JSON\.stringify\(\{content:corrected,kind:memory\.kind,expected_revision:memory\.revision\}\)/);
  assert.match(js,/Forget permanently/);
  assert.match(js,/View history/);
  assert.match(js,/if\(memory.status==="active"\)/);
