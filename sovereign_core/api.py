@@ -169,6 +169,10 @@ class LocalToolIntegrationRequestInput(BaseModel):
     requested_workflow: str = Field(min_length=10, max_length=2000)
 
 
+class WorkspaceMemoryVerifyInput(BaseModel):
+    expected_revision: int | None = Field(default=None, ge=1)
+
+
 class WorkspaceMemoryInput(BaseModel):
     content: str = Field(min_length=1, max_length=4000)
     kind: str = Field(default="fact", min_length=1, max_length=40)
@@ -1856,11 +1860,18 @@ def create_app(
         "/api/v1/workspaces/{workspace_id}/memories/{memory_id}/verify",
         dependencies=[Depends(authorize)],
     )
-    def verify_workspace_memory(workspace_id: str, memory_id: str):
+    def verify_workspace_memory(
+        workspace_id: str, memory_id: str,
+        payload: WorkspaceMemoryVerifyInput = WorkspaceMemoryVerifyInput(),
+    ):
         try:
-            record = state.workspaces.verify(workspace_id, memory_id)
+            record = state.workspaces.verify(
+                workspace_id, memory_id, payload.expected_revision
+            )
             return {"memory": record.__dict__}
-        except ValueError:
+        except ValueError as exc:
+            if "changed after it was displayed" in str(exc):
+                raise HTTPException(409, str(exc))
             raise HTTPException(404, "Memory not found in this workspace")
 
     @app.put(
