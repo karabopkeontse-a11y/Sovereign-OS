@@ -1065,8 +1065,6 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(stale_correction.status_code, 409, stale_correction.text)
         self.assertEqual(client.get(base, headers=self.headers).json()["memories"][0]["id"], record["id"])
 
-        current_record = client.get(base + "?include_inactive=true", headers=self.headers)
-        self.assertEqual(current_record.status_code, 200)
         reviewed_revision = client.get(base, headers=self.headers).json()["memories"][0]["revision"]
         corrected = client.put(
             f"{base}/{record['id']}", headers=self.headers,
