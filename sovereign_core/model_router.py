@@ -367,7 +367,8 @@ class ModelRouter:
                 "Remote endpoints must use an explicitly consented cloud provider."
             )
             return
-        client = self._openai_compatible(provider, "local", model, base_url, "local")
+        api_key = self.env.get("LLAMACPP_API_KEY", "local").strip() or "local"
+        client = self._openai_compatible(provider, api_key, model, base_url, "local")
         if client is not None:
             groups[group].append(
                 ModelCandidate(ModelInfo(provider, model, "local"), client)
