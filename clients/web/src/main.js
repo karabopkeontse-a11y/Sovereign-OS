@@ -139,7 +139,7 @@ async function refreshMemoryVault(){
     actions.append(memoryVaultButton("Correct","secondary",async()=>{
      const corrected=window.prompt("Correct this memory. The previous revision will be preserved.",memory.content);
      if(corrected===null||!corrected.trim())return;
-     try{await api("/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/memories/"+encodeURIComponent(memory.id),{method:"PUT",body:JSON.stringify({content:corrected,kind:memory.kind})});await refreshMemoryVault();notice("Correction saved as a new memory revision. Verify it before it informs chat.");}
+     try{await api("/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/memories/"+encodeURIComponent(memory.id),{method:"PUT",body:JSON.stringify({content:corrected,kind:memory.kind,expected_revision:memory.revision})});await refreshMemoryVault();notice("Correction saved as a new memory revision. Verify it before it informs chat.");}
      catch(error){notice("Could not correct memory: "+error.message,"error");}
     }));
    }
