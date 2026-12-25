@@ -176,6 +176,7 @@ class WorkspaceMemoryVerifyInput(BaseModel):
 class WorkspaceMemoryInput(BaseModel):
     content: str = Field(min_length=1, max_length=4000)
     kind: str = Field(default="fact", min_length=1, max_length=40)
+    expected_revision: int | None = Field(default=None, ge=1)
 
     @field_validator("content")
     @classmethod
@@ -1885,9 +1886,12 @@ def create_app(
             record = state.workspaces.correct(
                 workspace_id, memory_id, payload.content,
                 source="user correction in Memory Vault", confidence=1.0,
+                expected_revision=payload.expected_revision,
             )
             return {"memory": record.__dict__}
         except ValueError as exc:
+            if "changed after it was displayed" in str(exc):
+                raise HTTPException(409, str(exc))
             raise HTTPException(404 if "does not belong" in str(exc) or "does not exist" in str(exc) else 422, str(exc))
 
     @app.get(
