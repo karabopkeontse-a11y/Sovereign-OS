@@ -298,10 +298,23 @@ class ModelRouter:
                 "'py -3.11 -m pip install langchain-openai'."
             )
             return None
+        candidate_max_tokens = self.max_tokens
+        if provider.casefold() == "llama.cpp":
+            try:
+                candidate_max_tokens = max(64, min(
+                    self.max_tokens,
+                    int(self.env.get("LLAMACPP_MAX_TOKENS", "512")),
+                    2048,
+                ))
+            except (TypeError, ValueError):
+                candidate_max_tokens = min(self.max_tokens, 512)
+                self.configuration_warnings.append(
+                    "LLAMACPP_MAX_TOKENS is invalid; using a conservative 512-token local output limit."
+                )
         try:
             return ChatOpenAI(
                 model=model, api_key=key, base_url=base_url,
-                max_tokens=self.max_tokens, temperature=self.temperature,
+                max_tokens=candidate_max_tokens, temperature=self.temperature,
                 timeout=self.request_timeout, max_retries=0,
                 default_headers=extra_headers or {},
             )
