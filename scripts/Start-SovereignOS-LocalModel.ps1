@@ -19,6 +19,8 @@ try {
   & $ServerPath --version
   if ($LASTEXITCODE -ne 0) { throw "llama-server runtime verification failed." }
 } finally { Set-Location $previousLocation }
-Write-Host "Starting local inference on 127.0.0.1:8080 (CPU-only, one slot). Keep this window open." -ForegroundColor Cyan
+if ([string]::IsNullOrWhiteSpace($env:LLAMACPP_API_KEY)) { throw "Local inference API key is missing. Rerun the local-model installer to provision a secure endpoint key." }
+$env:LLAMA_API_KEY = $env:LLAMACPP_API_KEY
+Write-Host "Starting authenticated local inference on 127.0.0.1:8080 (CPU-only, one slot). Keep this window open." -ForegroundColor Cyan
 & $ServerPath --model $ModelPath --alias "Qwen3.5-0.8B-Q4_0" --host 127.0.0.1 --port 8080 --no-webui --ctx-size 2048 --threads 2 --threads-batch 2 --n-gpu-layers 0 --parallel 1
 if ($LASTEXITCODE -ne 0) { throw "llama-server exited with code $LASTEXITCODE." }
