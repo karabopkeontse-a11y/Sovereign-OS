@@ -121,13 +121,10 @@ class WorkspaceService:
         return self.memory.delete(memory_id)
 
 
-    def verify(self, workspace_id: str, memory_id: str) -> MemoryRecord:
-        current = self.memory.get(memory_id)
-        if current is None or current.workspace_id != self._scope(workspace_id):
-            raise ValueError("Memory does not belong to the selected workspace.")
-        return self.memory.revise(
-            memory_id, current.content, source="user verified in workspace memory panel",
-            verified=True,
+    def verify(self, workspace_id: str, memory_id: str,
+               expected_revision: int | None = None) -> MemoryRecord:
+        return self.memory.verify(
+            self._scope(workspace_id), memory_id, expected_revision
         )
 
     def export_json(self, workspace_id: str) -> str:
