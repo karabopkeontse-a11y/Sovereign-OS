@@ -67,7 +67,7 @@ try {
     # Explorer may still hold an older environment snapshot, so hydrate these
     # values into this launcher process before the API child process is created.
     $UserEnvironment = Get-ItemProperty -Path "HKCU:\Environment" -ErrorAction SilentlyContinue
-    foreach ($Name in @("LLAMACPP_MODEL", "LLAMACPP_BASE_URL", "LLAMACPP_SERVER_PATH", "LLAMACPP_MAX_TOKENS", "SOVEREIGN_MODEL_ORDER")) {
+    foreach ($Name in @("LLAMACPP_API_KEY", "LLAMACPP_MODEL", "LLAMACPP_BASE_URL", "LLAMACPP_SERVER_PATH", "LLAMACPP_MAX_TOKENS", "SOVEREIGN_MODEL_ORDER")) {
         $Value = if ($UserEnvironment) { [string]$UserEnvironment.$Name } else { "" }
         if (-not [string]::IsNullOrWhiteSpace($Value)) {
             [Environment]::SetEnvironmentVariable($Name, $Value, "Process")
@@ -91,7 +91,7 @@ try {
             if ($LocalHealth.StatusCode -ne 200) { throw "Local model health endpoint returned HTTP $($LocalHealth.StatusCode)." }
             "[$(Get-Date -Format o)] Local llama.cpp server health check passed; local model routing enabled." | Add-Content -Encoding UTF8 $LauncherLog
         } catch {
-            foreach ($Name in @("LLAMACPP_MODEL", "LLAMACPP_BASE_URL", "LLAMACPP_SERVER_PATH", "LLAMACPP_MAX_TOKENS")) {
+            foreach ($Name in @("LLAMACPP_API_KEY", "LLAMACPP_MODEL", "LLAMACPP_BASE_URL", "LLAMACPP_SERVER_PATH", "LLAMACPP_MAX_TOKENS")) {
                 [Environment]::SetEnvironmentVariable($Name, $null, "Process")
             }
             "[$(Get-Date -Format o)] Local model is installed but not running; local candidate disabled for this session. Start scripts\Start-SovereignOS-LocalModel.ps1 before launching SovereignOS to enable it." | Add-Content -Encoding UTF8 $LauncherLog
