@@ -332,9 +332,9 @@ async function loadWorkspaceBriefing(){
   metrics.forEach(([label,value])=>briefingCard("briefing-summary",label,String(value)));
   const statusLine=Object.entries(summary.missions_by_status||{}).map(([key,value])=>key.replaceAll("_"," ")+": "+value).join(" · ");
   if(statusLine)briefingCard("briefing-summary","Mission status",statusLine);
-  renderBriefingCards("briefing-attention",report.attention||[],"No blocked, failed or approval-waiting tasks.",item=>({
+  renderBriefingCards("briefing-attention",report.attention||[],"No open commitments, blocked tasks or pending work.",item=>({
    title:item.title||"Untitled task",
-   body:(item.status||"unknown").replaceAll("_"," ").toUpperCase()+" · Updated "+(item.updated_at||"time unavailable")
+   body:(item.priority||"normal").toUpperCase()+" PRIORITY · "+(item.status||"unknown").replaceAll("_"," ").toUpperCase()+" · Updated "+(item.updated_at||"time unavailable")
   }));
   renderBriefingCards("briefing-approvals",report.pending_approvals||[],"No pending approvals.",item=>({
    title:item.title||"Approval required",
