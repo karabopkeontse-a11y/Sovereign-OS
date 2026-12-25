@@ -93,6 +93,17 @@ if (-not (Test-Path -LiteralPath $WorkspaceRoot -PathType Container)) {
   if ($WorkspaceWasExplicit) { throw "Selected workspace does not exist; refusing to create a detached model store: $WorkspaceRoot" }
   New-Item -ItemType Directory -Force -Path $WorkspaceRoot | Out-Null
 }
+# Refuse to fill a customer's drive halfway through a large model download.
+$RequiredFreeBytes = 0L
+if (-not (Test-Path -LiteralPath $ModelPath -PathType Leaf)) { $RequiredFreeBytes += ($ExpectedBytes + 100MB) }
+if (-not (Test-LlamaServer $RuntimeServer) -and -not (Test-Path -LiteralPath $RuntimeZipPath -PathType Leaf)) { $RequiredFreeBytes += 75MB }
+$DriveRoot = [System.IO.Path]::GetPathRoot([System.IO.Path]::GetFullPath($WorkspaceRoot))
+$Drive = [System.IO.DriveInfo]::new($DriveRoot)
+if ($Drive.IsReady -and $Drive.AvailableFreeSpace -lt $RequiredFreeBytes) {
+  $requiredMb = [math]::Ceiling($RequiredFreeBytes / 1MB)
+  $availableMb = [math]::Floor($Drive.AvailableFreeSpace / 1MB)
+  throw "Not enough free space for SovereignOS Local Intelligence. Need approximately $requiredMb MB; only $availableMb MB is available on $DriveRoot. Free space and retry."
+}
 New-Item -ItemType Directory -Force -Path $ModelDirectory, $RuntimeRoot | Out-Null
 
 if (Test-Path -LiteralPath $ModelPath) {
