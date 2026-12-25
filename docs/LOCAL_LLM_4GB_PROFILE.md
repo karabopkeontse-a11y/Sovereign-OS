@@ -33,7 +33,7 @@ Restart SovereignOS so its API process reads the new user environment variables.
 ## Resource safeguards
 
 - CPU-only execution; no GPU changes or driver installation.
-- One inference slot, two CPU threads and a 1,024-token context.
+- One inference slot, two CPU threads, a 2,048-token context and a 512-token default output cap (the router clamps local output to at most 2,048 tokens).
 - Server starts on demand in a visible terminal, not as a hidden background service. The Windows CPU build selects a compatible CPU backend at runtime; this is important for older processors without AVX2.
 - Model weights use roughly 563 MB of disk; runtime RAM is higher and depends on the backend and cache. On a 4 GB PC, close heavy applications and treat performance as a real-device acceptance test, not a guarantee.
 - The 0.8B model has limited reasoning capacity and must not be presented as equivalent to larger models.
