@@ -333,6 +333,15 @@ test("Companion Memory Vault exposes explicit save, verify, correction, export a
  assert.match(js,/method:"DELETE"/);
  assert.match(js,/\/memories\/export/);
 });
+test("PA commitment capture saves only to the active workspace",async()=>{
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ for(const id of ["pa-commitment-form","pa-commitment-title","pa-commitment-details","pa-commitment-priority","pa-commitment-save"])assert.match(html,new RegExp('id="'+id+'"'));
+ assert.match(html,/SAVE ONLY · NO EXECUTION/);
+ assert.match(js,/\/agent\/commitments/);
+ assert.match(js,/encodeURIComponent\(active\)/);
+ assert.match(js,/await loadAgentTasks\(\)/);
+});
 test("chat exposes the companion interaction stance and sends it with each turn",async()=>{
  const html=await readFile(new URL("index.html",root),"utf8");
  const js=await readFile(new URL("src/main.js",root),"utf8");
