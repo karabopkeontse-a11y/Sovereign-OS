@@ -113,7 +113,6 @@ jobs:
           if ($modelInstaller -notmatch 'Test-LlamaServer' -or $modelInstaller -notmatch 'llama-server\.exe') { throw "Local model installer must verify the llama.cpp server executable before enabling local routing." }
           if ($modelInstaller -notmatch 'a95433848762a7c73f20f34df741c4b537e4b4b64b7807c09fd927f0ff731079' -or $modelInstaller -notmatch 'bin-win-cpu-x64') { throw "Local model installer must pin and verify the upstream Windows CPU-only runtime." }
           if ($modelInstaller -notmatch 'LLAMACPP_MAX_TOKENS') { throw "Local model installer must configure a bounded output-token budget for low-memory devices." }
-          if ($modelInstaller -notmatch 'LLAMACPP_API_KEY' -or $modelLauncher -notmatch 'LLAMA_API_KEY' -or $desktopLauncher -notmatch 'LLAMACPP_API_KEY') { throw "The local model endpoint must use a per-install API key from the user environment." }
           if ($modelInstaller -notmatch 'AvailableFreeSpace' -or $modelInstaller -notmatch 'RequiredFreeBytes') { throw "Local model setup must check free disk space before downloading or extracting large files." }
           if ($modelInstaller -match 'winget.exe|ggml.llamacpp') { throw "4 GB profile must not install the generic Vulkan llama.cpp package." }
           if ($modelInstaller -notmatch 'SOVEREIGN_WORKSPACE_DIR' -or $modelInstaller -notmatch 'WorkspaceWasExplicit') { throw "Local model must remain inside the selected workspace and reject missing explicit workspace paths." }
@@ -121,6 +120,7 @@ jobs:
           $modelLauncher = Get-Content "scripts/Start-SovereignOS-LocalModel.ps1" -Raw
           if ($modelLauncher -notmatch 'HKCU:\\Software\\SovereignOS\\Installations\\Current' -or $modelLauncher -notmatch 'RegisteredWorkspace') { throw "Local model launcher must use the registered workspace identity." }
           $desktopLauncher = Get-Content "scripts/Start-SOVEREIGNOS.ps1" -Raw
+          if ($modelInstaller -notmatch 'LLAMACPP_API_KEY' -or $modelLauncher -notmatch 'LLAMA_API_KEY' -or $desktopLauncher -notmatch 'LLAMACPP_API_KEY') { throw "The local model endpoint must use a per-install API key from the user environment." }
           if ($desktopLauncher -notmatch 'HKCU:\\Environment' -or $desktopLauncher -notmatch 'LLAMACPP_MODEL' -or $desktopLauncher -notmatch 'LLAMACPP_SERVER_PATH' -or $desktopLauncher -notmatch 'SOVEREIGN_MODEL_ORDER') { throw "Desktop launcher must hydrate persisted user-scoped local model settings before starting the API." }
           if ($desktopLauncher -notmatch '/health' -or $desktopLauncher -notmatch 'Local model is installed but not running') { throw "Desktop launcher must health-gate local model registration to avoid dead candidates and unexpected memory use." }
           $modelLauncher = Get-Content "scripts/Start-SovereignOS-LocalModel.ps1" -Raw
