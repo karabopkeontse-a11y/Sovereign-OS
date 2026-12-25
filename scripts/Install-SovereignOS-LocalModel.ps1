@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([switch]$SkipRuntimeInstall)
+param([switch]$SkipRuntimeInstall, [string]$WorkspaceRoot = "")
 $ErrorActionPreference = "Stop"
 $ModelName = "Qwen3.5-0.8B-Q4_0.gguf"
 $ModelRevision = "9447f74101aeb4e93621884dfa36ee8effb8831b"
@@ -7,7 +7,7 @@ $ModelUrl = "https://huggingface.co/ggml-org/Qwen3.5-0.8B-GGUF/resolve/$ModelRev
 $ExpectedSha256 = "57d1997790d1744fba5b40a7317df71ea5e2acee28c47e78f0cce39c0703f8cf"
 $ExpectedBytes = 590000000
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
-$WorkspaceRoot = if ($env:SOVEREIGN_WORKSPACE_ROOT) { $env:SOVEREIGN_WORKSPACE_ROOT } else { Join-Path $ProjectRoot "sovereign_workspace" }
+$WorkspaceRoot = if ($WorkspaceRoot) { $WorkspaceRoot } elseif ($env:SOVEREIGN_WORKSPACE_DIR) { $env:SOVEREIGN_WORKSPACE_DIR } elseif ($env:SOVEREIGN_WORKSPACE_ROOT) { $env:SOVEREIGN_WORKSPACE_ROOT } else { Join-Path $ProjectRoot "sovereign_workspace" }
 $ModelDirectory = Join-Path $WorkspaceRoot "models"
 $ModelPath = Join-Path $ModelDirectory $ModelName
 $PartialPath = "$ModelPath.partial"
@@ -47,6 +47,9 @@ if (-not $SkipRuntimeInstall -and -not (Get-Command llama-server.exe -ErrorActio
     winget install --id llama.cpp --exact --accept-package-agreements --accept-source-agreements
     if ($LASTEXITCODE -ne 0) { throw "llama.cpp installation failed (exit $LASTEXITCODE); verified model retained." }
   }
+  $machinePath = [Environment]::GetEnvironmentVariable("Path", "Machine")
+  $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+  $env:Path = @($machinePath, $userPath) -join ";"
 }
 [Environment]::SetEnvironmentVariable("LLAMACPP_MODEL", "Qwen3.5-0.8B-Q4_0", "User")
 [Environment]::SetEnvironmentVariable("LLAMACPP_BASE_URL", "http://127.0.0.1:8080/v1", "User")
