@@ -96,7 +96,7 @@ if (-not (Test-Path -LiteralPath $WorkspaceRoot -PathType Container)) {
 # Refuse to fill a customer's drive halfway through a large model download.
 $RequiredFreeBytes = 0L
 if (-not (Test-Path -LiteralPath $ModelPath -PathType Leaf)) { $RequiredFreeBytes += ($ExpectedBytes + 100MB) }
-if (-not (Test-LlamaServer $RuntimeServer) -and -not (Test-Path -LiteralPath $RuntimeZipPath -PathType Leaf)) { $RequiredFreeBytes += 75MB }
+if (-not (Test-LlamaServer $RuntimeServer)) { $RequiredFreeBytes += 75MB }
 $DriveRoot = [System.IO.Path]::GetPathRoot([System.IO.Path]::GetFullPath($WorkspaceRoot))
 $Drive = [System.IO.DriveInfo]::new($DriveRoot)
 if ($Drive.IsReady -and $Drive.AvailableFreeSpace -lt $RequiredFreeBytes) {
