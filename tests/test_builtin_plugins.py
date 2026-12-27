@@ -13,7 +13,7 @@ from sovereign_core.workspaces import WorkspaceService
 
 class BuiltinAdapterPayloadContractTests(unittest.TestCase):
     def test_all_builtin_adapters_accept_the_runtime_mapping_contract(self):
-        source = (ROOT / "sovereign_core" / "builtin_plugins.py").read_text(encoding="utf-8")
+        source = (Path(__file__).resolve().parents[1] / "sovereign_core" / "builtin_plugins.py").read_text(encoding="utf-8")
         self.assertIn("from collections.abc import Mapping", source)
         self.assertNotIn("isinstance(payload, dict)", source)
         self.assertGreaterEqual(source.count("isinstance(payload, Mapping)"), 5)
