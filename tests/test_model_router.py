@@ -497,6 +497,30 @@ class ModelRouterTests(unittest.TestCase):
 
 
 
+    def test_local_model_default_order_fails_closed_when_local_server_is_unavailable(self):
+        router = ModelRouter(environ={
+            "GROQ_API_KEY": "configured-but-not-consented-for-this-session",
+            "SOVEREIGN_MODEL_ORDER": "llamacpp",
+        })
+        fake_module = ModuleType("langchain_groq")
+        fake_module.ChatGroq = lambda **kwargs: FakeClient("must not be selected")
+        with patch.dict("sys.modules", {"langchain_groq": fake_module}):
+            router.candidates = router._build_candidates()
+        self.assertEqual(router.candidates, [])
+
+    def test_cloud_fallback_requires_explicit_provider_in_model_order(self):
+        router = ModelRouter(environ={
+            "GROQ_API_KEY": "explicitly-configured-key",
+            "SOVEREIGN_MODEL_ORDER": "llamacpp,groq",
+        })
+        fake_module = ModuleType("langchain_groq")
+        fake_module.ChatGroq = lambda **kwargs: FakeClient("explicit cloud fallback")
+        with patch.dict("sys.modules", {"langchain_groq": fake_module}):
+            router.candidates = router._build_candidates()
+        self.assertTrue(router.candidates)
+        self.assertTrue(all(item.info.provider == "Groq" and item.info.runtime == "cloud"
+                            for item in router.candidates))
+
     def test_open_source_local_runtime_endpoints_register_as_local(self):
         router = ModelRouter(environ={
             "LLAMACPP_MODEL": "Qwen3.5-0.8B-Q4_0",
