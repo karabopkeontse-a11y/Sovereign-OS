@@ -44,6 +44,14 @@ class DesktopShellContractTests(unittest.TestCase):
         self.assertIn("backdrop-filter: none !important", styles)
         self.assertIn(".so-low-resource-rendering .orb-ring", styles)
 
+    def test_launcher_uses_unique_runtime_logs_and_reports_the_current_log_location(self):
+        launcher = (ROOT / "scripts" / "Start-SOVEREIGNOS.ps1").read_text(encoding="utf-8")
+        self.assertIn('$LaunchId = "{0}-{1}"', launcher)
+        self.assertIn('$Stdout = Join-Path $LogDir ("desktop-runtime-" + $LaunchId + ".stdout.log")', launcher)
+        self.assertIn('$Stderr = Join-Path $LogDir ("desktop-runtime-" + $LaunchId + ".stderr.log")', launcher)
+        self.assertIn("Review the current launch logs in the active workspace logs folder.", launcher)
+        self.assertNotIn("Review desktop-runtime.stderr.log and desktop-runtime.stdout.log", launcher)
+
     def test_native_window_has_safe_browser_fallback(self):
         source = (ROOT / "sovereign_os_ultimate.py").read_text(encoding="utf-8")
         self.assertIn('os.getenv("SOVEREIGN_NATIVE_WINDOW", "auto")', source)
