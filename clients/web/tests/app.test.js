@@ -10,6 +10,12 @@ import test from "node:test";import assert from "node:assert/strict";import{read
  assert.doesNotMatch(js,/ROUTING AVAILABLE/);
  assert.match(css,/\.model-unverified/);
 });
+test("plugin missions clearly surface uncertain external outcomes without inviting replay",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(js,/const uncertain=state==="failed"/);
+ assert.match(js,/automatic replay suppressed/);
+ assert.match(js,/Reconcile the external action before creating a new mission/);
+});
 test("chat path is workspace scoped",async()=>{const s=await readFile(new URL("src/main.js",root),"utf8");assert.match(s,/api\/v1\/workspaces/)});
 test("chat and voice send server-verifiable cloud consent",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
