@@ -337,9 +337,15 @@ class PluginRuntime:
                     and type(getattr(exc, "retryable", None)) is bool
                     and type(exc).__module__.endswith(".worker")
                 )
-                known_pre_dispatch = isinstance(
-                    exc, (ValueError, PermissionError, FileNotFoundError, PluginExecutionDenied)
-                ) or cooperative_worker_cancel
+                known_pre_dispatch = (
+                    not isinstance(exc, PluginExecutionTimedOut)
+                    and (
+                        isinstance(
+                            exc, (ValueError, PermissionError, FileNotFoundError, PluginExecutionDenied)
+                        )
+                        or cooperative_worker_cancel
+                    )
+                )
                 if not known_pre_dispatch:
                     raise PluginExecutionOutcomeUncertain(
                         "Adapter raised after dispatch began; external outcome is uncertain."
