@@ -1,10 +1,9 @@
 /**
  * SovereignOS device boundary.
  *
- * The web/Capacitor client may discover native capability providers, but this
- * module never requests permissions. Native plugins must be explicitly
- * registered by the host application and permission state must be supplied by
- * the invoking feature after a user action.
+ * Native adapters are registered by the host application. This module only
+ * validates their public method contract and supplied permission state; it
+ * never invokes a plugin or requests a permission during discovery.
  */
 export const DEVICE_CAPABILITIES = Object.freeze([
   "device.identity",
@@ -15,6 +14,20 @@ export const DEVICE_CAPABILITIES = Object.freeze([
   "device.health",
   "device.inference",
 ]);
+
+/**
+ * Stable adapter contracts. Native implementations must expose these methods
+ * and keep permission prompts inside explicit, user-initiated feature flows.
+ */
+export const CAPABILITY_CONTRACTS = Object.freeze({
+  "device.identity": Object.freeze({ methods: Object.freeze(["getAppInfo"]), permission: "none" }),
+  "device.secure-storage": Object.freeze({ methods: Object.freeze(["get", "set", "remove"]), permission: "none" }),
+  "device.biometrics": Object.freeze({ methods: Object.freeze(["authenticate"]), permission: "none" }),
+  "device.notifications": Object.freeze({ methods: Object.freeze(["schedule", "cancel"]), permission: "runtime" }),
+  "device.share": Object.freeze({ methods: Object.freeze(["share"]), permission: "none" }),
+  "device.health": Object.freeze({ methods: Object.freeze(["query"]), permission: "runtime" }),
+  "device.inference": Object.freeze({ methods: Object.freeze(["generate", "dispose"]), permission: "none" }),
+});
 
 export function detectDeviceRuntime(capacitor = globalThis.Capacitor) {
   let platform = "web";
@@ -46,16 +59,26 @@ export function resolveDeviceCapability(
   name,
   { runtime = detectDeviceRuntime(), plugins = {}, permissions = {} } = {},
 ) {
-  if (!DEVICE_CAPABILITIES.includes(name)) {
-    return Object.freeze({ name, available: false, status: "unsupported", permission: "not-requested" });
+  const contract = CAPABILITY_CONTRACTS[name];
+  if (!contract) {
+    return Object.freeze({ name, available: false, status: "unsupported", permission: "not-required" });
   }
   if (!runtime?.isNative) {
-    return Object.freeze({ name, available: false, status: "web-fallback", permission: "not-requested" });
+    return Object.freeze({ name, available: false, status: "web-fallback", permission: "not-required" });
   }
 
-  const plugin = plugins[name];
-  if (!plugin) {
-    return Object.freeze({ name, available: false, status: "not-installed", permission: "not-requested" });
+  // Require an own, object-valued registration. Inherited properties are not
+  // trusted as plugin registrations.
+  const plugin = Object.hasOwn(plugins, name) ? plugins[name] : null;
+  if (!plugin || typeof plugin !== "object") {
+    return Object.freeze({ name, available: false, status: "not-installed", permission: "not-required" });
+  }
+  if (!contract.methods.every(method => typeof plugin[method] === "function")) {
+    return Object.freeze({ name, available: false, status: "plugin-invalid", permission: "not-required" });
+  }
+
+  if (contract.permission === "none") {
+    return Object.freeze({ name, available: true, status: "ready", permission: "not-required" });
   }
 
   const permission = permissions[name] || "not-requested";
