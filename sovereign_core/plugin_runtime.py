@@ -68,6 +68,16 @@ class PluginAdapter:
 
     execution_targets = frozenset({"local"})
 
+    def validate(self, context: PluginExecutionContext,
+                 payload: Mapping[str, Any]) -> None:
+        """Perform bounded, side-effect-free input and resource preflight.
+
+        Implementations must not launch processes, mutate files, contact remote
+        services, or perform any other external action here. The runtime calls
+        this before approval is requested and again immediately before dispatch.
+        """
+        return None
+
     def execute(self, context: PluginExecutionContext,
                 payload: Mapping[str, Any]) -> dict[str, Any]:
         raise NotImplementedError
@@ -223,6 +233,10 @@ class PluginRuntime:
 
         deadline_monotonic = time.monotonic() + self.execution_timeout_seconds
         context = self._context(policy, actor, request_id, cancellation_check, deadline_monotonic)
+        # Trusted adapters may reject malformed or unavailable inputs before an
+        # approval is created. This hook is explicitly side-effect-free; the
+        # runtime repeats it after the final authorization gate before dispatch.
+        adapter.validate(context, MappingProxyType(safe_payload))
         approval_claimed = False
         if policy["risk_level"] == "low":
             if approval_request_id:
@@ -319,6 +333,7 @@ class PluginRuntime:
                 )
             context = self._context(final_policy, actor, request_id, cancellation_check, deadline_monotonic)
             context.check_cancelled()
+            adapter.validate(context, MappingProxyType(safe_payload))
             # Cancellation is cooperative up to dispatch. Once an adapter returns,
             # its result may represent an irreversible external side effect (for
             # example, opening an editor or submitting a request). A late cancel
