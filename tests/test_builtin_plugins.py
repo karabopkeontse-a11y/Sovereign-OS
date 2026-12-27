@@ -325,7 +325,7 @@ class BuiltinPaintPluginTests(unittest.TestCase):
             result = PaintOpenWorkspaceImageAdapter(self.db_path).execute(
                 context, {"path": "paint/source.bmp"}
             )
-        self.assertEqual(result["status"], "opened")
+        self.assertEqual(result["status"], "launch_pending")
         self.assertEqual(launch.call_args.args[0][0], str(alias))
         self.assertFalse(launch.call_args.kwargs["shell"])
 
@@ -363,7 +363,7 @@ class BuiltinPaintPluginTests(unittest.TestCase):
             with patch("subprocess.Popen", return_value=type("Process", (), {"pid": 123})()) as launch:
                 result = PaintOpenWorkspaceImageAdapter(self.db_path).execute(
                     context, MappingProxyType({"path": "paint/source.bmp"}))
-        self.assertEqual(result["status"], "opened")
+        self.assertEqual(result["status"], "launch_pending")
         self.assertEqual(result["application"], "Microsoft Paint")
         self.assertTrue(result["original_preserved"])
         self.assertEqual(source_file.read_bytes(), original)
@@ -468,7 +468,7 @@ class BuiltinPaintPluginTests(unittest.TestCase):
                 self.workspace.id, self.plugin_id, "paint.open_workspace_image",
                 {"path": "paint/approved.bmp"}, approval_request_id=approval_id,
             )
-        self.assertEqual(result["status"], "opened")
+        self.assertEqual(result["status"], "launch_pending")
         self.assertTrue(result["editable_copy_path"].startswith("paint-edits/so-paint-approved-"))
         self.assertEqual(source.read_bytes(), original)
         self.assertEqual((root / result["editable_copy_path"]).read_bytes(), original)
@@ -641,7 +641,7 @@ class BuiltinDocumentsPluginTests(unittest.TestCase):
             result = OpenWorkspaceOdtAdapter(self.db_path).execute(
                 context, {"path": "agent_workspace/brief.odt"}
             )
-        self.assertEqual(result["status"], "opened")
+        self.assertEqual(result["status"], "launch_pending")
         self.assertEqual(result["application"], "LibreOffice Writer")
         self.assertFalse(result["workspace_file_access_granted"])
         opener.assert_called_once()
@@ -751,7 +751,7 @@ class BuiltinImageEditorPluginTests(unittest.TestCase):
                 result = WorkspaceImageEditorAdapter(
                     self.db_path, "gimp"
                 ).execute(context, {"path": "paint/sample.bmp"})
-        self.assertEqual(result["status"], "opened")
+        self.assertEqual(result["status"], "launch_pending")
         self.assertEqual(result["application"], "GIMP")
         self.assertTrue(result["original_preserved"])
         self.assertEqual(original.read_bytes(), original_bytes)
