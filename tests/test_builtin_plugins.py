@@ -562,6 +562,19 @@ class BuiltinPaintPluginTests(unittest.TestCase):
                                 "paint.open_workspace_image", {"path": "paint/source.bmp"})
         self.assertTrue(raised.exception.approval_id)
 
+    def test_invalid_paint_image_is_rejected_before_human_approval_is_created(self):
+        self.lifecycle.install(self.workspace.id, self.plugin_id)
+        self.lifecycle.set_permission(
+            self.workspace.id, self.plugin_id, "paint.open_workspace_image", True,
+            note="Owner granted Paint integration",
+        )
+        self.lifecycle.set_enabled(self.workspace.id, self.plugin_id, True)
+        with self.assertRaisesRegex(ValueError, "only BMP, PNG or JPEG files"):
+            self.runtime.invoke(
+                self.workspace.id, self.plugin_id, "paint.open_workspace_image",
+                {"path": "../outside.bmp"},
+            )
+
     def test_approved_paint_mission_dispatches_runtime_mappingproxy_and_preserves_source(self):
         from unittest.mock import patch
         import struct
