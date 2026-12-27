@@ -68,6 +68,8 @@ class DesktopShellContractTests(unittest.TestCase):
         self.assertIn("UNSIGNED - no code-signing certificate configured", workflow)
         self.assertIn("SIGNING_STATUS", workflow)
         self.assertIn("Remove-Item -LiteralPath $pfxPath -Force", workflow)
+        self.assertIn("$existingThumbprints = @(Get-ChildItem", workflow)
+        self.assertIn("$imported.Thumbprint -notin $existingThumbprints", workflow)
 
     def test_native_window_has_safe_browser_fallback(self):
         source = (ROOT / "sovereign_os_ultimate.py").read_text(encoding="utf-8")
