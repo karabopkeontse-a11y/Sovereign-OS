@@ -124,8 +124,8 @@ test("speaking over Sovereign cancels playback and the active model stream",asyn
 });
 test("manual interrupt and end-call cancel the active voice stream",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
- assert.match(js,/function interruptCall\(\)[\s\S]*?voiceStreamController\.abort\(\)/);
- assert.match(js,/function endCall\(\)[\s\S]*?voiceStreamController\.abort\(\)/);
+ assert.match(js,/function interruptCall\(\)[[[\s\S][\s\S]][[\s\S][\s\S]]]*?voiceStreamController\.abort\(\)/);
+ assert.match(js,/function endCall\(\)[[[\s\S][\s\S]][[\s\S][\s\S]]]*?voiceStreamController\.abort\(\)/);
 });
 test("voice capture preserves ordered MediaRecorder chunks and asks for cloud consent",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
@@ -357,12 +357,12 @@ test("chat exposes the companion interaction stance and sends it with each turn"
 test("dual-core and 4 GB devices activate the stable compositor profile",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
  const css=await readFile(new URL("src/style.css",root),"utf8");
- assert.match(js,/Number\(navigator\.hardwareConcurrency\)\s*<=\s*2/);
- assert.match(js,/Number\(navigator\.deviceMemory\)\s*<=\s*4/);
+ assert.match(js,/Number\(navigator\.hardwareConcurrency\)[[\s\S][\s\S]]*<=[[\s\S][\s\S]]*2/);
+ assert.match(js,/Number\(navigator\.deviceMemory\)[[\s\S][\s\S]]*<=[[\s\S][\s\S]]*4/);
  assert.match(js,/classList\.add\("so-low-resource-rendering"\)/);
- assert.match(css, /\.so-low-resource-rendering \*[,\s\S]*?animation:\s*none\s*!important/);
- assert.match(css,/backdrop-filter:\s*none\s*!important/);
- assert.match(css,/filter:\s*none\s*!important/);
- assert.match(css,/\.so-low-resource-rendering \.orb-ring[\s\S]*?display:\s*none\s*!important/);
- assert.match(css,/\.so-low-resource-rendering \.orb,[\s\S]*?box-shadow:\s*none\s*!important/);
+ assert.match(css, /\.so-low-resource-rendering \*[,[[\s\S][\s\S]][[\s\S][\s\S]]]*?animation:[[\s\S][\s\S]]*none[[\s\S][\s\S]]*!important/);
+ assert.match(css,/backdrop-filter:[[\s\S][\s\S]]*none[[\s\S][\s\S]]*!important/);
+ assert.match(css,/filter:[[\s\S][\s\S]]*none[[\s\S][\s\S]]*!important/);
+ assert.match(css,/\.so-low-resource-rendering \.orb-ring[[[\s\S][\s\S]][[\s\S][\s\S]]]*?display:[[\s\S][\s\S]]*none[[\s\S][\s\S]]*!important/);
+ assert.match(css,/\.so-low-resource-rendering \.orb,[[[\s\S][\s\S]][[\s\S][\s\S]]]*?box-shadow:[[\s\S][\s\S]]*none[[\s\S][\s\S]]*!important/);
 });
