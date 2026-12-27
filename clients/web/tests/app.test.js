@@ -354,18 +354,7 @@ test("chat exposes the companion interaction stance and sends it with each turn"
  assert.match(js,/stance=stance\|\|el\("companion-stance"\)\?\.value\|\|"auto"/);
 });
 
-test("dual-core and 4 GB devices activate the stable compositor profile",async()=>{
- const js=await readFile(new URL("src/main.js",root),"utf8");
- const css=await readFile(new URL("src/style.css",root),"utf8");
- assert.match(js,/Number\(navigator\.hardwareConcurrency\)\s*<=\s*2/);
- assert.match(js,/Number\(navigator\.deviceMemory\)\s*<=\s*4/);
- assert.match(js,/classList\.add\("so-low-resource-rendering"\)/);
- assert.match(css, /\.so-low-resource-rendering \*[,\s\S]*?animation:\s*none\s*!important/);
- assert.match(css,/backdrop-filter:\s*none\s*!important/);
- assert.match(css,/filter:\s*none\s*!important/);
- assert.match(css,/\.so-low-resource-rendering \.orb-ring[\s\S]*?display:\s*none\s*!important/);
- assert.match(css,/\.so-low-resource-rendering \.orb,[\s\S]*?box-shadow:\s*none\s*!important/);
-});
+
 
 test("dual-core and 4 GB devices activate the stable compositor profile",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
