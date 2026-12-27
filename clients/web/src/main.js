@@ -2003,7 +2003,7 @@ async function approvals(){
  d.approvals.forEach(a=>{
   const pluginRequest=a.approval_type==="plugin_runtime";
   const card=document.createElement("article");card.className="approval-item";
-  const heading=document.createElement("h3");heading.textContent=pluginRequest?"Plugin approval · "+a.plugin_name:a.task_title;
+  const heading=document.createElement("h3");heading.textContent=pluginRequest?"Elevated action approval · "+a.plugin_name:a.task_title;
   const scope=document.createElement("small");scope.textContent=pluginRequest
    ?a.workspace_name+" · Plugin v"+a.plugin_version+" · "+a.risk_level.replaceAll("_"," ").toUpperCase()
    :a.workspace_name+" · Step "+a.step_number+" · "+a.permission_level.replaceAll("_"," ").toUpperCase();
