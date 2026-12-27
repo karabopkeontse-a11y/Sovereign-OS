@@ -56,10 +56,18 @@ def main() -> int:
             "documentation must distinguish the APK from a future system image")
     require("detectDeviceRuntime" in runtime and "resolveDeviceCapability" in runtime,
             "client must expose the fail-closed device capability boundary")
+    require("CAPABILITY_CONTRACTS" in runtime and "plugin-invalid" in runtime,
+            "native adapters must satisfy explicit method contracts before becoming available")
+    require('permission: "not-required"' in runtime,
+            "capabilities without Android runtime permissions must not be blocked by permission prompts")
     require("requestPermissions" not in runtime,
             "device discovery must not request permissions automatically")
     require("permission-denied" in runtime_tests and "permission-required" in runtime_tests,
             "device capability permission states must be regression-tested")
+    require("plugin-invalid" in runtime_tests and "inherited" in runtime_tests,
+            "invalid and inherited plugin registrations must fail closed")
+    require("never requested during discovery" in runtime_tests,
+            "permission discovery must remain non-interactive")
 
     # Guard against accidental credential literals in the app configuration/profile.
     serialized = json.dumps({"config": config, "profile": profile}).lower()
