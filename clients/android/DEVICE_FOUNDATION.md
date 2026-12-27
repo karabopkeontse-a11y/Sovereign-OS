@@ -38,3 +38,11 @@ The web client now includes a fail-closed runtime detector and capability resolv
 ## Future dedicated device
 
 The future product requires an AOSP product/device tree, vendor-supported kernel/HALs, verified boot, signed system components, device owner/system policy, secure OTA and hardware acceptance. See [Android device OS foundation](../../docs/ANDROID_DEVICE_OS_FOUNDATION.md).
+
+## Native capability adapter contract
+
+The web client exposes a fail-closed registry for seven capability names: identity, secure storage, biometrics, notifications, sharing, health data, and on-device inference. Each adapter must implement the method contract declared in `clients/web/src/device-runtime.js`; a registered object with missing methods is reported as `plugin-invalid`, not ready. Inherited registrations are ignored.
+
+Capabilities that do not require Android runtime permission are marked `not-required` once their adapter contract is present. Notifications and health data remain unavailable until the feature supplies an explicit granted permission state. Discovery never invokes plugin methods and never opens a permission prompt. A feature must own its user-facing explanation, consent flow, permission request, error handling, and audit event before using a native capability.
+
+This registry is a contract and readiness check, not an implementation of native services. No native plugin should be considered delivered until its Android implementation, permission behavior, lifecycle handling, and device tests are added.
