@@ -24,7 +24,7 @@ Initial capability interface names:
 - `device.health` — app/device resource diagnostics with user consent.
 - `device.inference` — local model availability and bounded inference status.
 
-These are interface contracts, not claims that plugins are already implemented.
+The web client now includes a fail-closed runtime detector and capability resolver in `clients/web/src/device-runtime.js`. It reports browser/native platform, and marks each capability unavailable until a native plugin is present and the invoking feature supplies a granted permission state. The resolver never requests permissions. The actual Android plugins remain future work.
 
 ## Do not do
 
