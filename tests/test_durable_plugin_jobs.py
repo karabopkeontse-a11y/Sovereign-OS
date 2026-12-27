@@ -91,12 +91,12 @@ class DurablePluginJobTests(unittest.TestCase):
         )
         return approval_id, request, mission
 
-    def worker(self):
+    def worker(self, payload_kind="plugin_runtime_invocation"):
         return MissionWorkerSupervisor(
             self.store,
             plugin_runtime_invocation_executor(self.runtime),
             worker_id="plugin-job-test-worker",
-            payload_kind="plugin_runtime_invocation",
+            payload_kind=payload_kind,
             retry_base_seconds=0,
             retry_max_seconds=0,
         )
@@ -207,7 +207,9 @@ class DurablePluginJobTests(unittest.TestCase):
                 ("2000-01-01T00:00:00+00:00", mission["id"], self.workspace.id),
             )
         self.store.set_mission_job_status = original_set_status
-        self.worker().run_once()
+        # A general-purpose worker must apply the same protection; it may
+        # otherwise claim plugin jobs when payload_kind is unrestricted.
+        self.worker(payload_kind=None).run_once()
 
         quarantined = self.store.get_mission_job(self.workspace.id, mission["id"])
         self.assertEqual(quarantined["status"], "failed")
