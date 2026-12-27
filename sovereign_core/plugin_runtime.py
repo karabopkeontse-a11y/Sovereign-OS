@@ -312,8 +312,12 @@ class PluginRuntime:
                 )
             context = self._context(final_policy, actor, request_id, cancellation_check, deadline_monotonic)
             context.check_cancelled()
+            # Cancellation is cooperative up to dispatch. Once an adapter returns,
+            # its result may represent an irreversible external side effect (for
+            # example, opening an editor or submitting a request). A late cancel
+            # must not relabel that committed action as failed and invite replay.
+            # Adapters must check cancellation before each irreversible step.
             result = adapter.execute(context, MappingProxyType(safe_payload))
-            context.check_cancelled()
             if not isinstance(result, dict):
                 raise TypeError("Adapter result must be an object.")
             _reject_secret_fields(result, "adapter output")
@@ -413,7 +417,8 @@ def plugin_runtime_invocation_executor(runtime: PluginRuntime):
                 message = "Plugin invocation failed safely (" + type(exc).__name__ + ")."
             raise MissionExecutionError(message, retryable=False) from exc
 
-        context.check_cancelled()
+        # runtime.invoke treats adapter return as the dispatch commit point.
+        # Do not turn a completed external side effect into a retryable cancellation.
         return {
             "kind": "plugin_runtime_invocation",
             "plugin_id": plugin_id,
