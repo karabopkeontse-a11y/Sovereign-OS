@@ -430,8 +430,51 @@ class BuiltinPaintPluginTests(unittest.TestCase):
                                 "paint.open_workspace_image", {"path": "paint/source.bmp"})
         self.assertTrue(raised.exception.approval_id)
 
+    def test_approved_paint_mission_dispatches_runtime_mappingproxy_and_preserves_source(self):
+        from unittest.mock import patch
+        import struct
+        from sovereign_core.agent_tools import workspace_root
+        from sovereign_core.plugin_runtime import PluginApprovalRequired
 
+        root = workspace_root(self.db_path, self.workspace.id)
+        paint_dir = root / "paint"
+        paint_dir.mkdir(parents=True, exist_ok=True)
+        source = paint_dir / "approved.bmp"
+        original = (
+            struct.pack("<2sIHHI", b"BM", 58, 0, 0, 54)
+            + struct.pack("<IiiHHIIiiII", 40, 1, 1, 1, 24, 0, 4, 2835, 2835, 0, 0)
+            + bytes(4)
+        )
+        source.write_bytes(original)
+        self.lifecycle.install(self.workspace.id, self.plugin_id)
+        self.lifecycle.set_permission(
+            self.workspace.id, self.plugin_id, "paint.open_workspace_image", True,
+            note="Owner granted Paint integration",
+        )
+        self.lifecycle.set_enabled(self.workspace.id, self.plugin_id, True)
 
+        with self.assertRaises(PluginApprovalRequired) as pending:
+            self.runtime.invoke(
+                self.workspace.id, self.plugin_id, "paint.open_workspace_image",
+                {"path": "paint/approved.bmp"},
+            )
+        approval_id = pending.exception.approval_id
+        self.tasks.decide_plugin_approval_request(
+            self.workspace.id, approval_id, "approved", "workspace_owner",
+            "Approve this single Paint handoff",
+        )
+        with patch("shutil.which", return_value="C:/Windows/System32/mspaint.exe"), \\
+             patch("subprocess.Popen", return_value=type("Process", (), {"pid": 789})()):
+            result = self.runtime.invoke(
+                self.workspace.id, self.plugin_id, "paint.open_workspace_image",
+                {"path": "paint/approved.bmp"}, approval_request_id=approval_id,
+            )
+        self.assertEqual(result["status"], "opened")
+        self.assertTrue(result["editable_copy_path"].startswith("paint-edits/so-paint-approved-"))
+        self.assertEqual(source.read_bytes(), original)
+        self.assertEqual((root / result["editable_copy_path"]).read_bytes(), original)
+        final_approval = self.tasks.get_plugin_approval_request(self.workspace.id, approval_id)
+        self.assertEqual(final_approval["status"], "completed")
 
 
 class BuiltinEmailPluginTests(unittest.TestCase):
