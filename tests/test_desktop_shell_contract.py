@@ -88,7 +88,7 @@ class DesktopShellContractTests(unittest.TestCase):
     def test_native_window_has_safe_browser_fallback(self):
         source = (ROOT / "sovereign_os_ultimate.py").read_text(encoding="utf-8")
         self.assertIn('os.getenv("SOVEREIGN_NATIVE_WINDOW", "auto")', source)
-        self.assertIn("webview_available = importlib.util.find_spec(\\"webview\\") is not None", source)
+        self.assertIn('webview_available = importlib.util.find_spec("webview") is not None', source)
         # Native mode must launch through PyWebView.
         self.assertIn("if native_mode:", source)
         self.assertIn("webview.create_window(", source)
