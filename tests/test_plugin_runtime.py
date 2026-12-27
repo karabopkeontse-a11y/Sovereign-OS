@@ -6,7 +6,7 @@ from pathlib import Path
 from sovereign_core.plugin_lifecycle import PluginLifecycleStore
 from sovereign_core.plugin_runtime import (
     PluginAdapter, PluginAdapterUnavailable, PluginApprovalRequired,
-    PluginExecutionDenied, PluginRuntime,
+    PluginExecutionDenied, PluginRuntime, _safe_execution_failure_detail,
 )
 from sovereign_core.workspaces import WorkspaceService
 
@@ -52,6 +52,19 @@ class PluginRuntimeTests(unittest.TestCase):
 
     def tearDown(self):
         self.temp.cleanup()
+
+    def test_paint_failure_diagnostics_are_actionable_and_do_not_leak_exception_text(self):
+        failure = ValueError("internal path C:/Users/private/customer/photo.bmp failed integrity check")
+        detail = _safe_execution_failure_detail(
+            "sovereign.paint", "paint.open_workspace_image", failure
+        )
+        self.assertEqual(detail["diagnostic_code"], "paint_image_invalid")
+        self.assertIn("PNG or JPEG", detail["user_message"])
+        self.assertNotIn("C:/Users/private", detail["user_message"])
+        self.assertNotIn("customer/photo.bmp", detail["user_message"])
+
+        unknown = _safe_execution_failure_detail("third.party", "custom.run", failure)
+        self.assertEqual(unknown, {})
 
     def test_adapter_availability_only_reports_registered_trusted_code(self):
         runtime = PluginRuntime(self.lifecycle)
