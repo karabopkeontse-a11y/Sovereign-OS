@@ -214,7 +214,7 @@ class PersistentPluginApprovalTests(unittest.TestCase):
             request_id,
         )
 
-    def test_adapter_failure_marks_approval_failed_without_replay(self):
+    def test_adapter_exception_keeps_approval_executing_without_replay(self):
         class FailingAdapter(RecordingAdapter):
             def execute(self, context, payload):
                 self.calls.append((context, dict(payload)))
@@ -226,16 +226,15 @@ class PersistentPluginApprovalTests(unittest.TestCase):
         failing = FailingAdapter()
         runtime.register_builtin("approval.demo", "demo.publish", failing)
         payload = {"title": "Approved launch", "destination": "local-preview"}
-        with self.assertRaises(RuntimeError):
+        from sovereign_core.plugin_runtime import PluginExecutionOutcomeUncertain
+        with self.assertRaises(PluginExecutionOutcomeUncertain):
             runtime.invoke(
                 self.workspace.id, "approval.demo", "demo.publish", payload,
                 approval_request_id=request_id,
             )
-        failed = self.tasks.list_plugin_approval_requests(
-            self.workspace.id, status="failed"
-        )
-        self.assertEqual(failed[0]["error_type"], "RuntimeError")
-        self.assertNotIn("private failure detail", str(failed[0]))
+        uncertain = self.tasks.get_plugin_approval_request(self.workspace.id, request_id)
+        self.assertEqual(uncertain["status"], "executing")
+        self.assertNotIn("private failure detail", str(uncertain))
         with self.assertRaises(PermissionError):
             runtime.invoke(
                 self.workspace.id, "approval.demo", "demo.publish", payload,
