@@ -7,7 +7,8 @@ $ModelName = "Qwen3.5-0.8B-Q4_0.gguf"
 $ModelRevision = "9447f74101aeb4e93621884dfa36ee8effb8831b"
 $ModelUrl = "https://huggingface.co/ggml-org/Qwen3.5-0.8B-GGUF/resolve/$ModelRevision/$ModelName"
 $ExpectedSha256 = "57d1997790d1744fba5b40a7317df71ea5e2acee28c47e78f0cce39c0703f8cf"
-$ExpectedBytes = 590000000
+# Exact byte length published by Hugging Face for this pinned GGUF object.
+$ExpectedBytes = 563036064
 
 # Pin the upstream CPU release and its GitHub-published SHA-256. This build
 # includes runtime-selected CPU variants and never requires Vulkan/CUDA.
