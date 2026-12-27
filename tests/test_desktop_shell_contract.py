@@ -1,4 +1,4 @@
-"""Regression guards for the shared SovereignOS desktop identity and shell mode."""
+""""Regression guards for the shared SovereignOS desktop identity and shell mode."""
 from pathlib import Path
 import unittest
 
@@ -52,6 +52,14 @@ class DesktopShellContractTests(unittest.TestCase):
         self.assertIn("Review the current launch logs in the active workspace logs folder.", launcher)
         self.assertNotIn("Review desktop-runtime.stderr.log and desktop-runtime.stdout.log", launcher)
 
+    def test_launcher_fails_closed_on_ambiguous_or_missing_registered_workspaces(self):
+        launcher = (ROOT / "scripts" / "Start-SOVEREIGNOS.ps1").read_text(encoding="utf-8")
+        self.assertIn("if ($PopulatedCandidates.Count -gt 1)", launcher)
+        self.assertIn("Multiple populated SovereignOS workspaces were found.", launcher)
+        self.assertIn("} elseif ($RegisteredWorkspace) {", launcher)
+        self.assertIn("The registered SovereignOS workspace is missing:", launcher)
+        self.assertIn("no replacement workspace was created.", launcher)
+
     def test_local_model_launcher_reverifies_pinned_model_before_start(self):
         launcher = (ROOT / "scripts" / "Start-SovereignOS-LocalModel.ps1").read_text(encoding="utf-8")
         self.assertIn("57d1997790d1744fba5b40a7317df71ea5e2acee28c47e78f0cce39c0703f8cf", launcher)
@@ -80,7 +88,7 @@ class DesktopShellContractTests(unittest.TestCase):
     def test_native_window_has_safe_browser_fallback(self):
         source = (ROOT / "sovereign_os_ultimate.py").read_text(encoding="utf-8")
         self.assertIn('os.getenv("SOVEREIGN_NATIVE_WINDOW", "auto")', source)
-        self.assertIn("webview_available = importlib.util.find_spec(\"webview\") is not None", source)
+        self.assertIn("webview_available = importlib.util.find_spec(\\"webview\\") is not None", source)
         # Native mode must launch through PyWebView.
         self.assertIn("if native_mode:", source)
         self.assertIn("webview.create_window(", source)
