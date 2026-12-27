@@ -1002,3 +1002,87 @@ class BuiltinImageEditorPluginTests(unittest.TestCase):
                 self.workspace.id, plugin_id, capability_id,
                 {"path": "paint/example.bmp"},
             )
+
+
+class BuiltinEditorLaunchCleanupTests(unittest.TestCase):
+    """Failed editor handoffs must not strand editable copies or alter sources."""
+
+    def setUp(self):
+        import struct
+        self.temp = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.temp.name) / "editor-cleanup.sqlite3"
+        self.workspaces = WorkspaceService(self.db_path)
+        self.workspaces.ensure_default_workspaces()
+        self.workspace = next(
+            item for item in self.workspaces.list_workspaces()
+            if item.name == "Nikolai Creative Studio"
+        )
+        from sovereign_core.agent_tools import workspace_root
+        from sovereign_core.plugin_runtime import PluginExecutionContext
+        self.root = workspace_root(self.db_path, self.workspace.id)
+        self.paint_dir = self.root / "paint"
+        self.paint_dir.mkdir(parents=True, exist_ok=True)
+        self.original = (
+            struct.pack("<2sIHHI", b"BM", 58, 0, 0, 54)
+            + struct.pack("<IiiHHIIiiII", 40, 1, 1, 1, 24, 0, 4, 2835, 2835, 0, 0)
+            + bytes(4)
+        )
+        (self.paint_dir / "source.bmp").write_bytes(self.original)
+        self.context = PluginExecutionContext(
+            workspace_id=self.workspace.id,
+            plugin_id="sovereign.paint",
+            capability_id="paint.open_workspace_image",
+            actor="test", request_id="launch-cleanup-test",
+            version="1", execution_target="local", risk_level="medium",
+            contract={},
+        )
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_paint_popen_failure_removes_edit_copy_and_preserves_source(self):
+        from unittest.mock import patch
+        from sovereign_core.builtin_plugins import PaintOpenWorkspaceImageAdapter
+        with patch("shutil.which", return_value="C:/Windows/System32/mspaint.exe"):
+            with patch("subprocess.Popen", side_effect=OSError("launch denied")):
+                with self.assertRaisesRegex(OSError, "launch denied"):
+                    PaintOpenWorkspaceImageAdapter(self.db_path).execute(
+                        self.context, {"path": "paint/source.bmp"}
+                    )
+        self.assertEqual((self.paint_dir / "source.bmp").read_bytes(), self.original)
+        edit_dir = self.root / "paint-edits"
+        self.assertFalse(edit_dir.exists() and any(edit_dir.iterdir()))
+
+    def test_paint_missing_executable_removes_edit_copy_and_preserves_source(self):
+        from unittest.mock import patch
+        from sovereign_core.builtin_plugins import PaintOpenWorkspaceImageAdapter
+        with patch("shutil.which", return_value=None), patch.dict(
+            "os.environ",
+            {"LOCALAPPDATA": self.temp.name, "WINDIR": self.temp.name},
+        ):
+            with self.assertRaises(FileNotFoundError):
+                PaintOpenWorkspaceImageAdapter(self.db_path).execute(
+                    self.context, {"path": "paint/source.bmp"}
+                )
+        self.assertEqual((self.paint_dir / "source.bmp").read_bytes(), self.original)
+        edit_dir = self.root / "paint-edits"
+        self.assertFalse(edit_dir.exists() and any(edit_dir.iterdir()))
+
+    def test_gimp_popen_failure_removes_edit_copy_and_preserves_source(self):
+        from unittest.mock import patch
+        from sovereign_core.builtin_plugins import WorkspaceImageEditorAdapter
+        context = type(self.context)(
+            workspace_id=self.workspace.id, plugin_id="sovereign.gimp",
+            capability_id="gimp.open_workspace_image", actor="test",
+            request_id="gimp-launch-cleanup-test", version="1",
+            execution_target="local", risk_level="medium", contract={},
+        )
+        with patch.object(
+            WorkspaceImageEditorAdapter, "_executable", return_value="gimp.exe"
+        ), patch("subprocess.Popen", side_effect=OSError("launch denied")):
+            with self.assertRaisesRegex(OSError, "launch denied"):
+                WorkspaceImageEditorAdapter(self.db_path, "gimp").execute(
+                    context, {"path": "paint/source.bmp"}
+                )
+        self.assertEqual((self.paint_dir / "source.bmp").read_bytes(), self.original)
+        self.assertEqual(list(self.paint_dir.glob("source-gimp-edit-*")), [])
