@@ -26,8 +26,14 @@ try {
     # creating anything. An empty newly registered folder must never shadow
     # an older populated workspace.
     $LegacyCandidates = @()
-    if ($env:SystemDrive) { $LegacyCandidates += (Join-Path $env:SystemDrive "SovereignOS\\sovereign_workspace") }
-    if ($env:USERPROFILE) { $LegacyCandidates += (Join-Path $env:USERPROFILE "SovereignOS\\sovereign_workspace") }
+    if ($env:SystemDrive) {
+        $LegacySystemWorkspace = Join-Path $env:SystemDrive ("SovereignOS" + [IO.Path]::DirectorySeparatorChar + "sovereign_workspace")
+        $LegacyCandidates += $LegacySystemWorkspace
+    }
+    if ($env:USERPROFILE) {
+        $LegacyUserWorkspace = Join-Path $env:USERPROFILE ("SovereignOS" + [IO.Path]::DirectorySeparatorChar + "sovereign_workspace")
+        $LegacyCandidates += $LegacyUserWorkspace
+    }
     $LegacyCandidates += (Join-Path $Root "sovereign_workspace")
     $DefaultWorkspace = Join-Path $env:LOCALAPPDATA "SovereignOS\\Data\\sovereign_workspace"
     $CandidatePaths = @()
