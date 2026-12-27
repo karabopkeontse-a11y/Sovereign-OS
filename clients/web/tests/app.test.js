@@ -413,7 +413,7 @@ test("elevated approval alert is emitted before navigation and is not delayed by
  const start=js.indexOf("async function queuePluginCapability");
  const end=js.indexOf("function scheduledIsoWithZone",start);
  const flow=js.slice(start,end);
- const notice=flow.indexOf('notice("Elevated action approval required for "+cap.capability_id');
+ const notice=flow.indexOf('notice("Elevated action approval required. No local application action has run. Capability: "+cap.capability_id');
  const navigate=flow.indexOf('view("approvals")',notice);
  assert.ok(notice>=0&&navigate>notice,"approval notice must be emitted before Approval Centre navigation");
  assert.ok(!flow.slice(0,notice).includes("await loadPlugins()"),"plugin catalogue refresh must not delay the approval alert");
