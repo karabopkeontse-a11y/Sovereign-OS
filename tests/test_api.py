@@ -583,6 +583,12 @@ class SovereignAPITests(unittest.TestCase):
             headers=self.headers,
         )
         self.assertEqual(enabled.status_code, 200, enabled.text)
+        invalid_request = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/plugins/{plugin_id}/request-approval",
+            headers=self.headers,
+            json={"capability_id": capability_id, "payload": {"path": "paint/missing.bmp"}},
+        )
+        self.assertEqual(invalid_request.status_code, 422, invalid_request.text)
         request = self.client.post(
             f"/api/v1/workspaces/{workspace_id}/plugins/{plugin_id}/request-approval",
             headers=self.headers, json=payload,
