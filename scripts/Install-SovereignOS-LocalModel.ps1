@@ -149,7 +149,7 @@ $LocalApiKey = [BitConverter]::ToString($keyBytes).Replace("-", "").ToLowerInvar
 [Environment]::SetEnvironmentVariable("LLAMACPP_MAX_TOKENS", "512", "User")
 [Environment]::SetEnvironmentVariable("LLAMACPP_BASE_URL", "http://127.0.0.1:8080/v1", "User")
 [Environment]::SetEnvironmentVariable("LLAMACPP_SERVER_PATH", $RuntimeServer, "User")
-[Environment]::SetEnvironmentVariable("SOVEREIGN_MODEL_ORDER", "llamacpp,ollama,groq,openrouter,cloudflare,zai,sambanova,nvidia", "User")
+[Environment]::SetEnvironmentVariable("SOVEREIGN_MODEL_ORDER", "llamacpp", "User")
 Write-Host "Local model and CPU inference runtime verified." -ForegroundColor Green
 Write-Host "Start scripts/Start-SovereignOS-LocalModel.ps1, then restart SovereignOS."
 Write-Host "Model and runtime are stored inside the selected workspace and preserved with workspace data."
