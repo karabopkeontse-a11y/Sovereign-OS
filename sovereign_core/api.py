@@ -3683,8 +3683,14 @@ def create_app(
                 "capability_id": payload.capability_id,
                 "note": "No elevated action has been executed. Review this request in the Approval Centre.",
             }
-        except (ValueError, PermissionError) as exc:
+        except PermissionError as exc:
             raise HTTPException(403, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except OSError as exc:
+            # Missing local prerequisites are safe preflight failures, not server
+            # crashes and never an approval request for an action that cannot run.
+            raise HTTPException(409, "A required local resource is unavailable. Check the workspace file and installed application.") from exc
         raise HTTPException(500, "The elevated capability did not enter the approval flow safely.")
 
     @app.post(
