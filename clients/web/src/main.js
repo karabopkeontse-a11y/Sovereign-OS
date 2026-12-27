@@ -1645,7 +1645,7 @@ async function queuePluginCapability(plugin,cap,pathInput,button){
   if(elevated){
    await loadPlugins();
    view("approvals");
-   notice("Approval request created. No local application action has run yet; review the details in the Approval Centre.");
+   notice("Elevated action approval required. No local application action has run. Review the exact request and risk level in the Approval Centre.","warning");
    return;
   }
   const mission=result.mission;
@@ -1892,7 +1892,7 @@ async function refreshWorkspaceImageEditors(){
       const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins/"+encodeURIComponent(editor.id)+"/request-approval",{
        method:"POST",body:JSON.stringify({capability_id:editor.cap,payload:{path:workspaceImageMeta.path}})
       });
-      notice(result.note||"Editor launch request submitted. Review it in Approvals.");
+      notice("Elevated action approval required. No editor has been launched. Review the requested image and risk level in the Approval Centre.","warning");
       if(status)status.textContent="Waiting for your approval in the Approval Centre.";
       await approvals();
      }catch(error){notice("Editor approval request failed: "+error.message,"error");}
@@ -2034,7 +2034,7 @@ async function decideApproval(item,approved,button){
   if(item.approval_type==="plugin_runtime"){
    const result=await api("/api/v1/workspaces/"+encodeURIComponent(item.workspace_id)+"/plugins/approvals/"+encodeURIComponent(item.approval_id)+"/decision",{method:"POST",body:JSON.stringify({approved,note:"Decision made in SovereignOS Approval Centre."})});
    const mission=result.mission;
-   notice(approved?(mission?.id?"Plugin request approved. Mission "+mission.id.slice(0,8)+" was queued for execution.":"Plugin request approved; no mission was returned."):"Plugin request rejected. No action was executed.");
+   notice(approved?(mission?.id?(result.worker_enabled?"Approval recorded. Mission "+mission.id.slice(0,8)+" is queued for the local worker; editor launch is not yet confirmed.":"Approval recorded. Mission "+mission.id.slice(0,8)+" is queued, but the local plugin worker is disabled; no editor launch has started."):"Approval recorded, but no mission was returned. Check Mission Control."):"Plugin request rejected. No action was executed.");
    if(approved&&mission?.id&&active===item.workspace_id&&["paint.open_workspace_image","gimp.open_workspace_image","krita.open_workspace_image"].includes(item.capability_id)){
     const path=item.requested_details?.path;
     if(path){workspaceImageWorkspace=active;workspaceImageMeta={path};if(result.worker_enabled){const status=el("workspace-image-status");if(status)status.textContent="Approved · editor mission queued. Waiting for the local worker…";watchWorkspaceEditorMission(mission.id,active);}else{const status=el("workspace-image-status");if(status)status.textContent="Approval saved · mission "+mission.id.slice(0,8)+" is queued. The worker is currently disabled; Sovereign will keep checking for a worker and report the final outcome.";watchWorkspaceEditorMission(mission.id,active);}}
