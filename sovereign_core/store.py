@@ -2146,7 +2146,7 @@ class TaskStore:
                 WHERE workspace_id=? AND status='running'
                   AND lease_expires_at IS NOT NULL AND lease_expires_at <= ?
                   AND attempts >= max_attempts
-                  AND json_extract(payload_json, '$.kind') != 'plugin_runtime_invocation'
+                  AND COALESCE(json_extract(payload_json, '$.kind'), '') != 'plugin_runtime_invocation'
             """
             exhausted_params = [workspace_id, now]
             if payload_kind is not None:
