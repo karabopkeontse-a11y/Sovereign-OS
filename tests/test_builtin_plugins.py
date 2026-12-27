@@ -539,6 +539,16 @@ class BuiltinPaintPluginTests(unittest.TestCase):
 
     def test_paint_open_requires_workspace_grant_and_durable_approval(self):
         from sovereign_core.plugin_runtime import PluginApprovalRequired
+        import struct
+        root = workspace_root(self.db_path, self.workspace.id)
+        paint_dir = root / "paint"
+        paint_dir.mkdir(parents=True, exist_ok=True)
+        source = paint_dir / "source.bmp"
+        source.write_bytes(
+            struct.pack("<2sIHHI", b"BM", 58, 0, 0, 54)
+            + struct.pack("<IiiHHIIiiII", 40, 1, 1, 1, 24, 0, 4, 2835, 2835, 0, 0)
+            + bytes(4)
+        )
         with self.assertRaisesRegex(ValueError, "not installed"):
             self.runtime.invoke(self.workspace.id, self.plugin_id,
                                 "paint.open_workspace_image", {"path": "paint/source.bmp"})
