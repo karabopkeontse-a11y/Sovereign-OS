@@ -32,6 +32,18 @@ class DesktopShellContractTests(unittest.TestCase):
         self.assertIn(".chat-bubble-assistant{", source)
         self.assertIn(".desktop-brand-mark{", source)
 
+    def test_low_resource_rendering_profile_disables_continuous_compositing_effects(self):
+        script = (ROOT / "clients" / "web" / "src" / "main.js").read_text(encoding="utf-8")
+        styles = (ROOT / "clients" / "web" / "src" / "style.css").read_text(encoding="utf-8")
+        self.assertIn("navigator.hardwareConcurrency", script)
+        self.assertIn("navigator.deviceMemory", script)
+        self.assertIn('classList.add("so-low-resource-rendering")', script)
+        self.assertIn(".so-low-resource-rendering *::before", styles)
+        self.assertIn("animation: none !important", styles)
+        self.assertIn("transition: none !important", styles)
+        self.assertIn("backdrop-filter: none !important", styles)
+        self.assertIn(".so-low-resource-rendering .orb-ring", styles)
+
     def test_native_window_has_safe_browser_fallback(self):
         source = (ROOT / "sovereign_os_ultimate.py").read_text(encoding="utf-8")
         self.assertIn('os.getenv("SOVEREIGN_NATIVE_WINDOW", "auto")', source)
