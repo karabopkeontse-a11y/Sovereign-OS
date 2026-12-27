@@ -21,8 +21,10 @@ def main() -> int:
     profile_path = ROOT / "clients/android/device-profile.json"
     workflow_path = ROOT / ".github/workflows/android-apk.yml"
     docs_path = ROOT / "docs/ANDROID_DEVICE_OS_FOUNDATION.md"
+    runtime_path = ROOT / "clients/web/src/device-runtime.js"
+    runtime_tests_path = ROOT / "clients/web/tests/device-runtime.test.js"
 
-    for path in (config_path, package_path, profile_path, workflow_path, docs_path):
+    for path in (config_path, package_path, profile_path, workflow_path, docs_path, runtime_path, runtime_tests_path):
         require(path.is_file(), f"required file missing: {path.relative_to(ROOT)}")
 
     config = json.loads(config_path.read_text(encoding="utf-8"))
@@ -30,6 +32,8 @@ def main() -> int:
     profile = json.loads(profile_path.read_text(encoding="utf-8"))
     workflow = workflow_path.read_text(encoding="utf-8")
     docs = docs_path.read_text(encoding="utf-8")
+    runtime = runtime_path.read_text(encoding="utf-8")
+    runtime_tests = runtime_tests_path.read_text(encoding="utf-8")
 
     expected_id = "bw.sovereignos.console"
     require(config.get("appId") == expected_id, "Capacitor application ID changed unexpectedly")
@@ -50,6 +54,12 @@ def main() -> int:
     require("sha256sum" in workflow, "CI must publish a checksum for the APK")
     require("AOSP" in docs and "not a replacement Android operating system" in docs,
             "documentation must distinguish the APK from a future system image")
+    require("detectDeviceRuntime" in runtime and "resolveDeviceCapability" in runtime,
+            "client must expose the fail-closed device capability boundary")
+    require("requestPermissions" not in runtime,
+            "device discovery must not request permissions automatically")
+    require("permission-denied" in runtime_tests and "permission-required" in runtime_tests,
+            "device capability permission states must be regression-tested")
 
     # Guard against accidental credential literals in the app configuration/profile.
     serialized = json.dumps({"config": config, "profile": profile}).lower()
