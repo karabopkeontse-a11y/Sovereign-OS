@@ -511,7 +511,13 @@ class PaintOpenWorkspaceImageAdapter(PluginAdapter):
         # not by assuming the launcher PID owns the UI.
         window_title = None
         if isinstance(process, _PopenProcess):
-            window_title = _wait_for_paint_image_window(editable_path.stem)
+            # Window discovery is best-effort telemetry after Windows accepted the
+            # launch. A verification/API error must never turn a committed launch
+            # into a failed mission that could be repeated.
+            try:
+                window_title = _wait_for_paint_image_window(editable_path.stem)
+            except Exception:
+                window_title = None
         verified_open = bool(window_title)
         return {
             "status": "opened" if verified_open else "launch_pending",
