@@ -1,12 +1,22 @@
 name: SovereignOS Android APK
+
 on:
   workflow_dispatch:
   push:
     paths:
       - "clients/web/**"
+      - "clients/android/**"
+      - "docs/ANDROID_DEVICE_OS_FOUNDATION.md"
+      - "scripts/validate_android_foundation.py"
       - ".github/workflows/android-apk.yml"
+
 permissions:
   contents: read
+
+concurrency:
+  group: sovereignos-android-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   android:
     runs-on: ubuntu-latest
@@ -18,14 +28,23 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "21"
       - uses: android-actions/setup-android@v4
-      - run: npm install
-      - run: npm run build
-      - run: npx cap add android
+      - name: Validate Android product and security contract
+        working-directory: .
+        run: python scripts/validate_android_foundation.py
+      - name: Install web dependencies
+        run: npm install
+      - name: Build production web client
+        run: npm run build
+      - name: Generate Capacitor Android project
+        run: npx cap add android
       - name: Prefer a hosted Maven Central mirror for Android dependencies
         run: |
           python - <<'PY'
@@ -48,10 +67,17 @@ jobs:
               raise SystemExit("No generated Maven Central repositories were found to mirror.")
           print(f"Added the hosted Maven Central mirror before {changed} repository declaration(s).")
           PY
-      - run: npx cap sync android
-      - run: cd android && chmod +x gradlew && ./gradlew assembleDebug
-      - uses: actions/upload-artifact@v4
+      - name: Synchronize native Android project
+        run: npx cap sync android
+      - name: Build debug APK
+        run: cd android && chmod +x gradlew && ./gradlew assembleDebug
+      - name: Generate APK SHA-256 checksum
+        run: cd android/app/build/outputs/apk/debug && sha256sum app-debug.apk > app-debug.apk.sha256
+      - name: Upload engineering APK and checksum
+        uses: actions/upload-artifact@v4
         with:
           name: sovereignos-android-debug-apk
-          path: clients/web/android/app/build/outputs/apk/debug/app-debug.apk
+          path: |
+            clients/web/android/app/build/outputs/apk/debug/app-debug.apk
+            clients/web/android/app/build/outputs/apk/debug/app-debug.apk.sha256
           if-no-files-found: error
