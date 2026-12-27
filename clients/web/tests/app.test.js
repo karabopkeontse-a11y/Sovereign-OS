@@ -404,7 +404,8 @@ test("elevated plugin approvals distinguish approval, worker readiness and execu
 
 test("Approval Centre visibly labels plugin requests as elevated actions",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
+ const html=await readFile(new URL("index.html",root),"utf8");
  assert.ok(js.includes('heading.textContent=pluginRequest?"Elevated action approval · "+a.plugin_name:a.task_title;'));
  assert.ok(js.includes('notice("Elevated action approval required. No local application action has run.'));
- assert.ok(js.includes('role="status" aria-live="polite"'));
+ assert.match(html,/<div id="notification-stack" class="notification-stack" role="status" aria-live="polite"/);
 });
