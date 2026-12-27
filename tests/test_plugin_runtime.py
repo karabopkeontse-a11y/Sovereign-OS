@@ -96,6 +96,33 @@ class PluginRuntimeTests(unittest.TestCase):
             event["event_type"].startswith("execution_") for event in workspace_b_events
         ))
 
+    def test_late_cancellation_does_not_relabel_a_committed_adapter_side_effect(self):
+        cancellation = {"requested": False}
+
+        class SideEffectAdapter(EchoAdapter):
+            def execute(self, context, payload):
+                self.calls.append((context, dict(payload)))
+                # Simulate an external action completing just as cancellation
+                # is requested (for example, Windows accepts an editor launch).
+                cancellation["requested"] = True
+                return {"side_effect_committed": True}
+
+        def check_cancelled():
+            if cancellation["requested"]:
+                raise RuntimeError("mission cancellation requested")
+
+        runtime = PluginRuntime(self.lifecycle)
+        adapter = SideEffectAdapter()
+        runtime.register_builtin("runtime.demo", "demo.read", adapter)
+        result = runtime.invoke(
+            self.workspace_a.id, "runtime.demo", "demo.read", {"action": "open"},
+            cancellation_check=check_cancelled,
+        )
+        self.assertTrue(result["side_effect_committed"])
+        events = self.lifecycle.audit(self.workspace_a.id, "runtime.demo")
+        self.assertEqual(events[0]["event_type"], "execution_completed")
+        self.assertFalse(any(event["event_type"] == "execution_failed" for event in events))
+
     def test_missing_adapter_fails_closed_and_is_audited(self):
         runtime = PluginRuntime(self.lifecycle)
         with self.assertRaises(PluginAdapterUnavailable):
