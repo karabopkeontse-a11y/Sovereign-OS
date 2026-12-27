@@ -700,6 +700,9 @@ class OpenWorkspaceOdtAdapter(PluginAdapter):
         context.check_cancelled()
         from .api import open_workspace_document
         root = workspace_root(self.db_path, context.workspace_id)
+        # Workspace resolution and imports happen before this point; recheck at
+        # the final boundary so a late cancellation cannot launch LibreOffice.
+        context.check_cancelled()
         result = open_workspace_document(root, relative_path, launch=True)
         return {
             **result,
