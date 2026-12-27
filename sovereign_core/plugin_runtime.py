@@ -294,6 +294,8 @@ class PluginRuntime:
                 raise PluginExecutionDenied("Capability policy changed during approval.")
             context = self._context(refreshed, actor, request_id, cancellation_check, deadline_monotonic)
 
+        dispatch_committed = False
+        output_warning = False
         try:
             self.lifecycle.record_runtime_event(
                 workspace_id, plugin_id, "execution_started", actor,
@@ -318,6 +320,9 @@ class PluginRuntime:
             # must not relabel that committed action as failed and invite replay.
             # Adapters must check cancellation before each irreversible step.
             result = adapter.execute(context, MappingProxyType(safe_payload))
+            # The adapter return is the external-action commit point. Result
+            # validation and local bookkeeping must never invite replay after it.
+            dispatch_committed = True
             if not isinstance(result, dict):
                 raise TypeError("Adapter result must be an object.")
             _reject_secret_fields(result, "adapter output")
@@ -325,28 +330,64 @@ class PluginRuntime:
             if len(result_json.encode("utf-8")) > 65536:
                 raise ValueError("Adapter output exceeds 64 KB.")
         except Exception as exc:
-            if approval_claimed:
-                self.approval_store.finish_plugin_approval_request(
-                    workspace_id, approval_request_id, "failed",
-                    error_type=type(exc).__name__,
+            if dispatch_committed:
+                # The action may already have happened. Do not mark its approval
+                # failed or surface a retryable mission failure because the adapter
+                # returned an invalid/unpersistable receipt.
+                result = {
+                    "runtime_status": "completed_with_warnings",
+                    "action_dispatched": True,
+                    "warnings": ["adapter_output_rejected"],
+                }
+                output_warning = True
+            else:
+                if approval_claimed:
+                    self.approval_store.finish_plugin_approval_request(
+                        workspace_id, approval_request_id, "failed",
+                        error_type=type(exc).__name__,
+                    )
+                self.lifecycle.record_runtime_event(
+                    workspace_id, plugin_id, "execution_failed", actor,
+                    {"capability_id": capability_id, "request_id": request_id,
+                     "risk_level": context.risk_level, "adapter_key": adapter_key,
+                     "error_type": type(exc).__name__},
                 )
+                raise
+
+        completion_warnings = []
+        if output_warning:
+            completion_warnings.append("adapter_output_rejected")
+        if approval_claimed:
+            try:
+                self.approval_store.finish_plugin_approval_request(
+                    workspace_id, approval_request_id, "consumed"
+                )
+            except Exception:
+                # Claiming is one-shot: even if finalization storage is temporarily
+                # unavailable, the request remains executing and cannot be replayed.
+                completion_warnings.append("approval_finalization_pending")
+        try:
             self.lifecycle.record_runtime_event(
-                workspace_id, plugin_id, "execution_failed", actor,
+                workspace_id, plugin_id,
+                "execution_completed_with_warnings" if completion_warnings else "execution_completed",
+                actor,
                 {"capability_id": capability_id, "request_id": request_id,
                  "risk_level": context.risk_level, "adapter_key": adapter_key,
-                 "error_type": type(exc).__name__},
+                 "warning_codes": completion_warnings},
             )
-            raise
-
-        if approval_claimed:
-            self.approval_store.finish_plugin_approval_request(
-                workspace_id, approval_request_id, "consumed"
-            )
-        self.lifecycle.record_runtime_event(
-            workspace_id, plugin_id, "execution_completed", actor,
-            {"capability_id": capability_id, "request_id": request_id,
-             "risk_level": context.risk_level, "adapter_key": adapter_key},
-        )
+        except Exception:
+            # Audit persistence must not turn an already-dispatched action into a
+            # failed mission. The durable mission result carries this warning.
+            completion_warnings.append("completion_audit_pending")
+        if completion_warnings and not output_warning:
+            result = {
+                "runtime_status": "completed_with_warnings",
+                "action_dispatched": True,
+                "adapter_result": result,
+                "warnings": completion_warnings,
+            }
+        elif completion_warnings:
+            result["warnings"] = completion_warnings
         return result
 
 def plugin_runtime_invocation_executor(runtime: PluginRuntime):
