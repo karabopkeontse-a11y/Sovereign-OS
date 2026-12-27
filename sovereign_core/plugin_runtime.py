@@ -38,6 +38,10 @@ class PluginExecutionTimedOut(PluginExecutionDenied):
     """An adapter exceeded its cooperative execution time budget."""
 
 
+class PluginExecutionOutcomeUncertain(PluginExecutionDenied):
+    """An adapter raised after dispatch began; the side-effect outcome is unknown."""
+
+
 @dataclass(frozen=True)
 class PluginExecutionContext:
     workspace_id: str
@@ -295,6 +299,7 @@ class PluginRuntime:
             context = self._context(refreshed, actor, request_id, cancellation_check, deadline_monotonic)
 
         dispatch_committed = False
+        adapter_invocation_started = False
         output_warning = False
         try:
             self.lifecycle.record_runtime_event(
@@ -319,7 +324,16 @@ class PluginRuntime:
             # example, opening an editor or submitting a request). A late cancel
             # must not relabel that committed action as failed and invite replay.
             # Adapters must check cancellation before each irreversible step.
-            result = adapter.execute(context, MappingProxyType(safe_payload))
+            adapter_invocation_started = True
+            try:
+                result = adapter.execute(context, MappingProxyType(safe_payload))
+            except Exception as exc:
+                # Once trusted adapter code has begun, an exception cannot prove
+                # that no external side effect occurred. Preserve the one-shot
+                # approval claim and surface an explicit uncertain outcome.
+                raise PluginExecutionOutcomeUncertain(
+                    "Adapter raised after dispatch began; external outcome is uncertain."
+                ) from exc
             # The adapter return is the external-action commit point. Result
             # validation and local bookkeeping must never invite replay after it.
             dispatch_committed = True
@@ -330,6 +344,10 @@ class PluginRuntime:
             if len(result_json.encode("utf-8")) > 65536:
                 raise ValueError("Adapter output exceeds 64 KB.")
         except Exception as exc:
+            if isinstance(exc, PluginExecutionOutcomeUncertain):
+                # Keep an elevated approval in executing state: it is consumed
+                # as a one-shot claim and must never be offered for replay.
+                raise
             if dispatch_committed:
                 # The action may already have happened. Do not mark its approval
                 # failed or surface a retryable mission failure because the adapter
@@ -445,7 +463,12 @@ def plugin_runtime_invocation_executor(runtime: PluginRuntime):
                 capability_id.strip() if isinstance(capability_id, str) else "",
                 exc,
             )
-            if diagnostic:
+            if isinstance(exc, PluginExecutionOutcomeUncertain):
+                message = (
+                    "Plugin invocation outcome is uncertain; adapter execution began "
+                    "and automatic replay is suppressed."
+                )
+            elif diagnostic:
                 message = (
                     "Plugin invocation failed safely ["
                     + diagnostic["diagnostic_code"] + "]: "
