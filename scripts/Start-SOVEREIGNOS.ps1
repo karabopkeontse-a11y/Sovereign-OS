@@ -18,42 +18,67 @@ try {
     New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
     "[$(Get-Date -Format o)] Launcher started; resolving installation identity." | Add-Content -Encoding UTF8 $LauncherLog
     $Identity = Get-ItemProperty -Path $IdentityKey -ErrorAction SilentlyContinue
-    $ExistingWorkspace = $null
-    
-    # The installer writes this persistent identity. It is authoritative and is
-    # deliberately checked before any legacy compatibility discovery.
-    if ($Identity -and $Identity.WorkspaceDir) {
-        $ExistingWorkspace = [Environment]::ExpandEnvironmentVariables([string]$Identity.WorkspaceDir)
-        if (-not (Test-Path -LiteralPath $ExistingWorkspace -PathType Container)) {
-            throw "The registered SovereignOS workspace is missing: $ExistingWorkspace. Setup repair is required; no replacement workspace was created."
-        }
-        $ExistingWorkspace = (Resolve-Path -LiteralPath $ExistingWorkspace).Path
-    } else {
-        # One-time compatibility path for installations created before persistent
-        # workspace registration existed. Refuse to guess if multiple populated
-        # legacy workspaces are present.
-        $LegacyCandidates = @()
-        if ($env:SystemDrive) { $LegacyCandidates += (Join-Path $env:SystemDrive "SovereignOS\sovereign_workspace") }
-        if ($env:USERPROFILE) { $LegacyCandidates += (Join-Path $env:USERPROFILE "SovereignOS\sovereign_workspace") }
-        $LegacyCandidates += (Join-Path $Root "sovereign_workspace")
-        $PopulatedCandidates = @()
-        foreach ($Candidate in ($LegacyCandidates | Select-Object -Unique)) {
-            if (Test-Path -LiteralPath $Candidate -PathType Container) {
-                if (Get-ChildItem -LiteralPath $Candidate -Force -ErrorAction SilentlyContinue | Select-Object -First 1) {
-                    $PopulatedCandidates += (Resolve-Path -LiteralPath $Candidate).Path
-                }
+    $RegisteredWorkspace = if ($Identity -and $Identity.WorkspaceDir) {
+        [Environment]::ExpandEnvironmentVariables([string]$Identity.WorkspaceDir)
+    } else { "" }
+
+    # Reconcile the registered path against known legacy locations before
+    # creating anything. An empty newly registered folder must never shadow
+    # an older populated workspace.
+    $LegacyCandidates = @()
+    if ($env:SystemDrive) { $LegacyCandidates += (Join-Path $env:SystemDrive "SovereignOS\\sovereign_workspace") }
+    if ($env:USERPROFILE) { $LegacyCandidates += (Join-Path $env:USERPROFILE "SovereignOS\\sovereign_workspace") }
+    $LegacyCandidates += (Join-Path $Root "sovereign_workspace")
+    $DefaultWorkspace = Join-Path $env:LOCALAPPDATA "SovereignOS\\Data\\sovereign_workspace"
+    $CandidatePaths = @()
+    if ($RegisteredWorkspace) { $CandidatePaths += $RegisteredWorkspace }
+    $CandidatePaths += $LegacyCandidates
+    $CandidatePaths += $DefaultWorkspace
+    $CandidatePaths = @($CandidatePaths | Where-Object { $_ } | ForEach-Object {
+        [Environment]::ExpandEnvironmentVariables([string]$_)
+    } | Select-Object -Unique)
+
+    $PopulatedCandidates = @()
+    foreach ($Candidate in $CandidatePaths) {
+        if (Test-Path -LiteralPath $Candidate -PathType Container) {
+            if (Get-ChildItem -LiteralPath $Candidate -Force -ErrorAction SilentlyContinue | Select-Object -First 1) {
+                $PopulatedCandidates += (Resolve-Path -LiteralPath $Candidate).Path
             }
         }
-        $PopulatedCandidates = @($PopulatedCandidates | Select-Object -Unique)
-        if ($PopulatedCandidates.Count -gt 1) {
-            throw "More than one populated legacy SovereignOS workspace was found. Setup must register the correct workspace before launch; no data was changed."
+    }
+    $PopulatedCandidates = @($PopulatedCandidates | Select-Object -Unique)
+
+    if ($PopulatedCandidates.Count -gt 1) {
+        throw ("Multiple populated SovereignOS workspaces were found. To prevent data loss or silent split-brain, no workspace was selected: " + ($PopulatedCandidates -join "; "))
+    }
+
+    if ($PopulatedCandidates.Count -eq 1) {
+        $ExistingWorkspace = $PopulatedCandidates[0]
+        if ($RegisteredWorkspace -and
+            (Test-Path -LiteralPath $RegisteredWorkspace -PathType Container) -and
+            (Resolve-Path -LiteralPath $RegisteredWorkspace).Path -ne $ExistingWorkspace) {
+            throw "The registered workspace is not the populated workspace. No data was moved or overwritten; resolve the workspace identity before launch."
         }
-        if ($PopulatedCandidates.Count -eq 1) {
-            $ExistingWorkspace = $PopulatedCandidates[0]
-        } else {
-            $ExistingWorkspace = Join-Path $env:LOCALAPPDATA "SovereignOS\Data\sovereign_workspace"
+        if (-not $RegisteredWorkspace -or $RegisteredWorkspace -ne $ExistingWorkspace) {
+            New-Item -Path $IdentityKey -Force | Out-Null
+            New-ItemProperty -Path $IdentityKey -Name "WorkspaceDir" -Value $ExistingWorkspace -PropertyType String -Force | Out-Null
+            New-ItemProperty -Path $IdentityKey -Name "ConfigDir" -Value (Split-Path -Parent $ExistingWorkspace) -PropertyType String -Force | Out-Null
+            "[$(Get-Date -Format o)] Recovered the single populated legacy workspace and updated installation identity: $ExistingWorkspace" | Add-Content -Encoding UTF8 $LauncherLog
         }
+    } elseif ($RegisteredWorkspace) {
+        if (-not (Test-Path -LiteralPath $RegisteredWorkspace -PathType Container)) {
+            throw "The registered SovereignOS workspace is missing: $RegisteredWorkspace. Setup repair is required; no replacement workspace was created."
+        }
+        $ExistingWorkspace = $RegisteredWorkspace
+    } else {
+        $ExistingWorkspace = $DefaultWorkspace
         New-Item -ItemType Directory -Force -Path $ExistingWorkspace | Out-Null
+        New-Item -Path $IdentityKey -Force | Out-Null
+        New-ItemProperty -Path $IdentityKey -Name "InstallPath" -Value $Root -PropertyType String -Force | Out-Null
+        New-ItemProperty -Path $IdentityKey -Name "WorkspaceDir" -Value $ExistingWorkspace -PropertyType String -Force | Out-Null
+        New-ItemProperty -Path $IdentityKey -Name "ConfigDir" -Value (Split-Path -Parent $ExistingWorkspace) -PropertyType String -Force | Out-Null
+    }
+    New-Item -ItemType Directory -Force -Path $ExistingWorkspace | Out-Null
         New-Item -Path $IdentityKey -Force | Out-Null
         New-ItemProperty -Path $IdentityKey -Name "InstallPath" -Value $Root -PropertyType String -Force | Out-Null
         New-ItemProperty -Path $IdentityKey -Name "WorkspaceDir" -Value $ExistingWorkspace -PropertyType String -Force | Out-Null
