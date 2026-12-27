@@ -52,6 +52,18 @@ class DesktopShellContractTests(unittest.TestCase):
         self.assertIn("Review the current launch logs in the active workspace logs folder.", launcher)
         self.assertNotIn("Review desktop-runtime.stderr.log and desktop-runtime.stdout.log", launcher)
 
+    def test_windows_installer_signing_is_verified_or_explicitly_marked_unsigned(self):
+        workflow = (ROOT / ".github" / "workflows" / "windows-desktop.yml").read_text(encoding="utf-8")
+        self.assertIn("WINDOWS_SIGNING_CERTIFICATE_BASE64", workflow)
+        self.assertIn("WINDOWS_SIGNING_CERTIFICATE_PASSWORD", workflow)
+        self.assertIn("Import-PfxCertificate", workflow)
+        self.assertIn("1.3.6.1.5.5.7.3.3", workflow)
+        self.assertIn("Get-AuthenticodeSignature", workflow)
+        self.assertIn("verify /pa /v", workflow)
+        self.assertIn("UNSIGNED - no code-signing certificate configured", workflow)
+        self.assertIn("SIGNING_STATUS", workflow)
+        self.assertIn("Remove-Item -LiteralPath $pfxPath -Force", workflow)
+
     def test_native_window_has_safe_browser_fallback(self):
         source = (ROOT / "sovereign_os_ultimate.py").read_text(encoding="utf-8")
         self.assertIn('os.getenv("SOVEREIGN_NATIVE_WINDOW", "auto")', source)
