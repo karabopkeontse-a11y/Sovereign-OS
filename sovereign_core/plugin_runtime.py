@@ -335,7 +335,7 @@ class PluginRuntime:
                 paint_pre_dispatch_failure = (
                     plugin_id == "sovereign.paint"
                     and capability_id == "paint.open_workspace_image"
-                    and isinstance(exc, (ValueError, OSError))
+                    and isinstance(exc, (ValueError, OSError, PluginExecutionTimedOut))
                 )
                 known_pre_dispatch = (
                     paint_pre_dispatch_failure
