@@ -463,8 +463,7 @@ class BuiltinPaintPluginTests(unittest.TestCase):
             self.workspace.id, approval_id, "approved", "workspace_owner",
             "Approve this single Paint handoff",
         )
-        with patch("shutil.which", return_value="C:/Windows/System32/mspaint.exe"), \\
-             patch("subprocess.Popen", return_value=type("Process", (), {"pid": 789})()):
+        with patch("shutil.which", return_value="C:/Windows/System32/mspaint.exe"), patch("subprocess.Popen", return_value=type("Process", (), {"pid": 789})()):
             result = self.runtime.invoke(
                 self.workspace.id, self.plugin_id, "paint.open_workspace_image",
                 {"path": "paint/approved.bmp"}, approval_request_id=approval_id,
@@ -474,7 +473,7 @@ class BuiltinPaintPluginTests(unittest.TestCase):
         self.assertEqual(source.read_bytes(), original)
         self.assertEqual((root / result["editable_copy_path"]).read_bytes(), original)
         final_approval = self.tasks.get_plugin_approval_request(self.workspace.id, approval_id)
-        self.assertEqual(final_approval["status"], "completed")
+        self.assertEqual(final_approval["status"], "consumed")
 
 
 class BuiltinEmailPluginTests(unittest.TestCase):
