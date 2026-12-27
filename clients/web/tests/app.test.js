@@ -391,3 +391,12 @@ test("Paint mission UI distinguishes a queued launch from a verified visible win
  assert.ok(js.includes("matching visible window was not verified"));
  assert.ok(js.includes("Paint window verified"));
 });
+
+
+test("elevated plugin approvals distinguish approval, worker readiness and execution",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.ok(js.includes("Elevated action approval required. No local application action has run."));
+ assert.ok(js.includes("Elevated action approval required. No editor has been launched."));
+ assert.ok(js.includes('result.worker_enabled?"Approval recorded. Mission "+mission.id.slice(0,8)+" is queued for the local worker; editor launch is not yet confirmed.":"Approval recorded. Mission "+mission.id.slice(0,8)+" is queued, but the local plugin worker is disabled; no editor launch has started."'));
+ assert.ok(js.includes("Approval recorded, but no mission was returned. Check Mission Control."));
+});
