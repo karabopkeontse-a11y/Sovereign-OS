@@ -1,3 +1,9 @@
+import { detectDeviceRuntime } from "./device-runtime.js";
+
+const deviceRuntime = detectDeviceRuntime();
+document.documentElement.dataset.soPlatform = deviceRuntime.platform;
+document.documentElement.dataset.soNative = String(deviceRuntime.isNative);
+
 const el=id=>document.getElementById(id);
 function inAppConfirm({title="Approval required",message,confirmLabel="Continue"}){
  return new Promise(resolve=>{
