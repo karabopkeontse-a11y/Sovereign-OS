@@ -368,7 +368,7 @@ class BuiltinPaintPluginTests(unittest.TestCase):
         self.assertTrue(result["original_preserved"])
         self.assertEqual(source_file.read_bytes(), original)
         self.assertEqual((root / result["editable_copy_path"]).read_bytes(), original)
-        self.assertTrue(result["editable_copy_path"].startswith("paint/source-paint-edit-"))
+        self.assertTrue(result["editable_copy_path"].startswith("paint-edits/so-paint-source-"))
         self.assertFalse(launch.call_args.kwargs["shell"])
         with self.assertRaises(ValueError):
             PaintOpenWorkspaceImageAdapter(self.db_path).execute(
