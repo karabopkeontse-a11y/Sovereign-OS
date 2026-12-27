@@ -66,6 +66,38 @@ class PluginRuntimeTests(unittest.TestCase):
         unknown = _safe_execution_failure_detail("third.party", "custom.run", failure)
         self.assertEqual(unknown, {})
 
+    def test_durable_executor_fails_closed_on_value_error_without_leaking_details(self):
+        from types import SimpleNamespace
+        from sovereign_core.plugin_runtime import plugin_runtime_invocation_executor
+        from sovereign_core.worker import MissionExecutionError
+
+        class InvalidPaintAdapter(EchoAdapter):
+            def execute(self, context, payload):
+                raise ValueError("private path C:/Users/customer/image.png was rejected")
+
+        runtime = PluginRuntime(self.lifecycle)
+        runtime.register_builtin("runtime.demo", "demo.read", InvalidPaintAdapter())
+        executor = plugin_runtime_invocation_executor(runtime)
+        job = {
+            "payload": {
+                "kind": "plugin_runtime_invocation",
+                "plugin_id": "runtime.demo",
+                "capability_id": "demo.read",
+                "payload": {"query": "safe"},
+            }
+        }
+        context = SimpleNamespace(
+            workspace_id=self.workspace_a.id,
+            mission_id="mission-test",
+            check_cancelled=lambda: None,
+        )
+        with self.assertRaises(MissionExecutionError) as raised:
+            executor(job, context)
+        self.assertFalse(raised.exception.retryable)
+        self.assertIn("ValueError", str(raised.exception))
+        self.assertNotIn("C:/Users/customer", str(raised.exception))
+        self.assertNotIn("image.png", str(raised.exception))
+
     def test_adapter_availability_only_reports_registered_trusted_code(self):
         runtime = PluginRuntime(self.lifecycle)
         self.assertFalse(runtime.has_adapter("runtime.demo", "demo.read"))
