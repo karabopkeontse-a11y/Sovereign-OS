@@ -98,6 +98,40 @@ class PluginRuntimeTests(unittest.TestCase):
         self.assertNotIn("C:/Users/customer", str(raised.exception))
         self.assertNotIn("image.png", str(raised.exception))
 
+    def test_paint_preflight_value_error_is_reported_as_safe_failure(self):
+        self.lifecycle.register(
+            plugin_id="sovereign.paint", name="Sovereign Paint", version="1.0.0",
+            source_type="builtin",
+            capabilities=[{
+                "capability_id": "paint.open_workspace_image",
+                "execution_target": "local",
+                "risk_level": "low",
+                "contract": {"input": "object"},
+            }],
+        )
+        self.lifecycle.install(self.workspace_a.id, "sovereign.paint")
+        self.lifecycle.set_permission(
+            self.workspace_a.id, "sovereign.paint", "paint.open_workspace_image", True
+        )
+        self.lifecycle.set_enabled(self.workspace_a.id, "sovereign.paint", True)
+
+        class InvalidPaintAdapter(EchoAdapter):
+            def execute(self, context, payload):
+                raise ValueError("workspace image failed validation")
+
+        runtime = PluginRuntime(self.lifecycle)
+        runtime.register_builtin(
+            "sovereign.paint", "paint.open_workspace_image", InvalidPaintAdapter()
+        )
+        with self.assertRaisesRegex(ValueError, "failed validation"):
+            runtime.invoke(
+                self.workspace_a.id, "sovereign.paint",
+                "paint.open_workspace_image", {"path": "missing.png"},
+            )
+        events = self.lifecycle.audit(self.workspace_a.id, "sovereign.paint")
+        self.assertEqual(events[0]["event_type"], "execution_failed")
+        self.assertEqual(events[0]["details"]["error_type"], "ValueError")
+
     def test_adapter_availability_only_reports_registered_trusted_code(self):
         runtime = PluginRuntime(self.lifecycle)
         self.assertFalse(runtime.has_adapter("runtime.demo", "demo.read"))
