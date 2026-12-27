@@ -17,6 +17,9 @@ if (-not $ServerPath -and $env:LLAMACPP_SERVER_PATH) { $ServerPath = $env:LLAMAC
 if (-not $ServerPath) { $ServerPath = Join-Path $WorkspaceRoot "runtime\llama.cpp\b13638\llama-server.exe" }
 if (-not (Test-Path -LiteralPath $ServerPath -PathType Leaf)) { throw "llama-server.exe not found. Run the local-model installer first." }
 if (-not (Test-Path -LiteralPath $ModelPath -PathType Leaf)) { throw "Local model missing: $ModelPath" }
+$ExpectedModelSha256 = "57d1997790d1744fba5b40a7317df71ea5e2acee28c47e78f0cce39c0703f8cf"
+$ActualModelSha256 = (Get-FileHash -LiteralPath $ModelPath -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($ActualModelSha256 -ne $ExpectedModelSha256) { throw "Local model SHA-256 verification failed; the model was not started: $ModelPath" }
 $previousLocation = Get-Location
 try {
   Set-Location -LiteralPath (Split-Path -Parent $ServerPath)
