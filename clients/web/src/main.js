@@ -1826,9 +1826,18 @@ async function watchWorkspaceEditorMission(missionId,workspaceId){
    if(status)status.textContent="Paint mission "+state+" · "+missionId.slice(0,8)+" · monitoring until completion";
    if(state==="completed"){
     const payload=mission.result||{},output=payload.result||{},path=output.editable_copy_path||output.result?.editable_copy_path;
-    if(path){if(status)status.textContent="Paint completed · editable copy saved: "+path;await loadWorkspaceFiles(path);await refreshSavedWorkspaceImages();}
-    else if(status)status.textContent="Paint mission completed. Refresh Workspace Files to inspect its result.";
-    notice("Paint completed. The original image was preserved; its editable copy is saved in this workspace.");
+    if(path){await loadWorkspaceFiles(path);await refreshSavedWorkspaceImages();}
+    if(output.status==="launch_pending"||output.window_verified===false){
+     const message="Paint launch was accepted, but its matching visible window was not verified. The editable copy is preserved at "+(path||"the workspace paint-edits folder")+". Open it manually if Paint did not appear.";
+     if(status)status.textContent=message;
+     notice(message,"warning");
+    }else if(output.status==="opened"&&output.window_verified===true){
+     if(status)status.textContent="Paint window verified · editable copy saved: "+(path||"workspace");
+     notice("Paint window verified. The original image was preserved; its editable copy is saved in this workspace.");
+    }else{
+     if(status)status.textContent="Paint mission completed, but the editor window status is unavailable. Inspect Mission Control before assuming the app opened.";
+     notice("Paint mission completed, but its visible window status could not be verified.","warning");
+    }
     return;
    }
    if(["failed","cancelled","dead_letter"].includes(state)){
