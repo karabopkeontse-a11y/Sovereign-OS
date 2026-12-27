@@ -1,4 +1,4 @@
-""""Regression guards for the shared SovereignOS desktop identity and shell mode."""
+"""Regression guards for the shared SovereignOS desktop identity and shell mode."""
 from pathlib import Path
 import unittest
 
@@ -59,6 +59,8 @@ class DesktopShellContractTests(unittest.TestCase):
         self.assertIn("} elseif ($RegisteredWorkspace) {", launcher)
         self.assertIn("The registered SovereignOS workspace is missing:", launcher)
         self.assertIn("no replacement workspace was created.", launcher)
+        self.assertIn('Join-Path $env:LOCALAPPDATA "SovereignOS\\Data\\sovereign_workspace"', launcher)
+        self.assertNotIn('Join-Path $env:LOCALAPPDATA "SovereignOS\\\\Data\\\\sovereign_workspace"', launcher)
 
     def test_local_model_launcher_reverifies_pinned_model_before_start(self):
         launcher = (ROOT / "scripts" / "Start-SovereignOS-LocalModel.ps1").read_text(encoding="utf-8")
