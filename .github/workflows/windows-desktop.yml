@@ -249,6 +249,8 @@ jobs:
             $pfxPath = Join-Path $env:RUNNER_TEMP "sovereignos-code-signing.pfx"
             $pfxBytes = $null
             $importedCertificates = @()
+            # Preserve certificates that were already present in the runner user store.
+            $existingThumbprints = @(Get-ChildItem -Path Cert:\\CurrentUser\\My -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Thumbprint)
             $certificate = $null
             try {
               $pfxBytes = [Convert]::FromBase64String($env:WINDOWS_SIGNING_CERTIFICATE_BASE64)
@@ -277,7 +279,9 @@ jobs:
             } finally {
               if ($pfxBytes) { [Array]::Clear($pfxBytes, 0, $pfxBytes.Length) }
               foreach ($imported in $importedCertificates) {
-                Remove-Item -LiteralPath ("Cert:\CurrentUser\My\" + $imported.Thumbprint) -Force -ErrorAction SilentlyContinue
+                if ($imported.Thumbprint -notin $existingThumbprints) {
+                  Remove-Item -LiteralPath ("Cert:\CurrentUser\My\" + $imported.Thumbprint) -Force -ErrorAction SilentlyContinue
+                }
               }
               if (Test-Path -LiteralPath $pfxPath) { Remove-Item -LiteralPath $pfxPath -Force }
             }
