@@ -94,7 +94,7 @@ class PluginRuntimeTests(unittest.TestCase):
         with self.assertRaises(MissionExecutionError) as raised:
             executor(job, context)
         self.assertFalse(raised.exception.retryable)
-        self.assertIn("ValueError", str(raised.exception))
+        self.assertIn("outcome is uncertain", str(raised.exception))
         self.assertNotIn("C:/Users/customer", str(raised.exception))
         self.assertNotIn("image.png", str(raised.exception))
 
