@@ -64,7 +64,7 @@ class DurablePluginJobTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def create_approved_job(self, workspace_id=None):
+    def create_approved_job(self, workspace_id=None, max_attempts=1):
         workspace_id = workspace_id or self.workspace.id
         with self.assertRaises(PluginApprovalRequired) as caught:
             self.runtime.invoke(
@@ -87,7 +87,7 @@ class DurablePluginJobTests(unittest.TestCase):
                 "payload": self.action,
             },
             idempotency_key="plugin-approval:" + approval_id,
-            max_attempts=1,
+            max_attempts=max_attempts,
         )
         return approval_id, request, mission
 
@@ -186,6 +186,39 @@ class DurablePluginJobTests(unittest.TestCase):
                 approval_request_id=approval_id,
             )
         self.assertEqual(len(self.adapter.calls), 1)
+
+    def test_completion_store_outage_after_dispatch_suppresses_automatic_replay(self):
+        approval_id, _, mission = self.create_approved_job(max_attempts=3)
+        original_set_status = self.store.set_mission_job_status
+
+        def fail_all_status_writes(workspace_id, mission_id, status, **kwargs):
+            raise RuntimeError("simulated mission-store outage")
+
+        self.store.set_mission_job_status = fail_all_status_writes
+        self.worker().run_once()
+        self.assertEqual(len(self.adapter.calls), 1)
+
+        # Simulate process death after the adapter returned and the completion
+        # write failed. Once the lease expires, the next claim must quarantine
+        # the uncertain action instead of invoking it again.
+        with self.store._connection() as db:
+            db.execute(
+                "UPDATE mission_jobs SET lease_expires_at=? WHERE id=? AND workspace_id=?",
+                ("2000-01-01T00:00:00+00:00", mission["id"], self.workspace.id),
+            )
+        self.store.set_mission_job_status = original_set_status
+        self.worker().run_once()
+
+        quarantined = self.store.get_mission_job(self.workspace.id, mission["id"])
+        self.assertEqual(quarantined["status"], "failed")
+        self.assertIn("outcome is uncertain", quarantined["last_error"])
+        self.assertIn("automatic replay suppressed", quarantined["last_error"])
+        self.assertEqual(quarantined["attempts"], 1)
+        self.assertEqual(len(self.adapter.calls), 1)
+        self.assertEqual(
+            self.store.get_plugin_approval_request(self.workspace.id, approval_id)["status"],
+            "consumed",
+        )
 
     def test_invalid_adapter_receipt_after_dispatch_is_recorded_as_committed_warning(self):
         approval_id, _, mission = self.create_approved_job()
