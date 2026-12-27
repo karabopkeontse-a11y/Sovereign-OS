@@ -328,10 +328,10 @@ class PluginRuntime:
             try:
                 result = adapter.execute(context, MappingProxyType(safe_payload))
             except Exception as exc:
-                # Preserve explicit pre-dispatch failures from the runtime and
-                # cooperative cancellation checks. Unknown adapter exceptions
-                # are ambiguous: trusted adapter code may have committed an
-                # external side effect before raising.
+                # Preserve explicit policy denials and Paint preflight/launch
+                # failures whose adapter guarantees that Windows did not accept
+                # a launch. Every other adapter exception is ambiguous: trusted
+                # code may have committed an external side effect before raising.
                 paint_pre_dispatch_failure = (
                     plugin_id == "sovereign.paint"
                     and capability_id == "paint.open_workspace_image"
