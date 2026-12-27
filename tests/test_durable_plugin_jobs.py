@@ -159,6 +159,54 @@ class DurablePluginJobTests(unittest.TestCase):
         )
 
 
+    def test_post_dispatch_approval_finalization_failure_does_not_fail_or_replay_action(self):
+        approval_id, _, mission = self.create_approved_job()
+        original_finish = self.store.finish_plugin_approval_request
+
+        def fail_consumption(workspace_id, request_id, status, **kwargs):
+            if status == "consumed":
+                raise RuntimeError("simulated approval-store outage")
+            return original_finish(workspace_id, request_id, status, **kwargs)
+
+        self.store.finish_plugin_approval_request = fail_consumption
+        self.worker().run_once()
+
+        completed = self.store.get_mission_job(self.workspace.id, mission["id"])
+        approval = self.store.get_plugin_approval_request(self.workspace.id, approval_id)
+        self.assertEqual(completed["status"], "completed")
+        self.assertEqual(completed["result"]["result"]["runtime_status"], "completed_with_warnings")
+        self.assertIn("approval_finalization_pending", completed["result"]["result"]["warnings"])
+        self.assertEqual(approval["status"], "executing")
+        self.assertEqual(len(self.adapter.calls), 1)
+
+        # An executing one-time approval cannot be claimed a second time.
+        with self.assertRaises(PermissionError):
+            self.runtime.invoke(
+                self.workspace.id, "jobs.demo", "demo.publish", self.action,
+                approval_request_id=approval_id,
+            )
+        self.assertEqual(len(self.adapter.calls), 1)
+
+    def test_invalid_adapter_receipt_after_dispatch_is_recorded_as_committed_warning(self):
+        approval_id, _, mission = self.create_approved_job()
+
+        class InvalidReceiptAdapter(RecordingPluginAdapter):
+            def execute(inner_self, context, payload):
+                inner_self.calls.append((context, dict(payload)))
+                return {"unserializable": object()}
+
+        adapter = InvalidReceiptAdapter()
+        self.runtime._adapters[("jobs.demo", "demo.publish")] = adapter
+        self.worker().run_once()
+
+        completed = self.store.get_mission_job(self.workspace.id, mission["id"])
+        approval = self.store.get_plugin_approval_request(self.workspace.id, approval_id)
+        self.assertEqual(completed["status"], "completed")
+        self.assertEqual(completed["result"]["result"]["runtime_status"], "completed_with_warnings")
+        self.assertIn("adapter_output_rejected", completed["result"]["result"]["warnings"])
+        self.assertEqual(approval["status"], "consumed")
+        self.assertEqual(len(adapter.calls), 1)
+
     def test_adapter_can_observe_cancellation_cooperatively(self):
         approval_id, _, _ = self.create_approved_job()
         calls = {"count": 0}
