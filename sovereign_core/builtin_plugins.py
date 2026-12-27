@@ -249,6 +249,9 @@ class BrowserOpenUrlAdapter(PluginAdapter):
                 "content_trust": "untrusted_external_web_content",
                 "scope": "one explicitly approved public HTTP(S) page; text extraction only",
             }
+        # Approval is necessary but not sufficient: honour a late cancellation
+        # immediately before handing the URL to the system browser.
+        context.check_cancelled()
         opened = bool(webbrowser.open_new_tab(url))
         if not opened:
             raise RuntimeError("The operating system did not confirm that a browser opened the URL.")
@@ -317,6 +320,9 @@ class EmailComposeDraftAdapter(PluginAdapter):
         uri = "mailto:" + ",".join(quote(address, safe="@.+-_") for address in addresses) + "?" + query
         if len(uri) > 16000:
             raise ValueError("The email draft is too large for the default mail client.")
+        # Recheck at the external-action boundary, after all validation and
+        # URI construction but immediately before handing off to the mail app.
+        context.check_cancelled()
         opened = bool(webbrowser.open(uri))
         if not opened:
             raise RuntimeError("The operating system did not confirm that the default mail client opened.")
@@ -460,7 +466,13 @@ class PaintOpenWorkspaceImageAdapter(PluginAdapter):
         # a pre-existing symlink. The validated source is never opened for write.
         with editable_path.open("xb") as output:
             output.write(source["data"])
-        context.check_cancelled()
+        # If cancellation arrives while preparing the private working copy,
+        # remove that unlaunched copy. The original remains untouched.
+        try:
+            context.check_cancelled()
+        except Exception:
+            editable_path.unlink(missing_ok=True)
+            raise
         executable = shutil.which("mspaint.exe") or shutil.which("mspaint")
         if not executable and __import__("os").name == "nt":
             # Microsoft Store Paint commonly exposes its execution alias here,
@@ -914,7 +926,12 @@ class WorkspaceImageEditorAdapter(PluginAdapter):
         )
         with editable_path.open("xb") as output:
             output.write(source["data"])
-        context.check_cancelled()
+        # Do not leave an orphaned editor copy if cancellation wins before launch.
+        try:
+            context.check_cancelled()
+        except Exception:
+            editable_path.unlink(missing_ok=True)
+            raise
         import subprocess
         process = subprocess.Popen(
             [executable, str(editable_path)],
