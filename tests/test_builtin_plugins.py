@@ -683,7 +683,7 @@ class BuiltinDocumentsPluginTests(unittest.TestCase):
             result = OpenWorkspaceOdtAdapter(self.db_path).execute(
                 context, {"path": "agent_workspace/brief.odt"}
             )
-        self.assertEqual(result["status"], "launch_pending")
+        self.assertEqual(result["status"], "opened")
         self.assertEqual(result["application"], "LibreOffice Writer")
         self.assertFalse(result["workspace_file_access_granted"])
         opener.assert_called_once()
@@ -793,7 +793,7 @@ class BuiltinImageEditorPluginTests(unittest.TestCase):
                 result = WorkspaceImageEditorAdapter(
                     self.db_path, "gimp"
                 ).execute(context, {"path": "paint/sample.bmp"})
-        self.assertEqual(result["status"], "launch_pending")
+        self.assertEqual(result["status"], "opened")
         self.assertEqual(result["application"], "GIMP")
         self.assertTrue(result["original_preserved"])
         self.assertEqual(original.read_bytes(), original_bytes)
