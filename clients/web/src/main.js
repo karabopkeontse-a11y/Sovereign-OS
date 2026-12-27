@@ -1,3 +1,6 @@
+const lowResourceRendering = Number(navigator.hardwareConcurrency || 0) > 0 && Number(navigator.hardwareConcurrency) <= 2
+ || (Number(navigator.deviceMemory || 0) > 0 && Number(navigator.deviceMemory) <= 4);
+if (lowResourceRendering) document.documentElement.classList.add("so-low-resource-rendering");
 const el=id=>document.getElementById(id);
 function inAppConfirm({title="Approval required",message,confirmLabel="Continue"}){
  return new Promise(resolve=>{
