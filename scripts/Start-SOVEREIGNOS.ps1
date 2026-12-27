@@ -35,7 +35,7 @@ try {
         $LegacyCandidates += $LegacyUserWorkspace
     }
     $LegacyCandidates += (Join-Path $Root "sovereign_workspace")
-    $DefaultWorkspace = Join-Path $env:LOCALAPPDATA "SovereignOS\\Data\\sovereign_workspace"
+    $DefaultWorkspace = Join-Path $env:LOCALAPPDATA "SovereignOS\Data\sovereign_workspace"
     $CandidatePaths = @()
     if ($RegisteredWorkspace) { $CandidatePaths += $RegisteredWorkspace }
     $CandidatePaths += $LegacyCandidates
