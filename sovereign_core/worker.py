@@ -193,11 +193,14 @@ class MissionWorkerSupervisor:
                 self._increment("lease_losses")
                 return
             detail = (f"{type(exc).__name__}: {exc}")[:2000]
-            if executor_returned:
-                # The executor returned, so an external side effect may already be
-                # committed. Never convert a failed completion write into a retry.
-                # Leave the lease in place; the store suppresses automatic replay of
-                # expired plugin-runtime jobs and marks their outcome uncertain.
+            if (
+                executor_returned
+                and isinstance(job.get("payload"), dict)
+                and job["payload"].get("kind") == "plugin_runtime_invocation"
+            ):
+                # A plugin adapter may already have committed an external side effect.
+                # Never convert a failed completion write into a retry. The store
+                # suppresses automatic replay of expired plugin-runtime jobs.
                 try:
                     self.store.set_mission_job_status(
                         job["workspace_id"], job["id"], "failed",
