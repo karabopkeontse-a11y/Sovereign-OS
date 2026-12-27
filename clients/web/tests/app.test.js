@@ -400,3 +400,11 @@ test("elevated plugin approvals distinguish approval, worker readiness and execu
  assert.ok(js.includes('result.worker_enabled?"Approval recorded. Mission "+mission.id.slice(0,8)+" is queued for the local worker; editor launch is not yet confirmed.":"Approval recorded. Mission "+mission.id.slice(0,8)+" is queued, but the local plugin worker is disabled; no editor launch has started."'));
  assert.ok(js.includes("Approval recorded, but no mission was returned. Check Mission Control."));
 });
+
+
+test("Approval Centre visibly labels plugin requests as elevated actions",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.ok(js.includes('heading.textContent=pluginRequest?"Elevated action approval · "+a.plugin_name:a.task_title;'));
+ assert.ok(js.includes('notice("Elevated action approval required. No local application action has run.'));
+ assert.ok(js.includes('role="status" aria-live="polite"'));
+});
