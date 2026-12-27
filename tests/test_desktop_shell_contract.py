@@ -52,6 +52,12 @@ class DesktopShellContractTests(unittest.TestCase):
         self.assertIn("Review the current launch logs in the active workspace logs folder.", launcher)
         self.assertNotIn("Review desktop-runtime.stderr.log and desktop-runtime.stdout.log", launcher)
 
+    def test_local_model_launcher_reverifies_pinned_model_before_start(self):
+        launcher = (ROOT / "scripts" / "Start-SovereignOS-LocalModel.ps1").read_text(encoding="utf-8")
+        self.assertIn("57d1997790d1744fba5b40a7317df71ea5e2acee28c47e78f0cce39c0703f8cf", launcher)
+        self.assertIn("Get-FileHash -LiteralPath $ModelPath -Algorithm SHA256", launcher)
+        self.assertIn("Local model SHA-256 verification failed", launcher)
+
     def test_local_model_installer_defaults_to_local_only_routing(self):
         installer = (ROOT / "scripts" / "Install-SovereignOS-LocalModel.ps1").read_text(encoding="utf-8")
         self.assertIn('SetEnvironmentVariable("SOVEREIGN_MODEL_ORDER", "llamacpp", "User")', installer)
