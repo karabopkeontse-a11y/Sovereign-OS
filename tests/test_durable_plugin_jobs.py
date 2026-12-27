@@ -122,7 +122,7 @@ class DurablePluginJobTests(unittest.TestCase):
         self.worker().run_once()
         self.assertEqual(len(self.adapter.calls), 1)
 
-    def test_value_error_during_approved_plugin_dispatch_is_terminal_and_sanitized(self):
+    def test_unclassified_value_error_during_adapter_dispatch_is_uncertain_and_sanitized(self):
         approval_id, _, mission = self.create_approved_job()
 
         class InvalidAdapter(RecordingPluginAdapter):
@@ -135,12 +135,12 @@ class DurablePluginJobTests(unittest.TestCase):
         failed = self.store.get_mission_job(self.workspace.id, mission["id"])
         self.assertEqual(failed["status"], "failed")
         self.assertEqual(failed["attempts"], 1)
-        self.assertIn("ValueError", failed["last_error"])
+        self.assertIn("outcome is uncertain", failed["last_error"])
         self.assertNotIn("C:/Users/customer", failed["last_error"])
         self.assertNotIn("asset.png", failed["last_error"])
         self.assertEqual(
             self.store.get_plugin_approval_request(self.workspace.id, approval_id)["status"],
-            "failed",
+            "executing",
         )
 
     def test_adapter_exception_after_side_effect_is_marked_uncertain_and_never_replayed(self):
@@ -288,7 +288,8 @@ class DurablePluginJobTests(unittest.TestCase):
 
         adapter = CooperativeAdapter()
         self.runtime._adapters[("jobs.demo", "demo.publish")] = adapter
-        with self.assertRaises(MissionExecutionError):
+        from sovereign_core.plugin_runtime import PluginExecutionOutcomeUncertain
+        with self.assertRaises(PluginExecutionOutcomeUncertain):
             self.runtime.invoke(
                 self.workspace.id, "jobs.demo", "demo.publish", self.action,
                 approval_request_id=approval_id,
@@ -297,7 +298,7 @@ class DurablePluginJobTests(unittest.TestCase):
         self.assertEqual(len(adapter.calls), 1)
         self.assertEqual(
             self.store.get_plugin_approval_request(self.workspace.id, approval_id)["status"],
-            "failed",
+            "executing",
         )
 
     def test_cooperative_deadline_fails_one_time_job_without_retry(self):
