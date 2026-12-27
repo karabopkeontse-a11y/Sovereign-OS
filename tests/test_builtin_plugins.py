@@ -374,6 +374,40 @@ class BuiltinPaintPluginTests(unittest.TestCase):
             PaintOpenWorkspaceImageAdapter(self.db_path).execute(
                 context, {"path": "../outside.bmp"})
 
+
+    def test_paint_cancellation_after_copy_removes_unlaunched_edit_copy(self):
+        from unittest.mock import patch
+        from sovereign_core.builtin_plugins import PaintOpenWorkspaceImageAdapter
+        from sovereign_core.plugin_runtime import PluginExecutionContext
+        from sovereign_core.agent_tools import workspace_root
+        import struct
+
+        context = PluginExecutionContext(
+            workspace_id=self.workspace.id, plugin_id=self.plugin_id,
+            capability_id="paint.open_workspace_image", actor="test",
+            request_id="cancel-test", version="1", execution_target="local",
+            risk_level="medium", contract={},
+        )
+        root = workspace_root(self.db_path, self.workspace.id)
+        folder = root / "paint"
+        folder.mkdir(parents=True, exist_ok=True)
+        original = struct.pack("<2sIHHI", b"BM", 58, 0, 0, 54) + struct.pack(
+            "<IiiHHIIiiII", 40, 1, 1, 1, 24, 0, 4, 2835, 2835, 0, 0
+        ) + bytes(4)
+        source = folder / "cancel.bmp"
+        source.write_bytes(original)
+        with patch.object(context, "check_cancelled", side_effect=[None, RuntimeError("cancelled")]):
+            with patch("shutil.which", return_value="C:/Windows/System32/mspaint.exe"):
+                with patch("subprocess.Popen") as launch:
+                    with self.assertRaisesRegex(RuntimeError, "cancelled"):
+                        PaintOpenWorkspaceImageAdapter(self.db_path).execute(
+                            context, {"path": "paint/cancel.bmp"}
+                        )
+        launch.assert_not_called()
+        self.assertEqual(source.read_bytes(), original)
+        edit_dir = root / "paint-edits"
+        self.assertFalse(edit_dir.exists() and any(edit_dir.iterdir()))
+
     def test_paint_reports_opened_only_after_matching_visible_window_is_verified(self):
         from unittest.mock import patch
         from sovereign_core.builtin_plugins import PaintOpenWorkspaceImageAdapter
@@ -563,6 +597,24 @@ class BuiltinEmailPluginTests(unittest.TestCase):
         self.assertFalse(result["inbox_accessed"])
         self.assertFalse(result["credentials_accessed"])
         self.assertIn("mailto:person@example.com", opened.call_args.args[0])
+
+
+    def test_email_adapter_rechecks_cancellation_at_mail_client_handoff(self):
+        from unittest.mock import patch
+        from sovereign_core.builtin_plugins import EmailComposeDraftAdapter
+        from sovereign_core.plugin_runtime import PluginExecutionContext
+        context = PluginExecutionContext(
+            workspace_id=self.workspace.id, plugin_id="sovereign.email",
+            capability_id="email.compose_draft", actor="test", request_id="cancel-test",
+            version="1", execution_target="local", risk_level="medium", contract={},
+        )
+        with patch.object(context, "check_cancelled", side_effect=[None, RuntimeError("cancelled")]):
+            with patch("webbrowser.open") as opened:
+                with self.assertRaisesRegex(RuntimeError, "cancelled"):
+                    EmailComposeDraftAdapter().execute(context, {
+                        "to": "person@example.com", "subject": "Hello", "body": "Draft only"
+                    })
+        opened.assert_not_called()
 
     def test_email_adapter_rejects_invalid_and_oversized_payloads(self):
         from sovereign_core.builtin_plugins import EmailComposeDraftAdapter
@@ -763,6 +815,39 @@ class BuiltinImageEditorPluginTests(unittest.TestCase):
                 self.assertIsNone(self.lifecycle.get_workspace_plugin(
                     self.workspace.id, plugin_id
                 ))
+
+
+    def test_image_editor_cancellation_after_copy_removes_unlaunched_edit_copy(self):
+        from unittest.mock import patch
+        from sovereign_core.builtin_plugins import WorkspaceImageEditorAdapter
+        from sovereign_core.plugin_runtime import PluginExecutionContext
+        from sovereign_core.agent_tools import workspace_root
+        import struct
+
+        context = PluginExecutionContext(
+            workspace_id=self.workspace.id, plugin_id="sovereign.gimp",
+            capability_id="gimp.open_workspace_image", actor="test",
+            request_id="cancel-test", version="1", execution_target="local",
+            risk_level="medium", contract={},
+        )
+        root = workspace_root(self.db_path, self.workspace.id)
+        folder = root / "paint"
+        folder.mkdir(parents=True, exist_ok=True)
+        original = struct.pack("<2sIHHI", b"BM", 58, 0, 0, 54) + struct.pack(
+            "<IiiHHIIiiII", 40, 1, 1, 1, 24, 0, 4, 2835, 2835, 0, 0
+        ) + bytes(4)
+        source = folder / "cancel.bmp"
+        source.write_bytes(original)
+        with patch.object(WorkspaceImageEditorAdapter, "_executable", return_value="gimp.exe"):
+            with patch.object(context, "check_cancelled", side_effect=[None, RuntimeError("cancelled")]):
+                with patch("subprocess.Popen") as launch:
+                    with self.assertRaisesRegex(RuntimeError, "cancelled"):
+                        WorkspaceImageEditorAdapter(self.db_path, "gimp").execute(
+                            context, {"path": "paint/cancel.bmp"}
+                        )
+        launch.assert_not_called()
+        self.assertEqual(source.read_bytes(), original)
+        self.assertEqual(list(folder.glob("cancel-gimp-edit-*")), [])
 
     def test_gimp_adapter_opens_only_verified_workspace_copy_and_preserves_original(self):
         from unittest.mock import patch
