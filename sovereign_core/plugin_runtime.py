@@ -332,18 +332,18 @@ class PluginRuntime:
                 # cooperative cancellation checks. Unknown adapter exceptions
                 # are ambiguous: trusted adapter code may have committed an
                 # external side effect before raising.
-                cooperative_worker_cancel = (
-                    type(exc).__name__ == "MissionExecutionError"
-                    and type(getattr(exc, "retryable", None)) is bool
-                    and type(exc).__module__.endswith(".worker")
+                paint_pre_dispatch_failure = (
+                    plugin_id == "sovereign.paint"
+                    and capability_id == "paint.open_workspace_image"
+                    and isinstance(exc, (ValueError, OSError))
                 )
                 known_pre_dispatch = (
-                    not isinstance(exc, PluginExecutionTimedOut)
-                    and (
-                        isinstance(
-                            exc, (ValueError, PermissionError, FileNotFoundError, PluginExecutionDenied)
+                    paint_pre_dispatch_failure
+                    or (
+                        isinstance(exc, PluginExecutionDenied)
+                        and not isinstance(
+                            exc, (PluginExecutionTimedOut, PluginExecutionOutcomeUncertain)
                         )
-                        or cooperative_worker_cancel
                     )
                 )
                 if not known_pre_dispatch:
