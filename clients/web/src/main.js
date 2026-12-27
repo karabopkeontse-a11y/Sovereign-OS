@@ -1647,7 +1647,7 @@ async function queuePluginCapability(plugin,cap,pathInput,button){
   if(!elevated)requestOptions.headers={"Idempotency-Key":crypto.randomUUID?crypto.randomUUID():String(Date.now())+"-"+Math.random().toString(36).slice(2)};
   const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins/"+encodeURIComponent(plugin.plugin_id)+"/"+endpoint,requestOptions);
   if(elevated){
-   notice("Elevated action approval required for "+cap.capability_id+". No local application action has run. Review the exact request and risk level in the Approval Centre.","warning");
+   notice("Elevated action approval required. No local application action has run. Capability: "+cap.capability_id+". Review the exact request and risk level in the Approval Centre.","warning");
    view("approvals");
    return;
   }
