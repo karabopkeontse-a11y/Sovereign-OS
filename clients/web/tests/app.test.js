@@ -373,3 +373,11 @@ test("dual-core and 4 GB devices activate the stable compositor profile",async()
  assert.ok(css.includes(".so-low-resource-rendering .orb,"));
  assert.ok(css.includes("box-shadow: none !important"));
 });
+
+test("Paint mission UI distinguishes a queued launch from a verified visible window",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.ok(js.includes('output.status==="launch_pending"'));
+ assert.ok(js.includes('output.window_verified===true'));
+ assert.ok(js.includes("matching visible window was not verified"));
+ assert.ok(js.includes("Paint window verified"));
+});
