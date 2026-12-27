@@ -1418,3 +1418,24 @@ video.workspace-media-full{width:100%;height:100%}
 .memory-vault-revision{padding:8px 0;border-bottom:1px solid #20354c}
 .memory-vault-revision small{color:#7f9ab4;font-size:9px}
 .memory-vault-revision p{margin:5px 0;color:#d8e5f1;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+
+
+/* Stable compositor profile for dual-core / 4 GB-class devices. Preserve layout and identity; remove continuous repaint and expensive blur. */
+.so-low-resource-rendering *,
+.so-low-resource-rendering *::before,
+.so-low-resource-rendering *::after {
+  animation: none !important;
+  transition: none !important;
+  filter: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  scroll-behavior: auto !important;
+}
+.so-low-resource-rendering .orb-ring,
+.so-low-resource-rendering .voice-ripple,
+.so-low-resource-rendering .ripple-one,
+.so-low-resource-rendering .ripple-two,
+.so-low-resource-rendering .ripple-three,
+.so-low-resource-rendering .orb-halo { display: none !important; }
+.so-low-resource-rendering .orb,
+.so-low-resource-rendering .voice-orb { box-shadow: none !important; }
