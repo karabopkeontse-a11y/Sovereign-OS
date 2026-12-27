@@ -450,6 +450,52 @@ class BuiltinPaintPluginTests(unittest.TestCase):
         verify.assert_called_once_with(Path(result["editable_copy_path"]).stem)
 
 
+    def test_paint_window_verification_error_does_not_fail_committed_launch(self):
+        from unittest.mock import patch
+        from sovereign_core.builtin_plugins import PaintOpenWorkspaceImageAdapter
+        from sovereign_core.plugin_runtime import PluginExecutionContext
+        from sovereign_core.agent_tools import workspace_root
+        import struct
+
+        context = PluginExecutionContext(
+            workspace_id=self.workspace.id, plugin_id=self.plugin_id,
+            capability_id="paint.open_workspace_image", actor="test",
+            request_id="verification-error-test", version="1",
+            execution_target="local", risk_level="medium", contract={},
+        )
+        root = workspace_root(self.db_path, self.workspace.id)
+        folder = root / "paint"
+        folder.mkdir(parents=True, exist_ok=True)
+        source = folder / "verification-error.bmp"
+        original = (
+            struct.pack("<2sIHHI", b"BM", 58, 0, 0, 54)
+            + struct.pack("<IiiHHIIiiII", 40, 1, 1, 1, 24, 0, 4, 2835, 2835, 0, 0)
+            + bytes(4)
+        )
+        source.write_bytes(original)
+
+        class FakeProcess:
+            pid = 789
+
+        with patch("shutil.which", return_value="C:/Windows/System32/mspaint.exe"):
+            with patch("subprocess.Popen", return_value=FakeProcess()):
+                with patch("sovereign_core.builtin_plugins._PopenProcess", FakeProcess):
+                    with patch(
+                        "sovereign_core.builtin_plugins._wait_for_paint_image_window",
+                        side_effect=ValueError("window enumeration failed"),
+                    ):
+                        result = PaintOpenWorkspaceImageAdapter(self.db_path).execute(
+                            context, {"path": "paint/verification-error.bmp"}
+                        )
+
+        self.assertEqual(result["status"], "launch_pending")
+        self.assertFalse(result["window_verified"])
+        self.assertEqual(source.read_bytes(), original)
+        editable = root / result["editable_copy_path"]
+        self.assertTrue(editable.is_file())
+        self.assertEqual(editable.read_bytes(), original)
+
+
     def test_paint_adapter_accepts_png_and_jpeg_without_modifying_originals(self):
         from unittest.mock import patch
         from sovereign_core.builtin_plugins import PaintOpenWorkspaceImageAdapter
