@@ -32,10 +32,65 @@ class DesktopShellContractTests(unittest.TestCase):
         self.assertIn(".chat-bubble-assistant{", source)
         self.assertIn(".desktop-brand-mark{", source)
 
+    def test_low_resource_rendering_profile_disables_continuous_compositing_effects(self):
+        script = (ROOT / "clients" / "web" / "src" / "main.js").read_text(encoding="utf-8")
+        styles = (ROOT / "clients" / "web" / "src" / "style.css").read_text(encoding="utf-8")
+        self.assertIn("navigator.hardwareConcurrency", script)
+        self.assertIn("navigator.deviceMemory", script)
+        self.assertIn('classList.add("so-low-resource-rendering")', script)
+        self.assertIn(".so-low-resource-rendering *::before", styles)
+        self.assertIn("animation: none !important", styles)
+        self.assertIn("transition: none !important", styles)
+        self.assertIn("backdrop-filter: none !important", styles)
+        self.assertIn(".so-low-resource-rendering .orb-ring", styles)
+
+    def test_launcher_uses_unique_runtime_logs_and_reports_the_current_log_location(self):
+        launcher = (ROOT / "scripts" / "Start-SOVEREIGNOS.ps1").read_text(encoding="utf-8")
+        self.assertIn('$LaunchId = "{0}-{1}"', launcher)
+        self.assertIn('$Stdout = Join-Path $LogDir ("desktop-runtime-" + $LaunchId + ".stdout.log")', launcher)
+        self.assertIn('$Stderr = Join-Path $LogDir ("desktop-runtime-" + $LaunchId + ".stderr.log")', launcher)
+        self.assertIn("Review the current launch logs in the active workspace logs folder.", launcher)
+        self.assertNotIn("Review desktop-runtime.stderr.log and desktop-runtime.stdout.log", launcher)
+
+    def test_launcher_fails_closed_on_ambiguous_or_missing_registered_workspaces(self):
+        launcher = (ROOT / "scripts" / "Start-SOVEREIGNOS.ps1").read_text(encoding="utf-8")
+        self.assertIn("if ($PopulatedCandidates.Count -gt 1)", launcher)
+        self.assertIn("Multiple populated SovereignOS workspaces were found.", launcher)
+        self.assertIn("} elseif ($RegisteredWorkspace) {", launcher)
+        self.assertIn("The registered SovereignOS workspace is missing:", launcher)
+        self.assertIn("no replacement workspace was created.", launcher)
+        self.assertIn('Join-Path $env:LOCALAPPDATA "SovereignOS\\Data\\sovereign_workspace"', launcher)
+        self.assertNotIn('Join-Path $env:LOCALAPPDATA "SovereignOS\\\\Data\\\\sovereign_workspace"', launcher)
+
+    def test_local_model_launcher_reverifies_pinned_model_before_start(self):
+        launcher = (ROOT / "scripts" / "Start-SovereignOS-LocalModel.ps1").read_text(encoding="utf-8")
+        self.assertIn("57d1997790d1744fba5b40a7317df71ea5e2acee28c47e78f0cce39c0703f8cf", launcher)
+        self.assertIn("Get-FileHash -LiteralPath $ModelPath -Algorithm SHA256", launcher)
+        self.assertIn("Local model SHA-256 verification failed", launcher)
+
+    def test_local_model_installer_defaults_to_local_only_routing(self):
+        installer = (ROOT / "scripts" / "Install-SovereignOS-LocalModel.ps1").read_text(encoding="utf-8")
+        self.assertIn('SetEnvironmentVariable("SOVEREIGN_MODEL_ORDER", "llamacpp", "User")', installer)
+        self.assertNotIn('SetEnvironmentVariable("SOVEREIGN_MODEL_ORDER", "llamacpp,', installer)
+
+    def test_windows_installer_signing_is_verified_or_explicitly_marked_unsigned(self):
+        workflow = (ROOT / ".github" / "workflows" / "windows-desktop.yml").read_text(encoding="utf-8")
+        self.assertIn("WINDOWS_SIGNING_CERTIFICATE_BASE64", workflow)
+        self.assertIn("WINDOWS_SIGNING_CERTIFICATE_PASSWORD", workflow)
+        self.assertIn("Import-PfxCertificate", workflow)
+        self.assertIn("1.3.6.1.5.5.7.3.3", workflow)
+        self.assertIn("Get-AuthenticodeSignature", workflow)
+        self.assertIn("verify /pa /v", workflow)
+        self.assertIn("UNSIGNED - no code-signing certificate configured", workflow)
+        self.assertIn("SIGNING_STATUS", workflow)
+        self.assertIn("Remove-Item -LiteralPath $pfxPath -Force", workflow)
+        self.assertIn("$existingThumbprints = @(Get-ChildItem", workflow)
+        self.assertIn("$imported.Thumbprint -notin $existingThumbprints", workflow)
+
     def test_native_window_has_safe_browser_fallback(self):
         source = (ROOT / "sovereign_os_ultimate.py").read_text(encoding="utf-8")
         self.assertIn('os.getenv("SOVEREIGN_NATIVE_WINDOW", "auto")', source)
-        self.assertIn("webview_available = importlib.util.find_spec(\"webview\") is not None", source)
+        self.assertIn('webview_available = importlib.util.find_spec("webview") is not None', source)
         # Native mode must launch through PyWebView.
         self.assertIn("if native_mode:", source)
         self.assertIn("webview.create_window(", source)

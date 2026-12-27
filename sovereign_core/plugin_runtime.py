@@ -38,6 +38,10 @@ class PluginExecutionTimedOut(PluginExecutionDenied):
     """An adapter exceeded its cooperative execution time budget."""
 
 
+class PluginExecutionOutcomeUncertain(PluginExecutionDenied):
+    """An adapter raised after dispatch began; the side-effect outcome is unknown."""
+
+
 @dataclass(frozen=True)
 class PluginExecutionContext:
     workspace_id: str
@@ -64,9 +68,53 @@ class PluginAdapter:
 
     execution_targets = frozenset({"local"})
 
+    def validate(self, context: PluginExecutionContext,
+                 payload: Mapping[str, Any]) -> None:
+        """Perform bounded, side-effect-free input and resource preflight.
+
+        Implementations must not launch processes, mutate files, contact remote
+        services, or perform any other external action here. The runtime calls
+        this before approval is requested and again immediately before dispatch.
+        """
+        return None
+
     def execute(self, context: PluginExecutionContext,
                 payload: Mapping[str, Any]) -> dict[str, Any]:
         raise NotImplementedError
+
+
+def _safe_execution_failure_detail(plugin_id: str, capability_id: str, exc: Exception) -> dict[str, str]:
+    """Map known first-party failures to safe, actionable diagnostics.
+
+    Arbitrary exception text is deliberately excluded because it may contain
+    private paths, document names, credentials, or user-supplied content.
+    """
+    if plugin_id == "sovereign.paint" and capability_id == "paint.open_workspace_image":
+        if isinstance(exc, FileNotFoundError):
+            return {"diagnostic_code": "paint_editor_unavailable",
+                    "user_message": "Microsoft Paint could not be located. Check that Paint is installed for this Windows account."}
+        if isinstance(exc, PermissionError):
+            return {"diagnostic_code": "paint_access_denied",
+                    "user_message": "Windows denied access to the selected image or its editable copy. Check workspace folder permissions."}
+        if isinstance(exc, ValueError):
+            message = str(exc).casefold()
+            if "outside the active workspace" in message or "symbolic link" in message:
+                return {"diagnostic_code": "paint_workspace_boundary",
+                        "user_message": "The image path was blocked because it points outside the active workspace."}
+            if any(word in message for word in ("not a regular file", "workspace-relative image path", "choose an image from inside")):
+                return {"diagnostic_code": "paint_image_not_found",
+                        "user_message": "Select an existing supported raster image from the active workspace."}
+            if any(word in message for word in ("25 mb", "dimensions", "safety limit")):
+                return {"diagnostic_code": "paint_image_limit",
+                        "user_message": "The image exceeds the supported size or dimension limit. Choose a smaller image."}
+            if any(word in message for word in ("malformed", "truncated", "integrity", "header", "bitmap", "marker stream", "damaged", "match the file extension", "could not be safely converted")):
+                return {"diagnostic_code": "paint_image_invalid",
+                        "user_message": "The image appears damaged or its format is unsupported. Try exporting it as PNG or JPEG."}
+            return {"diagnostic_code": "paint_image_rejected",
+                    "user_message": "SovereignOS could not verify this image. Choose a supported raster image inside the active workspace."}
+        return {"diagnostic_code": "paint_execution_failed",
+                "user_message": "SovereignOS could not complete the Paint handoff. Your original image was not intentionally modified; check that Paint is installed and retry."}
+    return {}
 
 
 ApprovalChecker = Callable[[PluginExecutionContext, Mapping[str, Any]], bool]
@@ -185,6 +233,10 @@ class PluginRuntime:
 
         deadline_monotonic = time.monotonic() + self.execution_timeout_seconds
         context = self._context(policy, actor, request_id, cancellation_check, deadline_monotonic)
+        # Trusted adapters may reject malformed or unavailable inputs before an
+        # approval is created. This hook is explicitly side-effect-free; the
+        # runtime repeats it after the final authorization gate before dispatch.
+        adapter.validate(context, MappingProxyType(safe_payload))
         approval_claimed = False
         if policy["risk_level"] == "low":
             if approval_request_id:
@@ -260,6 +312,9 @@ class PluginRuntime:
                 raise PluginExecutionDenied("Capability policy changed during approval.")
             context = self._context(refreshed, actor, request_id, cancellation_check, deadline_monotonic)
 
+        dispatch_committed = False
+        adapter_invocation_started = False
+        output_warning = False
         try:
             self.lifecycle.record_runtime_event(
                 workspace_id, plugin_id, "execution_started", actor,
@@ -278,8 +333,42 @@ class PluginRuntime:
                 )
             context = self._context(final_policy, actor, request_id, cancellation_check, deadline_monotonic)
             context.check_cancelled()
-            result = adapter.execute(context, MappingProxyType(safe_payload))
-            context.check_cancelled()
+            adapter.validate(context, MappingProxyType(safe_payload))
+            # Cancellation is cooperative up to dispatch. Once an adapter returns,
+            # its result may represent an irreversible external side effect (for
+            # example, opening an editor or submitting a request). A late cancel
+            # must not relabel that committed action as failed and invite replay.
+            # Adapters must check cancellation before each irreversible step.
+            adapter_invocation_started = True
+            try:
+                result = adapter.execute(context, MappingProxyType(safe_payload))
+            except Exception as exc:
+                # Preserve explicit policy denials and Paint preflight/launch
+                # failures whose adapter guarantees that Windows did not accept
+                # a launch. Every other adapter exception is ambiguous: trusted
+                # code may have committed an external side effect before raising.
+                paint_pre_dispatch_failure = (
+                    plugin_id == "sovereign.paint"
+                    and capability_id == "paint.open_workspace_image"
+                    and isinstance(exc, (ValueError, OSError, PluginExecutionTimedOut))
+                )
+                known_pre_dispatch = (
+                    paint_pre_dispatch_failure
+                    or (
+                        isinstance(exc, PluginExecutionDenied)
+                        and not isinstance(
+                            exc, (PluginExecutionTimedOut, PluginExecutionOutcomeUncertain)
+                        )
+                    )
+                )
+                if not known_pre_dispatch:
+                    raise PluginExecutionOutcomeUncertain(
+                        "Adapter raised after dispatch began; external outcome is uncertain."
+                    ) from exc
+                raise
+            # The adapter return is the external-action commit point. Result
+            # validation and local bookkeeping must never invite replay after it.
+            dispatch_committed = True
             if not isinstance(result, dict):
                 raise TypeError("Adapter result must be an object.")
             _reject_secret_fields(result, "adapter output")
@@ -287,28 +376,71 @@ class PluginRuntime:
             if len(result_json.encode("utf-8")) > 65536:
                 raise ValueError("Adapter output exceeds 64 KB.")
         except Exception as exc:
-            if approval_claimed:
-                self.approval_store.finish_plugin_approval_request(
-                    workspace_id, approval_request_id, "failed",
-                    error_type=type(exc).__name__,
+            if isinstance(exc, PluginExecutionOutcomeUncertain):
+                # Keep an elevated approval in executing state: it is consumed
+                # as a one-shot claim and must never be offered for replay.
+                self.lifecycle.record_runtime_event(
+                    workspace_id, plugin_id, "execution_failed", actor,
+                    {"capability_id": capability_id, "request_id": request_id,
+                     "risk_level": context.risk_level, "adapter_key": adapter_key,
+                     "error_type": type(exc).__name__},
                 )
-            self.lifecycle.record_runtime_event(
-                workspace_id, plugin_id, "execution_failed", actor,
-                {"capability_id": capability_id, "request_id": request_id,
-                 "risk_level": context.risk_level, "adapter_key": adapter_key,
-                 "error_type": type(exc).__name__},
-            )
-            raise
+                raise
+            if dispatch_committed:
+                # The action may already have happened. Do not mark its approval
+                # failed or surface a retryable mission failure because the adapter
+                # returned an invalid/unpersistable receipt.
+                result = {
+                    "runtime_status": "completed_with_warnings",
+                    "action_dispatched": True,
+                    "warnings": ["adapter_output_rejected"],
+                }
+                output_warning = True
+            else:
+                if approval_claimed:
+                    self.approval_store.finish_plugin_approval_request(
+                        workspace_id, approval_request_id, "failed",
+                        error_type=type(exc).__name__,
+                    )
+                self.lifecycle.record_runtime_event(
+                    workspace_id, plugin_id, "execution_failed", actor,
+                    {"capability_id": capability_id, "request_id": request_id,
+                     "risk_level": context.risk_level, "adapter_key": adapter_key,
+                     "error_type": type(exc).__name__},
+                )
+                raise
 
+        completion_warnings = []
+        if output_warning:
+            completion_warnings.append("adapter_output_rejected")
         if approval_claimed:
-            self.approval_store.finish_plugin_approval_request(
-                workspace_id, approval_request_id, "consumed"
+            try:
+                self.approval_store.finish_plugin_approval_request(
+                    workspace_id, approval_request_id, "consumed"
+                )
+            except Exception:
+                # Claiming is one-shot: even if finalization storage is temporarily
+                # unavailable, the request remains executing and cannot be replayed.
+                completion_warnings.append("approval_finalization_pending")
+        try:
+            self.lifecycle.record_runtime_event(
+                workspace_id, plugin_id, "execution_completed", actor,
+                {"capability_id": capability_id, "request_id": request_id,
+                 "risk_level": context.risk_level, "adapter_key": adapter_key},
             )
-        self.lifecycle.record_runtime_event(
-            workspace_id, plugin_id, "execution_completed", actor,
-            {"capability_id": capability_id, "request_id": request_id,
-             "risk_level": context.risk_level, "adapter_key": adapter_key},
-        )
+        except Exception:
+            # Audit persistence must not turn an already-dispatched action into a
+            # failed mission. The durable mission result carries this warning.
+            completion_warnings.append("completion_audit_pending")
+        if completion_warnings and not output_warning:
+            result = {
+                "runtime_status": "completed_with_warnings",
+                "action_dispatched": True,
+                "adapter_result": result,
+                "warnings": completion_warnings,
+            }
+        elif completion_warnings:
+            result["warnings"] = completion_warnings
         return result
 
 def plugin_runtime_invocation_executor(runtime: PluginRuntime):
@@ -364,12 +496,28 @@ def plugin_runtime_invocation_executor(runtime: PluginRuntime):
             )
         except Exception as exc:
             # Approval is claimed before elevated-risk dispatch; all failures are terminal.
-            raise MissionExecutionError(
-                "Plugin invocation stopped safely (" + type(exc).__name__ + ").",
-                retryable=False,
-            ) from exc
+            diagnostic = _safe_execution_failure_detail(
+                plugin_id.strip() if isinstance(plugin_id, str) else "",
+                capability_id.strip() if isinstance(capability_id, str) else "",
+                exc,
+            )
+            if isinstance(exc, PluginExecutionOutcomeUncertain):
+                message = (
+                    "Plugin invocation outcome is uncertain; adapter execution began "
+                    "and automatic replay is suppressed."
+                )
+            elif diagnostic:
+                message = (
+                    "Plugin invocation failed safely ["
+                    + diagnostic["diagnostic_code"] + "]: "
+                    + diagnostic["user_message"]
+                )
+            else:
+                message = "Plugin invocation failed safely (" + type(exc).__name__ + ")."
+            raise MissionExecutionError(message, retryable=False) from exc
 
-        context.check_cancelled()
+        # runtime.invoke treats adapter return as the dispatch commit point.
+        # Do not turn a completed external side effect into a retryable cancellation.
         return {
             "kind": "plugin_runtime_invocation",
             "plugin_id": plugin_id,

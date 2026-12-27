@@ -64,7 +64,7 @@ class DurablePluginJobTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def create_approved_job(self, workspace_id=None):
+    def create_approved_job(self, workspace_id=None, max_attempts=1):
         workspace_id = workspace_id or self.workspace.id
         with self.assertRaises(PluginApprovalRequired) as caught:
             self.runtime.invoke(
@@ -87,16 +87,16 @@ class DurablePluginJobTests(unittest.TestCase):
                 "payload": self.action,
             },
             idempotency_key="plugin-approval:" + approval_id,
-            max_attempts=1,
+            max_attempts=max_attempts,
         )
         return approval_id, request, mission
 
-    def worker(self):
+    def worker(self, payload_kind="plugin_runtime_invocation"):
         return MissionWorkerSupervisor(
             self.store,
             plugin_runtime_invocation_executor(self.runtime),
             worker_id="plugin-job-test-worker",
-            payload_kind="plugin_runtime_invocation",
+            payload_kind=payload_kind,
             retry_base_seconds=0,
             retry_max_seconds=0,
         )
@@ -122,6 +122,55 @@ class DurablePluginJobTests(unittest.TestCase):
         self.worker().run_once()
         self.assertEqual(len(self.adapter.calls), 1)
 
+    def test_unclassified_value_error_during_adapter_dispatch_is_uncertain_and_sanitized(self):
+        approval_id, _, mission = self.create_approved_job()
+
+        class InvalidAdapter(RecordingPluginAdapter):
+            def execute(inner_self, context, payload):
+                raise ValueError("private workspace path C:/Users/customer/asset.png rejected")
+
+        self.runtime._adapters[("jobs.demo", "demo.publish")] = InvalidAdapter()
+        result = self.worker().run_once()
+        self.assertEqual(result["claimed"], 1)
+        failed = self.store.get_mission_job(self.workspace.id, mission["id"])
+        self.assertEqual(failed["status"], "failed")
+        self.assertEqual(failed["attempts"], 1)
+        self.assertIn("outcome is uncertain", failed["last_error"])
+        self.assertNotIn("C:/Users/customer", failed["last_error"])
+        self.assertNotIn("asset.png", failed["last_error"])
+        self.assertEqual(
+            self.store.get_plugin_approval_request(self.workspace.id, approval_id)["status"],
+            "executing",
+        )
+
+    def test_adapter_exception_after_side_effect_is_marked_uncertain_and_never_replayed(self):
+        approval_id, _, mission = self.create_approved_job(max_attempts=3)
+
+        class SideEffectThenRaiseAdapter(RecordingPluginAdapter):
+            def execute(inner_self, context, payload):
+                inner_self.calls.append((context, dict(payload)))
+                raise RuntimeError("remote endpoint timed out after accepting request")
+
+        adapter = SideEffectThenRaiseAdapter()
+        self.runtime._adapters[("jobs.demo", "demo.publish")] = adapter
+        self.worker().run_once()
+
+        failed = self.store.get_mission_job(self.workspace.id, mission["id"])
+        approval = self.store.get_plugin_approval_request(self.workspace.id, approval_id)
+        self.assertEqual(failed["status"], "failed")
+        self.assertEqual(failed["attempts"], 1)
+        self.assertIn("outcome is uncertain", failed["last_error"])
+        self.assertIn("automatic replay is suppressed", failed["last_error"])
+        self.assertEqual(approval["status"], "executing")
+        self.assertEqual(len(adapter.calls), 1)
+
+        self.worker().run_once()
+        self.assertEqual(len(adapter.calls), 1)
+        self.assertEqual(
+            self.store.get_mission_job(self.workspace.id, mission["id"])["status"],
+            "failed",
+        )
+
     def test_permission_revocation_before_worker_dispatch_fails_closed(self):
         approval_id, _, mission = self.create_approved_job()
         self.lifecycle.set_permission(
@@ -137,6 +186,89 @@ class DurablePluginJobTests(unittest.TestCase):
             "failed",
         )
 
+
+    def test_post_dispatch_approval_finalization_failure_does_not_fail_or_replay_action(self):
+        approval_id, _, mission = self.create_approved_job()
+        original_finish = self.store.finish_plugin_approval_request
+
+        def fail_consumption(workspace_id, request_id, status, **kwargs):
+            if status == "consumed":
+                raise RuntimeError("simulated approval-store outage")
+            return original_finish(workspace_id, request_id, status, **kwargs)
+
+        self.store.finish_plugin_approval_request = fail_consumption
+        self.worker().run_once()
+
+        completed = self.store.get_mission_job(self.workspace.id, mission["id"])
+        approval = self.store.get_plugin_approval_request(self.workspace.id, approval_id)
+        self.assertEqual(completed["status"], "completed")
+        self.assertEqual(completed["result"]["result"]["runtime_status"], "completed_with_warnings")
+        self.assertIn("approval_finalization_pending", completed["result"]["result"]["warnings"])
+        self.assertEqual(approval["status"], "executing")
+        self.assertEqual(len(self.adapter.calls), 1)
+
+        # An executing one-time approval cannot be claimed a second time.
+        with self.assertRaises(PermissionError):
+            self.runtime.invoke(
+                self.workspace.id, "jobs.demo", "demo.publish", self.action,
+                approval_request_id=approval_id,
+            )
+        self.assertEqual(len(self.adapter.calls), 1)
+
+    def test_completion_store_outage_after_dispatch_suppresses_automatic_replay(self):
+        approval_id, _, mission = self.create_approved_job(max_attempts=3)
+        original_set_status = self.store.set_mission_job_status
+
+        def fail_all_status_writes(workspace_id, mission_id, status, **kwargs):
+            raise RuntimeError("simulated mission-store outage")
+
+        self.store.set_mission_job_status = fail_all_status_writes
+        self.worker().run_once()
+        self.assertEqual(len(self.adapter.calls), 1)
+
+        # Simulate process death after the adapter returned and the completion
+        # write failed. Once the lease expires, the next claim must quarantine
+        # the uncertain action instead of invoking it again.
+        with self.store._connection() as db:
+            db.execute(
+                "UPDATE mission_jobs SET lease_expires_at=? WHERE id=? AND workspace_id=?",
+                ("2000-01-01T00:00:00+00:00", mission["id"], self.workspace.id),
+            )
+        self.store.set_mission_job_status = original_set_status
+        # A general-purpose worker must apply the same protection; it may
+        # otherwise claim plugin jobs when payload_kind is unrestricted.
+        self.worker(payload_kind=None).run_once()
+
+        quarantined = self.store.get_mission_job(self.workspace.id, mission["id"])
+        self.assertEqual(quarantined["status"], "failed")
+        self.assertIn("outcome is uncertain", quarantined["last_error"])
+        self.assertIn("automatic replay suppressed", quarantined["last_error"])
+        self.assertEqual(quarantined["attempts"], 1)
+        self.assertEqual(len(self.adapter.calls), 1)
+        self.assertEqual(
+            self.store.get_plugin_approval_request(self.workspace.id, approval_id)["status"],
+            "consumed",
+        )
+
+    def test_invalid_adapter_receipt_after_dispatch_is_recorded_as_committed_warning(self):
+        approval_id, _, mission = self.create_approved_job()
+
+        class InvalidReceiptAdapter(RecordingPluginAdapter):
+            def execute(inner_self, context, payload):
+                inner_self.calls.append((context, dict(payload)))
+                return {"unserializable": object()}
+
+        adapter = InvalidReceiptAdapter()
+        self.runtime._adapters[("jobs.demo", "demo.publish")] = adapter
+        self.worker().run_once()
+
+        completed = self.store.get_mission_job(self.workspace.id, mission["id"])
+        approval = self.store.get_plugin_approval_request(self.workspace.id, approval_id)
+        self.assertEqual(completed["status"], "completed")
+        self.assertEqual(completed["result"]["result"]["runtime_status"], "completed_with_warnings")
+        self.assertIn("adapter_output_rejected", completed["result"]["result"]["warnings"])
+        self.assertEqual(approval["status"], "consumed")
+        self.assertEqual(len(adapter.calls), 1)
 
     def test_adapter_can_observe_cancellation_cooperatively(self):
         approval_id, _, _ = self.create_approved_job()
@@ -156,7 +288,8 @@ class DurablePluginJobTests(unittest.TestCase):
 
         adapter = CooperativeAdapter()
         self.runtime._adapters[("jobs.demo", "demo.publish")] = adapter
-        with self.assertRaises(MissionExecutionError):
+        from sovereign_core.plugin_runtime import PluginExecutionOutcomeUncertain
+        with self.assertRaises(PluginExecutionOutcomeUncertain):
             self.runtime.invoke(
                 self.workspace.id, "jobs.demo", "demo.publish", self.action,
                 approval_request_id=approval_id,
@@ -165,7 +298,7 @@ class DurablePluginJobTests(unittest.TestCase):
         self.assertEqual(len(adapter.calls), 1)
         self.assertEqual(
             self.store.get_plugin_approval_request(self.workspace.id, approval_id)["status"],
-            "failed",
+            "executing",
         )
 
     def test_cooperative_deadline_fails_one_time_job_without_retry(self):
@@ -192,8 +325,9 @@ class DurablePluginJobTests(unittest.TestCase):
         self.assertEqual(len(adapter.calls), 1)
         self.assertEqual(
             self.store.get_plugin_approval_request(self.workspace.id, approval_id)["status"],
-            "failed",
+            "executing",
         )
+        self.assertIn("outcome is uncertain", failed["last_error"])
 
     def test_runtime_rejects_unbounded_execution_timeout_configuration(self):
         with self.assertRaises(ValueError):

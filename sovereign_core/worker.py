@@ -162,8 +162,10 @@ class MissionWorkerSupervisor:
             daemon=True,
         )
         heartbeat.start()
+        executor_returned = False
         try:
             result = self.executor(job, context)
+            executor_returned = True
             finished.set()
             heartbeat.join()
             if context.lease_lost:
@@ -190,8 +192,31 @@ class MissionWorkerSupervisor:
             if context.lease_lost:
                 self._increment("lease_losses")
                 return
-            retryable = not isinstance(exc, MissionExecutionError) or exc.retryable
             detail = (f"{type(exc).__name__}: {exc}")[:2000]
+            if (
+                executor_returned
+                and isinstance(job.get("payload"), dict)
+                and job["payload"].get("kind") == "plugin_runtime_invocation"
+            ):
+                # A plugin adapter may already have committed an external side effect.
+                # Never convert a failed completion write into a retry. The store
+                # suppresses automatic replay of expired plugin-runtime jobs.
+                try:
+                    self.store.set_mission_job_status(
+                        job["workspace_id"], job["id"], "failed",
+                        worker_id=self.worker_id,
+                        detail=("Execution returned but durable completion could not be recorded; "
+                                "outcome is uncertain and automatic replay is suppressed. " + detail)[:2000],
+                    )
+                    self._increment("failed")
+                except Exception:
+                    with self._lock:
+                        self._health["last_error"] = (
+                            "Mission outcome uncertain after executor return; "
+                            "completion persistence failed."
+                        )
+                return
+            retryable = not isinstance(exc, MissionExecutionError) or exc.retryable
             if retryable and int(job["attempts"]) < int(job["max_attempts"]):
                 retry_at = (self.clock() + timedelta(
                     seconds=self._retry_delay(int(job["attempts"]))

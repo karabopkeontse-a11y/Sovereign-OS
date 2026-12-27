@@ -10,6 +10,12 @@ import test from "node:test";import assert from "node:assert/strict";import{read
  assert.doesNotMatch(js,/ROUTING AVAILABLE/);
  assert.match(css,/\.model-unverified/);
 });
+test("plugin missions clearly surface uncertain external outcomes without inviting replay",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(js,/const uncertain=state==="failed"/);
+ assert.match(js,/automatic replay suppressed/);
+ assert.match(js,/Reconcile the external action before creating a new mission/);
+});
 test("chat path is workspace scoped",async()=>{const s=await readFile(new URL("src/main.js",root),"utf8");assert.match(s,/api\/v1\/workspaces/)});
 test("chat and voice send server-verifiable cloud consent",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
@@ -352,4 +358,71 @@ test("chat exposes the companion interaction stance and sends it with each turn"
  assert.match(js,/prefs\.companionStance=companionStance\.value;savePrefs\(\)/);
  assert.match(js,/allow_cloud_processing:allowCloudProcessing,stance/);
  assert.match(js,/stance=stance\|\|el\("companion-stance"\)\?\.value\|\|"auto"/);
+});
+
+
+
+test("low-resource compositor class is applied before the stylesheet first paints",async()=>{
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const detector=html.indexOf("navigator.hardwareConcurrency");
+ const stylesheet=html.indexOf('./src/style.css');
+ assert.ok(detector>=0&&stylesheet>=0&&detector<stylesheet);
+ assert.match(html,/so-low-resource-rendering/);
+ const css=await readFile(new URL("src/style.css",root),"utf8");
+ assert.match(css,/\.so-low-resource-rendering \.orb-orbit/);
+});
+
+test("dual-core and 4 GB devices activate the stable compositor profile",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ const css=await readFile(new URL("src/style.css",root),"utf8");
+ assert.ok(js.includes("navigator.hardwareConcurrency"));
+ assert.ok(js.includes("<= 2"));
+ assert.ok(js.includes("navigator.deviceMemory"));
+ assert.ok(js.includes("<= 4"));
+ assert.ok(js.includes('classList.add("so-low-resource-rendering")'));
+ assert.ok(css.includes("animation: none !important"));
+ assert.ok(css.includes("transition: none !important"));
+ assert.ok(css.includes("filter: none !important"));
+ assert.ok(css.includes("backdrop-filter: none !important"));
+ assert.ok(css.includes(".so-low-resource-rendering .orb-ring"));
+ assert.ok(css.includes("display: none !important"));
+ assert.ok(css.includes(".so-low-resource-rendering .orb,"));
+ assert.ok(css.includes("box-shadow: none !important"));
+});
+
+test("Paint mission UI distinguishes a queued launch from a verified visible window",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.ok(js.includes('output.status==="launch_pending"'));
+ assert.ok(js.includes('output.window_verified===true'));
+ assert.ok(js.includes("matching visible window was not verified"));
+ assert.ok(js.includes("Paint window verified"));
+});
+
+
+test("elevated plugin approvals distinguish approval, worker readiness and execution",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.ok(js.includes("Elevated action approval required. No local application action has run."));
+ assert.ok(js.includes("Elevated action approval required. No editor has been launched."));
+ assert.ok(js.includes('result.worker_enabled?"Approval recorded. Mission "+mission.id.slice(0,8)+" is queued for the local worker; editor launch is not yet confirmed.":"Approval recorded. Mission "+mission.id.slice(0,8)+" is queued, but the local plugin worker is disabled; no editor launch has started."'));
+ assert.ok(js.includes("Approval recorded, but no mission was returned. Check Mission Control."));
+});
+
+
+test("elevated approval alert is emitted before navigation and is not delayed by plugin refresh",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ const start=js.indexOf("async function queuePluginCapability");
+ const end=js.indexOf("function scheduledIsoWithZone",start);
+ const flow=js.slice(start,end);
+ const notice=flow.indexOf('notice("Elevated action approval required. No local application action has run. Capability: "+cap.capability_id');
+ const navigate=flow.indexOf('view("approvals")',notice);
+ assert.ok(notice>=0&&navigate>notice,"approval notice must be emitted before Approval Centre navigation");
+ assert.ok(!flow.slice(0,notice).includes("await loadPlugins()"),"plugin catalogue refresh must not delay the approval alert");
+});
+
+test("Approval Centre visibly labels plugin requests as elevated actions",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ const html=await readFile(new URL("index.html",root),"utf8");
+ assert.ok(js.includes('heading.textContent=pluginRequest?"Elevated action approval · "+a.plugin_name:a.task_title;'));
+ assert.ok(js.includes('notice("Elevated action approval required. No local application action has run.'));
+ assert.match(html,/<div id="notification-stack" class="notification-stack" role="status" aria-live="polite"/);
 });

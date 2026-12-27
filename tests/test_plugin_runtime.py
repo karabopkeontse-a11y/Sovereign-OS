@@ -6,7 +6,7 @@ from pathlib import Path
 from sovereign_core.plugin_lifecycle import PluginLifecycleStore
 from sovereign_core.plugin_runtime import (
     PluginAdapter, PluginAdapterUnavailable, PluginApprovalRequired,
-    PluginExecutionDenied, PluginRuntime,
+    PluginExecutionDenied, PluginRuntime, _safe_execution_failure_detail,
 )
 from sovereign_core.workspaces import WorkspaceService
 
@@ -53,6 +53,85 @@ class PluginRuntimeTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
+    def test_paint_failure_diagnostics_are_actionable_and_do_not_leak_exception_text(self):
+        failure = ValueError("internal path C:/Users/private/customer/photo.bmp failed integrity check")
+        detail = _safe_execution_failure_detail(
+            "sovereign.paint", "paint.open_workspace_image", failure
+        )
+        self.assertEqual(detail["diagnostic_code"], "paint_image_invalid")
+        self.assertIn("PNG or JPEG", detail["user_message"])
+        self.assertNotIn("C:/Users/private", detail["user_message"])
+        self.assertNotIn("customer/photo.bmp", detail["user_message"])
+
+        unknown = _safe_execution_failure_detail("third.party", "custom.run", failure)
+        self.assertEqual(unknown, {})
+
+    def test_durable_executor_fails_closed_on_value_error_without_leaking_details(self):
+        from types import SimpleNamespace
+        from sovereign_core.plugin_runtime import plugin_runtime_invocation_executor
+        from sovereign_core.worker import MissionExecutionError
+
+        class InvalidPaintAdapter(EchoAdapter):
+            def execute(self, context, payload):
+                raise ValueError("private path C:/Users/customer/image.png was rejected")
+
+        runtime = PluginRuntime(self.lifecycle)
+        runtime.register_builtin("runtime.demo", "demo.read", InvalidPaintAdapter())
+        executor = plugin_runtime_invocation_executor(runtime)
+        job = {
+            "payload": {
+                "kind": "plugin_runtime_invocation",
+                "plugin_id": "runtime.demo",
+                "capability_id": "demo.read",
+                "payload": {"query": "safe"},
+            }
+        }
+        context = SimpleNamespace(
+            workspace_id=self.workspace_a.id,
+            mission_id="mission-test",
+            check_cancelled=lambda: None,
+        )
+        with self.assertRaises(MissionExecutionError) as raised:
+            executor(job, context)
+        self.assertFalse(raised.exception.retryable)
+        self.assertIn("outcome is uncertain", str(raised.exception))
+        self.assertNotIn("C:/Users/customer", str(raised.exception))
+        self.assertNotIn("image.png", str(raised.exception))
+
+    def test_paint_preflight_value_error_is_reported_as_safe_failure(self):
+        self.lifecycle.register(
+            plugin_id="sovereign.paint", name="Sovereign Paint", version="1.0.0",
+            source_type="builtin",
+            capabilities=[{
+                "capability_id": "paint.open_workspace_image",
+                "execution_target": "local",
+                "risk_level": "low",
+                "contract": {"input": "object"},
+            }],
+        )
+        self.lifecycle.install(self.workspace_a.id, "sovereign.paint")
+        self.lifecycle.set_permission(
+            self.workspace_a.id, "sovereign.paint", "paint.open_workspace_image", True
+        )
+        self.lifecycle.set_enabled(self.workspace_a.id, "sovereign.paint", True)
+
+        class InvalidPaintAdapter(EchoAdapter):
+            def execute(self, context, payload):
+                raise ValueError("workspace image failed validation")
+
+        runtime = PluginRuntime(self.lifecycle)
+        runtime.register_builtin(
+            "sovereign.paint", "paint.open_workspace_image", InvalidPaintAdapter()
+        )
+        with self.assertRaisesRegex(ValueError, "failed validation"):
+            runtime.invoke(
+                self.workspace_a.id, "sovereign.paint",
+                "paint.open_workspace_image", {"path": "missing.png"},
+            )
+        events = self.lifecycle.audit(self.workspace_a.id, "sovereign.paint")
+        self.assertEqual(events[0]["event_type"], "execution_failed")
+        self.assertEqual(events[0]["details"]["error_type"], "ValueError")
+
     def test_adapter_availability_only_reports_registered_trusted_code(self):
         runtime = PluginRuntime(self.lifecycle)
         self.assertFalse(runtime.has_adapter("runtime.demo", "demo.read"))
@@ -82,6 +161,72 @@ class PluginRuntimeTests(unittest.TestCase):
         self.assertFalse(any(
             event["event_type"].startswith("execution_") for event in workspace_b_events
         ))
+
+    def test_side_effect_free_adapter_preflight_runs_before_dispatch(self):
+        class PreflightAdapter(EchoAdapter):
+            def __init__(self):
+                super().__init__()
+                self.validation_calls = 0
+
+            def validate(self, context, payload):
+                self.validation_calls += 1
+                self.asserted_payload = dict(payload)
+
+        runtime = PluginRuntime(self.lifecycle)
+        adapter = PreflightAdapter()
+        runtime.register_builtin("runtime.demo", "demo.read", adapter)
+        runtime.invoke(
+            self.workspace_a.id, "runtime.demo", "demo.read", {"query": "safe"}
+        )
+        self.assertEqual(adapter.validation_calls, 2)
+        self.assertEqual(len(adapter.calls), 1)
+
+    def test_preflight_validation_failure_is_not_misreported_as_uncertain_dispatch(self):
+        class InvalidPreflightAdapter(EchoAdapter):
+            def validate(self, context, payload):
+                raise ValueError("Unsafe workspace-relative path.")
+
+        runtime = PluginRuntime(self.lifecycle)
+        adapter = InvalidPreflightAdapter()
+        runtime.register_builtin("runtime.demo", "demo.read", adapter)
+        with self.assertRaisesRegex(ValueError, "Unsafe workspace-relative path"):
+            runtime.invoke(
+                self.workspace_a.id, "runtime.demo", "demo.read",
+                {"path": "../outside.md"},
+            )
+        self.assertEqual(adapter.calls, [])
+        events = self.lifecycle.audit(self.workspace_a.id, "runtime.demo")
+        self.assertFalse(any(
+            event["event_type"] in {"execution_started", "execution_failed"}
+            for event in events
+        ))
+
+    def test_late_cancellation_does_not_relabel_a_committed_adapter_side_effect(self):
+        cancellation = {"requested": False}
+
+        class SideEffectAdapter(EchoAdapter):
+            def execute(self, context, payload):
+                self.calls.append((context, dict(payload)))
+                # Simulate an external action completing just as cancellation
+                # is requested (for example, Windows accepts an editor launch).
+                cancellation["requested"] = True
+                return {"side_effect_committed": True}
+
+        def check_cancelled():
+            if cancellation["requested"]:
+                raise RuntimeError("mission cancellation requested")
+
+        runtime = PluginRuntime(self.lifecycle)
+        adapter = SideEffectAdapter()
+        runtime.register_builtin("runtime.demo", "demo.read", adapter)
+        result = runtime.invoke(
+            self.workspace_a.id, "runtime.demo", "demo.read", {"action": "open"},
+            cancellation_check=check_cancelled,
+        )
+        self.assertTrue(result["side_effect_committed"])
+        events = self.lifecycle.audit(self.workspace_a.id, "runtime.demo")
+        self.assertEqual(events[0]["event_type"], "execution_completed")
+        self.assertFalse(any(event["event_type"] == "execution_failed" for event in events))
 
     def test_missing_adapter_fails_closed_and_is_audited(self):
         runtime = PluginRuntime(self.lifecycle)
@@ -170,10 +315,16 @@ class PluginRuntimeTests(unittest.TestCase):
 
         runtime2 = PluginRuntime(self.lifecycle)
         runtime2.register_builtin("runtime.demo", "demo.read", SecretAdapter())
-        with self.assertRaisesRegex(ValueError, "secret references"):
-            runtime2.invoke(
-                self.workspace_a.id, "runtime.demo", "demo.read", {"query": "ok"}
-            )
+        # The adapter has already returned, so a rejected secret-bearing
+        # receipt must not turn a possibly committed action into a replayable
+        # failure. The secret itself is discarded and only a safe warning escapes.
+        result = runtime2.invoke(
+            self.workspace_a.id, "runtime.demo", "demo.read", {"query": "ok"}
+        )
+        self.assertEqual(result["runtime_status"], "completed_with_warnings")
+        self.assertTrue(result["action_dispatched"])
+        self.assertIn("adapter_output_rejected", result["warnings"])
+        self.assertNotIn("access_token", str(result))
 
     def test_runtime_audit_never_records_payload_or_exception_message(self):
         class FailingAdapter(EchoAdapter):
@@ -182,7 +333,8 @@ class PluginRuntimeTests(unittest.TestCase):
 
         runtime = PluginRuntime(self.lifecycle)
         runtime.register_builtin("runtime.demo", "demo.read", FailingAdapter())
-        with self.assertRaises(RuntimeError):
+        from sovereign_core.plugin_runtime import PluginExecutionOutcomeUncertain
+        with self.assertRaises(PluginExecutionOutcomeUncertain):
             runtime.invoke(
                 self.workspace_a.id, "runtime.demo", "demo.read",
                 {"query": "private-data"},
@@ -192,7 +344,7 @@ class PluginRuntimeTests(unittest.TestCase):
         audit_text = str(events)
         self.assertNotIn("private-data", audit_text)
         self.assertNotIn("private payload", audit_text)
-        self.assertEqual(events[0]["details"]["error_type"], "RuntimeError")
+        self.assertEqual(events[0]["details"]["error_type"], "PluginExecutionOutcomeUncertain")
 
     def test_duplicate_adapter_registration_and_target_mismatch_are_denied(self):
         runtime = PluginRuntime(self.lifecycle)

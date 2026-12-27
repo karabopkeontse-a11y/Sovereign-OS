@@ -1,3 +1,6 @@
+const lowResourceRendering = Number(navigator.hardwareConcurrency || 0) > 0 && Number(navigator.hardwareConcurrency) <= 2
+ || (Number(navigator.deviceMemory || 0) > 0 && Number(navigator.deviceMemory) <= 4);
+if (lowResourceRendering) document.documentElement.classList.add("so-low-resource-rendering");
 const el=id=>document.getElementById(id);
 function inAppConfirm({title="Approval required",message,confirmLabel="Continue"}){
  return new Promise(resolve=>{
@@ -1593,10 +1596,14 @@ async function watchPluginMission(missionId,workspaceId,statusNode,label="Plugin
       if(statusNode)statusNode.textContent=label+" mission completed. Its saved result is available in this workspace.";
       notice(label+" mission "+missionId.slice(0,8)+" completed.");
      }else{
+      const uncertain=state==="failed"&&/outcome is uncertain|automatic replay suppressed|adapter execution began/i.test(String(mission.last_error||""));
       const detailText=safeMissionError(mission.last_error);
-      const message=label+" mission "+state+". "+(detailText?"Failure: "+detailText:"Inspect Mission Control for the saved failure details.");
+      const message=uncertain
+       ?label+" mission outcome is uncertain. Automatic replay was suppressed to prevent a duplicate external action. Reconcile the external action before creating a new mission."
+       :label+" mission "+state+". "+(detailText?"Failure: "+detailText:"Inspect Mission Control for the saved failure details.");
       if(statusNode)statusNode.textContent=message;
-      if(state==="failed"||state==="dead_letter")notice(message,"error");
+      if(uncertain)notice(message,"warning");
+      else if(state==="failed"||state==="dead_letter")notice(message,"error");
      }
      return;
     }
@@ -1640,9 +1647,8 @@ async function queuePluginCapability(plugin,cap,pathInput,button){
   if(!elevated)requestOptions.headers={"Idempotency-Key":crypto.randomUUID?crypto.randomUUID():String(Date.now())+"-"+Math.random().toString(36).slice(2)};
   const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins/"+encodeURIComponent(plugin.plugin_id)+"/"+endpoint,requestOptions);
   if(elevated){
-   await loadPlugins();
+   notice("Elevated action approval required. No local application action has run. Capability: "+cap.capability_id+". Review the exact request and risk level in the Approval Centre.","warning");
    view("approvals");
-   notice("Approval request created. No local application action has run yet; review the details in the Approval Centre.");
    return;
   }
   const mission=result.mission;
@@ -1823,9 +1829,18 @@ async function watchWorkspaceEditorMission(missionId,workspaceId){
    if(status)status.textContent="Paint mission "+state+" · "+missionId.slice(0,8)+" · monitoring until completion";
    if(state==="completed"){
     const payload=mission.result||{},output=payload.result||{},path=output.editable_copy_path||output.result?.editable_copy_path;
-    if(path){if(status)status.textContent="Paint completed · editable copy saved: "+path;await loadWorkspaceFiles(path);await refreshSavedWorkspaceImages();}
-    else if(status)status.textContent="Paint mission completed. Refresh Workspace Files to inspect its result.";
-    notice("Paint completed. The original image was preserved; its editable copy is saved in this workspace.");
+    if(path){await loadWorkspaceFiles(path);await refreshSavedWorkspaceImages();}
+    if(output.status==="launch_pending"||output.window_verified===false){
+     const message="Paint launch was accepted, but its matching visible window was not verified. The editable copy is preserved at "+(path||"the workspace paint-edits folder")+". Open it manually if Paint did not appear.";
+     if(status)status.textContent=message;
+     notice(message,"warning");
+    }else if(output.status==="opened"&&output.window_verified===true){
+     if(status)status.textContent="Paint window verified · editable copy saved: "+(path||"workspace");
+     notice("Paint window verified. The original image was preserved; its editable copy is saved in this workspace.");
+    }else{
+     if(status)status.textContent="Paint mission completed, but the editor window status is unavailable. Inspect Mission Control before assuming the app opened.";
+     notice("Paint mission completed, but its visible window status could not be verified.","warning");
+    }
     return;
    }
    if(["failed","cancelled","dead_letter"].includes(state)){
@@ -1880,7 +1895,7 @@ async function refreshWorkspaceImageEditors(){
       const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins/"+encodeURIComponent(editor.id)+"/request-approval",{
        method:"POST",body:JSON.stringify({capability_id:editor.cap,payload:{path:workspaceImageMeta.path}})
       });
-      notice(result.note||"Editor launch request submitted. Review it in Approvals.");
+      notice("Elevated action approval required. No editor has been launched. Review the requested image and risk level in the Approval Centre.","warning");
       if(status)status.textContent="Waiting for your approval in the Approval Centre.";
       await approvals();
      }catch(error){notice("Editor approval request failed: "+error.message,"error");}
@@ -1991,7 +2006,7 @@ async function approvals(){
  d.approvals.forEach(a=>{
   const pluginRequest=a.approval_type==="plugin_runtime";
   const card=document.createElement("article");card.className="approval-item";
-  const heading=document.createElement("h3");heading.textContent=pluginRequest?"Plugin approval · "+a.plugin_name:a.task_title;
+  const heading=document.createElement("h3");heading.textContent=pluginRequest?"Elevated action approval · "+a.plugin_name:a.task_title;
   const scope=document.createElement("small");scope.textContent=pluginRequest
    ?a.workspace_name+" · Plugin v"+a.plugin_version+" · "+a.risk_level.replaceAll("_"," ").toUpperCase()
    :a.workspace_name+" · Step "+a.step_number+" · "+a.permission_level.replaceAll("_"," ").toUpperCase();
@@ -2022,7 +2037,7 @@ async function decideApproval(item,approved,button){
   if(item.approval_type==="plugin_runtime"){
    const result=await api("/api/v1/workspaces/"+encodeURIComponent(item.workspace_id)+"/plugins/approvals/"+encodeURIComponent(item.approval_id)+"/decision",{method:"POST",body:JSON.stringify({approved,note:"Decision made in SovereignOS Approval Centre."})});
    const mission=result.mission;
-   notice(approved?(mission?.id?"Plugin request approved. Mission "+mission.id.slice(0,8)+" was queued for execution.":"Plugin request approved; no mission was returned."):"Plugin request rejected. No action was executed.");
+   notice(approved?(mission?.id?(result.worker_enabled?"Approval recorded. Mission "+mission.id.slice(0,8)+" is queued for the local worker; editor launch is not yet confirmed.":"Approval recorded. Mission "+mission.id.slice(0,8)+" is queued, but the local plugin worker is disabled; no editor launch has started."):"Approval recorded, but no mission was returned. Check Mission Control."):"Plugin request rejected. No action was executed.");
    if(approved&&mission?.id&&active===item.workspace_id&&["paint.open_workspace_image","gimp.open_workspace_image","krita.open_workspace_image"].includes(item.capability_id)){
     const path=item.requested_details?.path;
     if(path){workspaceImageWorkspace=active;workspaceImageMeta={path};if(result.worker_enabled){const status=el("workspace-image-status");if(status)status.textContent="Approved · editor mission queued. Waiting for the local worker…";watchWorkspaceEditorMission(mission.id,active);}else{const status=el("workspace-image-status");if(status)status.textContent="Approval saved · mission "+mission.id.slice(0,8)+" is queued. The worker is currently disabled; Sovereign will keep checking for a worker and report the final outcome.";watchWorkspaceEditorMission(mission.id,active);}}

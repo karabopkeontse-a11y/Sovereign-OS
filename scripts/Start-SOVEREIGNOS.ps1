@@ -18,41 +18,61 @@ try {
     New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
     "[$(Get-Date -Format o)] Launcher started; resolving installation identity." | Add-Content -Encoding UTF8 $LauncherLog
     $Identity = Get-ItemProperty -Path $IdentityKey -ErrorAction SilentlyContinue
-    $ExistingWorkspace = $null
-    
-    # The installer writes this persistent identity. It is authoritative and is
-    # deliberately checked before any legacy compatibility discovery.
-    if ($Identity -and $Identity.WorkspaceDir) {
-        $ExistingWorkspace = [Environment]::ExpandEnvironmentVariables([string]$Identity.WorkspaceDir)
-        if (-not (Test-Path -LiteralPath $ExistingWorkspace -PathType Container)) {
-            throw "The registered SovereignOS workspace is missing: $ExistingWorkspace. Setup repair is required; no replacement workspace was created."
-        }
-        $ExistingWorkspace = (Resolve-Path -LiteralPath $ExistingWorkspace).Path
-    } else {
-        # One-time compatibility path for installations created before persistent
-        # workspace registration existed. Refuse to guess if multiple populated
-        # legacy workspaces are present.
-        $LegacyCandidates = @()
-        if ($env:SystemDrive) { $LegacyCandidates += (Join-Path $env:SystemDrive "SovereignOS\sovereign_workspace") }
-        if ($env:USERPROFILE) { $LegacyCandidates += (Join-Path $env:USERPROFILE "SovereignOS\sovereign_workspace") }
-        $LegacyCandidates += (Join-Path $Root "sovereign_workspace")
-        $PopulatedCandidates = @()
-        foreach ($Candidate in ($LegacyCandidates | Select-Object -Unique)) {
-            if (Test-Path -LiteralPath $Candidate -PathType Container) {
-                if (Get-ChildItem -LiteralPath $Candidate -Force -ErrorAction SilentlyContinue | Select-Object -First 1) {
-                    $PopulatedCandidates += (Resolve-Path -LiteralPath $Candidate).Path
-                }
+    $RegisteredWorkspace = if ($Identity -and $Identity.WorkspaceDir) {
+        [Environment]::ExpandEnvironmentVariables([string]$Identity.WorkspaceDir)
+    } else { "" }
+
+    # Reconcile the registered path against known legacy locations before
+    # creating anything. An empty newly registered folder must never shadow
+    # an older populated workspace.
+    $LegacyCandidates = @()
+    if ($env:SystemDrive) {
+        $LegacySystemWorkspace = Join-Path $env:SystemDrive ("SovereignOS" + [IO.Path]::DirectorySeparatorChar + "sovereign_workspace")
+        $LegacyCandidates += $LegacySystemWorkspace
+    }
+    if ($env:USERPROFILE) {
+        $LegacyUserWorkspace = Join-Path $env:USERPROFILE ("SovereignOS" + [IO.Path]::DirectorySeparatorChar + "sovereign_workspace")
+        $LegacyCandidates += $LegacyUserWorkspace
+    }
+    $LegacyCandidates += (Join-Path $Root "sovereign_workspace")
+    $DefaultWorkspace = Join-Path $env:LOCALAPPDATA "SovereignOS\Data\sovereign_workspace"
+    $CandidatePaths = @()
+    if ($RegisteredWorkspace) { $CandidatePaths += $RegisteredWorkspace }
+    $CandidatePaths += $LegacyCandidates
+    $CandidatePaths += $DefaultWorkspace
+    $CandidatePaths = @($CandidatePaths | Where-Object { $_ } | ForEach-Object {
+        [Environment]::ExpandEnvironmentVariables([string]$_)
+    } | Select-Object -Unique)
+
+    $PopulatedCandidates = @()
+    foreach ($Candidate in $CandidatePaths) {
+        if (Test-Path -LiteralPath $Candidate -PathType Container) {
+            if (Get-ChildItem -LiteralPath $Candidate -Force -ErrorAction SilentlyContinue | Select-Object -First 1) {
+                $PopulatedCandidates += (Resolve-Path -LiteralPath $Candidate).Path
             }
         }
-        $PopulatedCandidates = @($PopulatedCandidates | Select-Object -Unique)
-        if ($PopulatedCandidates.Count -gt 1) {
-            throw "More than one populated legacy SovereignOS workspace was found. Setup must register the correct workspace before launch; no data was changed."
+    }
+    $PopulatedCandidates = @($PopulatedCandidates | Select-Object -Unique)
+
+    if ($PopulatedCandidates.Count -gt 1) {
+        throw ("Multiple populated SovereignOS workspaces were found. To prevent data loss or silent split-brain, no workspace was selected: " + ($PopulatedCandidates -join "; "))
+    }
+
+    if ($PopulatedCandidates.Count -eq 1) {
+        $ExistingWorkspace = $PopulatedCandidates[0]
+        if (-not $RegisteredWorkspace -or $RegisteredWorkspace -ne $ExistingWorkspace) {
+            New-Item -Path $IdentityKey -Force | Out-Null
+            New-ItemProperty -Path $IdentityKey -Name "WorkspaceDir" -Value $ExistingWorkspace -PropertyType String -Force | Out-Null
+            New-ItemProperty -Path $IdentityKey -Name "ConfigDir" -Value (Split-Path -Parent $ExistingWorkspace) -PropertyType String -Force | Out-Null
+            "[$(Get-Date -Format o)] Recovered the single populated legacy workspace and updated installation identity: $ExistingWorkspace" | Add-Content -Encoding UTF8 $LauncherLog
         }
-        if ($PopulatedCandidates.Count -eq 1) {
-            $ExistingWorkspace = $PopulatedCandidates[0]
-        } else {
-            $ExistingWorkspace = Join-Path $env:LOCALAPPDATA "SovereignOS\Data\sovereign_workspace"
+    } elseif ($RegisteredWorkspace) {
+        if (-not (Test-Path -LiteralPath $RegisteredWorkspace -PathType Container)) {
+            throw "The registered SovereignOS workspace is missing: $RegisteredWorkspace. Setup repair is required; no replacement workspace was created."
         }
+        $ExistingWorkspace = $RegisteredWorkspace
+    } else {
+        $ExistingWorkspace = $DefaultWorkspace
         New-Item -ItemType Directory -Force -Path $ExistingWorkspace | Out-Null
         New-Item -Path $IdentityKey -Force | Out-Null
         New-ItemProperty -Path $IdentityKey -Name "InstallPath" -Value $Root -PropertyType String -Force | Out-Null
@@ -62,14 +82,44 @@ try {
     New-Item -ItemType Directory -Force -Path $ExistingWorkspace | Out-Null
     $env:SOVEREIGN_WORKSPACE_DIR = $ExistingWorkspace
     $env:SOVEREIGN_CONFIG_DIR = Split-Path -Parent $ExistingWorkspace
+
+    # User-scoped model settings are written by the local-model installer.
+    # Explorer may still hold an older environment snapshot, so hydrate these
+    # values into this launcher process before the API child process is created.
+    $UserEnvironment = Get-ItemProperty -Path "HKCU:\Environment" -ErrorAction SilentlyContinue
+    foreach ($Name in @("LLAMACPP_API_KEY", "LLAMACPP_MODEL", "LLAMACPP_BASE_URL", "LLAMACPP_SERVER_PATH", "LLAMACPP_MAX_TOKENS", "SOVEREIGN_MODEL_ORDER")) {
+        $Value = if ($UserEnvironment) { [string]$UserEnvironment.$Name } else { "" }
+        if (-not [string]::IsNullOrWhiteSpace($Value)) {
+            [Environment]::SetEnvironmentVariable($Name, $Value, "Process")
+        }
+    }
     $LogDir = Join-Path $ExistingWorkspace "logs"
-    $Stdout = Join-Path $LogDir "desktop-runtime.stdout.log"
-    $Stderr = Join-Path $LogDir "desktop-runtime.stderr.log"
+    # Each launch owns its log files. Reusing fixed filenames and deleting them
+    # can fail when a previous child process or log viewer still holds a handle.
+    $LaunchId = "{0}-{1}" -f (Get-Date -Format "yyyyMMdd-HHmmss-fff"), $PID
+    $Stdout = Join-Path $LogDir ("desktop-runtime-" + $LaunchId + ".stdout.log")
+    $Stderr = Join-Path $LogDir ("desktop-runtime-" + $LaunchId + ".stderr.log")
     $LauncherLog = Join-Path $LogDir "desktop-launcher.log"
     
 
     New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
     "[$(Get-Date -Format o)] Launcher started. Root: $Root; workspace: $ExistingWorkspace" | Add-Content -Encoding UTF8 $LauncherLog
+
+    # Do not advertise a local model candidate to the router unless its server
+    # is already healthy. The user starts it explicitly to avoid unexpected
+    # memory pressure on 4 GB devices.
+    if ($env:LLAMACPP_MODEL) {
+        try {
+            $LocalHealth = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:8080/health" -TimeoutSec 2
+            if ($LocalHealth.StatusCode -ne 200) { throw "Local model health endpoint returned HTTP $($LocalHealth.StatusCode)." }
+            "[$(Get-Date -Format o)] Local llama.cpp server health check passed; local model routing enabled." | Add-Content -Encoding UTF8 $LauncherLog
+        } catch {
+            foreach ($Name in @("LLAMACPP_API_KEY", "LLAMACPP_MODEL", "LLAMACPP_BASE_URL", "LLAMACPP_SERVER_PATH", "LLAMACPP_MAX_TOKENS")) {
+                [Environment]::SetEnvironmentVariable($Name, $null, "Process")
+            }
+            "[$(Get-Date -Format o)] Local model is installed but not running; local candidate disabled for this session. Start scripts\Start-SovereignOS-LocalModel.ps1 before launching SovereignOS to enable it." | Add-Content -Encoding UTF8 $LauncherLog
+        }
+    }
     if (-not (Test-Path -LiteralPath $Python -PathType Leaf)) { throw "SovereignOS runtime files are incomplete. Open SovereignOS Setup and choose Repair. Your workspace remains untouched." }
     $Version = & $Python -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')"
     if ($LASTEXITCODE -ne 0 -or $Version.Trim() -ne "3.11") { throw "The installed SovereignOS Python runtime is not valid. Open SovereignOS Setup and choose Repair." }
@@ -97,12 +147,11 @@ try {
     $env:SOVEREIGN_NATIVE_WINDOW = "1"
     $env:PYTHONUTF8 = "1"
     "[$(Get-Date -Format o)] Preflight passed. Native WebView2 mode requested." | Add-Content -Encoding UTF8 $LauncherLog
-    if (Test-Path $Stdout) { Remove-Item $Stdout -Force }
-    if (Test-Path $Stderr) { Remove-Item $Stderr -Force }
+    "[$(Get-Date -Format o)] Runtime logs: $Stdout ; $Stderr" | Add-Content -Encoding UTF8 $LauncherLog
     $Arguments = '-u "' + (Join-Path $Root "sovereign_os_ultimate.py") + '"'
     $Process = Start-Process -FilePath $Python -ArgumentList $Arguments -WorkingDirectory $Root -PassThru -Wait -WindowStyle Hidden -RedirectStandardOutput $Stdout -RedirectStandardError $Stderr
     "[$(Get-Date -Format o)] SovereignOS process exited with code $($Process.ExitCode)." | Add-Content -Encoding UTF8 $LauncherLog
-    if ($Process.ExitCode -ne 0) { Show-Failure "SovereignOS exited with code $($Process.ExitCode). Review desktop-runtime.stderr.log and desktop-runtime.stdout.log." ; exit $Process.ExitCode }
+    if ($Process.ExitCode -ne 0) { Show-Failure "SovereignOS exited with code $($Process.ExitCode). Review the current launch logs in the active workspace logs folder." ; exit $Process.ExitCode }
 } catch {
     try { New-Item -ItemType Directory -Force -Path $LogDir | Out-Null; "[$(Get-Date -Format o)] ERROR: $($_.Exception.Message)" | Add-Content -Encoding UTF8 $LauncherLog } catch {}
     Show-Failure $_.Exception.Message

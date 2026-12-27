@@ -12,6 +12,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   windows-desktop:
     runs-on: windows-latest
@@ -92,7 +96,7 @@ jobs:
       - name: Validate one-click installer scripts
         shell: pwsh
         run: |
-          $scripts = @("scripts/Install-SovereignOS-OneClick.ps1", "scripts/Install-SovereignOS-Desktop.ps1")
+          $scripts = @("scripts/Install-SovereignOS-OneClick.ps1", "scripts/Install-SovereignOS-Desktop.ps1", "scripts/Install-SovereignOS-LocalModel.ps1", "scripts/Start-SovereignOS-LocalModel.ps1", "scripts/Start-SOVEREIGNOS.ps1")
           foreach ($script in $scripts) {
             $tokens = $null
             $errors = $null
@@ -102,6 +106,29 @@ jobs:
               throw "PowerShell syntax validation failed for $script"
             }
           }
+          $oneClickInstaller = Get-Content "scripts/Install-SovereignOS-OneClick.ps1" -Raw
+          if ($oneClickInstaller -notmatch 'WindowStyle Hidden' -or $oneClickInstaller -notmatch '\$LocalModelInstaller' -or $oneClickInstaller -notmatch '-File \$LocalModelInstaller') { throw "Graphical setup must invoke the local model installer through a hidden PowerShell process." }
+          $modelInstaller = Get-Content "scripts/Install-SovereignOS-LocalModel.ps1" -Raw
+          if ($modelInstaller -notmatch '57d1997790d1744fba5b40a7317df71ea5e2acee28c47e78f0cce39c0703f8cf') { throw "Local model installer must pin and verify the expected model SHA-256." }
+          if ($modelInstaller -notmatch 'Test-LlamaServer' -or $modelInstaller -notmatch 'llama-server\.exe') { throw "Local model installer must verify the llama.cpp server executable before enabling local routing." }
+          if ($modelInstaller -notmatch 'a95433848762a7c73f20f34df741c4b537e4b4b64b7807c09fd927f0ff731079' -or $modelInstaller -notmatch 'bin-win-cpu-x64') { throw "Local model installer must pin and verify the upstream Windows CPU-only runtime." }
+          if ($modelInstaller -notmatch 'LLAMACPP_MAX_TOKENS') { throw "Local model installer must configure a bounded output-token budget for low-memory devices." }
+          if ($modelInstaller -notmatch 'AvailableFreeSpace' -or $modelInstaller -notmatch 'RequiredFreeBytes') { throw "Local model setup must check free disk space before downloading or extracting large files." }
+          if ($modelInstaller -match 'winget.exe|ggml.llamacpp') { throw "4 GB profile must not install the generic Vulkan llama.cpp package." }
+          if ($modelInstaller -notmatch 'SOVEREIGN_WORKSPACE_DIR' -or $modelInstaller -notmatch 'WorkspaceWasExplicit') { throw "Local model must remain inside the selected workspace and reject missing explicit workspace paths." }
+          if ($modelInstaller -notmatch 'HKCU:\\Software\\SovereignOS\\Installations\\Current' -or $modelInstaller -notmatch 'RegisteredWorkspace') { throw "Standalone model setup must resolve the installer's registered workspace before using a project-local default." }
+          $modelLauncher = Get-Content "scripts/Start-SovereignOS-LocalModel.ps1" -Raw
+          if ($modelLauncher -notmatch 'HKCU:\\Environment' -or $modelLauncher -notmatch 'LLAMACPP_API_KEY') { throw "The local server launcher must hydrate the user-scoped API key in an existing shell." }
+          if ($modelLauncher -notmatch 'HKCU:\\Software\\SovereignOS\\Installations\\Current' -or $modelLauncher -notmatch 'RegisteredWorkspace') { throw "Local model launcher must use the registered workspace identity." }
+          $desktopLauncher = Get-Content "scripts/Start-SOVEREIGNOS.ps1" -Raw
+          if ($modelInstaller -notmatch 'LLAMACPP_API_KEY' -or $modelLauncher -notmatch 'LLAMA_API_KEY' -or $desktopLauncher -notmatch 'LLAMACPP_API_KEY') { throw "The local model endpoint must use a per-install API key from the user environment." }
+          if ($modelInstaller -notmatch 'SetEnvironmentVariable\("SOVEREIGN_MODEL_ORDER",\s*"llamacpp",\s*"User"\)') { throw "Local-model setup must default to local-only routing; cloud fallback requires an explicit user-selected model order." }
+          if ($modelInstaller -match 'SOVEREIGN_MODEL_ORDER",\s*"[^"]*(groq|openrouter|cloudflare|zai|sambanova|nvidia)') { throw "Local-model setup must not silently enable cloud providers." }
+          if ($desktopLauncher -notmatch 'HKCU:\\Environment' -or $desktopLauncher -notmatch 'LLAMACPP_MODEL' -or $desktopLauncher -notmatch 'LLAMACPP_SERVER_PATH' -or $desktopLauncher -notmatch 'SOVEREIGN_MODEL_ORDER') { throw "Desktop launcher must hydrate persisted user-scoped local model settings before starting the API." }
+          if ($desktopLauncher -notmatch '/health' -or $desktopLauncher -notmatch 'Local model is installed but not running') { throw "Desktop launcher must health-gate local model registration to avoid dead candidates and unexpected memory use." }
+          if ($desktopLauncher -notmatch '\$LaunchId' -or $desktopLauncher -notmatch 'desktop-runtime-' -or $desktopLauncher -match 'Remove-Item \$Stdout|Remove-Item \$Stderr') { throw "Desktop launcher must use unique per-launch runtime logs and never delete a potentially locked log file." }
+          $modelLauncher = Get-Content "scripts/Start-SovereignOS-LocalModel.ps1" -Raw
+          if ($modelLauncher -notmatch '--host 127\.0\.0\.1' -or $modelLauncher -notmatch '--n-gpu-layers 0' -or $modelLauncher -notmatch '--parallel 1' -or $modelLauncher -notmatch '--no-webui' -or $modelLauncher -notmatch '--ctx-size 2048' -or $modelLauncher -notmatch 'b13638\\llama-server\.exe') { throw "Local inference must remain loopback-only, CPU-only, and single-slot on the 4 GB profile." }
           if (-not (Test-Path "INSTALL-SOVEREIGNOS-ONE-CLICK.bat")) { throw "Developer bootstrap entry point is missing." }
           foreach ($asset in @("branding/sovereignos.ico", "branding/sovereignos-icon.png", "branding/installer-panel.png")) {
             if (-not (Test-Path $asset)) { throw "Official SovereignOS branding asset is missing: $asset" }
@@ -160,7 +187,7 @@ jobs:
           $desktopInstaller = Get-Content "scripts/Install-SovereignOS-Desktop.ps1" -Raw
           if ($desktopInstaller -notmatch 'branding\\sovereignos\.ico') { throw "Desktop and Start Menu shortcuts must use the SovereignOS icon." }
           if ($desktopInstaller -match 'imageres\.dll') { throw "Generic Windows icons must not replace SovereignOS branding." }
-          if ($launcherSource -notmatch 'SystemDrive.*SovereignOS\\sovereign_workspace') { throw "Launcher must automatically discover the existing legacy workspace." }
+          if ($launcherSource -notmatch '(?s)SystemDrive.*SovereignOS.*sovereign_workspace') { throw "Launcher must automatically discover the existing legacy workspace." }
           if ($launcherSource -notmatch '\$env:SOVEREIGN_WORKSPACE_DIR\s*=\s*\$ExistingWorkspace') { throw "Launcher must pass the discovered workspace to the application process." }
           if ($launcherSource -notmatch '\$LogDir\s*=\s*Join-Path \$ExistingWorkspace') { throw "Launcher diagnostics must live with user data, not in the replaceable app folder." }
 
@@ -206,10 +233,68 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "SovereignOS Windows setup executable build failed." }
           $setup = Join-Path $env:GITHUB_WORKSPACE "SovereignOS-Windows-Setup.exe"
           if (-not (Test-Path $setup)) { throw "Windows setup executable was not created." }
-          $hash = (Get-FileHash $setup -Algorithm SHA256).Hash
-          "SHA256  $hash  SovereignOS-Windows-Setup.exe" | Set-Content "$setup.sha256.txt"
           Write-Host "Windows setup executable created: $setup"
-          Write-Host "SHA256: $hash"
+
+      - name: Sign Windows setup when a code-signing certificate is configured
+        shell: pwsh
+        env:
+          WINDOWS_SIGNING_CERTIFICATE_BASE64: ${{ secrets.WINDOWS_SIGNING_CERTIFICATE_BASE64 }}
+          WINDOWS_SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_SIGNING_CERTIFICATE_PASSWORD }}
+        run: |
+          $setup = Join-Path $env:GITHUB_WORKSPACE "SovereignOS-Windows-Setup.exe"
+          if (-not (Test-Path -LiteralPath $setup -PathType Leaf)) { throw "Windows setup executable is missing before signing." }
+          $signingStatus = "UNSIGNED - no code-signing certificate configured"
+          if (-not [string]::IsNullOrWhiteSpace($env:WINDOWS_SIGNING_CERTIFICATE_BASE64) -and
+              -not [string]::IsNullOrWhiteSpace($env:WINDOWS_SIGNING_CERTIFICATE_PASSWORD)) {
+            $pfxPath = Join-Path $env:RUNNER_TEMP "sovereignos-code-signing.pfx"
+            $pfxBytes = $null
+            $importedCertificates = @()
+            # Preserve certificates that were already present in the runner user store.
+            $existingThumbprints = @(Get-ChildItem -Path Cert:\\CurrentUser\\My -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Thumbprint)
+            $certificate = $null
+            try {
+              $pfxBytes = [Convert]::FromBase64String($env:WINDOWS_SIGNING_CERTIFICATE_BASE64)
+              [IO.File]::WriteAllBytes($pfxPath, $pfxBytes)
+              [Array]::Clear($pfxBytes, 0, $pfxBytes.Length)
+              $pfxBytes = $null
+              $securePassword = ConvertTo-SecureString $env:WINDOWS_SIGNING_CERTIFICATE_PASSWORD -AsPlainText -Force
+              $importedCertificates = @(Import-PfxCertificate -FilePath $pfxPath -CertStoreLocation Cert:\CurrentUser\My -Password $securePassword)
+              $certificate = $importedCertificates | Where-Object {
+                $_.HasPrivateKey -and @($_.EnhancedKeyUsageList | Where-Object { $_.ObjectId.Value -eq "1.3.6.1.5.5.7.3.3" }).Count -gt 0
+              } | Select-Object -First 1
+              if (-not $certificate) { throw "Signing certificate import failed, has no private key, or is not valid for code signing." }
+              $kits = Join-Path ([Environment]::GetFolderPath("ProgramFilesX86")) "Windows Kits\10\bin"
+              $signtool = Get-ChildItem -Path $kits -Filter signtool.exe -Recurse -File -ErrorAction SilentlyContinue |
+                Where-Object { $_.FullName -match "\\x64\\signtool\.exe$" } |
+                Sort-Object -Property FullName -Descending | Select-Object -First 1
+              if (-not $signtool) { throw "Windows SDK SignTool (x64) was not found on the runner." }
+              & $signtool.FullName sign /sha1 $certificate.Thumbprint /s My /fd SHA256 /tr "http://timestamp.digicert.com" /td SHA256 /d "SovereignOS" $setup
+              if ($LASTEXITCODE -ne 0) { throw "Authenticode signing failed with SignTool exit code $LASTEXITCODE." }
+              & $signtool.FullName verify /pa /v $setup
+              if ($LASTEXITCODE -ne 0) { throw "Authenticode signature verification failed with SignTool exit code $LASTEXITCODE." }
+              $signature = Get-AuthenticodeSignature -FilePath $setup
+              if ($signature.Status -ne "Valid") { throw "Windows did not report a valid Authenticode signature: $($signature.Status)." }
+              $signingStatus = "SIGNED - Authenticode SHA-256; certificate thumbprint $($certificate.Thumbprint)"
+              Write-Host $signingStatus
+            } finally {
+              if ($pfxBytes) { [Array]::Clear($pfxBytes, 0, $pfxBytes.Length) }
+              foreach ($imported in $importedCertificates) {
+                if ($imported.Thumbprint -notin $existingThumbprints) {
+                  Remove-Item -LiteralPath ("Cert:\CurrentUser\My\" + $imported.Thumbprint) -Force -ErrorAction SilentlyContinue
+                }
+              }
+              if (Test-Path -LiteralPath $pfxPath) { Remove-Item -LiteralPath $pfxPath -Force }
+            }
+          } else {
+            Write-Warning "No Windows code-signing certificate is configured. The setup artifact will be explicitly marked UNSIGNED."
+          }
+          $hash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash
+          @(
+            "SHA256  $hash  SovereignOS-Windows-Setup.exe"
+            "SIGNING_STATUS  $signingStatus"
+          ) | Set-Content -Encoding UTF8 "$setup.sha256.txt"
+          Write-Host "Final setup SHA256: $hash"
+          if (-not (Test-Path -LiteralPath "$setup.sha256.txt")) { throw "Final setup signature/checksum manifest was not created." }
 
       - name: Simulate client upgrade and repair while preserving user data
         shell: pwsh

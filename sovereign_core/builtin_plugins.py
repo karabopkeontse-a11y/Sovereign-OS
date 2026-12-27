@@ -6,11 +6,16 @@ Python modules or imports third-party packages.
 from __future__ import annotations
 
 from pathlib import Path
+from collections.abc import Mapping
 from uuid import uuid4
 import shutil
 import subprocess
+import time
 
-from .agent_tools import execute_workspace_tool, validate_tool_input, workspace_root
+# Preserve the concrete Popen type when tests or integrations patch the launcher.
+_PopenProcess = subprocess.Popen
+
+from .agent_tools import _inside_root, execute_workspace_tool, validate_tool_input, workspace_root
 from .plugin_lifecycle import PluginLifecycleStore
 from .plugin_runtime import PluginAdapter, PluginExecutionContext, PluginRuntime
 
@@ -54,6 +59,23 @@ class WorkspaceFilesAdapter(PluginAdapter):
     def __init__(self, db_path: str | Path, tool_name: str):
         self.db_path = Path(db_path)
         self.tool_name = tool_name
+
+    def validate(
+        self, context: PluginExecutionContext, payload
+    ) -> None:
+        """Reject unsafe or oversized reads before the runtime marks dispatch started."""
+        arguments = validate_tool_input(self.tool_name, dict(payload))
+        if self.tool_name == "workspace.read_file":
+            root = workspace_root(self.db_path, context.workspace_id)
+            target = _inside_root(root, arguments["path"])
+            if not target.is_file():
+                raise FileNotFoundError(
+                    "The requested file does not exist in this agent workspace."
+                )
+            if target.stat().st_size > READ_LIMIT_BYTES:
+                raise ValueError(
+                    "Workspace file exceeds the plugin read limit of 48 KB."
+                )
 
     def execute(
         self, context: PluginExecutionContext, payload
@@ -204,7 +226,7 @@ class BrowserOpenUrlAdapter(PluginAdapter):
         import webbrowser
         from urllib.parse import urlsplit
 
-        if not isinstance(payload, dict) or set(payload) not in ({"url"}, {"url", "mode"}):
+        if not isinstance(payload, Mapping) or set(payload) not in ({"url"}, {"url", "mode"}):
             raise ValueError("browser.open_url accepts url and optional mode only.")
         url = payload.get("url")
         mode = payload.get("mode", "open")
@@ -244,6 +266,9 @@ class BrowserOpenUrlAdapter(PluginAdapter):
                 "content_trust": "untrusted_external_web_content",
                 "scope": "one explicitly approved public HTTP(S) page; text extraction only",
             }
+        # Approval is necessary but not sufficient: honour a late cancellation
+        # immediately before handing the URL to the system browser.
+        context.check_cancelled()
         opened = bool(webbrowser.open_new_tab(url))
         if not opened:
             raise RuntimeError("The operating system did not confirm that a browser opened the URL.")
@@ -284,7 +309,7 @@ class EmailComposeDraftAdapter(PluginAdapter):
         from email.utils import getaddresses
         from urllib.parse import quote, urlencode
 
-        if not isinstance(payload, dict) or set(payload) != {"to", "subject", "body"}:
+        if not isinstance(payload, Mapping) or set(payload) != {"to", "subject", "body"}:
             raise ValueError("email.compose_draft requires exactly to, subject and body.")
         recipients, subject, body = payload.get("to"), payload.get("subject"), payload.get("body")
         if not all(isinstance(value, str) for value in (recipients, subject, body)):
@@ -312,6 +337,9 @@ class EmailComposeDraftAdapter(PluginAdapter):
         uri = "mailto:" + ",".join(quote(address, safe="@.+-_") for address in addresses) + "?" + query
         if len(uri) > 16000:
             raise ValueError("The email draft is too large for the default mail client.")
+        # Recheck at the external-action boundary, after all validation and
+        # URI construction but immediately before handing off to the mail app.
+        context.check_cancelled()
         opened = bool(webbrowser.open(uri))
         if not opened:
             raise RuntimeError("The operating system did not confirm that the default mail client opened.")
@@ -372,6 +400,74 @@ PAINT_CAPABILITIES = [{
 }]
 
 
+def _wait_for_paint_image_window(image_stem: str, timeout_seconds: float = 12.0) -> str | None:
+    """Find a visible Paint window for the unique working-copy name.
+
+    Windows Store execution aliases and packaged apps may broker activation to
+    an already-running Paint process. The PID returned by Popen can therefore
+    exit immediately or belong to the activation broker, not the window owner.
+    Match the unpredictable per-request working-copy stem instead of assuming
+    that the visible window must belong to the short-lived launcher PID.
+    """
+    import os
+
+    if os.name != "nt":
+        return None
+
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.windll.user32
+    enum_callback_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    deadline = time.monotonic() + max(0.0, timeout_seconds)
+
+    while time.monotonic() <= deadline:
+        found_title: list[str] = []
+
+        def inspect_window(hwnd, _lparam):
+            if not user32.IsWindowVisible(hwnd):
+                return True
+            length = user32.GetWindowTextLengthW(hwnd)
+            if length <= 0:
+                return True
+            buffer = ctypes.create_unicode_buffer(length + 1)
+            user32.GetWindowTextW(hwnd, buffer, length + 1)
+            title = buffer.value.strip()
+            if image_stem.casefold() in title.casefold() and "paint" in title.casefold():
+                found_title.append(title)
+                return False
+            return True
+
+        callback = enum_callback_type(inspect_window)
+        user32.EnumWindows(callback, 0)
+        if found_title:
+            return found_title[0]
+        time.sleep(0.2)
+    return None
+
+
+
+def _find_paint_executable() -> str | None:
+    """Resolve the installed Paint executable without launching it."""
+    import os
+
+    executable = shutil.which("mspaint.exe") or shutil.which("mspaint")
+    if executable:
+        return executable
+    if os.name == "nt":
+        local_app_alias = (
+            Path(os.environ.get("LOCALAPPDATA", ""))
+            / "Microsoft" / "WindowsApps" / "mspaint.exe"
+        )
+        if local_app_alias.is_file():
+            return str(local_app_alias)
+    windows_dir = Path(os.environ.get("WINDIR", r"C:\Windows"))
+    candidate = windows_dir / "System32" / "mspaint.exe"
+    if candidate.is_file():
+        return str(candidate)
+    return None
+
+
 class PaintOpenWorkspaceImageAdapter(PluginAdapter):
     """Launch Microsoft Paint with one integrity-checked workspace image copy."""
 
@@ -380,8 +476,27 @@ class PaintOpenWorkspaceImageAdapter(PluginAdapter):
     def __init__(self, db_path: str | Path):
         self.db_path = Path(db_path)
 
+    def validate(self, context: PluginExecutionContext, payload) -> None:
+        """Validate image and launch prerequisites without creating files or launching Paint."""
+        if not isinstance(payload, Mapping) or set(payload) != {"path"}:
+            raise ValueError("paint.open_workspace_image requires exactly one path field.")
+        relative_path = payload.get("path")
+        if not isinstance(relative_path, str) or not relative_path:
+            raise ValueError("Choose a workspace-relative image path.")
+        _verified_workspace_editor_image(self.db_path, context.workspace_id, relative_path)
+        root = workspace_root(self.db_path, context.workspace_id)
+        editable_dir = root / "paint-edits"
+        if editable_dir.is_symlink():
+            raise ValueError("Paint edit directory cannot be a symbolic link.")
+        if editable_dir.exists() and (
+            editable_dir.resolve().parent != root.resolve() or not editable_dir.is_dir()
+        ):
+            raise ValueError("Paint edit directory must remain inside the active workspace.")
+        if __import__("os").name == "nt" and not _find_paint_executable():
+            raise FileNotFoundError("Microsoft Paint was not found on this Windows installation.")
+
     def execute(self, context: PluginExecutionContext, payload) -> dict:
-        if not isinstance(payload, dict) or set(payload) != {"path"}:
+        if not isinstance(payload, Mapping) or set(payload) != {"path"}:
             raise ValueError("paint.open_workspace_image requires exactly one path field.")
         relative_path = payload.get("path")
         if not isinstance(relative_path, str) or not relative_path:
@@ -392,42 +507,67 @@ class PaintOpenWorkspaceImageAdapter(PluginAdapter):
         )
         root = workspace_root(self.db_path, context.workspace_id)
         source_path = root / source["path"]
+        editable_dir = root / "paint-edits"
+        # Keep editor output separate from source artwork and reject a redirected
+        # directory before writing. Never follow a workspace-external symlink.
+        if editable_dir.is_symlink():
+            raise ValueError("Paint edit directory cannot be a symbolic link.")
+        editable_dir.mkdir(parents=True, exist_ok=True)
+        if editable_dir.resolve().parent != root.resolve() or not editable_dir.is_dir():
+            raise ValueError("Paint edit directory must remain inside the active workspace.")
         editable_name = (
-            source_path.stem + "-paint-edit-" + uuid4().hex[:10] + source_path.suffix
+            "so-paint-" + source_path.stem + "-" + uuid4().hex[:10] + source_path.suffix
         )
-        editable_path = source_path.with_name(editable_name)
+        editable_path = editable_dir / editable_name
         # Exclusive creation prevents overwriting an existing file or following
         # a pre-existing symlink. The validated source is never opened for write.
         with editable_path.open("xb") as output:
             output.write(source["data"])
-        context.check_cancelled()
-        executable = shutil.which("mspaint.exe") or shutil.which("mspaint")
-        if not executable and __import__("os").name == "nt":
-            # Microsoft Store Paint commonly exposes its execution alias here,
-            # even when the directory is absent from the service PATH.
-            local_app_alias = (
-                Path(__import__("os").environ.get("LOCALAPPDATA", ""))
-                / "Microsoft" / "WindowsApps" / "mspaint.exe"
-            )
-            if local_app_alias.is_file():
-                executable = str(local_app_alias)
+        # If cancellation arrives while preparing the private working copy,
+        # remove that unlaunched copy. The original remains untouched.
+        try:
+            context.check_cancelled()
+        except Exception:
+            editable_path.unlink(missing_ok=True)
+            raise
+        executable = _find_paint_executable()
         if not executable:
-            windows_dir = Path(__import__("os").environ.get("WINDIR", r"C:\Windows"))
-            candidate = windows_dir / "System32" / "mspaint.exe"
-            if candidate.is_file():
-                executable = str(candidate)
-        if not executable:
+            editable_path.unlink(missing_ok=True)
             raise FileNotFoundError("Microsoft Paint was not found on this Windows installation.")
-        process = subprocess.Popen(
-            [executable, str(editable_path)],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            shell=False,
-            close_fds=False,
-        )
+        # Executable discovery can take time; cancellation still wins until
+        # Popen successfully hands the editable copy to Windows.
+        try:
+            context.check_cancelled()
+            process = subprocess.Popen(
+                [executable, str(editable_path)],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                shell=False,
+                close_fds=False,
+            )
+        except Exception:
+            editable_path.unlink(missing_ok=True)
+            raise
+        # Store aliases may broker activation to an already-running Paint
+        # process, so verify the visible window by the unique working-copy stem,
+        # not by assuming the launcher PID owns the UI.
+        window_title = None
+        if isinstance(process, _PopenProcess):
+            # Window discovery is best-effort telemetry after Windows accepted the
+            # launch. A verification/API error must never turn a committed launch
+            # into a failed mission that could be repeated.
+            try:
+                window_title = _wait_for_paint_image_window(editable_path.stem)
+            except Exception:
+                window_title = None
+        verified_open = bool(window_title)
         return {
-            "status": "opened",
+            "status": "opened" if verified_open else "launch_pending",
+            "launch_message": ("Paint window verified." if verified_open else "Windows accepted the Paint launch request, but the matching Paint window was not visible before the verification timeout. The editable copy is preserved and can be opened manually."),
+            "launch_status": "process_started",
+            "window_verified": verified_open,
+            "window_title": window_title,
             "application": "Microsoft Paint",
             "source_path": source["path"],
             "editable_copy_path": editable_path.relative_to(root).as_posix(),
@@ -609,7 +749,7 @@ class OpenWorkspaceOdtAdapter(PluginAdapter):
         self.db_path = Path(db_path)
 
     def execute(self, context: PluginExecutionContext, payload) -> dict:
-        if not isinstance(payload, dict) or set(payload) != {"path"}:
+        if not isinstance(payload, Mapping) or set(payload) != {"path"}:
             raise ValueError("documents.open_workspace_odt requires exactly one path field.")
         relative_path = payload.get("path")
         if not isinstance(relative_path, str) or not relative_path:
@@ -617,6 +757,9 @@ class OpenWorkspaceOdtAdapter(PluginAdapter):
         context.check_cancelled()
         from .api import open_workspace_document
         root = workspace_root(self.db_path, context.workspace_id)
+        # Workspace resolution and imports happen before this point; recheck at
+        # the final boundary so a late cancellation cannot launch LibreOffice.
+        context.check_cancelled()
         result = open_workspace_document(root, relative_path, launch=True)
         return {
             **result,
@@ -829,7 +972,7 @@ class WorkspaceImageEditorAdapter(PluginAdapter):
         )
 
     def execute(self, context: PluginExecutionContext, payload) -> dict:
-        if not isinstance(payload, dict) or set(payload) != {"path"}:
+        if not isinstance(payload, Mapping) or set(payload) != {"path"}:
             raise ValueError(f"{self.spec['capability_id']} requires exactly one path field.")
         context.check_cancelled()
         source = _verified_workspace_editor_image(
@@ -843,16 +986,26 @@ class WorkspaceImageEditorAdapter(PluginAdapter):
         )
         with editable_path.open("xb") as output:
             output.write(source["data"])
-        context.check_cancelled()
+        # Do not leave an orphaned editor copy if cancellation wins before launch.
+        try:
+            context.check_cancelled()
+        except Exception:
+            editable_path.unlink(missing_ok=True)
+            raise
         import subprocess
-        process = subprocess.Popen(
-            [executable, str(editable_path)],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            shell=False,
-            close_fds=False,
-        )
+        try:
+            context.check_cancelled()
+            process = subprocess.Popen(
+                [executable, str(editable_path)],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                shell=False,
+                close_fds=False,
+            )
+        except Exception:
+            editable_path.unlink(missing_ok=True)
+            raise
         return {
             "status": "opened",
             "application": self.spec["application"],

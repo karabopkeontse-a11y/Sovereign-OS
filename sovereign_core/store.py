@@ -2114,12 +2114,39 @@ class TaskStore:
         expires = (now_dt + timedelta(seconds=int(lease_seconds))).isoformat()
         with self._connection() as db:
             db.execute("BEGIN IMMEDIATE")
+            # An expired plugin-runtime lease has an ambiguous external outcome:
+            # the process may have dispatched an action before it died. Suppress
+            # automatic replay rather than risk opening/submitting it twice.
+            uncertain = db.execute("""
+                    SELECT id, worker_id FROM mission_jobs
+                    WHERE workspace_id=? AND status='running'
+                      AND lease_expires_at IS NOT NULL AND lease_expires_at <= ?
+                      AND json_extract(payload_json, '$.kind')='plugin_runtime_invocation'
+                """, (workspace_id, now)).fetchall()
+            for stale in uncertain:
+                detail = (
+                    "Execution outcome is uncertain after worker lease expiry; "
+                    "automatic replay suppressed to prevent duplicate external actions."
+                )
+                db.execute("""
+                    UPDATE mission_jobs SET status='failed', worker_id='',
+                        lease_expires_at=NULL, heartbeat_at=NULL,
+                        last_error=?, completed_at=?, updated_at=?
+                    WHERE id=? AND workspace_id=? AND status='running'
+                """, (detail, now, now, stale["id"], workspace_id))
+                db.execute("""
+                    INSERT INTO mission_job_events
+                    (id, workspace_id, mission_id, event_type, worker_id, detail, created_at)
+                    VALUES (?, ?, ?, 'failed', ?, ?, ?)
+                """, (str(uuid4()), workspace_id, stale["id"],
+                      stale["worker_id"], detail, now))
             # A worker that exhausted its retry budget must not remain running forever.
             exhausted_sql = """
                 SELECT id, worker_id FROM mission_jobs
                 WHERE workspace_id=? AND status='running'
                   AND lease_expires_at IS NOT NULL AND lease_expires_at <= ?
                   AND attempts >= max_attempts
+                  AND COALESCE(json_extract(payload_json, '$.kind'), '') != 'plugin_runtime_invocation'
             """
             exhausted_params = [workspace_id, now]
             if payload_kind is not None:
