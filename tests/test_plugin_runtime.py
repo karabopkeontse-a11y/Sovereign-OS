@@ -242,10 +242,16 @@ class PluginRuntimeTests(unittest.TestCase):
 
         runtime2 = PluginRuntime(self.lifecycle)
         runtime2.register_builtin("runtime.demo", "demo.read", SecretAdapter())
-        with self.assertRaisesRegex(ValueError, "secret references"):
-            runtime2.invoke(
-                self.workspace_a.id, "runtime.demo", "demo.read", {"query": "ok"}
-            )
+        # The adapter has already returned, so a rejected secret-bearing
+        # receipt must not turn a possibly committed action into a replayable
+        # failure. The secret itself is discarded and only a safe warning escapes.
+        result = runtime2.invoke(
+            self.workspace_a.id, "runtime.demo", "demo.read", {"query": "ok"}
+        )
+        self.assertEqual(result["runtime_status"], "completed_with_warnings")
+        self.assertTrue(result["action_dispatched"])
+        self.assertIn("adapter_output_rejected", result["warnings"])
+        self.assertNotIn("access_token", str(result))
 
     def test_runtime_audit_never_records_payload_or_exception_message(self):
         class FailingAdapter(EchoAdapter):
