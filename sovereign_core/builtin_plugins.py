@@ -393,10 +393,18 @@ class PaintOpenWorkspaceImageAdapter(PluginAdapter):
         )
         root = workspace_root(self.db_path, context.workspace_id)
         source_path = root / source["path"]
+        editable_dir = root / "paint-edits"
+        # Keep editor output separate from source artwork and reject a redirected
+        # directory before writing. Never follow a workspace-external symlink.
+        if editable_dir.is_symlink():
+            raise ValueError("Paint edit directory cannot be a symbolic link.")
+        editable_dir.mkdir(parents=True, exist_ok=True)
+        if editable_dir.resolve().parent != root.resolve() or not editable_dir.is_dir():
+            raise ValueError("Paint edit directory must remain inside the active workspace.")
         editable_name = (
-            source_path.stem + "-paint-edit-" + uuid4().hex[:10] + source_path.suffix
+            "so-paint-" + source_path.stem + "-" + uuid4().hex[:10] + source_path.suffix
         )
-        editable_path = source_path.with_name(editable_name)
+        editable_path = editable_dir / editable_name
         # Exclusive creation prevents overwriting an existing file or following
         # a pre-existing symlink. The validated source is never opened for write.
         with editable_path.open("xb") as output:
