@@ -74,8 +74,11 @@ try {
         }
     }
     $LogDir = Join-Path $ExistingWorkspace "logs"
-    $Stdout = Join-Path $LogDir "desktop-runtime.stdout.log"
-    $Stderr = Join-Path $LogDir "desktop-runtime.stderr.log"
+    # Each launch owns its log files. Reusing fixed filenames and deleting them
+    # can fail when a previous child process or log viewer still holds a handle.
+    $LaunchId = "{0}-{1}" -f (Get-Date -Format "yyyyMMdd-HHmmss-fff"), $PID
+    $Stdout = Join-Path $LogDir ("desktop-runtime-" + $LaunchId + ".stdout.log")
+    $Stderr = Join-Path $LogDir ("desktop-runtime-" + $LaunchId + ".stderr.log")
     $LauncherLog = Join-Path $LogDir "desktop-launcher.log"
     
 
@@ -124,8 +127,7 @@ try {
     $env:SOVEREIGN_NATIVE_WINDOW = "1"
     $env:PYTHONUTF8 = "1"
     "[$(Get-Date -Format o)] Preflight passed. Native WebView2 mode requested." | Add-Content -Encoding UTF8 $LauncherLog
-    if (Test-Path $Stdout) { Remove-Item $Stdout -Force }
-    if (Test-Path $Stderr) { Remove-Item $Stderr -Force }
+    "[$(Get-Date -Format o)] Runtime logs: $Stdout ; $Stderr" | Add-Content -Encoding UTF8 $LauncherLog
     $Arguments = '-u "' + (Join-Path $Root "sovereign_os_ultimate.py") + '"'
     $Process = Start-Process -FilePath $Python -ArgumentList $Arguments -WorkingDirectory $Root -PassThru -Wait -WindowStyle Hidden -RedirectStandardOutput $Stdout -RedirectStandardError $Stderr
     "[$(Get-Date -Format o)] SovereignOS process exited with code $($Process.ExitCode)." | Add-Content -Encoding UTF8 $LauncherLog
