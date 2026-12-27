@@ -489,15 +489,23 @@ class PaintOpenWorkspaceImageAdapter(PluginAdapter):
             if candidate.is_file():
                 executable = str(candidate)
         if not executable:
+            editable_path.unlink(missing_ok=True)
             raise FileNotFoundError("Microsoft Paint was not found on this Windows installation.")
-        process = subprocess.Popen(
-            [executable, str(editable_path)],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            shell=False,
-            close_fds=False,
-        )
+        # Executable discovery can take time; cancellation still wins until
+        # Popen successfully hands the editable copy to Windows.
+        try:
+            context.check_cancelled()
+            process = subprocess.Popen(
+                [executable, str(editable_path)],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                shell=False,
+                close_fds=False,
+            )
+        except Exception:
+            editable_path.unlink(missing_ok=True)
+            raise
         # Store aliases may broker activation to an already-running Paint
         # process, so verify the visible window by the unique working-copy stem,
         # not by assuming the launcher PID owns the UI.
@@ -936,14 +944,19 @@ class WorkspaceImageEditorAdapter(PluginAdapter):
             editable_path.unlink(missing_ok=True)
             raise
         import subprocess
-        process = subprocess.Popen(
-            [executable, str(editable_path)],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            shell=False,
-            close_fds=False,
-        )
+        try:
+            context.check_cancelled()
+            process = subprocess.Popen(
+                [executable, str(editable_path)],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                shell=False,
+                close_fds=False,
+            )
+        except Exception:
+            editable_path.unlink(missing_ok=True)
+            raise
         return {
             "status": "opened",
             "application": self.spec["application"],
