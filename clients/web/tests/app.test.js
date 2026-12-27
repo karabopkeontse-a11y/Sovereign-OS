@@ -356,6 +356,16 @@ test("chat exposes the companion interaction stance and sends it with each turn"
 
 
 
+test("low-resource compositor class is applied before the stylesheet first paints",async()=>{
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const detector=html.indexOf("navigator.hardwareConcurrency");
+ const stylesheet=html.indexOf('./src/style.css');
+ assert.ok(detector>=0&&stylesheet>=0&&detector<stylesheet);
+ assert.match(html,/so-low-resource-rendering/);
+ const css=await readFile(new URL("src/style.css",root),"utf8");
+ assert.match(css,/\.so-low-resource-rendering \.orb-orbit/);
+});
+
 test("dual-core and 4 GB devices activate the stable compositor profile",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
  const css=await readFile(new URL("src/style.css",root),"utf8");
