@@ -328,12 +328,23 @@ class PluginRuntime:
             try:
                 result = adapter.execute(context, MappingProxyType(safe_payload))
             except Exception as exc:
-                # Once trusted adapter code has begun, an exception cannot prove
-                # that no external side effect occurred. Preserve the one-shot
-                # approval claim and surface an explicit uncertain outcome.
-                raise PluginExecutionOutcomeUncertain(
-                    "Adapter raised after dispatch began; external outcome is uncertain."
-                ) from exc
+                # Preserve explicit pre-dispatch failures from the runtime and
+                # cooperative cancellation checks. Unknown adapter exceptions
+                # are ambiguous: trusted adapter code may have committed an
+                # external side effect before raising.
+                cooperative_worker_cancel = (
+                    type(exc).__name__ == "MissionExecutionError"
+                    and type(getattr(exc, "retryable", None)) is bool
+                    and type(exc).__module__.endswith(".worker")
+                )
+                known_pre_dispatch = isinstance(
+                    exc, (ValueError, PermissionError, FileNotFoundError, PluginExecutionDenied)
+                ) or cooperative_worker_cancel
+                if not known_pre_dispatch:
+                    raise PluginExecutionOutcomeUncertain(
+                        "Adapter raised after dispatch began; external outcome is uncertain."
+                    ) from exc
+                raise
             # The adapter return is the external-action commit point. Result
             # validation and local bookkeeping must never invite replay after it.
             dispatch_committed = True
@@ -347,6 +358,12 @@ class PluginRuntime:
             if isinstance(exc, PluginExecutionOutcomeUncertain):
                 # Keep an elevated approval in executing state: it is consumed
                 # as a one-shot claim and must never be offered for replay.
+                self.lifecycle.record_runtime_event(
+                    workspace_id, plugin_id, "execution_failed", actor,
+                    {"capability_id": capability_id, "request_id": request_id,
+                     "risk_level": context.risk_level, "adapter_key": adapter_key,
+                     "error_type": type(exc).__name__},
+                )
                 raise
             if dispatch_committed:
                 # The action may already have happened. Do not mark its approval
