@@ -2117,14 +2117,12 @@ class TaskStore:
             # An expired plugin-runtime lease has an ambiguous external outcome:
             # the process may have dispatched an action before it died. Suppress
             # automatic replay rather than risk opening/submitting it twice.
-            if payload_kind == "plugin_runtime_invocation":
-                uncertain = db.execute("""
+            uncertain = db.execute("""
                     SELECT id, worker_id FROM mission_jobs
                     WHERE workspace_id=? AND status='running'
                       AND lease_expires_at IS NOT NULL AND lease_expires_at <= ?
-                      AND attempts < max_attempts
-                      AND json_extract(payload_json, '$.kind')=?
-                """, (workspace_id, now, payload_kind)).fetchall()
+                      AND json_extract(payload_json, '$.kind')='plugin_runtime_invocation'
+                """, (workspace_id, now)).fetchall()
                 for stale in uncertain:
                     detail = (
                         "Execution outcome is uncertain after worker lease expiry; "
@@ -2148,6 +2146,7 @@ class TaskStore:
                 WHERE workspace_id=? AND status='running'
                   AND lease_expires_at IS NOT NULL AND lease_expires_at <= ?
                   AND attempts >= max_attempts
+                  AND json_extract(payload_json, '$.kind') != 'plugin_runtime_invocation'
             """
             exhausted_params = [workspace_id, now]
             if payload_kind is not None:
