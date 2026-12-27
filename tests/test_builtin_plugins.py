@@ -753,6 +753,26 @@ class BuiltinDocumentsPluginTests(unittest.TestCase):
                             context, payload
                         )
 
+    def test_document_cancellation_at_launch_boundary_prevents_external_open(self):
+        from unittest.mock import patch
+        from sovereign_core.builtin_plugins import OpenWorkspaceOdtAdapter
+        from sovereign_core.plugin_runtime import PluginExecutionContext
+        context = PluginExecutionContext(
+            workspace_id=self.workspace.id, plugin_id=self.plugin_id,
+            capability_id="documents.open_workspace_odt", actor="test",
+            request_id="cancel-test", version="1", execution_target="local",
+            risk_level="medium", contract={},
+        )
+        with patch(
+            "sovereign_core.plugin_runtime.PluginExecutionContext.check_cancelled",
+            side_effect=[None, RuntimeError("cancelled")],
+        ), patch("sovereign_core.api.open_workspace_document") as opener:
+            with self.assertRaisesRegex(RuntimeError, "cancelled"):
+                OpenWorkspaceOdtAdapter(self.db_path).execute(
+                    context, {"path": "agent_workspace/brief.odt"}
+                )
+        opener.assert_not_called()
+
     def test_document_open_requires_workspace_grant_and_durable_approval(self):
         from sovereign_core.plugin_runtime import PluginApprovalRequired
         with self.assertRaisesRegex(ValueError, "not installed"):
