@@ -368,12 +368,9 @@ class PluginRuntime:
                 completion_warnings.append("approval_finalization_pending")
         try:
             self.lifecycle.record_runtime_event(
-                workspace_id, plugin_id,
-                "execution_completed_with_warnings" if completion_warnings else "execution_completed",
-                actor,
+                workspace_id, plugin_id, "execution_completed", actor,
                 {"capability_id": capability_id, "request_id": request_id,
-                 "risk_level": context.risk_level, "adapter_key": adapter_key,
-                 "warning_codes": completion_warnings},
+                 "risk_level": context.risk_level, "adapter_key": adapter_key},
             )
         except Exception:
             # Audit persistence must not turn an already-dispatched action into a
