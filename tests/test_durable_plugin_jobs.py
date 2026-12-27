@@ -143,6 +143,34 @@ class DurablePluginJobTests(unittest.TestCase):
             "failed",
         )
 
+    def test_adapter_exception_after_side_effect_is_marked_uncertain_and_never_replayed(self):
+        approval_id, _, mission = self.create_approved_job(max_attempts=3)
+
+        class SideEffectThenRaiseAdapter(RecordingPluginAdapter):
+            def execute(inner_self, context, payload):
+                inner_self.calls.append((context, dict(payload)))
+                raise RuntimeError("remote endpoint timed out after accepting request")
+
+        adapter = SideEffectThenRaiseAdapter()
+        self.runtime._adapters[("jobs.demo", "demo.publish")] = adapter
+        self.worker().run_once()
+
+        failed = self.store.get_mission_job(self.workspace.id, mission["id"])
+        approval = self.store.get_plugin_approval_request(self.workspace.id, approval_id)
+        self.assertEqual(failed["status"], "failed")
+        self.assertEqual(failed["attempts"], 1)
+        self.assertIn("outcome is uncertain", failed["last_error"])
+        self.assertIn("automatic replay is suppressed", failed["last_error"])
+        self.assertEqual(approval["status"], "executing")
+        self.assertEqual(len(adapter.calls), 1)
+
+        self.worker().run_once()
+        self.assertEqual(len(adapter.calls), 1)
+        self.assertEqual(
+            self.store.get_mission_job(self.workspace.id, mission["id"])["status"],
+            "failed",
+        )
+
     def test_permission_revocation_before_worker_dispatch_fails_closed(self):
         approval_id, _, mission = self.create_approved_job()
         self.lifecycle.set_permission(
