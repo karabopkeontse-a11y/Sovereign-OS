@@ -447,6 +447,27 @@ def _wait_for_paint_image_window(image_stem: str, timeout_seconds: float = 12.0)
 
 
 
+def _find_paint_executable() -> str | None:
+    """Resolve the installed Paint executable without launching it."""
+    import os
+
+    executable = shutil.which("mspaint.exe") or shutil.which("mspaint")
+    if executable:
+        return executable
+    if os.name == "nt":
+        local_app_alias = (
+            Path(os.environ.get("LOCALAPPDATA", ""))
+            / "Microsoft" / "WindowsApps" / "mspaint.exe"
+        )
+        if local_app_alias.is_file():
+            return str(local_app_alias)
+    windows_dir = Path(os.environ.get("WINDIR", r"C:\Windows"))
+    candidate = windows_dir / "System32" / "mspaint.exe"
+    if candidate.is_file():
+        return str(candidate)
+    return None
+
+
 class PaintOpenWorkspaceImageAdapter(PluginAdapter):
     """Launch Microsoft Paint with one integrity-checked workspace image copy."""
 
@@ -454,6 +475,25 @@ class PaintOpenWorkspaceImageAdapter(PluginAdapter):
 
     def __init__(self, db_path: str | Path):
         self.db_path = Path(db_path)
+
+    def validate(self, context: PluginExecutionContext, payload) -> None:
+        """Validate image and launch prerequisites without creating files or launching Paint."""
+        if not isinstance(payload, Mapping) or set(payload) != {"path"}:
+            raise ValueError("paint.open_workspace_image requires exactly one path field.")
+        relative_path = payload.get("path")
+        if not isinstance(relative_path, str) or not relative_path:
+            raise ValueError("Choose a workspace-relative image path.")
+        _verified_workspace_editor_image(self.db_path, context.workspace_id, relative_path)
+        root = workspace_root(self.db_path, context.workspace_id)
+        editable_dir = root / "paint-edits"
+        if editable_dir.is_symlink():
+            raise ValueError("Paint edit directory cannot be a symbolic link.")
+        if editable_dir.exists() and (
+            editable_dir.resolve().parent != root.resolve() or not editable_dir.is_dir()
+        ):
+            raise ValueError("Paint edit directory must remain inside the active workspace.")
+        if not _find_paint_executable():
+            raise FileNotFoundError("Microsoft Paint was not found on this Windows installation.")
 
     def execute(self, context: PluginExecutionContext, payload) -> dict:
         if not isinstance(payload, Mapping) or set(payload) != {"path"}:
@@ -490,21 +530,7 @@ class PaintOpenWorkspaceImageAdapter(PluginAdapter):
         except Exception:
             editable_path.unlink(missing_ok=True)
             raise
-        executable = shutil.which("mspaint.exe") or shutil.which("mspaint")
-        if not executable and __import__("os").name == "nt":
-            # Microsoft Store Paint commonly exposes its execution alias here,
-            # even when the directory is absent from the service PATH.
-            local_app_alias = (
-                Path(__import__("os").environ.get("LOCALAPPDATA", ""))
-                / "Microsoft" / "WindowsApps" / "mspaint.exe"
-            )
-            if local_app_alias.is_file():
-                executable = str(local_app_alias)
-        if not executable:
-            windows_dir = Path(__import__("os").environ.get("WINDIR", r"C:\Windows"))
-            candidate = windows_dir / "System32" / "mspaint.exe"
-            if candidate.is_file():
-                executable = str(candidate)
+        executable = _find_paint_executable()
         if not executable:
             editable_path.unlink(missing_ok=True)
             raise FileNotFoundError("Microsoft Paint was not found on this Windows installation.")
