@@ -408,6 +408,17 @@ test("elevated plugin approvals distinguish approval, worker readiness and execu
 });
 
 
+test("elevated approval alert is emitted before navigation and is not delayed by plugin refresh",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ const start=js.indexOf("async function queuePluginCapability");
+ const end=js.indexOf("function scheduledIsoWithZone",start);
+ const flow=js.slice(start,end);
+ const notice=flow.indexOf('notice("Elevated action approval required for "+cap.capability_id');
+ const navigate=flow.indexOf('view("approvals")',notice);
+ assert.ok(notice>=0&&navigate>notice,"approval notice must be emitted before Approval Centre navigation");
+ assert.ok(!flow.slice(0,notice).includes("await loadPlugins()"),"plugin catalogue refresh must not delay the approval alert");
+});
+
 test("Approval Centre visibly labels plugin requests as elevated actions",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
  const html=await readFile(new URL("index.html",root),"utf8");
