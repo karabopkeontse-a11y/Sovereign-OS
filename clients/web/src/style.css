@@ -1432,6 +1432,7 @@ video.workspace-media-full{width:100%;height:100%}
   scroll-behavior: auto !important;
 }
 .so-low-resource-rendering .orb-ring,
+.so-low-resource-rendering .orb-orbit,
 .so-low-resource-rendering .voice-ripple,
 .so-low-resource-rendering .ripple-one,
 .so-low-resource-rendering .ripple-two,
