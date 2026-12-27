@@ -122,6 +122,27 @@ class DurablePluginJobTests(unittest.TestCase):
         self.worker().run_once()
         self.assertEqual(len(self.adapter.calls), 1)
 
+    def test_value_error_during_approved_plugin_dispatch_is_terminal_and_sanitized(self):
+        approval_id, _, mission = self.create_approved_job()
+
+        class InvalidAdapter(RecordingPluginAdapter):
+            def execute(inner_self, context, payload):
+                raise ValueError("private workspace path C:/Users/customer/asset.png rejected")
+
+        self.runtime._adapters[("jobs.demo", "demo.publish")] = InvalidAdapter()
+        result = self.worker().run_once()
+        self.assertEqual(result["claimed"], 1)
+        failed = self.store.get_mission_job(self.workspace.id, mission["id"])
+        self.assertEqual(failed["status"], "failed")
+        self.assertEqual(failed["attempts"], 1)
+        self.assertIn("ValueError", failed["detail"])
+        self.assertNotIn("C:/Users/customer", failed["detail"])
+        self.assertNotIn("asset.png", failed["detail"])
+        self.assertEqual(
+            self.store.get_plugin_approval_request(self.workspace.id, approval_id)["status"],
+            "failed",
+        )
+
     def test_permission_revocation_before_worker_dispatch_fails_closed(self):
         approval_id, _, mission = self.create_approved_job()
         self.lifecycle.set_permission(
