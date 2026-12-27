@@ -552,7 +552,7 @@ class SovereignAPITests(unittest.TestCase):
         workspace_id = workspace["id"]
         import struct
         from sovereign_core.agent_tools import workspace_root
-        paint_dir = workspace_root(self.db_path, workspace_id) / "paint"
+        paint_dir = workspace_root(Path(self.temp.name) / "api.sqlite3", workspace_id) / "paint"
         paint_dir.mkdir(parents=True, exist_ok=True)
         (paint_dir / "source.bmp").write_bytes(
             struct.pack("<2sIHHI", b"BM", 58, 0, 0, 54)
