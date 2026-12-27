@@ -400,14 +400,16 @@ class BuiltinPaintPluginTests(unittest.TestCase):
         class FakeProcess:
             pid = 456
 
-        with patch("shutil.which", return_value="C:/Windows/System32/mspaint.exe"), \\
-             patch("subprocess.Popen", return_value=FakeProcess()), \\
-             patch("sovereign_core.builtin_plugins._PopenProcess", FakeProcess), \\
-             patch("sovereign_core.builtin_plugins._wait_for_paint_image_window",
-                   return_value="visible - Paint") as verify:
-            result = PaintOpenWorkspaceImageAdapter(self.db_path).execute(
-                context, {"path": "paint/visible.bmp"}
-            )
+        with patch("shutil.which", return_value="C:/Windows/System32/mspaint.exe"):
+            with patch("subprocess.Popen", return_value=FakeProcess()):
+                with patch("sovereign_core.builtin_plugins._PopenProcess", FakeProcess):
+                    with patch(
+                        "sovereign_core.builtin_plugins._wait_for_paint_image_window",
+                        return_value="visible - Paint",
+                    ) as verify:
+                        result = PaintOpenWorkspaceImageAdapter(self.db_path).execute(
+                            context, {"path": "paint/visible.bmp"}
+                        )
         self.assertEqual(result["status"], "opened")
         self.assertTrue(result["window_verified"])
         self.assertEqual(result["window_title"], "visible - Paint")
