@@ -52,6 +52,11 @@ class DesktopShellContractTests(unittest.TestCase):
         self.assertIn("Review the current launch logs in the active workspace logs folder.", launcher)
         self.assertNotIn("Review desktop-runtime.stderr.log and desktop-runtime.stdout.log", launcher)
 
+    def test_local_model_installer_defaults_to_local_only_routing(self):
+        installer = (ROOT / "scripts" / "Install-SovereignOS-LocalModel.ps1").read_text(encoding="utf-8")
+        self.assertIn('SetEnvironmentVariable("SOVEREIGN_MODEL_ORDER", "llamacpp", "User")', installer)
+        self.assertNotIn('SetEnvironmentVariable("SOVEREIGN_MODEL_ORDER", "llamacpp,', installer)
+
     def test_windows_installer_signing_is_verified_or_explicitly_marked_unsigned(self):
         workflow = (ROOT / ".github" / "workflows" / "windows-desktop.yml").read_text(encoding="utf-8")
         self.assertIn("WINDOWS_SIGNING_CERTIFICATE_BASE64", workflow)
