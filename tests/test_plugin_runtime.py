@@ -260,7 +260,8 @@ class PluginRuntimeTests(unittest.TestCase):
 
         runtime = PluginRuntime(self.lifecycle)
         runtime.register_builtin("runtime.demo", "demo.read", FailingAdapter())
-        with self.assertRaises(RuntimeError):
+        from sovereign_core.plugin_runtime import PluginExecutionOutcomeUncertain
+        with self.assertRaises(PluginExecutionOutcomeUncertain):
             runtime.invoke(
                 self.workspace_a.id, "runtime.demo", "demo.read",
                 {"query": "private-data"},
@@ -270,7 +271,7 @@ class PluginRuntimeTests(unittest.TestCase):
         audit_text = str(events)
         self.assertNotIn("private-data", audit_text)
         self.assertNotIn("private payload", audit_text)
-        self.assertEqual(events[0]["details"]["error_type"], "RuntimeError")
+        self.assertEqual(events[0]["details"]["error_type"], "PluginExecutionOutcomeUncertain")
 
     def test_duplicate_adapter_registration_and_target_mismatch_are_denied(self):
         runtime = PluginRuntime(self.lifecycle)
