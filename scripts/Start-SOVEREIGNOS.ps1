@@ -151,7 +151,7 @@ try {
     $Arguments = '-u "' + (Join-Path $Root "sovereign_os_ultimate.py") + '"'
     $Process = Start-Process -FilePath $Python -ArgumentList $Arguments -WorkingDirectory $Root -PassThru -Wait -WindowStyle Hidden -RedirectStandardOutput $Stdout -RedirectStandardError $Stderr
     "[$(Get-Date -Format o)] SovereignOS process exited with code $($Process.ExitCode)." | Add-Content -Encoding UTF8 $LauncherLog
-    if ($Process.ExitCode -ne 0) { Show-Failure "SovereignOS exited with code $($Process.ExitCode). Review desktop-runtime.stderr.log and desktop-runtime.stdout.log." ; exit $Process.ExitCode }
+    if ($Process.ExitCode -ne 0) { Show-Failure "SovereignOS exited with code $($Process.ExitCode). Review the current launch logs in the active workspace logs folder." ; exit $Process.ExitCode }
 } catch {
     try { New-Item -ItemType Directory -Force -Path $LogDir | Out-Null; "[$(Get-Date -Format o)] ERROR: $($_.Exception.Message)" | Add-Content -Encoding UTF8 $LauncherLog } catch {}
     Show-Failure $_.Exception.Message
