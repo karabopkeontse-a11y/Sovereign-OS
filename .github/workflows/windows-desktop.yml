@@ -231,10 +231,58 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "SovereignOS Windows setup executable build failed." }
           $setup = Join-Path $env:GITHUB_WORKSPACE "SovereignOS-Windows-Setup.exe"
           if (-not (Test-Path $setup)) { throw "Windows setup executable was not created." }
-          $hash = (Get-FileHash $setup -Algorithm SHA256).Hash
-          "SHA256  $hash  SovereignOS-Windows-Setup.exe" | Set-Content "$setup.sha256.txt"
           Write-Host "Windows setup executable created: $setup"
-          Write-Host "SHA256: $hash"
+
+      - name: Sign Windows setup when a code-signing certificate is configured
+        shell: pwsh
+        env:
+          WINDOWS_SIGNING_CERTIFICATE_BASE64: ${{ secrets.WINDOWS_SIGNING_CERTIFICATE_BASE64 }}
+          WINDOWS_SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_SIGNING_CERTIFICATE_PASSWORD }}
+        run: |
+          $setup = Join-Path $env:GITHUB_WORKSPACE "SovereignOS-Windows-Setup.exe"
+          if (-not (Test-Path -LiteralPath $setup -PathType Leaf)) { throw "Windows setup executable is missing before signing." }
+          $signingStatus = "UNSIGNED - no code-signing certificate configured"
+          if (-not [string]::IsNullOrWhiteSpace($env:WINDOWS_SIGNING_CERTIFICATE_BASE64) -and
+              -not [string]::IsNullOrWhiteSpace($env:WINDOWS_SIGNING_CERTIFICATE_PASSWORD)) {
+            $pfxPath = Join-Path $env:RUNNER_TEMP "sovereignos-code-signing.pfx"
+            $certificate = $null
+            try {
+              $pfxBytes = [Convert]::FromBase64String($env:WINDOWS_SIGNING_CERTIFICATE_BASE64)
+              [IO.File]::WriteAllBytes($pfxPath, $pfxBytes)
+              $securePassword = ConvertTo-SecureString $env:WINDOWS_SIGNING_CERTIFICATE_PASSWORD -AsPlainText -Force
+              $certificate = Import-PfxCertificate -FilePath $pfxPath -CertStoreLocation Cert:\CurrentUser\My -Password $securePassword
+              if (-not $certificate -or -not $certificate.HasPrivateKey) { throw "Signing certificate import failed or has no private key." }
+              $codeSigningEku = @($certificate.EnhancedKeyUsageList | Where-Object { $_.ObjectId.Value -eq "1.3.6.1.5.5.7.3.3" })
+              if ($codeSigningEku.Count -eq 0) { throw "Configured certificate is not valid for code signing." }
+              $kits = Join-Path ([Environment]::GetFolderPath("ProgramFilesX86")) "Windows Kits\10\bin"
+              $signtool = Get-ChildItem -Path $kits -Filter signtool.exe -Recurse -File -ErrorAction SilentlyContinue |
+                Where-Object { $_.FullName -match "\\x64\\signtool\.exe$" } |
+                Sort-Object -Property FullName -Descending | Select-Object -First 1
+              if (-not $signtool) { throw "Windows SDK SignTool (x64) was not found on the runner." }
+              & $signtool.FullName sign /sha1 $certificate.Thumbprint /s My /fd SHA256 /tr "http://timestamp.digicert.com" /td SHA256 /d "SovereignOS" $setup
+              if ($LASTEXITCODE -ne 0) { throw "Authenticode signing failed with SignTool exit code $LASTEXITCODE." }
+              & $signtool.FullName verify /pa /v $setup
+              if ($LASTEXITCODE -ne 0) { throw "Authenticode signature verification failed with SignTool exit code $LASTEXITCODE." }
+              $signature = Get-AuthenticodeSignature -FilePath $setup
+              if ($signature.Status -ne "Valid") { throw "Windows did not report a valid Authenticode signature: $($signature.Status)." }
+              $signingStatus = "SIGNED - Authenticode SHA-256; certificate thumbprint $($certificate.Thumbprint)"
+              Write-Host $signingStatus
+            } finally {
+              if ($certificate) {
+                Remove-Item -LiteralPath ("Cert:\CurrentUser\My\" + $certificate.Thumbprint) -Force -ErrorAction SilentlyContinue
+              }
+              if (Test-Path -LiteralPath $pfxPath) { Remove-Item -LiteralPath $pfxPath -Force }
+            }
+          } else {
+            Write-Warning "No Windows code-signing certificate is configured. The setup artifact will be explicitly marked UNSIGNED."
+          }
+          $hash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash
+          @(
+            "SHA256  $hash  SovereignOS-Windows-Setup.exe"
+            "SIGNING_STATUS  $signingStatus"
+          ) | Set-Content -Encoding UTF8 "$setup.sha256.txt"
+          Write-Host "Final setup SHA256: $hash"
+          if (-not (Test-Path -LiteralPath "$setup.sha256.txt")) { throw "Final setup signature/checksum manifest was not created." }
 
       - name: Simulate client upgrade and repair while preserving user data
         shell: pwsh
