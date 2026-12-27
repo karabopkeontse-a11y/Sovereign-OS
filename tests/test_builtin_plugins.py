@@ -396,7 +396,7 @@ class BuiltinPaintPluginTests(unittest.TestCase):
         ) + bytes(4)
         source = folder / "cancel.bmp"
         source.write_bytes(original)
-        with patch.object(context, "check_cancelled", side_effect=[None, RuntimeError("cancelled")]):
+        with patch("sovereign_core.plugin_runtime.PluginExecutionContext.check_cancelled", side_effect=[None, RuntimeError("cancelled")]):
             with patch("shutil.which", return_value="C:/Windows/System32/mspaint.exe"):
                 with patch("subprocess.Popen") as launch:
                     with self.assertRaisesRegex(RuntimeError, "cancelled"):
@@ -608,7 +608,7 @@ class BuiltinEmailPluginTests(unittest.TestCase):
             capability_id="email.compose_draft", actor="test", request_id="cancel-test",
             version="1", execution_target="local", risk_level="medium", contract={},
         )
-        with patch.object(context, "check_cancelled", side_effect=[None, RuntimeError("cancelled")]):
+        with patch("sovereign_core.plugin_runtime.PluginExecutionContext.check_cancelled", side_effect=[None, RuntimeError("cancelled")]):
             with patch("webbrowser.open") as opened:
                 with self.assertRaisesRegex(RuntimeError, "cancelled"):
                     EmailComposeDraftAdapter().execute(context, {
@@ -839,7 +839,7 @@ class BuiltinImageEditorPluginTests(unittest.TestCase):
         source = folder / "cancel.bmp"
         source.write_bytes(original)
         with patch.object(WorkspaceImageEditorAdapter, "_executable", return_value="gimp.exe"):
-            with patch.object(context, "check_cancelled", side_effect=[None, RuntimeError("cancelled")]):
+            with patch("sovereign_core.plugin_runtime.PluginExecutionContext.check_cancelled", side_effect=[None, RuntimeError("cancelled")]):
                 with patch("subprocess.Popen") as launch:
                     with self.assertRaisesRegex(RuntimeError, "cancelled"):
                         WorkspaceImageEditorAdapter(self.db_path, "gimp").execute(
