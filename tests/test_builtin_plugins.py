@@ -539,6 +539,7 @@ class BuiltinPaintPluginTests(unittest.TestCase):
 
     def test_paint_open_requires_workspace_grant_and_durable_approval(self):
         from sovereign_core.plugin_runtime import PluginApprovalRequired
+        from sovereign_core.agent_tools import workspace_root
         import struct
         root = workspace_root(self.db_path, self.workspace.id)
         paint_dir = root / "paint"
