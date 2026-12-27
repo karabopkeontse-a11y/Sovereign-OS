@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "product": "SovereignOS",
+  "application_id": "bw.sovereignos.console",
+  "current_delivery": "capacitor-android-client",
+  "not_yet_delivered": [
+    "aosp-system-image",
+    "privileged-system-services",
+    "vendor-hardware-integration",
+    "production-signing",
+    "over-the-air-updates"
+  ],
+  "supported_architectures": ["arm64-v8a"],
+  "development_architectures": ["x86_64"],
+  "security_baseline": {
+    "production_transport": "https",
+    "secrets_in_client": false,
+    "hardware_identifier_collection": false,
+    "permission_model": "just-in-time",
+    "device_commands": "deny-by-default",
+    "local_model_assets_in_apk": false
+  },
+  "planning_tiers": [
+    {
+      "name": "entry",
+      "ram_gb": 4,
+      "storage_gb": 64,
+      "local_llm": "optional-small-model-after-device-benchmark"
+    },
+    {
+      "name": "mainstream",
+      "ram_gb": 8,
+      "storage_gb": 128,
+      "local_llm": "small-quantized-model-after-device-benchmark"
+    },
+    {
+      "name": "premium",
+      "ram_gb": 12,
+      "storage_gb": 256,
+      "local_llm": "larger-quantized-model-after-thermal-and-memory-validation"
+    }
+  ],
+  "future_device_requirements": [
+    "arm64-soc-with-supported-kernel-and-vendor-hal",
+    "hardware-backed-keystore",
+    "verified-boot-and-rollback-protection",
+    "signed-a-b-ota-with-automatic-rollback",
+    "repair-and-security-update-lifecycle",
+    "documented-thermal-and-battery-envelope"
+  ]
+}
