@@ -492,7 +492,7 @@ class PaintOpenWorkspaceImageAdapter(PluginAdapter):
             editable_dir.resolve().parent != root.resolve() or not editable_dir.is_dir()
         ):
             raise ValueError("Paint edit directory must remain inside the active workspace.")
-        if not _find_paint_executable():
+        if __import__("os").name == "nt" and not _find_paint_executable():
             raise FileNotFoundError("Microsoft Paint was not found on this Windows installation.")
 
     def execute(self, context: PluginExecutionContext, payload) -> dict:
