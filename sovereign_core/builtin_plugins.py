@@ -15,7 +15,7 @@ import time
 # Preserve the concrete Popen type when tests or integrations patch the launcher.
 _PopenProcess = subprocess.Popen
 
-from .agent_tools import execute_workspace_tool, validate_tool_input, workspace_root
+from .agent_tools import _inside_root, execute_workspace_tool, validate_tool_input, workspace_root
 from .plugin_lifecycle import PluginLifecycleStore
 from .plugin_runtime import PluginAdapter, PluginExecutionContext, PluginRuntime
 
@@ -59,6 +59,23 @@ class WorkspaceFilesAdapter(PluginAdapter):
     def __init__(self, db_path: str | Path, tool_name: str):
         self.db_path = Path(db_path)
         self.tool_name = tool_name
+
+    def validate(
+        self, context: PluginExecutionContext, payload
+    ) -> None:
+        """Reject unsafe or oversized reads before the runtime marks dispatch started."""
+        arguments = validate_tool_input(self.tool_name, dict(payload))
+        if self.tool_name == "workspace.read_file":
+            root = workspace_root(self.db_path, context.workspace_id)
+            target = _inside_root(root, arguments["path"])
+            if not target.is_file():
+                raise FileNotFoundError(
+                    "The requested file does not exist in this agent workspace."
+                )
+            if target.stat().st_size > READ_LIMIT_BYTES:
+                raise ValueError(
+                    "Workspace file exceeds the plugin read limit of 48 KB."
+                )
 
     def execute(
         self, context: PluginExecutionContext, payload
