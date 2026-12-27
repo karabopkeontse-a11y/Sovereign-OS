@@ -135,9 +135,9 @@ class DurablePluginJobTests(unittest.TestCase):
         failed = self.store.get_mission_job(self.workspace.id, mission["id"])
         self.assertEqual(failed["status"], "failed")
         self.assertEqual(failed["attempts"], 1)
-        self.assertIn("ValueError", failed["detail"])
-        self.assertNotIn("C:/Users/customer", failed["detail"])
-        self.assertNotIn("asset.png", failed["detail"])
+        self.assertIn("ValueError", failed["last_error"])
+        self.assertNotIn("C:/Users/customer", failed["last_error"])
+        self.assertNotIn("asset.png", failed["last_error"])
         self.assertEqual(
             self.store.get_plugin_approval_request(self.workspace.id, approval_id)["status"],
             "failed",
