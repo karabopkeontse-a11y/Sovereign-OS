@@ -1596,10 +1596,14 @@ async function watchPluginMission(missionId,workspaceId,statusNode,label="Plugin
       if(statusNode)statusNode.textContent=label+" mission completed. Its saved result is available in this workspace.";
       notice(label+" mission "+missionId.slice(0,8)+" completed.");
      }else{
+      const uncertain=state==="failed"&&/outcome is uncertain|automatic replay suppressed|adapter execution began/i.test(String(mission.last_error||""));
       const detailText=safeMissionError(mission.last_error);
-      const message=label+" mission "+state+". "+(detailText?"Failure: "+detailText:"Inspect Mission Control for the saved failure details.");
+      const message=uncertain
+       ?label+" mission outcome is uncertain. Automatic replay was suppressed to prevent a duplicate external action. Reconcile the external action before creating a new mission."
+       :label+" mission "+state+". "+(detailText?"Failure: "+detailText:"Inspect Mission Control for the saved failure details.");
       if(statusNode)statusNode.textContent=message;
-      if(state==="failed"||state==="dead_letter")notice(message,"error");
+      if(uncertain)notice(message,"warning");
+      else if(state==="failed"||state==="dead_letter")notice(message,"error");
      }
      return;
     }
