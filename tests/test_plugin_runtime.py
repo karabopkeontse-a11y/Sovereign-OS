@@ -162,6 +162,45 @@ class PluginRuntimeTests(unittest.TestCase):
             event["event_type"].startswith("execution_") for event in workspace_b_events
         ))
 
+    def test_side_effect_free_adapter_preflight_runs_before_dispatch(self):
+        class PreflightAdapter(EchoAdapter):
+            def __init__(self):
+                super().__init__()
+                self.validation_calls = 0
+
+            def validate(self, context, payload):
+                self.validation_calls += 1
+                self.asserted_payload = dict(payload)
+
+        runtime = PluginRuntime(self.lifecycle)
+        adapter = PreflightAdapter()
+        runtime.register_builtin("runtime.demo", "demo.read", adapter)
+        runtime.invoke(
+            self.workspace_a.id, "runtime.demo", "demo.read", {"query": "safe"}
+        )
+        self.assertEqual(adapter.validation_calls, 2)
+        self.assertEqual(len(adapter.calls), 1)
+
+    def test_preflight_validation_failure_is_not_misreported_as_uncertain_dispatch(self):
+        class InvalidPreflightAdapter(EchoAdapter):
+            def validate(self, context, payload):
+                raise ValueError("Unsafe workspace-relative path.")
+
+        runtime = PluginRuntime(self.lifecycle)
+        adapter = InvalidPreflightAdapter()
+        runtime.register_builtin("runtime.demo", "demo.read", adapter)
+        with self.assertRaisesRegex(ValueError, "Unsafe workspace-relative path"):
+            runtime.invoke(
+                self.workspace_a.id, "runtime.demo", "demo.read",
+                {"path": "../outside.md"},
+            )
+        self.assertEqual(adapter.calls, [])
+        events = self.lifecycle.audit(self.workspace_a.id, "runtime.demo")
+        self.assertFalse(any(
+            event["event_type"] in {"execution_started", "execution_failed"}
+            for event in events
+        ))
+
     def test_late_cancellation_does_not_relabel_a_committed_adapter_side_effect(self):
         cancellation = {"requested": False}
 
