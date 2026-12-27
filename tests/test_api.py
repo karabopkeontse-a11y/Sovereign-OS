@@ -550,6 +550,15 @@ class SovereignAPITests(unittest.TestCase):
         workspaces = self.client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
         workspace = next(item for item in workspaces if item["name"] == "Nikolai Creative Studio")
         workspace_id = workspace["id"]
+        import struct
+        from sovereign_core.agent_tools import workspace_root
+        paint_dir = workspace_root(self.db_path, workspace_id) / "paint"
+        paint_dir.mkdir(parents=True, exist_ok=True)
+        (paint_dir / "source.bmp").write_bytes(
+            struct.pack("<2sIHHI", b"BM", 58, 0, 0, 54)
+            + struct.pack("<IiiHHIIiiII", 40, 1, 1, 1, 24, 0, 4, 2835, 2835, 0, 0)
+            + bytes(4)
+        )
         plugin_id = "sovereign.paint"
         capability_id = "paint.open_workspace_image"
         installed = self.client.post(
