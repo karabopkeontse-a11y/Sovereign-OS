@@ -54,11 +54,6 @@ try {
 
     if ($PopulatedCandidates.Count -eq 1) {
         $ExistingWorkspace = $PopulatedCandidates[0]
-        if ($RegisteredWorkspace -and
-            (Test-Path -LiteralPath $RegisteredWorkspace -PathType Container) -and
-            (Resolve-Path -LiteralPath $RegisteredWorkspace).Path -ne $ExistingWorkspace) {
-            throw "The registered workspace is not the populated workspace. No data was moved or overwritten; resolve the workspace identity before launch."
-        }
         if (-not $RegisteredWorkspace -or $RegisteredWorkspace -ne $ExistingWorkspace) {
             New-Item -Path $IdentityKey -Force | Out-Null
             New-ItemProperty -Path $IdentityKey -Name "WorkspaceDir" -Value $ExistingWorkspace -PropertyType String -Force | Out-Null
