@@ -324,8 +324,9 @@ class DurablePluginJobTests(unittest.TestCase):
         self.assertEqual(len(adapter.calls), 1)
         self.assertEqual(
             self.store.get_plugin_approval_request(self.workspace.id, approval_id)["status"],
-            "failed",
+            "executing",
         )
+        self.assertIn("outcome is uncertain", failed["last_error"])
 
     def test_runtime_rejects_unbounded_execution_timeout_configuration(self):
         with self.assertRaises(ValueError):
