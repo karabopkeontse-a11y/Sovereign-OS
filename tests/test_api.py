@@ -1285,7 +1285,6 @@ class SovereignAPITests(unittest.TestCase):
         completed=SimpleNamespace(returncode=0,stdout=json.dumps(payload),stderr="")
         with patch.dict("os.environ", {"LLAMACPP_MODEL":"Qwen3.5-0.8B-Q4_0"}, clear=False), \
              patch("sovereign_core.api.os.name", "nt"), \
-             patch("sovereign_core.api.PROJECT_ROOT", project_root), \\
              patch("sovereign_core.api.subprocess.run", return_value=completed), \
              patch("sovereign_core.api.urllib.request.urlopen", side_effect=OSError("not running")):
             response=self.client.post("/api/v1/local-brain/start",headers=self.headers,json={})
