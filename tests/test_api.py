@@ -1230,6 +1230,17 @@ class SovereignAPITests(unittest.TestCase):
         messages = history.json()["messages"]
         self.assertEqual([item["role"] for item in messages], ["user", "assistant"])
         self.assertEqual(messages[-1]["content"], "First streamed answer.")
+    def test_local_brain_status_is_authenticated_and_reports_setup_state(self):
+        from unittest.mock import patch
+        denied=self.client.get("/api/v1/local-brain/status")
+        self.assertEqual(denied.status_code,401)
+        with patch.dict("os.environ", {"LLAMACPP_MODEL": ""}, clear=False):
+            response=self.client.get("/api/v1/local-brain/status",headers=self.headers)
+        self.assertEqual(response.status_code,200)
+        self.assertEqual(response.json()["status"],"not_configured")
+        self.assertFalse(response.json()["responding"])
+        self.assertFalse(response.json()["configured"])
+
     def test_model_health_comes_from_router(self):
         data=self.client.get("/api/v1/models/health",headers=self.headers).json()
         self.assertEqual(data["providers"][0]["provider"],"Test")
