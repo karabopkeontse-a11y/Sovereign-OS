@@ -2610,9 +2610,16 @@ def create_app(
                     if candidate.info.runtime == "local"
                 ]
                 if not candidate_indices:
-                    # An empty permitted-candidate list intentionally selects the
-                    # deterministic local fallback below. The goal is never sent
-                    # to a cloud provider without explicit consent.
+                    # A configured cloud-only planner is available but not permitted
+                    # by the user's current consent. Preserve the explicit privacy
+                    # boundary instead of disguising a consent denial as offline
+                    # fallback. Deterministic planning is for an absent/unavailable
+                    # planner, not a way around a configured provider's policy gate.
+                    if planner_router.candidates:
+                        raise HTTPException(
+                            403,
+                            "No local planner is available. Explicit cloud-processing consent is required before a cloud model can receive this goal.",
+                        )
                     candidate_indices = []
                     deterministic_reason = "no_permitted_local_model"
             planner_candidates = getattr(planner_router, "candidates", None)
