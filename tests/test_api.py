@@ -1906,7 +1906,9 @@ class SovereignAPITests(unittest.TestCase):
                 payload_kind="registered_agent_step",
             )
             cycle = worker.run_once()
-            self.assertEqual(cycle["claimed"], 1)
+            # The worker completes the approved document creation and its
+            # automatically queued, read-only filename verification step.
+            self.assertEqual(cycle["claimed"], 2)
 
             mission = client.get(
                 f"/api/v1/workspaces/{workspace['id']}/missions/{mission_id}",
