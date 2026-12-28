@@ -223,7 +223,7 @@ class FakeDocumentPlanningRouter(FakeRouter):
                 '"verification_criterion":"The ODT package is valid and saved in the active workspace documents folder."},'
                 '{"action":"Read back the created document and verify its workspace file is present",'
                 '"tool_name":"workspace.search_files",'
-                '"arguments":{"query":"business-launch-kit.odt","limit":5},'
+                '"arguments":{"query":"business-launch-kit.odt","limit":5,"expected_filename":"business-launch-kit.odt"},'
                 '"verification_criterion":"The created ODT is discoverable by exact filename in the active workspace."}]}'
             )
         class Info:
