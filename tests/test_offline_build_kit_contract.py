@@ -5,6 +5,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "Prepare-SovereignOS-OfflineKit.ps1"
 DOC = ROOT / "docs" / "OFFLINE_BUILD_TEST_KIT.md"
+AUDIT = ROOT / "scripts" / "Test-SovereignOS-OfflineKit.ps1"
 
 
 class OfflineBuildKitContractTests(unittest.TestCase):
@@ -40,6 +41,14 @@ class OfflineBuildKitContractTests(unittest.TestCase):
         self.assertIn("model_assets_included = [bool]$modelAssetsIncluded", source)
         self.assertIn("model_download_requested = [bool]$DownloadPinnedLocalModel", source)
 
+    def test_offline_audit_checks_hashes_model_and_memory_gate(self):
+        source = AUDIT.read_text(encoding="utf-8")
+        self.assertIn("SHA256SUMS.txt", source)
+        self.assertIn("Get-FileHash", source)
+        self.assertIn("Qwen3.5-0.8B-Q4_0.gguf", source)
+        self.assertIn("1792", source)
+        self.assertIn("offline_inference_ready", source)
+
     def test_integrity_manifest_and_user_instructions_exist(self):
         source = SCRIPT.read_text(encoding="utf-8")
         docs = DOC.read_text(encoding="utf-8")
@@ -48,6 +57,7 @@ class OfflineBuildKitContractTests(unittest.TestCase):
         self.assertIn("--no-index", docs)
         self.assertIn("npm ci --offline", docs)
         self.assertIn("1,792 MB", docs)
+        self.assertIn("Test-SovereignOS-OfflineKit.ps1", docs)
 
 
 if __name__ == "__main__":
