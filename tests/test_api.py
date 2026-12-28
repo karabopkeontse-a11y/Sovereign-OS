@@ -1343,7 +1343,7 @@ class SovereignAPITests(unittest.TestCase):
         def stop_process(*args, **kwargs):
             pid_file.unlink(missing_ok=True)
             return completed
-        with patch.dict("os.environ", {"LLAMACPP_MODEL":"Qwen3.5-0.8B-Q4_0"}, clear=False), \
+        with patch.dict("os.environ", {"LLAMACPP_MODEL":"Qwen3.5-0.8B-Q4_0", "LLAMACPP_API_KEY":"test-local-key"}, clear=False), \
              patch("sovereign_core.api.os.name", "nt"), \
              patch("sovereign_core.api.PROJECT_ROOT", project_root), \
              patch("sovereign_core.api.subprocess.run", side_effect=stop_process) as run, \
@@ -1375,7 +1375,7 @@ class SovereignAPITests(unittest.TestCase):
         runtime_exe.parent.mkdir(parents=True)
         runtime_exe.write_bytes(b"verified runtime placeholder")
         completed=SimpleNamespace(returncode=0,stdout="runtime repaired",stderr="")
-        with patch.dict("os.environ", {"LLAMACPP_MODEL":"Qwen3.5-0.8B-Q4_0"}, clear=False), \
+        with patch.dict("os.environ", {"LLAMACPP_MODEL":"Qwen3.5-0.8B-Q4_0", "LLAMACPP_API_KEY":"test-local-key"}, clear=False), \
              patch("sovereign_core.api.os.name", "nt"), \
              patch("sovereign_core.api.PROJECT_ROOT", project_root), \
              patch("sovereign_core.api.subprocess.run", return_value=completed) as run, \
