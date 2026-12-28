@@ -81,7 +81,7 @@ minor version or OS will work on another.
 After preparing or copying the kit, run this audit on the target Windows machine:
 
 ~~~powershell
-.\\scripts\\Test-SovereignOS-OfflineKit.ps1
+.\scripts\Test-SovereignOS-OfflineKit.ps1
 ~~~
 
 It verifies the SHA-256 inventory, required wheelhouses, npm lockfile, pinned
