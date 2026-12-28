@@ -54,18 +54,38 @@ try {
     }
     $PopulatedCandidates = @($PopulatedCandidates | Select-Object -Unique)
 
-    if ($PopulatedCandidates.Count -gt 1) {
-        throw ("Multiple populated SovereignOS workspaces were found. To prevent data loss or silent split-brain, no workspace was selected: " + ($PopulatedCandidates -join "; "))
+    # A workspace inside the replaceable application directory is a legacy
+    # fallback, not a second customer data store. Older installers could leave
+    # a populated copy here after the real workspace had already been moved to
+    # the stable external location. Prefer the external/registered data path,
+    # retain the app-local folder untouched, and only use it when it is the
+    # sole populated candidate.
+    $ApplicationWorkspace = [IO.Path]::GetFullPath((Join-Path $Root "sovereign_workspace")).TrimEnd('\')
+    $ExternalPopulatedCandidates = @($PopulatedCandidates | Where-Object {
+        [IO.Path]::GetFullPath($_).TrimEnd('\') -ne $ApplicationWorkspace
+    })
+    $ApplicationWorkspacePopulated = @($PopulatedCandidates | Where-Object {
+        [IO.Path]::GetFullPath($_).TrimEnd('\') -eq $ApplicationWorkspace
+    }).Count -gt 0
+
+    if ($ExternalPopulatedCandidates.Count -gt 1) {
+        throw ("Multiple populated customer workspaces were found outside the application folder. To prevent data loss, no workspace was selected: " + ($ExternalPopulatedCandidates -join "; "))
     }
 
-    if ($PopulatedCandidates.Count -eq 1) {
-        $ExistingWorkspace = $PopulatedCandidates[0]
+    if ($ExternalPopulatedCandidates.Count -eq 1) {
+        $ExistingWorkspace = $ExternalPopulatedCandidates[0]
+        if ($ApplicationWorkspacePopulated) {
+            "[$(Get-Date -Format o)] Legacy app-local workspace also contains data and was retained untouched; using external customer workspace: $ExistingWorkspace" | Add-Content -Encoding UTF8 $LauncherLog
+        }
         if (-not $RegisteredWorkspace -or $RegisteredWorkspace -ne $ExistingWorkspace) {
             New-Item -Path $IdentityKey -Force | Out-Null
             New-ItemProperty -Path $IdentityKey -Name "WorkspaceDir" -Value $ExistingWorkspace -PropertyType String -Force | Out-Null
             New-ItemProperty -Path $IdentityKey -Name "ConfigDir" -Value (Split-Path -Parent $ExistingWorkspace) -PropertyType String -Force | Out-Null
             "[$(Get-Date -Format o)] Recovered the single populated legacy workspace and updated installation identity: $ExistingWorkspace" | Add-Content -Encoding UTF8 $LauncherLog
         }
+    } elseif ($ApplicationWorkspacePopulated) {
+        $ExistingWorkspace = $ApplicationWorkspace
+        "[$(Get-Date -Format o)] Using the sole populated legacy app-local workspace; setup should migrate it to a stable external data location." | Add-Content -Encoding UTF8 $LauncherLog
     } elseif ($RegisteredWorkspace) {
         if (-not (Test-Path -LiteralPath $RegisteredWorkspace -PathType Container)) {
             throw "The registered SovereignOS workspace is missing: $RegisteredWorkspace. Setup repair is required; no replacement workspace was created."
