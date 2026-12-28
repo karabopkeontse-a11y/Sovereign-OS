@@ -162,12 +162,6 @@ try {
         New-ItemProperty -Path $IdentityKey -Name "ConfigDir" -Value (Split-Path -Parent $ExistingWorkspace) -PropertyType String -Force | Out-Null
     }
     New-Item -ItemType Directory -Force -Path $ExistingWorkspace | Out-Null
-        New-Item -Path $IdentityKey -Force | Out-Null
-        New-ItemProperty -Path $IdentityKey -Name "InstallPath" -Value $Root -PropertyType String -Force | Out-Null
-        New-ItemProperty -Path $IdentityKey -Name "WorkspaceDir" -Value $ExistingWorkspace -PropertyType String -Force | Out-Null
-        New-ItemProperty -Path $IdentityKey -Name "ConfigDir" -Value (Split-Path -Parent $ExistingWorkspace) -PropertyType String -Force | Out-Null
-    }
-    New-Item -ItemType Directory -Force -Path $ExistingWorkspace | Out-Null
     $env:SOVEREIGN_WORKSPACE_DIR = $ExistingWorkspace
     $env:SOVEREIGN_CONFIG_DIR = Split-Path -Parent $ExistingWorkspace
 
