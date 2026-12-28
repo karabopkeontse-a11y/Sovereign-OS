@@ -43,8 +43,9 @@ foreach ($relative in $requiredPaths) {
 }
 foreach ($name in @("api","core","desktop")) {
   $path = Join-Path $KitRoot "python-wheelhouse\$name"
-  if ((Test-Path -LiteralPath $path -PathType Container) -and -not (Get-ChildItem -LiteralPath $path -File -Recurse | Select-Object -First 1)) {
-    $issues.Add("Python wheelhouse is empty: $name")
+  $wheels = if (Test-Path -LiteralPath $path -PathType Container) { @(Get-ChildItem -LiteralPath $path -Filter "*.whl" -File -Recurse) } else { @() }
+  if ($wheels.Count -eq 0) {
+    $issues.Add("Python wheelhouse has no installable .whl files: $name")
     $buildCacheReady = $false
   }
 }
