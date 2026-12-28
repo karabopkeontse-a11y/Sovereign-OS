@@ -19,6 +19,7 @@ concurrency:
 jobs:
   windows-desktop:
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -45,8 +46,11 @@ jobs:
       - name: Build production web client
         working-directory: clients/web
         run: npm run build
-      - name: Run regression tests
-        run: python -m unittest discover -s tests -v
+      - name: Run regression tests with periodic hang diagnostics
+        shell: pwsh
+        run: |
+          python -c "import faulthandler, sys, unittest; faulthandler.dump_traceback_later(300, repeat=True); suite=unittest.defaultTestLoader.discover('tests'); result=unittest.TextTestRunner(verbosity=2).run(suite); sys.exit(not result.wasSuccessful())"
+        timeout-minutes: 25
 
   acceptance-bundle:
     name: Build Windows desktop acceptance bundle
