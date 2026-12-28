@@ -506,7 +506,12 @@ begin
     Exit;
   end;
 
-  WizardForm.StatusLabel.Caption := 'Preparing SovereignOS and verifying required components...';
+  WizardForm.StatusLabel.Caption := 'Preparing SovereignOS. Checking and installing required components...';
+  WizardForm.ProgressGauge.Style := npbstMarquee;
+  WizardForm.ProgressGauge.Visible := True;
+  WizardForm.StatusLabel.Visible := True;
+  WizardForm.Update;
+  Log('Customer-facing progress state: preparing required components; setup remains open until completion.');
   PowerShellPath := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
   ScriptPath := ExpandConstant('{app}\scripts\Install-SovereignOS-OneClick.ps1');
   Parameters := '-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + ScriptPath +
@@ -528,6 +533,10 @@ begin
     Exit;
   end;
   RuntimePreparationSucceeded := True;
+  WizardForm.ProgressGauge.Style := npbstNormal;
+  WizardForm.ProgressGauge.Position := 100;
+  WizardForm.StatusLabel.Caption := 'SovereignOS is prepared. Finalizing your installation...';
+  WizardForm.Update;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);

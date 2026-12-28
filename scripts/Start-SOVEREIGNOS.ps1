@@ -54,17 +54,99 @@ try {
     }
     $PopulatedCandidates = @($PopulatedCandidates | Select-Object -Unique)
 
-    if ($PopulatedCandidates.Count -gt 1) {
-        throw ("Multiple populated SovereignOS workspaces were found. To prevent data loss or silent split-brain, no workspace was selected: " + ($PopulatedCandidates -join "; "))
+    # Present a real choice whenever more than one populated workspace exists.
+    # All candidates remain untouched; the selected path alone becomes active.
+    $ApplicationWorkspace = [IO.Path]::GetFullPath((Join-Path $Root "sovereign_workspace")).TrimEnd('\')
+    $RegisteredWorkspacePopulated = $false
+    if ($RegisteredWorkspace -and (Test-Path -LiteralPath $RegisteredWorkspace -PathType Container)) {
+        $RegisteredWorkspacePopulated = [bool](Get-ChildItem -LiteralPath $RegisteredWorkspace -Force -ErrorAction SilentlyContinue | Select-Object -First 1)
     }
-
-    if ($PopulatedCandidates.Count -eq 1) {
-        $ExistingWorkspace = $PopulatedCandidates[0]
-        if (-not $RegisteredWorkspace -or $RegisteredWorkspace -ne $ExistingWorkspace) {
+    $WorkspaceChoices = @($PopulatedCandidates)
+    if ($WorkspaceChoices.Count -gt 1) {
+        Add-Type -AssemblyName System.Windows.Forms
+        Add-Type -AssemblyName System.Drawing
+        $ChoiceForm = New-Object System.Windows.Forms.Form
+        $ChoiceForm.Text = "Choose your SovereignOS workspace"
+        $ChoiceForm.StartPosition = "CenterScreen"
+        $ChoiceForm.Size = New-Object System.Drawing.Size(760, 430)
+        $ChoiceForm.MinimumSize = New-Object System.Drawing.Size(650, 380)
+        $ChoiceForm.MaximizeBox = $false
+        $ChoiceForm.MinimizeBox = $false
+        $ChoiceForm.FormBorderStyle = "FixedDialog"
+        $Heading = New-Object System.Windows.Forms.Label
+        $Heading.Text = "More than one workspace contains data."
+        $Heading.Font = New-Object System.Drawing.Font("Segoe UI", 14, [System.Drawing.FontStyle]::Bold)
+        $Heading.Location = New-Object System.Drawing.Point(20, 18)
+        $Heading.Size = New-Object System.Drawing.Size(700, 30)
+        $ChoiceForm.Controls.Add($Heading)
+        $Description = New-Object System.Windows.Forms.Label
+        $Description.Text = "Choose which workspace SovereignOS should open. Other workspaces will be kept exactly as they are; nothing will be merged or deleted."
+        $Description.Font = New-Object System.Drawing.Font("Segoe UI", 9)
+        $Description.Location = New-Object System.Drawing.Point(22, 55)
+        $Description.Size = New-Object System.Drawing.Size(700, 42)
+        $ChoiceForm.Controls.Add($Description)
+        $WorkspaceList = New-Object System.Windows.Forms.ListBox
+        $WorkspaceList.Font = New-Object System.Drawing.Font("Segoe UI", 9)
+        $WorkspaceList.Location = New-Object System.Drawing.Point(22, 105)
+        $WorkspaceList.Size = New-Object System.Drawing.Size(700, 205)
+        $WorkspaceList.HorizontalScrollbar = $true
+        foreach ($Candidate in $WorkspaceChoices) {
+            $Label = $Candidate
+            if ($RegisteredWorkspacePopulated -and [IO.Path]::GetFullPath($Candidate).TrimEnd('\') -eq [IO.Path]::GetFullPath($RegisteredWorkspace).TrimEnd('\')) {
+                $Label = "[CURRENT WORKSPACE] " + $Candidate
+            } elseif ([IO.Path]::GetFullPath($Candidate).TrimEnd('\') -eq $ApplicationWorkspace) {
+                $Label = "[LEGACY APP FOLDER] " + $Candidate
+            }
+            [void]$WorkspaceList.Items.Add($Label)
+        }
+        $WorkspaceList.SelectedIndex = 0
+        $ChoiceForm.Controls.Add($WorkspaceList)
+        $KeepNote = New-Object System.Windows.Forms.Label
+        $KeepNote.Text = "Tip: You can keep both. Selecting one only changes the active workspace; the others remain on disk."
+        $KeepNote.Font = New-Object System.Drawing.Font("Segoe UI", 8)
+        $KeepNote.Location = New-Object System.Drawing.Point(22, 318)
+        $KeepNote.Size = New-Object System.Drawing.Size(700, 24)
+        $ChoiceForm.Controls.Add($KeepNote)
+        $UseButton = New-Object System.Windows.Forms.Button
+        $UseButton.Text = "Use selected workspace"
+        $UseButton.Size = New-Object System.Drawing.Size(175, 32)
+        $UseButton.Location = New-Object System.Drawing.Point(365, 350)
+        $UseButton.DialogResult = [System.Windows.Forms.DialogResult]::OK
+        $ChoiceForm.Controls.Add($UseButton)
+        $CancelButton = New-Object System.Windows.Forms.Button
+        $CancelButton.Text = "Cancel"
+        $CancelButton.Size = New-Object System.Drawing.Size(100, 32)
+        $CancelButton.Location = New-Object System.Drawing.Point(550, 350)
+        $CancelButton.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
+        $ChoiceForm.Controls.Add($CancelButton)
+        $ChoiceForm.AcceptButton = $UseButton
+        $ChoiceForm.CancelButton = $CancelButton
+        $ChoiceResult = $ChoiceForm.ShowDialog()
+        if ($ChoiceResult -ne [System.Windows.Forms.DialogResult]::OK -or $WorkspaceList.SelectedIndex -lt 0) {
+            "[$(Get-Date -Format o)] Workspace selection cancelled; installation identity and workspace data were not changed." | Add-Content -Encoding UTF8 $LauncherLog
+            exit 0
+        }
+        $ExistingWorkspace = $WorkspaceChoices[$WorkspaceList.SelectedIndex]
+        $ChoiceForm.Dispose()
+        if (-not (Test-Path -LiteralPath $ExistingWorkspace -PathType Container)) {
+            throw "The selected workspace is no longer available. No workspace identity was changed."
+        }
+        # Record the previous identity before committing the user's explicit choice.
+        $PreviousWorkspace = if ($Identity -and $Identity.WorkspaceDir) { [string]$Identity.WorkspaceDir } else { "" }
+        $PreviousConfig = if ($Identity -and $Identity.ConfigDir) { [string]$Identity.ConfigDir } else { "" }
+        "[$(Get-Date -Format o)] Workspace choice: previous='$PreviousWorkspace'; selected='$ExistingWorkspace'; previous config='$PreviousConfig'. Other candidates retained untouched: $(($WorkspaceChoices | Where-Object { $_ -ne $ExistingWorkspace }) -join '; ')" | Add-Content -Encoding UTF8 $LauncherLog
+        New-Item -Path $IdentityKey -Force | Out-Null
+        New-ItemProperty -Path $IdentityKey -Name "InstallPath" -Value $Root -PropertyType String -Force | Out-Null
+        New-ItemProperty -Path $IdentityKey -Name "WorkspaceDir" -Value $ExistingWorkspace -PropertyType String -Force | Out-Null
+        New-ItemProperty -Path $IdentityKey -Name "ConfigDir" -Value (Split-Path -Parent $ExistingWorkspace) -PropertyType String -Force | Out-Null
+    } elseif ($WorkspaceChoices.Count -eq 1) {
+        $ExistingWorkspace = $WorkspaceChoices[0]
+        if (-not $RegisteredWorkspace -or [IO.Path]::GetFullPath($RegisteredWorkspace).TrimEnd('\') -ne [IO.Path]::GetFullPath($ExistingWorkspace).TrimEnd('\')) {
             New-Item -Path $IdentityKey -Force | Out-Null
+            New-ItemProperty -Path $IdentityKey -Name "InstallPath" -Value $Root -PropertyType String -Force | Out-Null
             New-ItemProperty -Path $IdentityKey -Name "WorkspaceDir" -Value $ExistingWorkspace -PropertyType String -Force | Out-Null
             New-ItemProperty -Path $IdentityKey -Name "ConfigDir" -Value (Split-Path -Parent $ExistingWorkspace) -PropertyType String -Force | Out-Null
-            "[$(Get-Date -Format o)] Recovered the single populated legacy workspace and updated installation identity: $ExistingWorkspace" | Add-Content -Encoding UTF8 $LauncherLog
+            "[$(Get-Date -Format o)] Recovered the sole populated workspace and updated installation identity: $ExistingWorkspace" | Add-Content -Encoding UTF8 $LauncherLog
         }
     } elseif ($RegisteredWorkspace) {
         if (-not (Test-Path -LiteralPath $RegisteredWorkspace -PathType Container)) {

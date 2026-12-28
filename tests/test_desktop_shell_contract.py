@@ -52,15 +52,39 @@ class DesktopShellContractTests(unittest.TestCase):
         self.assertIn("Review the current launch logs in the active workspace logs folder.", launcher)
         self.assertNotIn("Review desktop-runtime.stderr.log and desktop-runtime.stdout.log", launcher)
 
-    def test_launcher_fails_closed_on_ambiguous_or_missing_registered_workspaces(self):
+    def test_launcher_offers_safe_interactive_workspace_choice(self):
         launcher = (ROOT / "scripts" / "Start-SOVEREIGNOS.ps1").read_text(encoding="utf-8")
-        self.assertIn("if ($PopulatedCandidates.Count -gt 1)", launcher)
-        self.assertIn("Multiple populated SovereignOS workspaces were found.", launcher)
+        self.assertIn('$ApplicationWorkspace = [IO.Path]::GetFullPath((Join-Path $Root "sovereign_workspace"))', launcher)
+        self.assertIn("$RegisteredWorkspacePopulated = $false", launcher)
+        self.assertIn("$WorkspaceChoices = @($PopulatedCandidates)", launcher)
+        self.assertIn('Choose your SovereignOS workspace', launcher)
+        self.assertIn("More than one workspace contains data.", launcher)
+        self.assertIn("Use selected workspace", launcher)
+        self.assertIn("Other workspaces will be kept exactly as they are", launcher)
+        self.assertIn("You can keep both.", launcher)
+        self.assertIn("Workspace selection cancelled; installation identity and workspace data were not changed.", launcher)
+        self.assertIn("The selected workspace is no longer available.", launcher)
+        self.assertIn("Other candidates retained untouched:", launcher)
+        self.assertIn('New-ItemProperty -Path $IdentityKey -Name "WorkspaceDir"', launcher)
         self.assertIn("} elseif ($RegisteredWorkspace) {", launcher)
         self.assertIn("The registered SovereignOS workspace is missing:", launcher)
         self.assertIn("no replacement workspace was created.", launcher)
         self.assertIn('Join-Path $env:LOCALAPPDATA "SovereignOS\\Data\\sovereign_workspace"', launcher)
         self.assertNotIn('Join-Path $env:LOCALAPPDATA "SovereignOS\\\\Data\\\\sovereign_workspace"', launcher)
+        self.assertNotIn('throw ("Multiple populated customer workspaces', launcher)
+
+
+    def test_desktop_shortcuts_use_hidden_script_host_not_a_console_batch_file(self):
+        installer = (ROOT / "scripts" / "Install-SovereignOS-Desktop.ps1").read_text(encoding="utf-8")
+        hidden_launcher = (ROOT / "START-SOVEREIGNOS-DESKTOP.vbs").read_text(encoding="utf-8")
+        self.assertIn('START-SOVEREIGNOS-DESKTOP.vbs', installer)
+        self.assertIn('System32\\wscript.exe', installer)
+        self.assertIn('$Shortcut.TargetPath = $WindowsScriptHost', installer)
+        self.assertIn('$Shortcut.Arguments = \'"\' + $HiddenLauncher + \'"\'', installer)
+        self.assertNotIn('$Shortcut.TargetPath = $Launcher', installer)
+        self.assertIn('shell.Run command, 0, False', hidden_launcher)
+        self.assertIn('Start-SOVEREIGNOS.ps1', hidden_launcher)
+        self.assertIn('vbCritical', hidden_launcher)
 
     def test_local_model_launcher_reverifies_pinned_model_before_start(self):
         launcher = (ROOT / "scripts" / "Start-SovereignOS-LocalModel.ps1").read_text(encoding="utf-8")
@@ -72,6 +96,13 @@ class DesktopShellContractTests(unittest.TestCase):
         installer = (ROOT / "scripts" / "Install-SovereignOS-LocalModel.ps1").read_text(encoding="utf-8")
         self.assertIn('SetEnvironmentVariable("SOVEREIGN_MODEL_ORDER", "llamacpp", "User")', installer)
         self.assertNotIn('SetEnvironmentVariable("SOVEREIGN_MODEL_ORDER", "llamacpp,', installer)
+
+    def test_installer_shows_visible_progress_during_hidden_runtime_preparation(self):
+        installer = (ROOT / "packaging" / "windows" / "SovereignOS.iss").read_text(encoding="utf-8")
+        self.assertIn("WizardForm.ProgressGauge.Style := npbstMarquee", installer)
+        self.assertIn("WizardForm.StatusLabel.Caption := 'Preparing SovereignOS. Checking and installing required components...'", installer)
+        self.assertIn("setup remains open until completion.", installer)
+        self.assertIn("WizardForm.ProgressGauge.Position := 100", installer)
 
     def test_windows_installer_signing_is_verified_or_explicitly_marked_unsigned(self):
         workflow = (ROOT / ".github" / "workflows" / "windows-desktop.yml").read_text(encoding="utf-8")
