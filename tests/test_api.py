@@ -1590,6 +1590,14 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(executed.status_code, 200, executed.text)
         self.assertTrue(executed.json()["verified"])
         self.assertEqual(target.read_text(encoding="utf-8"), "Approved revised content.")
+        detail = client.get(
+            "/api/v1/workspaces/" + workspace["id"] + "/agent/tasks/" + task_id,
+            headers=self.headers,
+        )
+        self.assertEqual(detail.status_code, 200, detail.text)
+        self.assertEqual(len(detail.json()["deliverables"]), 1)
+        self.assertEqual(detail.json()["deliverables"][0]["path"], "brief.md")
+        self.assertTrue(detail.json()["deliverables"][0]["verified"])
         backup = root / executed.json()["tool_result"]["backup_path"]
         self.assertEqual(backup.read_text(encoding="utf-8"), "Original approved source.")
 
