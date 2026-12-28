@@ -359,6 +359,36 @@ class MissionWorkerSupervisorTests(unittest.TestCase):
             "completed",
         )
 
+    def test_worker_health_recovers_after_transient_claim_store_error(self):
+        job = self.store.create_mission_job(
+            self.workspace.id, "Recover worker health", {}
+        )
+        original_claim = self.store.claim_mission_job
+        calls = {"count": 0}
+
+        def fail_once(*args, **kwargs):
+            calls["count"] += 1
+            if calls["count"] == 1:
+                raise RuntimeError("temporary SQLite lock")
+            return original_claim(*args, **kwargs)
+
+        self.store.claim_mission_job = fail_once
+        worker = MissionWorkerSupervisor(
+            self.store, lambda _job, _context: {"verified": True},
+            worker_id="worker-health-recovery",
+        )
+
+        first = worker.run_once()["health"]
+        self.assertEqual(first["state"], "degraded")
+        self.assertIn("temporary SQLite lock", first["last_error"])
+        self.assertEqual(self.store.get_mission_job(self.workspace.id, job["id"])["status"], "queued")
+
+        second = worker.run_once()["health"]
+        self.assertEqual(second["state"], "healthy")
+        self.assertIsNone(second["last_error"])
+        self.assertEqual(self.store.get_mission_job(self.workspace.id, job["id"])["status"], "completed")
+
+
     def test_executor_is_required_and_result_must_be_json_serializable(self):
         with self.assertRaisesRegex(ValueError, "executor callable"):
             MissionWorkerSupervisor(self.store, None)
