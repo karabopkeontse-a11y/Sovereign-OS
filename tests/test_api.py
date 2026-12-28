@@ -1960,6 +1960,7 @@ class SovereignAPITests(unittest.TestCase):
         )
         self.assertEqual(result.status_code, 200, result.text)
         self.assertEqual(result.json()["executed_count"], 0)
+        self.assertFalse(result.json()["verified"])
         self.assertFalse(result.json()["stopped_at_approval"])
         self.assertIn("next plan step has no registered tool", result.json()["stop_reason"])
         self.assertEqual(result.json()["task_status"], "planned")
