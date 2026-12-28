@@ -55,6 +55,10 @@ class DesktopShellContractTests(unittest.TestCase):
     def test_launcher_fails_closed_on_ambiguous_or_missing_registered_workspaces(self):
         launcher = (ROOT / "scripts" / "Start-SOVEREIGNOS.ps1").read_text(encoding="utf-8")
         self.assertIn("$ApplicationWorkspace = [IO.Path]::GetFullPath((Join-Path $Root \"sovereign_workspace\"))", launcher)
+        self.assertIn("$RegisteredWorkspacePopulated = $false", launcher)
+        self.assertIn("Registered workspace is authoritative:", launcher)
+        self.assertIn("Other populated legacy folders were retained untouched:", launcher)
+        self.assertIn("# An empty registered folder must not shadow populated legacy data.", launcher)
         self.assertIn("$ExternalPopulatedCandidates = @($PopulatedCandidates | Where-Object", launcher)
         self.assertIn("Legacy app-local workspace also contains data and was retained untouched", launcher)
         self.assertIn("Multiple populated customer workspaces were found outside the application folder.", launcher)
