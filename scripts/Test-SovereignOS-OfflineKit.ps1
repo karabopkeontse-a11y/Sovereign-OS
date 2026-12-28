@@ -29,7 +29,7 @@ foreach ($line in Get-Content -LiteralPath $checksumsPath) {
     $message = "Checksum path escapes the kit root: $relative"
     $issues.Add($message); $integrityIssues.Add($message); continue
   }
-  $normalizedRelative = $relative.Replace('/','\\')
+  $normalizedRelative = $path.Substring($KitRoot.Length + 1)
   if (-not $listedPaths.Add($normalizedRelative)) {
     $message = "Duplicate checksum inventory entry: $relative"
     $issues.Add($message); $integrityIssues.Add($message); continue
