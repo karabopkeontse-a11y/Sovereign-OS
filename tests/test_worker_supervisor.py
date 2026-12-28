@@ -359,6 +359,33 @@ class MissionWorkerSupervisorTests(unittest.TestCase):
             "completed",
         )
 
+    def test_worker_health_reports_and_recovers_from_workspace_discovery_error(self):
+        job = self.store.create_mission_job(
+            self.workspace.id, "Recover workspace discovery", {}
+        )
+        original_list = self.store.list_workspaces
+        calls = {"count": 0}
+
+        def fail_once():
+            calls["count"] += 1
+            if calls["count"] == 1:
+                raise RuntimeError("workspace index temporarily unavailable")
+            return original_list()
+
+        self.store.list_workspaces = fail_once
+        worker = MissionWorkerSupervisor(
+            self.store, lambda _job, _context: {"verified": True},
+            worker_id="worker-discovery-recovery",
+        )
+        first = worker.run_once()["health"]
+        self.assertEqual(first["state"], "degraded")
+        self.assertIn("workspace index temporarily unavailable", first["last_error"])
+        second = worker.run_once()["health"]
+        self.assertEqual(second["state"], "healthy")
+        self.assertIsNone(second["last_error"])
+        self.assertEqual(self.store.get_mission_job(self.workspace.id, job["id"])["status"], "completed")
+
+
     def test_worker_health_recovers_after_transient_claim_store_error(self):
         job = self.store.create_mission_job(
             self.workspace.id, "Recover worker health", {}
