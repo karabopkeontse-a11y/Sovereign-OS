@@ -1440,3 +1440,18 @@ video.workspace-media-full{width:100%;height:100%}
 .so-low-resource-rendering .orb-halo { display: none !important; }
 .so-low-resource-rendering .orb,
 .so-low-resource-rendering .voice-orb { box-shadow: none !important; }
+
+/* First-run experience: clear, calm paths for people who are new to SovereignOS. */
+.quickstart{margin:18px 0 20px;padding:20px;border:1px solid #2b3d5c;border-radius:18px;background:linear-gradient(135deg,#14233b,#101a2c 78%);box-shadow:0 12px 34px #02081733}
+.quickstart-heading{display:flex;justify-content:space-between;align-items:center;gap:14px;margin-bottom:14px}
+.quickstart-heading h3{margin:5px 0 3px;font-size:18px}
+.quickstart-heading p{margin:0;font-size:12px}
+.quickstart-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.quickstart-card{display:flex;flex-direction:column;align-items:flex-start;min-width:0;padding:16px;border:1px solid #2b3c59;border-radius:14px;background:#0e192b}
+.quickstart-step{font-size:9px;letter-spacing:.16em;font-weight:800;color:#83b8ff}
+.quickstart-card h4{margin:10px 0 4px;font-size:15px;color:#edf3ff}
+.quickstart-card p{flex:1;margin:0 0 15px;font-size:12px;line-height:1.55}
+.quickstart-card button{font-size:11px;padding:9px 11px}
+.quickstart-card button:focus-visible,.quickstart-card button:hover{outline:2px solid #80b8ff;outline-offset:2px}
+@media(max-width:900px){.quickstart-grid{grid-template-columns:1fr}.quickstart-heading{align-items:flex-start;flex-direction:column}.quickstart-card{padding:14px}}
+@media(prefers-reduced-motion:reduce){.quickstart-card button{transition:none}}
