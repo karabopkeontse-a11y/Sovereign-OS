@@ -1,4 +1,5 @@
 """Offline tests for multi-provider routing and circuit-breaker behavior."""
+import json
 import unittest
 from types import ModuleType
 from unittest.mock import patch
@@ -530,9 +531,11 @@ class ModelRouterTests(unittest.TestCase):
             "VLLM_MODEL": "mistral-small",
             "SOVEREIGN_MODEL_ORDER": "llamacpp,localai,vllm",
         })
-        with patch("sovereign_core.model_router.urllib.request.urlopen") as health, \
+        with patch("sovereign_core.model_router.urllib.request.urlopen") as models, \
              patch.object(router, "_openai_compatible", return_value=FakeClient("local")) as factory:
-            health.return_value.__enter__.return_value.status = 200
+            response = models.return_value.__enter__.return_value
+            response.status = 200
+            response.read.return_value = json.dumps({"data": [{"id": "Qwen3.5-0.8B-Q4_0"}]}).encode()
             router.candidates = router._build_candidates()
         self.assertEqual(
             [item.info.provider for item in router.candidates],
@@ -550,10 +553,28 @@ class ModelRouterTests(unittest.TestCase):
             "active": True,
         })
 
+    def test_llamacpp_does_not_accept_an_unrelated_service_on_its_port(self):
+        router = ModelRouter(environ={
+            "LLAMACPP_MODEL": "Qwen3.5-0.8B-Q4_0",
+            "LLAMACPP_BASE_URL": "http://127.0.0.1:8080/v1",
+            "LLAMACPP_API_KEY": "test-local-key",
+            "SOVEREIGN_MODEL_ORDER": "llamacpp",
+        })
+        with patch("sovereign_core.model_router.urllib.request.urlopen") as models, \
+             patch.object(router, "_openai_compatible") as factory:
+            response = models.return_value.__enter__.return_value
+            response.status = 200
+            response.read.return_value = json.dumps({"data": [{"id": "unrelated-service"}]}).encode()
+            router.candidates = router._build_candidates()
+        self.assertEqual(router.candidates, [])
+        factory.assert_not_called()
+        self.assertTrue(any("expected model" in warning for warning in router.configuration_warnings))
+
     def test_stopped_llamacpp_is_not_advertised_to_the_router(self):
         router = ModelRouter(environ={
             "LLAMACPP_MODEL": "Qwen3.5-0.8B-Q4_0",
             "LLAMACPP_BASE_URL": "http://127.0.0.1:8080/v1",
+            "LLAMACPP_API_KEY": "test-local-key",
             "SOVEREIGN_MODEL_ORDER": "llamacpp",
         })
         with patch("sovereign_core.model_router.urllib.request.urlopen",
