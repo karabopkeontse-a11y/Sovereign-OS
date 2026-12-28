@@ -1259,6 +1259,51 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(response.json()["free_memory_mb"],612)
         self.assertFalse(response.json()["responding"])
 
+    def test_local_brain_start_requires_health_and_reports_responding(self):
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        payload={"state":"responding"}
+        completed=SimpleNamespace(returncode=0,stdout=json.dumps(payload),stderr="")
+        health=SimpleNamespace(status=200)
+        with patch.dict("os.environ", {"LLAMACPP_MODEL":"Qwen3.5-0.8B-Q4_0"}, clear=False), \\
+             patch("sovereign_core.api.os.name", "nt"), \\
+             patch("sovereign_core.api.subprocess.run", return_value=completed) as run, \\
+             patch("sovereign_core.api.urllib.request.urlopen") as urlopen:
+            urlopen.return_value.__enter__.return_value=health
+            response=self.client.post("/api/v1/local-brain/start",headers=self.headers,json={})
+        self.assertEqual(response.status_code,200,response.text)
+        self.assertEqual(response.json()["action"],"responding")
+        self.assertEqual(response.json()["status"],"responding")
+        self.assertTrue(response.json()["responding"])
+        self.assertEqual(run.call_count,1)
+        self.assertIn("Start-SovereignOS-LocalBrain.ps1",run.call_args.args[0][-1])
+        self.assertEqual(urlopen.call_count,1)
+
+    def test_local_brain_stop_refreshes_status_after_managed_process_stops(self):
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        from pathlib import Path
+        managed=Path(self.temp.name)/"runtime"/"llama.cpp"/"managed"
+        managed.mkdir(parents=True)
+        pid_file=managed/"server.pid"
+        pid_file.write_text("4567",encoding="utf-8")
+        completed=SimpleNamespace(returncode=0,stdout=json.dumps({"state":"stopped"}),stderr="")
+        def stop_process(*args, **kwargs):
+            pid_file.unlink(missing_ok=True)
+            return completed
+        with patch.dict("os.environ", {"LLAMACPP_MODEL":"Qwen3.5-0.8B-Q4_0"}, clear=False), \\
+             patch("sovereign_core.api.os.name", "nt"), \\
+             patch("sovereign_core.api.subprocess.run", side_effect=stop_process) as run, \\
+             patch("sovereign_core.api.urllib.request.urlopen", side_effect=OSError("connection refused")):
+            response=self.client.post("/api/v1/local-brain/stop",headers=self.headers,json={})
+        self.assertEqual(response.status_code,200,response.text)
+        self.assertEqual(response.json()["action"],"stopped")
+        self.assertEqual(response.json()["status"],"installed_stopped")
+        self.assertFalse(response.json()["responding"])
+        self.assertFalse(response.json()["managed"])
+        self.assertFalse(pid_file.exists())
+        self.assertEqual(run.call_count,1)
+
     def test_model_health_comes_from_router(self):
         data=self.client.get("/api/v1/models/health",headers=self.headers).json()
         self.assertEqual(data["providers"][0]["provider"],"Test")
