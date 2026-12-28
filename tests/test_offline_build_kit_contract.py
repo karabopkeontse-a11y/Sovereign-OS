@@ -6,6 +6,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "Prepare-SovereignOS-OfflineKit.ps1"
 DOC = ROOT / "docs" / "OFFLINE_BUILD_TEST_KIT.md"
 AUDIT = ROOT / "scripts" / "Test-SovereignOS-OfflineKit.ps1"
+RUNNER = ROOT / "scripts" / "Run-SovereignOS-OfflineValidation.ps1"
 
 
 class OfflineBuildKitContractTests(unittest.TestCase):
@@ -42,6 +43,14 @@ class OfflineBuildKitContractTests(unittest.TestCase):
         self.assertIn("model_assets_included = [bool]$modelAssetsIncluded", source)
         self.assertIn("model_download_requested = [bool]$DownloadPinnedLocalModel", source)
         self.assertIn("runtime_assets_included = [bool]$runtimeAssetsIncluded", source)
+
+    def test_validation_runner_uses_isolated_python_and_web_environments(self):
+        source = RUNNER.read_text(encoding="utf-8")
+        self.assertIn("python -m unittest", source)
+        self.assertIn('"--no-index"', source)
+        self.assertIn('"--offline"', source)
+        self.assertIn("SovereignOS-offline-validation-", source)
+        self.assertIn("node_modules", source)
 
     def test_offline_audit_checks_hashes_model_and_memory_gate(self):
         source = AUDIT.read_text(encoding="utf-8")
