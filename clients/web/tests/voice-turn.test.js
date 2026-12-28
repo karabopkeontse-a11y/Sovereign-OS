@@ -10,8 +10,8 @@ test("barge-in requires sustained speech rather than a brief sound", () => {
 
 test("playback monitoring uses a stricter adaptive threshold to resist echo", () => {
   assert.equal(voiceDetectionThreshold(0.001, true), 0.008);
-  assert.equal(voiceDetectionThreshold(0.003, true), 0.0114);
-  assert.equal(voiceDetectionThreshold(0.003, false), 0.006);
+  assert.ok(Math.abs(voiceDetectionThreshold(0.003, true) - 0.0114) < 1e-12);
+  assert.ok(Math.abs(voiceDetectionThreshold(0.003, false) - 0.006) < 1e-12);
   assert.equal(voiceDetectionThreshold(Number.NaN, true), 0.008);
 });
 
