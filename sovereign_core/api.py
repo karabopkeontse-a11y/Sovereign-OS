@@ -2716,7 +2716,7 @@ def create_app(
                     list(candidate_indices) if candidate_indices is not None
                     else list(range(len(planner_candidates)))
                 )
-                active_index = getattr(planner_router, "active_index", permitted[0])
+                active_index = getattr(planner_router, "active_index", permitted[0] if permitted else None)
                 if active_index in permitted:
                     start = permitted.index(active_index)
                     permitted = permitted[start:] + permitted[:start]
