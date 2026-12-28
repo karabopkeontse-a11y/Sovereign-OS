@@ -89,7 +89,7 @@ class DeterministicPlannerAPITests(unittest.TestCase):
             self.assertEqual(body["planner"]["model"], "deterministic-local-v1")
             self.assertEqual(body["planner"]["runtime"], "local")
             self.assertEqual(body["planner"]["strategy"], "deterministic")
-            self.assertEqual(body["planner"]["fallback_reason"], "no_permitted_local_model")
+            self.assertEqual(body["planner"]["fallback_reason"], "no_configured_model_candidates")
             self.assertGreaterEqual(len(body["steps"]), 2)
             self.assertLessEqual(len(body["steps"]), 4)
             self.assertEqual(body["task"]["status"], "planned")
