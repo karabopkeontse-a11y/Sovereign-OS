@@ -144,14 +144,19 @@ if ($IncludeExistingLocalModel -or $DownloadPinnedLocalModel) {
 $modelAssetsIncluded = Test-Path -LiteralPath (Join-Path $kit "local-model-assets\models\Qwen3.5-0.8B-Q4_0.gguf") -PathType Leaf
 $runtimeAssetsIncluded = Test-Path -LiteralPath (Join-Path $kit "local-model-assets\runtime\llama.cpp\b13638\llama-server.exe") -PathType Leaf
 
+# Use stable environment metadata compatible with Windows PowerShell 5.1
+# and older .NET Framework installations.
+$platformDescription = [Environment]::OSVersion.VersionString
+$platformArchitecture = if ([Environment]::Is64BitOperatingSystem) { "X64" } else { "X86" }
+
 $manifest = [ordered]@{
   product = "SovereignOS Offline Build and Test Kit"
   created_utc = [DateTime]::UtcNow.ToString("o")
   python = $pythonVersion.Trim()
   node = $nodeVersion
   npm = $npmVersion
-  platform = [System.Runtime.InteropServices.RuntimeInformation]::OSDescription
-  architecture = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
+  platform = $platformDescription
+  architecture = $platformArchitecture
   dependency_sets = @("api","core","desktop")
   npm_lockfile = "npm\package-lock.json"
   model_assets_included = [bool]$modelAssetsIncluded
