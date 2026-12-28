@@ -2518,7 +2518,7 @@ def create_app(
                 "information; do not make the user repeat known context. If the goal is sufficiently clear, return "
                 "an empty clarifying_questions array and 2 to 8 ordered steps with action, tool_name, arguments and "
                 "verification_criterion. tool_name may be null. The ONLY available tools are workspace.list_files "
-                "(arguments: {}), workspace.search_files (arguments: {\"query\":\"annual\",\"limit\":25}), "
+                "(arguments: {}), workspace.search_files (arguments: {\"query\":\"annual\",\"limit\":25,\"expected_filename\":\"annual-report.md\"}; expected_filename is optional and must be supplied when a step needs proof that one exact filename exists), "
                 "workspace.read_file (arguments: {\"path\":\"relative/path.md\"}), workspace.create_note "
                 "(arguments: {\"filename\":\"draft.md\",\"content\":\"draft text\"}), workspace.create_document "
                 "(arguments: {\"filename\":\"business-plan.odt\",\"content\":\"complete document text\"}), "
