@@ -2602,6 +2602,7 @@ def create_app(
                 )
             planner_router = state.get_router()
             candidate_indices = None
+            deterministic_reason = None
             if hasattr(planner_router, "candidates") and not payload.allow_cloud_processing:
                 # Provider-neutral privacy gate: any configured local model may plan.
                 # Cloud models require explicit session consent, regardless of provider.
@@ -2614,6 +2615,7 @@ def create_app(
                     # deterministic local fallback below. The goal is never sent
                     # to a cloud provider without explicit consent.
                     candidate_indices = []
+                    deterministic_reason = "no_permitted_local_model"
             planning_messages = [
                 SystemMessage(content=planning_prompt),
                 HumanMessage(content="Workspace: " + workspace.name + "\nGoal: " + payload.goal),
@@ -2753,6 +2755,7 @@ def create_app(
                     # Fall back to a fixed, bounded plan with no inferred write or
                     # external permissions.
                     selected_plan = build_deterministic_plan(payload.goal, workspace.name)
+                    deterministic_reason = deterministic_reason or "model_unavailable_or_invalid_plan"
                     info = type("DeterministicPlannerInfo", (), {
                         "provider": "SovereignOS",
                         "model": "deterministic-local-v1",
@@ -2773,6 +2776,7 @@ def create_app(
                 title, description, actions, questions = build_deterministic_plan(
                     payload.goal, workspace.name
                 )
+                deterministic_reason = "no_configured_model_candidates"
                 info = type("DeterministicPlannerInfo", (), {
                     "provider": "SovereignOS",
                     "model": "deterministic-local-v1",
@@ -2784,6 +2788,8 @@ def create_app(
                 "runtime": getattr(info, "runtime", "unknown"),
                 "strategy": "deterministic" if info.provider == "SovereignOS" else "model",
             }
+            if deterministic_reason:
+                planner_details["fallback_reason"] = deterministic_reason
             if payload.intake_only:
                 return {
                     "status": "ready",
