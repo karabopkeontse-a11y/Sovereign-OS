@@ -3,10 +3,10 @@
 Run this script **while internet is still available** on the Windows machine that
 will later be used offline:
 
-```powershell
+~~~powershell
 Set-ExecutionPolicy -Scope Process Bypass
 .\scripts\Prepare-SovereignOS-OfflineKit.ps1
-```
+~~~
 
 The script:
 - Requires Python 3.11, Node.js and npm.
@@ -22,9 +22,9 @@ The script:
 Optional: download the pinned Qwen 0.8B model and CPU runtime while connected,
 then copy the verified assets into the kit:
 
-```powershell
-.\\scripts\\Prepare-SovereignOS-OfflineKit.ps1 -DownloadPinnedLocalModel -WorkspaceRoot "C:\\SovereignOS\\sovereign_workspace"
-```
+~~~powershell
+.\scripts\Prepare-SovereignOS-OfflineKit.ps1 -DownloadPinnedLocalModel -WorkspaceRoot "C:\SovereignOS\sovereign_workspace"
+~~~
 
 This explicit option uses the existing hash-pinned installer. It downloads into
 the selected existing workspace, provisions the per-user local endpoint
@@ -35,9 +35,9 @@ disk space for the model and runtime. The inference launcher still enforces its
 Alternatively, include model/runtime files that are **already present** in the
 selected workspace:
 
-```powershell
+~~~powershell
 .\scripts\Prepare-SovereignOS-OfflineKit.ps1 -IncludeExistingLocalModel -WorkspaceRoot "C:\SovereignOS\sovereign_workspace"
-```
+~~~
 
 This option copies existing assets only. It does not download a model. If the
 pinned Qwen model is absent, the script says so rather than claiming offline
@@ -46,25 +46,28 @@ gate; do not bypass it.
 
 ## Offline installation and validation
 
-From the repository root, with the kit at `offline-kit\SovereignOS-Offline-Kit`:
+From the repository root, with the kit at offline-kit\SovereignOS-Offline-Kit:
 
-```powershell
+~~~powershell
 py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --no-index --find-links .\offline-kit\SovereignOS-Offline-Kit\python-wheelhouse\core -r requirements_sovereign.txt
 .\.venv\Scripts\python.exe -m pip install --no-index --find-links .\offline-kit\SovereignOS-Offline-Kit\python-wheelhouse\api -r requirements-api.txt
+# Optional native desktop window support:
+.\.venv\Scripts\python.exe -m pip install --no-index --find-links .\offline-kit\SovereignOS-Offline-Kit\python-wheelhouse\desktop -r requirements-desktop-native.txt
 .\.venv\Scripts\python.exe -m compileall -q sovereign_core tests
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
-```
+~~~
 
 For web build and tests, use the cached lockfile and npm cache:
 
-```powershell
+~~~powershell
 Copy-Item .\offline-kit\SovereignOS-Offline-Kit\npm\package-lock.json .\clients\web\package-lock.json
 Push-Location .\clients\web
 npm ci --offline --cache ..\..\offline-kit\SovereignOS-Offline-Kit\npm
 npm test
 npm run build
 Pop-Location
-```
+~~~
 
 The copied lockfile is generated during preparation against the then-current
 package manifest. If package.json changes after preparation, regenerate the
@@ -73,5 +76,5 @@ minor version or OS will work on another.
 
 The model pack is separate from the Python/npm build kit. A successful build
 kit does not prove local LLM inference is available. Always inspect
-`manifest.json`, `SHA256SUMS.txt`, model presence and the hardware gate
+manifest.json, SHA256SUMS.txt, model presence and the hardware gate
 before declaring the machine offline-ready.
