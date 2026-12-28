@@ -458,7 +458,6 @@ test("first-run guide reflects real connection, workspace and conversation state
  assert.match(css,/\.first-run-steps/);
 });
 
-import { updateFirstRunGuide } from "../src/first-run-guide.js";
 
 test("first-run guide updates actual step state and progress", () => {
  const ids = [
