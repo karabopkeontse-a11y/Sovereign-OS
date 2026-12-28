@@ -25,6 +25,7 @@ from .local_tool_discovery import discover_local_tools
 from .local_tool_requests import LocalToolIntegrationRequests
 from .mailbox_security import MailboxConnectionManager, MailboxSecurityError, register_builtin_mailbox_plugin
 from .model_router import local_endpoint_has_model
+from .local_planner import build_deterministic_plan
 
 # Load local provider credentials from the project root without overriding
 # environment variables explicitly supplied by the launching process.
@@ -2609,10 +2610,10 @@ def create_app(
                     if candidate.info.runtime == "local"
                 ]
                 if not candidate_indices:
-                    raise HTTPException(
-                        403,
-                        "No local planner is available. Explicit cloud-processing consent is required before a cloud model can receive this goal."
-                    )
+                    # An empty permitted-candidate list intentionally selects the
+                    # deterministic local fallback below. The goal is never sent
+                    # to a cloud provider without explicit consent.
+                    candidate_indices = []
             planning_messages = [
                 SystemMessage(content=planning_prompt),
                 HumanMessage(content="Workspace: " + workspace.name + "\nGoal: " + payload.goal),
@@ -2748,10 +2749,15 @@ def create_app(
                         else:
                             remaining = remaining[1:]
                 if selected_plan is None:
-                    raise HTTPException(
-                        503,
-                        "No permitted model could produce a valid structured plan. Your goal was not saved or executed. Check Model health and retry; Sovereign preserved your request.",
-                    )
+                    # A failed or unavailable local model must not strand planning.
+                    # Fall back to a fixed, bounded plan with no inferred write or
+                    # external permissions.
+                    selected_plan = build_deterministic_plan(payload.goal, workspace.name)
+                    info = type("DeterministicPlannerInfo", (), {
+                        "provider": "SovereignOS",
+                        "model": "deterministic-local-v1",
+                        "runtime": "local",
+                    })()
                 title, description, actions, questions = selected_plan
                 if questions:
                     return {
@@ -2763,34 +2769,28 @@ def create_app(
                         "note": "No task or tool steps were saved. Answer these outcome questions to continue planning.",
                     }
             else:
-                try:
-                    response, info, used_index = planner_router.invoke(
-                        planning_messages, max_tokens=900,
-                        candidate_indices=candidate_indices,
-                    )
-                    title, description, actions, questions = validate_planner_response(response)
-                    if questions:
-                        return {
-                            "status": "needs_clarification",
-                            "title": title,
-                            "description": description,
-                            "questions": questions,
-                            "execution_started": False,
-                            "note": "No task or tool steps were saved. Answer these outcome questions to continue planning.",
-                        }
-                except HTTPException:
-                    raise
-                except Exception as exc:
-                    raise HTTPException(
-                        503,
-                        "The configured planner could not produce a valid structured plan. Your goal was not saved or executed. Validation detail: " + type(exc).__name__ + ": " + str(exc),
-                    ) from exc
+                # No configured model candidates: plan locally without inference.
+                title, description, actions, questions = build_deterministic_plan(
+                    payload.goal, workspace.name
+                )
+                info = type("DeterministicPlannerInfo", (), {
+                    "provider": "SovereignOS",
+                    "model": "deterministic-local-v1",
+                    "runtime": "local",
+                })()
+            planner_details = {
+                "provider": info.provider,
+                "model": info.model,
+                "runtime": getattr(info, "runtime", "unknown"),
+                "strategy": "deterministic" if info.provider == "SovereignOS" else "model",
+            }
             if payload.intake_only:
                 return {
                     "status": "ready",
                     "title": title,
                     "description": description,
                     "questions": [],
+                    "planner": planner_details,
                     "execution_started": False,
                     "note": "Outcome intake is complete. No task or tool steps were saved.",
                 }
@@ -2810,7 +2810,7 @@ def create_app(
                 tasks.set_problem_status(problem.id, "awaiting_approval")
             return {"task": tasks.get_problem(problem.id).__dict__,
                     "steps": [step.__dict__ for step in steps],
-                    "planner": {"provider": info.provider, "model": info.model},
+                    "planner": planner_details,
                     "execution_started": False,
                     "note": "Plan saved. No tools or external actions have been executed."}
         except HTTPException:
