@@ -64,6 +64,9 @@ class OfflineBuildKitContractTests(unittest.TestCase):
         self.assertIn("offline_inference_ready", source)
         self.assertIn("_cacache", source)
         self.assertIn('"*.whl"', source)
+        self.assertIn("$integrityIssues", source)
+        self.assertIn("$integrityReady = ($integrityIssues.Count -eq 0", source)
+        self.assertIn("if (-not $modelReady -or -not $runtimeReady -or -not $memoryGate) { exit 2 }", source)
 
     def test_integrity_manifest_and_user_instructions_exist(self):
         source = SCRIPT.read_text(encoding="utf-8")
