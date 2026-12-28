@@ -215,14 +215,16 @@ class FakeDocumentPlanningRouter(FakeRouter):
         class Reply:
             content = (
                 '{"title":"Create a business launch document",'
-                '"description":"Create a complete ODT launch document in the active workspace.",'
+                '"description":"Create a complete ODT launch document in the active workspace and independently read it back.",'
                 '"steps":[{"action":"Create the approved business launch document",'
                 '"tool_name":"workspace.create_document",'
                 '"arguments":{"filename":"business-launch-kit.odt",'
                 '"content":"Business launch kit\\nTarget customer: local households.\\nOffer: weekly delivery."},'
                 '"verification_criterion":"The ODT package is valid and saved in the active workspace documents folder."},'
-                '{"action":"Verify the created document and report its workspace path",'
-                '"verification_criterion":"The saved document is present and readable."}]}'
+                '{"action":"Read back the created document and verify its workspace file is present",'
+                '"tool_name":"workspace.search_files",'
+                '"arguments":{"query":"business-launch-kit.odt","limit":5,"expected_filename":"business-launch-kit.odt"},'
+                '"verification_criterion":"The created ODT is discoverable by exact filename in the active workspace."}]}'
             )
         class Info:
             provider = "Test"
@@ -1192,7 +1194,19 @@ class SovereignAPITests(unittest.TestCase):
             headers=self.headers, json={"message": "Stay on-device for this request"},
         )
         self.assertEqual(result.status_code, 200, result.text)
+        body = result.json()
         self.assertEqual(router.candidate_indices, [0])
+        self.assertEqual(body["runtime"], "local")
+        self.assertEqual(body["provider"], "Test")
+        self.assertEqual(body["model"], "fake")
+        self.assertTrue(body["reply"])
+        history = client.get(
+            f"/api/v1/workspaces/{workspace['id']}/conversations/{body['conversation_id']}/messages",
+            headers=self.headers,
+        )
+        self.assertEqual(history.status_code, 200, history.text)
+        self.assertEqual([item["role"] for item in history.json()["messages"]], ["user", "assistant"])
+        self.assertEqual(history.json()["messages"][-1]["content"], body["reply"])
 
     def test_chat_stream_requires_auth(self):
         result = self.client.post(
@@ -1230,6 +1244,154 @@ class SovereignAPITests(unittest.TestCase):
         messages = history.json()["messages"]
         self.assertEqual([item["role"] for item in messages], ["user", "assistant"])
         self.assertEqual(messages[-1]["content"], "First streamed answer.")
+    def test_local_brain_status_is_authenticated_and_reports_setup_state(self):
+        from unittest.mock import patch
+        denied=self.client.get("/api/v1/local-brain/status")
+        self.assertEqual(denied.status_code,401)
+        with patch.dict("os.environ", {"LLAMACPP_MODEL": "", "LLAMACPP_API_KEY": ""}, clear=False):
+            response=self.client.get("/api/v1/local-brain/status",headers=self.headers)
+        self.assertEqual(response.status_code,200)
+        self.assertEqual(response.json()["status"],"not_configured")
+        self.assertFalse(response.json()["responding"])
+        self.assertFalse(response.json()["configured"])
+
+    def test_local_brain_status_reports_missing_runtime_as_unavailable(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        import sovereign_core.api as api_module
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            scripts = root / "scripts"
+            scripts.mkdir()
+            for name in ("Start-SovereignOS-LocalBrain.ps1", "Stop-SovereignOS-LocalBrain.ps1",
+                         "Start-SovereignOS-LocalModel.ps1"):
+                (scripts / name).write_text("# test", encoding="utf-8")
+            with patch.object(api_module, "PROJECT_ROOT", root), \
+                 patch.dict("os.environ", {"LLAMACPP_MODEL": "Qwen3.5-0.8B-Q4_0", "LLAMACPP_API_KEY": "test-local-key"}, clear=False), \
+                 patch("sovereign_core.api.urllib.request.urlopen", side_effect=OSError("not running")):
+                response = self.client.get("/api/v1/local-brain/status", headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], "unavailable")
+        self.assertTrue(response.json()["management_installed"])
+        self.assertFalse(response.json()["runtime_installed"])
+        self.assertFalse(response.json()["installed"])
+        self.assertIn("runtime is missing", response.json()["message"])
+
+    def test_local_brain_start_reports_low_memory_without_claiming_ready(self):
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        payload={"state":"deferred_low_memory","free_memory_mb":612,
+                 "required_free_memory_mb":1792,
+                 "message":"Local Brain was deferred to protect system memory."}
+        completed=SimpleNamespace(returncode=0,stdout=json.dumps(payload),stderr="")
+        with patch.dict("os.environ", {"LLAMACPP_MODEL":"Qwen3.5-0.8B-Q4_0", "LLAMACPP_API_KEY":"test-local-key"}, clear=False), \
+             patch("sovereign_core.api.os.name", "nt"), \
+             patch("sovereign_core.api.subprocess.run", return_value=completed), \
+             patch("sovereign_core.api.urllib.request.urlopen", side_effect=OSError("not running")):
+            response=self.client.post("/api/v1/local-brain/start",headers=self.headers,json={})
+        self.assertEqual(response.status_code,200)
+        self.assertEqual(response.json()["action"],"deferred_low_memory")
+        self.assertEqual(response.json()["status"],"unavailable")
+        self.assertEqual(response.json()["free_memory_mb"],612)
+        self.assertFalse(response.json()["responding"])
+
+    def test_local_brain_start_requires_health_and_reports_responding(self):
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        payload={"state":"responding"}
+        completed=SimpleNamespace(returncode=0,stdout=json.dumps(payload),stderr="")
+        with patch.dict("os.environ", {"LLAMACPP_MODEL":"Qwen3.5-0.8B-Q4_0", "LLAMACPP_API_KEY":"test-local-key"}, clear=False), \
+             patch("sovereign_core.api.os.name", "nt"), \
+             patch("sovereign_core.api.subprocess.run", return_value=completed) as run, \
+             patch("sovereign_core.api.urllib.request.urlopen") as urlopen:
+            endpoint = urlopen.return_value.__enter__.return_value
+            endpoint.status=200
+            endpoint.read.return_value=json.dumps({"data":[{"id":"Qwen3.5-0.8B-Q4_0"}]}).encode()
+            response=self.client.post("/api/v1/local-brain/start",headers=self.headers,json={})
+        self.assertEqual(response.status_code,200,response.text)
+        self.assertEqual(response.json()["action"],"responding")
+        self.assertEqual(response.json()["status"],"responding")
+        self.assertTrue(response.json()["responding"])
+        self.assertEqual(run.call_count,1)
+        self.assertIn("Start-SovereignOS-LocalBrain.ps1",run.call_args.args[0][-1])
+        self.assertEqual(urlopen.call_count,1)
+
+    def test_local_brain_stop_refreshes_status_after_managed_process_stops(self):
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        from pathlib import Path
+        runtime_root=Path(self.temp.name)/"runtime"/"llama.cpp"
+        runtime_exe=runtime_root/"b13638"/"llama-server.exe"
+        runtime_exe.parent.mkdir(parents=True)
+        runtime_exe.write_bytes(b"test runtime placeholder")
+        # Make manager-script availability deterministic for this status test.
+        project_root=Path(self.temp.name)/"project"
+        scripts=project_root/"scripts"
+        scripts.mkdir(parents=True)
+        for name in (
+            "Start-SovereignOS-LocalBrain.ps1",
+            "Stop-SovereignOS-LocalBrain.ps1",
+            "Start-SovereignOS-LocalModel.ps1",
+        ):
+            (scripts/name).write_text("# test fixture\\n",encoding="utf-8")
+        managed=runtime_root/"managed"
+        managed.mkdir(parents=True)
+        pid_file=managed/"server.pid"
+        pid_file.write_text("4567",encoding="utf-8")
+        completed=SimpleNamespace(returncode=0,stdout=json.dumps({"state":"stopped"}),stderr="")
+        def stop_process(*args, **kwargs):
+            pid_file.unlink(missing_ok=True)
+            return completed
+        with patch.dict("os.environ", {"LLAMACPP_MODEL":"Qwen3.5-0.8B-Q4_0", "LLAMACPP_API_KEY":"test-local-key"}, clear=False), \
+             patch("sovereign_core.api.os.name", "nt"), \
+             patch("sovereign_core.api.PROJECT_ROOT", project_root), \
+             patch("sovereign_core.api.subprocess.run", side_effect=stop_process) as run, \
+             patch("sovereign_core.api.urllib.request.urlopen", side_effect=OSError("connection refused")):
+            response=self.client.post("/api/v1/local-brain/stop",headers=self.headers,json={})
+        self.assertEqual(response.status_code,200,response.text)
+        self.assertEqual(response.json()["action"],"stopped")
+        self.assertEqual(response.json()["status"],"installed_stopped")
+        self.assertFalse(response.json()["responding"])
+        self.assertFalse(response.json()["managed"])
+        self.assertFalse(pid_file.exists())
+        self.assertEqual(run.call_count,1)
+
+    def test_local_brain_setup_is_authenticated_and_never_starts_inference(self):
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        from pathlib import Path
+        project_root=Path(self.temp.name)/"setup-project"
+        scripts=project_root/"scripts"
+        scripts.mkdir(parents=True)
+        for name in (
+            "Start-SovereignOS-LocalBrain.ps1",
+            "Stop-SovereignOS-LocalBrain.ps1",
+            "Start-SovereignOS-LocalModel.ps1",
+            "Install-SovereignOS-LocalModel.ps1",
+        ):
+            (scripts/name).write_text("# test fixture\\n",encoding="utf-8")
+        runtime_exe=Path(self.temp.name)/"runtime"/"llama.cpp"/"b13638"/"llama-server.exe"
+        runtime_exe.parent.mkdir(parents=True)
+        runtime_exe.write_bytes(b"verified runtime placeholder")
+        completed=SimpleNamespace(returncode=0,stdout="runtime repaired",stderr="")
+        with patch.dict("os.environ", {"LLAMACPP_MODEL":"Qwen3.5-0.8B-Q4_0", "LLAMACPP_API_KEY":"test-local-key"}, clear=False), \
+             patch("sovereign_core.api.os.name", "nt"), \
+             patch("sovereign_core.api.PROJECT_ROOT", project_root), \
+             patch("sovereign_core.api.subprocess.run", return_value=completed) as run, \
+             patch("sovereign_core.api.urllib.request.urlopen", side_effect=OSError("connection refused")):
+            denied=self.client.post("/api/v1/local-brain/setup",json={})
+            self.assertEqual(denied.status_code,401)
+            response=self.client.post("/api/v1/local-brain/setup",headers=self.headers,json={})
+        self.assertEqual(response.status_code,200,response.text)
+        self.assertEqual(response.json()["action"],"setup_complete")
+        self.assertEqual(response.json()["status"],"installed_stopped")
+        self.assertTrue(response.json()["runtime_installed"])
+        self.assertFalse(response.json()["responding"])
+        self.assertIn("-RuntimeOnly",run.call_args.args[0][-1])
+        self.assertEqual(run.call_count,1)
+        self.assertTrue(runtime_exe.is_file())
+
     def test_model_health_comes_from_router(self):
         data=self.client.get("/api/v1/models/health",headers=self.headers).json()
         self.assertEqual(data["providers"][0]["provider"],"Test")
@@ -1431,6 +1593,14 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(executed.status_code, 200, executed.text)
         self.assertTrue(executed.json()["verified"])
         self.assertEqual(target.read_text(encoding="utf-8"), "Approved revised content.")
+        detail = client.get(
+            "/api/v1/workspaces/" + workspace["id"] + "/agent/tasks/" + task_id,
+            headers=self.headers,
+        )
+        self.assertEqual(detail.status_code, 200, detail.text)
+        self.assertEqual(len(detail.json()["deliverables"]), 1)
+        self.assertEqual(detail.json()["deliverables"][0]["path"], "brief.md")
+        self.assertTrue(detail.json()["deliverables"][0]["verified"])
         backup = root / executed.json()["tool_result"]["backup_path"]
         self.assertEqual(backup.read_text(encoding="utf-8"), "Original approved source.")
 
@@ -1682,6 +1852,96 @@ class SovereignAPITests(unittest.TestCase):
                 b"application/vnd.oasis.opendocument.text",
             )
 
+    def test_prompt_to_approved_mission_worker_to_verified_odt_deliverable(self):
+        from sovereign_core.agent_execution import registered_agent_step_executor
+        from sovereign_core.store import TaskStore
+        from sovereign_core.worker import MissionWorkerSupervisor
+
+        db_path = Path(self.temp.name) / "prompt-mission-deliverable.sqlite3"
+        app = create_app(
+            db_path, router=FakeDocumentPlanningRouter(), token="test-secret"
+        )
+        with TestClient(app) as client:
+            workspaces = client.get(
+                "/api/v1/workspaces", headers=self.headers
+            ).json()["workspaces"]
+            workspace = next(
+                item for item in workspaces if item["name"] == "Hustle Pack BW"
+            )
+            planned = client.post(
+                f"/api/v1/workspaces/{workspace['id']}/agent/plan",
+                headers=self.headers,
+                json={
+                    "goal": "Create a business launch kit as an editable LibreOffice document."
+                },
+            )
+            self.assertEqual(planned.status_code, 200, planned.text)
+            task_id = planned.json()["task"]["id"]
+            step = planned.json()["steps"][0]
+            self.assertEqual(step["status"], "awaiting_approval")
+
+            decision = client.post(
+                f"/api/v1/workspaces/{workspace['id']}/agent/tasks/{task_id}/steps/{step['id']}/decision",
+                headers=self.headers,
+                json={"approved": True, "note": "Approve the requested launch deliverable."},
+            )
+            self.assertEqual(decision.status_code, 200, decision.text)
+            self.assertFalse(decision.json()["execution_started"])
+
+            queued = client.post(
+                f"/api/v1/workspaces/{workspace['id']}/agent/tasks/{task_id}/steps/{step['id']}/enqueue",
+                headers=self.headers,
+                json={},
+            )
+            self.assertEqual(queued.status_code, 202, queued.text)
+            mission_id = queued.json()["mission"]["id"]
+            self.assertEqual(queued.json()["mission"]["status"], "queued")
+
+            store = TaskStore(db_path)
+            worker = MissionWorkerSupervisor(
+                store,
+                registered_agent_step_executor(store, db_path),
+                worker_id="prompt-to-deliverable-test",
+                retry_base_seconds=0,
+                retry_max_seconds=0,
+                payload_kind="registered_agent_step",
+            )
+            cycle = worker.run_once()
+            # The worker completes the approved document creation and its
+            # automatically queued, read-only filename verification step.
+            self.assertEqual(cycle["claimed"], 2)
+
+            mission = client.get(
+                f"/api/v1/workspaces/{workspace['id']}/missions/{mission_id}",
+                headers=self.headers,
+            )
+            self.assertEqual(mission.status_code, 200, mission.text)
+            self.assertEqual(mission.json()["mission"]["status"], "completed")
+            self.assertTrue(mission.json()["mission"]["result"]["verified"])
+
+            detail = client.get(
+                f"/api/v1/workspaces/{workspace['id']}/agent/tasks/{task_id}",
+                headers=self.headers,
+            )
+            self.assertEqual(detail.status_code, 200, detail.text)
+            self.assertEqual(detail.json()["task"]["status"], "completed")
+            self.assertEqual(len(detail.json()["deliverables"]), 1)
+            output = detail.json()["deliverables"][0]
+            self.assertEqual(output["path"], "documents/business-launch-kit.odt")
+            self.assertTrue(output["verified"])
+
+            target = (
+                Path(self.temp.name) / "agent_workspace" / workspace["id"]
+                / "documents" / "business-launch-kit.odt"
+            )
+            self.assertTrue(target.is_file())
+            import zipfile
+            with zipfile.ZipFile(target) as archive:
+                self.assertEqual(
+                    archive.read("mimetype"),
+                    b"application/vnd.oasis.opendocument.text",
+                )
+
     def test_agent_tools_run_only_in_workspace_and_writes_require_approval(self):
         client = TestClient(create_app(Path(self.temp.name)/"tools.sqlite3",
                                        router=FakeToolPlanningRouter(), token="test-secret"))
@@ -1801,6 +2061,7 @@ class SovereignAPITests(unittest.TestCase):
         )
         self.assertEqual(result.status_code, 200, result.text)
         self.assertEqual(result.json()["executed_count"], 0)
+        self.assertFalse(result.json()["verified"])
         self.assertFalse(result.json()["stopped_at_approval"])
         self.assertIn("next plan step has no registered tool", result.json()["stop_reason"])
         self.assertEqual(result.json()["task_status"], "planned")

@@ -214,6 +214,30 @@ class PersistentPluginApprovalTests(unittest.TestCase):
             request_id,
         )
 
+
+    def test_approved_request_is_failed_when_dispatch_preflight_rejects_action(self):
+        class PreflightFailingAdapter(RecordingAdapter):
+            def validate(self, context, payload):
+                raise ValueError("workspace image changed after approval")
+
+        request_id = self.create_pending()
+        self.approve(request_id)
+        runtime = PluginRuntime(self.lifecycle, approval_store=self.tasks)
+        adapter = PreflightFailingAdapter()
+        runtime.register_builtin("approval.demo", "demo.publish", adapter)
+
+        with self.assertRaisesRegex(ValueError, "changed after approval"):
+            runtime.invoke(
+                self.workspace.id, "approval.demo", "demo.publish",
+                {"title": "Approved launch", "destination": "local-preview"},
+                approval_request_id=request_id,
+            )
+
+        failed = self.tasks.get_plugin_approval_request(self.workspace.id, request_id)
+        self.assertEqual(failed["status"], "failed")
+        self.assertEqual(failed["error_type"], "ValueError")
+        self.assertEqual(adapter.calls, [])
+
     def test_adapter_exception_keeps_approval_executing_without_replay(self):
         class FailingAdapter(RecordingAdapter):
             def execute(self, context, payload):
@@ -335,6 +359,174 @@ class PluginApprovalCentreAPITests(unittest.TestCase):
         )
         self.assertTrue(result["accepted"])
         self.assertEqual(len(self.adapter.calls), 1)
+
+
+
+    def test_paint_image_removed_after_approval_fails_with_safe_diagnostic_and_closes_approval(self):
+        import struct
+        from sovereign_core.agent_tools import workspace_root
+        from sovereign_core.worker import MissionWorkerSupervisor
+        from sovereign_core.plugin_runtime import plugin_runtime_invocation_executor
+
+        plugin_id = "sovereign.paint"
+        capability_id = "paint.open_workspace_image"
+        self.state.plugins.install(self.workspace.id, plugin_id)
+        self.state.plugins.set_permission(
+            self.workspace.id, plugin_id, capability_id, True,
+            note="Workspace owner granted Paint access",
+        )
+        self.state.plugins.set_enabled(self.workspace.id, plugin_id, True)
+        root = workspace_root(self.db_path, self.workspace.id)
+        paint_dir = root / "paint"
+        paint_dir.mkdir(parents=True, exist_ok=True)
+        source = paint_dir / "removed-after-approval.bmp"
+        source.write_bytes(
+            struct.pack("<2sIHHI", b"BM", 58, 0, 0, 54)
+            + struct.pack("<IiiHHIIiiII", 40, 1, 1, 1, 24, 0, 4, 2835, 2835, 0, 0)
+            + bytes(4)
+        )
+
+        requested = self.client.post(
+            "/api/v1/workspaces/" + self.workspace.id + "/plugins/" + plugin_id
+            + "/request-approval",
+            headers=self.headers,
+            json={"capability_id": capability_id, "payload": {"path": "paint/removed-after-approval.bmp"}},
+        )
+        self.assertEqual(requested.status_code, 202, requested.text)
+        approval_id = requested.json()["approval_id"]
+        decision = self.client.post(
+            "/api/v1/workspaces/" + self.workspace.id
+            + "/plugins/approvals/" + approval_id + "/decision",
+            headers=self.headers,
+            json={"approved": True, "note": "Approve this one image handoff."},
+        )
+        self.assertEqual(decision.status_code, 200, decision.text)
+        mission = decision.json()["mission"]
+        source.unlink()
+
+        worker = MissionWorkerSupervisor(
+            self.state.workspaces.tasks,
+            plugin_runtime_invocation_executor(self.state.plugin_runtime),
+            worker_id="approval-paint-preflight-worker",
+            payload_kind="plugin_runtime_invocation",
+            retry_base_seconds=0,
+            retry_max_seconds=0,
+        )
+        result = worker.run_once()
+        self.assertEqual(result["claimed"], 1)
+        failed = self.state.workspaces.tasks.get_mission_job(
+            self.workspace.id, mission["id"]
+        )
+        self.assertEqual(failed["status"], "failed")
+        self.assertIn("paint_image_not_found", failed["last_error"])
+        self.assertNotIn(str(root), failed["last_error"])
+        approval = self.state.workspaces.tasks.get_plugin_approval_request(
+            self.workspace.id, approval_id
+        )
+        self.assertEqual(approval["status"], "failed")
+        self.assertEqual(approval["error_type"], "ValueError")
+        worker.run_once()
+        self.assertEqual(
+            self.state.workspaces.tasks.get_mission_job(
+                self.workspace.id, mission["id"]
+            )["attempts"],
+            1,
+        )
+
+    def test_approved_paint_action_completes_through_api_queue_and_worker(self):
+        import struct
+        from unittest.mock import patch
+        from sovereign_core.agent_tools import workspace_root
+        from sovereign_core.plugin_runtime import PluginApprovalRequired, plugin_runtime_invocation_executor
+        from sovereign_core.worker import MissionWorkerSupervisor
+
+        plugin_id = "sovereign.paint"
+        capability_id = "paint.open_workspace_image"
+        self.state.plugins.install(self.workspace.id, plugin_id)
+        self.state.plugins.set_permission(
+            self.workspace.id, plugin_id, capability_id, True,
+            note="Workspace owner granted Paint access",
+        )
+        self.state.plugins.set_enabled(self.workspace.id, plugin_id, True)
+
+        root = workspace_root(self.db_path, self.workspace.id)
+        paint_dir = root / "paint"
+        paint_dir.mkdir(parents=True, exist_ok=True)
+        source = paint_dir / "approval-worker.bmp"
+        original = (
+            struct.pack("<2sIHHI", b"BM", 58, 0, 0, 54)
+            + struct.pack("<IiiHHIIiiII", 40, 1, 1, 1, 24, 0, 4, 2835, 2835, 0, 0)
+            + bytes(4)
+        )
+        source.write_bytes(original)
+
+        requested = self.client.post(
+            "/api/v1/workspaces/" + self.workspace.id + "/plugins/" + plugin_id
+            + "/request-approval",
+            headers=self.headers,
+            json={"capability_id": capability_id, "payload": {"path": "paint/approval-worker.bmp"}},
+        )
+        self.assertEqual(requested.status_code, 202, requested.text)
+        self.assertEqual(requested.json()["status"], "awaiting_approval")
+        self.assertIn("No elevated action has been executed", requested.json()["note"])
+        approval_id = requested.json()["approval_id"]
+
+        listed = self.client.get(
+            "/api/v1/approvals?workspace_id=" + self.workspace.id,
+            headers=self.headers,
+        )
+        self.assertEqual(listed.status_code, 200, listed.text)
+        self.assertEqual(listed.json()["approvals"][0]["approval_id"], approval_id)
+        self.assertEqual(
+            listed.json()["approvals"][0]["requested_details"]["path"],
+            "paint/approval-worker.bmp",
+        )
+
+        decision = self.client.post(
+            "/api/v1/workspaces/" + self.workspace.id
+            + "/plugins/approvals/" + approval_id + "/decision",
+            headers=self.headers,
+            json={"approved": True, "note": "Approve this one image handoff."},
+        )
+        self.assertEqual(decision.status_code, 200, decision.text)
+        mission = decision.json()["mission"]
+        self.assertEqual(mission["status"], "queued")
+        self.assertFalse(decision.json()["execution_started"])
+
+        class FakePaintProcess:
+            pid = 4567
+
+        worker = MissionWorkerSupervisor(
+            self.state.workspaces.tasks,
+            plugin_runtime_invocation_executor(self.state.plugin_runtime),
+            worker_id="approval-paint-regression-worker",
+            payload_kind="plugin_runtime_invocation",
+            retry_base_seconds=0,
+            retry_max_seconds=0,
+        )
+        with patch("shutil.which", return_value="C:/Windows/System32/mspaint.exe"), patch(
+            "subprocess.Popen", return_value=FakePaintProcess()
+        ):
+            result = worker.run_once()
+
+        self.assertEqual(result["claimed"], 1)
+        completed = self.state.workspaces.tasks.get_mission_job(
+            self.workspace.id, mission["id"]
+        )
+        self.assertEqual(completed["status"], "completed", completed.get("last_error"))
+        self.assertEqual(completed["result"]["approval_id"], approval_id)
+        self.assertEqual(completed["result"]["result"]["status"], "launch_pending")
+        self.assertEqual(completed["result"]["result"]["original_preserved"], True)
+        self.assertEqual(
+            self.state.workspaces.tasks.get_plugin_approval_request(
+                self.workspace.id, approval_id
+            )["status"],
+            "consumed",
+        )
+        self.assertEqual(source.read_bytes(), original)
+        editable = root / completed["result"]["result"]["editable_copy_path"]
+        self.assertTrue(editable.is_file())
+        self.assertEqual(editable.read_bytes(), original)
 
 
 if __name__ == "__main__":

@@ -236,7 +236,22 @@ class PluginRuntime:
         # Trusted adapters may reject malformed or unavailable inputs before an
         # approval is created. This hook is explicitly side-effect-free; the
         # runtime repeats it after the final authorization gate before dispatch.
-        adapter.validate(context, MappingProxyType(safe_payload))
+        # If an already-approved durable mission fails this preflight, close the
+        # approved request as failed rather than leaving an invisible stale approval.
+        try:
+            adapter.validate(context, MappingProxyType(safe_payload))
+        except Exception as exc:
+            if approval_request_id and self.approval_store is not None:
+                try:
+                    self.approval_store.finish_plugin_approval_request(
+                        workspace_id, approval_request_id, "failed",
+                        error_type=type(exc).__name__,
+                    )
+                except (ValueError, PermissionError):
+                    # Preserve the adapter preflight failure if the approval is
+                    # absent, cross-workspace, or has already been finalized.
+                    pass
+            raise
         approval_claimed = False
         if policy["risk_level"] == "low":
             if approval_request_id:

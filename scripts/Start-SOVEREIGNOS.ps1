@@ -196,10 +196,11 @@ try {
             if ($LocalHealth.StatusCode -ne 200) { throw "Local model health endpoint returned HTTP $($LocalHealth.StatusCode)." }
             "[$(Get-Date -Format o)] Local llama.cpp server health check passed; local model routing enabled." | Add-Content -Encoding UTF8 $LauncherLog
         } catch {
-            foreach ($Name in @("LLAMACPP_API_KEY", "LLAMACPP_MODEL", "LLAMACPP_BASE_URL", "LLAMACPP_SERVER_PATH", "LLAMACPP_MAX_TOKENS")) {
-                [Environment]::SetEnvironmentVariable($Name, $null, "Process")
-            }
-            "[$(Get-Date -Format o)] Local model is installed but not running; local candidate disabled for this session. Start scripts\Start-SovereignOS-LocalModel.ps1 before launching SovereignOS to enable it." | Add-Content -Encoding UTF8 $LauncherLog
+            # Preserve the configured local-model settings in the API process.
+            # ModelRouter performs its own live health gate, so a stopped model
+            # is not advertised, but the in-app Start action can activate it
+            # without restarting the entire desktop application.
+            "[$(Get-Date -Format o)] Local Brain is configured but stopped; settings retained for managed in-app startup. The model router will keep it unavailable until its health endpoint responds." | Add-Content -Encoding UTF8 $LauncherLog
         }
     }
     if (-not (Test-Path -LiteralPath $Python -PathType Leaf)) { throw "SovereignOS runtime files are incomplete. Open SovereignOS Setup and choose Repair. Your workspace remains untouched." }

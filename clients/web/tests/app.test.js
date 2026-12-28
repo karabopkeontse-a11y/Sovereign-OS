@@ -531,3 +531,20 @@ test("first-run guide updates actual step state and progress", () => {
  assert.equal(elements.get("first-run-chat-check").textContent, "✓");
  assert.equal(elements.get("first-run-chat-status").textContent, "Your first conversation has started.");
 });
+
+test("Local Brain controls are explicit, status-driven and memory guarded",async()=>{
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ const css=await readFile(new URL("src/style.css",root),"utf8");
+ assert.match(html,/id="local-brain-start"/);
+ assert.match(html,/id="local-brain-stop"/);
+ assert.ok(js.includes('"/api/v1/local-brain/status"'));
+ assert.ok(js.includes('"/api/v1/local-brain/start"'));
+ assert.ok(js.includes('"/api/v1/local-brain/stop"'));
+ assert.match(js,/DEFERRED · LOW MEMORY/);
+ assert.match(html,/Start Local Brain/);
+ assert.match(html,/id="local-brain-stop"[^>]*>Stop/);
+ assert.match(js,/inAppConfirm\(\{title:"Stop Local Brain\?"/);
+ assert.match(js,/another local inference server is still responding and remains unmanaged/);
+ assert.match(css,/\.local-brain-panel/);
+});

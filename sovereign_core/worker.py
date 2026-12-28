@@ -239,15 +239,24 @@ class MissionWorkerSupervisor:
     def run_once(self) -> dict:
         claimed = 0
         cycle_error = None
-        for workspace in self.store.list_workspaces():
+        try:
+            workspaces = self.store.list_workspaces()
+        except Exception as exc:
+            cycle_error = f"{type(exc).__name__}: {exc}"[:500]
+            workspaces = []
+        for workspace in workspaces:
             for _ in range(self.batch_limit):
                 if self.stop_event.is_set():
                     break
-                job = self.store.claim_mission_job(
-                    workspace.id, self.worker_id,
-                    lease_seconds=self.lease_seconds,
-                    payload_kind=self.payload_kind,
-                )
+                try:
+                    job = self.store.claim_mission_job(
+                        workspace.id, self.worker_id,
+                        lease_seconds=self.lease_seconds,
+                        payload_kind=self.payload_kind,
+                    )
+                except Exception as exc:
+                    cycle_error = f"{type(exc).__name__}: {exc}"[:500]
+                    break
                 if not job:
                     break
                 claimed += 1
@@ -255,14 +264,19 @@ class MissionWorkerSupervisor:
                 try:
                     self._execute(job)
                 except Exception as exc:
-                    with self._lock:
-                        self._health["last_error"] = f"{type(exc).__name__}: {exc}"[:500]
+                    cycle_error = f"{type(exc).__name__}: {exc}"[:500]
+                    break
                 if self.stop_event.is_set():
                     break
+            if cycle_error:
+                break
         with self._lock:
             self._health["cycles"] += 1
             self._health["last_cycle_at"] = self.clock().astimezone(timezone.utc).isoformat()
-            self._health["state"] = "degraded" if self._health["last_error"] else "healthy"
+            # Health describes the latest supervisor cycle, not historical errors.
+            # Mission-level failures are recorded on their own durable job records.
+            self._health["last_error"] = cycle_error
+            self._health["state"] = "degraded" if cycle_error else "healthy"
         return {"claimed": claimed, "health": self.health()}
 
     def run_forever(self, *, max_cycles: int | None = None) -> None:

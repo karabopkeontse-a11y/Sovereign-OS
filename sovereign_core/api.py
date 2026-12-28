@@ -6,6 +6,7 @@ import asyncio, io, json
 import os, secrets, sqlite3, shutil, subprocess, zipfile, struct, math
 import time
 import logging
+import urllib.request
 import threading
 from pathlib import Path
 from uuid import uuid4
@@ -23,6 +24,7 @@ from .builtin_plugins import register_builtin_workspace_plugin, register_builtin
 from .local_tool_discovery import discover_local_tools
 from .local_tool_requests import LocalToolIntegrationRequests
 from .mailbox_security import MailboxConnectionManager, MailboxSecurityError, register_builtin_mailbox_plugin
+from .model_router import local_endpoint_has_model
 
 # Load local provider credentials from the project root without overriding
 # environment variables explicitly supplied by the launching process.
@@ -2335,6 +2337,138 @@ def create_app(
         except ValueError:
             raise HTTPException(404, "Collaboration run not found in this workspace")
 
+    def local_brain_status():
+        workspace_root = state.db_path.parent.resolve()
+        start_script = PROJECT_ROOT / "scripts" / "Start-SovereignOS-LocalBrain.ps1"
+        stop_script = PROJECT_ROOT / "scripts" / "Stop-SovereignOS-LocalBrain.ps1"
+        model_script = PROJECT_ROOT / "scripts" / "Start-SovereignOS-LocalModel.ps1"
+        configured = bool(os.getenv("LLAMACPP_MODEL", "").strip()) and bool(os.getenv("LLAMACPP_API_KEY", "").strip())
+        management_installed = start_script.is_file() and stop_script.is_file() and model_script.is_file()
+        runtime_path = workspace_root / "runtime" / "llama.cpp" / "b13638" / "llama-server.exe"
+        runtime_installed = runtime_path.is_file()
+        installed = management_installed and runtime_installed
+        responding = local_endpoint_has_model(
+            os.getenv("LLAMACPP_BASE_URL", "http://127.0.0.1:8080/v1").strip(),
+            os.getenv("LLAMACPP_MODEL", "").strip(),
+            os.getenv("LLAMACPP_API_KEY", "").strip(),
+        )
+        if responding:
+            status = "responding"
+        elif not configured:
+            status = "not_configured"
+        elif not management_installed or not runtime_installed:
+            status = "unavailable"
+        else:
+            status = "installed_stopped"
+        return {
+            "status": status,
+            "installed": installed,
+            "management_installed": management_installed,
+            "runtime_installed": runtime_installed,
+            "runtime_path": str(runtime_path),
+            "configured": configured,
+            "responding": responding,
+            "managed": (workspace_root / "runtime" / "llama.cpp" / "managed" / "server.pid").is_file(),
+            "message": (
+                "Local Brain is ready." if responding else
+                "Local Brain is installed and stopped. Start it when you want local intelligence." if status == "installed_stopped" else
+                "Complete the verified local-model setup before starting Local Brain." if status == "not_configured" else
+                "The pinned llama.cpp runtime is missing or incomplete. Run Local Intelligence setup to restore the verified CPU runtime."
+            ),
+        }
+
+    def run_local_brain_script(script_name: str):
+        if os.name != "nt":
+            raise HTTPException(501, "Local Brain lifecycle controls are available on Windows desktop.")
+        workspace_root = state.db_path.parent.resolve()
+        script = PROJECT_ROOT / "scripts" / script_name
+        if not script.is_file():
+            raise HTTPException(503, "Local Brain runtime files are incomplete. Repair SovereignOS setup.")
+        quote = lambda value: "'" + str(value).replace("'", "''") + "'"
+        command = (
+            "$ErrorActionPreference='Stop'; $result = & " + quote(script)
+            + " -WorkspaceRoot " + quote(workspace_root)
+            + "; $result | ConvertTo-Json -Compress"
+        )
+        try:
+            completed = subprocess.run(
+                ["powershell.exe", "-NoProfile", "-NonInteractive",
+                 "-ExecutionPolicy", "Bypass", "-Command", command],
+                capture_output=True, text=True, timeout=75,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        except subprocess.TimeoutExpired:
+            raise HTTPException(504, "Local Brain did not finish its requested lifecycle action in time.")
+        except OSError:
+            raise HTTPException(503, "Windows could not launch the Local Brain manager.")
+        if completed.returncode != 0:
+            raise HTTPException(409, "Local Brain could not complete that action. Review its workspace diagnostics.")
+        try:
+            result = json.loads(completed.stdout.strip().splitlines()[-1])
+        except (ValueError, IndexError):
+            raise HTTPException(503, "Local Brain returned an unreadable status. Review its workspace diagnostics.")
+        return result if isinstance(result, dict) else {"state": "unavailable"}
+
+    @app.get("/api/v1/local-brain/status", dependencies=[Depends(authorize)])
+    def local_brain_get_status():
+        return local_brain_status()
+
+    @app.post("/api/v1/local-brain/setup", dependencies=[Depends(authorize)])
+    def local_brain_setup():
+        if os.name != "nt":
+            raise HTTPException(501, "Local Intelligence setup is available on Windows desktop.")
+        workspace_root = state.db_path.parent.resolve()
+        script = PROJECT_ROOT / "scripts" / "Install-SovereignOS-LocalModel.ps1"
+        if not script.is_file():
+            raise HTTPException(503, "Local Intelligence setup files are incomplete. Repair SovereignOS installation.")
+        quote = lambda value: "'" + str(value).replace("'", "''") + "'"
+        command = (
+            "$ErrorActionPreference='Stop'; & " + quote(script)
+            + " -WorkspaceRoot " + quote(workspace_root) + " -RuntimeOnly"
+        )
+        try:
+            completed = subprocess.run(
+                ["powershell.exe", "-NoProfile", "-NonInteractive",
+                 "-ExecutionPolicy", "Bypass", "-Command", command],
+                capture_output=True, text=True, timeout=900,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        except subprocess.TimeoutExpired:
+            raise HTTPException(504, "Local Intelligence repair took too long. SovereignOS remains available; retry when ready.")
+        except OSError:
+            raise HTTPException(503, "Windows could not launch Local Intelligence repair.")
+        if completed.returncode != 0:
+            raise HTTPException(409, "Local Intelligence could not verify the existing model and restore its CPU runtime. Your existing model was left untouched.")
+        snapshot = local_brain_status()
+        if not snapshot["runtime_installed"]:
+            raise HTTPException(503, "The runtime repair finished without a verified runtime. SovereignOS did not start inference.")
+        state.router = None
+        return {
+            **snapshot,
+            "action": "setup_complete",
+            "message": "Local CPU runtime restored and verified. Your existing model and workspace data were preserved. Local Brain has not been started.",
+        }
+
+    @app.post("/api/v1/local-brain/start", dependencies=[Depends(authorize)])
+    def local_brain_start():
+        result = run_local_brain_script("Start-SovereignOS-LocalBrain.ps1")
+        snapshot = local_brain_status()
+        if snapshot["responding"]:
+            state.router = None
+            return {**snapshot, "action": result.get("state", "responding")}
+        if result.get("state") == "deferred_low_memory":
+            return {**snapshot, "action": "deferred_low_memory",
+                    "free_memory_mb": result.get("free_memory_mb"),
+                    "required_free_memory_mb": result.get("required_free_memory_mb"),
+                    "message": result.get("message", "Local Brain was deferred to protect system memory.")}
+        raise HTTPException(503, "Local Brain did not become ready. SovereignOS remains available; review workspace diagnostics.")
+
+    @app.post("/api/v1/local-brain/stop", dependencies=[Depends(authorize)])
+    def local_brain_stop():
+        result = run_local_brain_script("Stop-SovereignOS-LocalBrain.ps1")
+        state.router = None
+        return {**local_brain_status(), "action": result.get("state", "stopped")}
+
     @app.get("/api/v1/models/health", dependencies=[Depends(authorize)])
     def model_health():
         router_instance = state.get_router()
@@ -2384,7 +2518,7 @@ def create_app(
                 "information; do not make the user repeat known context. If the goal is sufficiently clear, return "
                 "an empty clarifying_questions array and 2 to 8 ordered steps with action, tool_name, arguments and "
                 "verification_criterion. tool_name may be null. The ONLY available tools are workspace.list_files "
-                "(arguments: {}), workspace.search_files (arguments: {\"query\":\"annual\",\"limit\":25}), "
+                "(arguments: {}), workspace.search_files (arguments: {\"query\":\"annual\",\"limit\":25,\"expected_filename\":\"annual-report.md\"}; expected_filename is optional and must be supplied when a step needs proof that one exact filename exists), "
                 "workspace.read_file (arguments: {\"path\":\"relative/path.md\"}), workspace.create_note "
                 "(arguments: {\"filename\":\"draft.md\",\"content\":\"draft text\"}), workspace.create_document "
                 "(arguments: {\"filename\":\"business-plan.odt\",\"content\":\"complete document text\"}), "
@@ -2737,7 +2871,8 @@ def create_app(
                 "steps": [step.__dict__ for step in tasks.list_steps(problem.id)],
                 "tool_specs": tasks.list_step_specs(problem.id),
                 "approval_events": tasks.list_approval_events(workspace.id, problem.id),
-                "activity": tasks.list_task_activity(workspace.id, problem.id)}
+                "activity": tasks.list_task_activity(workspace.id, problem.id),
+                "deliverables": tasks.list_task_deliverables(workspace.id, problem.id)}
 
     @app.get("/api/v1/mission-worker/health", dependencies=[Depends(authorize)])
     def mission_worker_health():
@@ -3067,7 +3202,8 @@ def create_app(
             "task_id": problem.id,
             "results": results,
             "executed_count": len(results),
-            "verified": all(item.get("verified") for item in results),
+            # Empty execution is not evidence of verification.
+            "verified": bool(results) and all(item.get("verified") for item in results),
             "stopped_at_approval": stopped_at_approval,
             "stop_reason": stop_reason,
             "task_status": current.status if current else "unknown",

@@ -9,12 +9,46 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
+import json
 import os
 import re
 import time
+import urllib.request
 import random
 from urllib.parse import urlparse
 from email.utils import parsedate_to_datetime
+
+
+def local_endpoint_has_model(base_url: str, expected_model: str, api_key: str,
+                             timeout: float = 1.5) -> bool:
+    """Verify the authenticated OpenAI-compatible endpoint serves the expected model.
+
+    A generic /health response is insufficient: another local service may own
+    the configured port. Never advertise or claim Local Brain readiness unless
+    /v1/models identifies the exact configured model.
+    """
+    if not base_url or not expected_model or not api_key:
+        return False
+    endpoint = base_url.rstrip("/")
+    if not endpoint.endswith("/v1"):
+        endpoint += "/v1"
+    request = urllib.request.Request(
+        endpoint + "/models",
+        headers={"Authorization": f"Bearer {api_key}", "Accept": "application/json"},
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            if not 200 <= int(getattr(response, "status", 200)) < 300:
+                return False
+            payload = json.loads(response.read().decode("utf-8"))
+        models = payload.get("data", []) if isinstance(payload, dict) else []
+        return any(
+            isinstance(item, dict) and item.get("id") == expected_model
+            for item in models
+        )
+    except Exception:
+        return False
 
 
 @dataclass(frozen=True)
@@ -367,7 +401,23 @@ class ModelRouter:
                 "Remote endpoints must use an explicitly consented cloud provider."
             )
             return
-        api_key = self.env.get("LLAMACPP_API_KEY", "local").strip() or "local"
+        api_key = self.env.get("LLAMACPP_API_KEY", "").strip()
+        # The managed llama.cpp endpoint is advertised only when its
+        # authenticated OpenAI-compatible model list identifies the configured
+        # model. A generic health response could belong to another local service.
+        if provider.casefold() == "llama.cpp":
+            if not api_key:
+                self.configuration_warnings.append(
+                    "Local Brain is configured but its private API key is missing; it was not advertised."
+                )
+                return
+            if not local_endpoint_has_model(base_url, model, api_key):
+                self.configuration_warnings.append(
+                    "Local Brain is not responding with the expected model; start or repair it from SovereignOS."
+                )
+                return
+        elif not api_key:
+            api_key = "local"
         client = self._openai_compatible(provider, api_key, model, base_url, "local")
         if client is not None:
             groups[group].append(

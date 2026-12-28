@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$WorkspaceRoot = "")
+param([string]$WorkspaceRoot = "", [switch]$RuntimeOnly)
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Net.Http
 
@@ -96,7 +96,7 @@ if (-not (Test-Path -LiteralPath $WorkspaceRoot -PathType Container)) {
 }
 # Refuse to fill a customer's drive halfway through a large model download.
 $RequiredFreeBytes = 0L
-if (-not (Test-Path -LiteralPath $ModelPath -PathType Leaf)) { $RequiredFreeBytes += ($ExpectedBytes + 100MB) }
+if (-not $RuntimeOnly -and -not (Test-Path -LiteralPath $ModelPath -PathType Leaf)) { $RequiredFreeBytes += ($ExpectedBytes + 100MB) }
 if (-not (Test-LlamaServer $RuntimeServer)) { $RequiredFreeBytes += 75MB }
 $DriveRoot = [System.IO.Path]::GetPathRoot([System.IO.Path]::GetFullPath($WorkspaceRoot))
 $Drive = [System.IO.DriveInfo]::new($DriveRoot)
@@ -107,11 +107,14 @@ if ($Drive.IsReady -and $Drive.AvailableFreeSpace -lt $RequiredFreeBytes) {
 }
 New-Item -ItemType Directory -Force -Path $ModelDirectory, $RuntimeRoot | Out-Null
 
+if ($RuntimeOnly -and -not (Test-Path -LiteralPath $ModelPath -PathType Leaf)) {
+  throw "The existing pinned model is missing; full Local Intelligence setup is required before runtime-only repair."
+}
 if (Test-Path -LiteralPath $ModelPath) {
   $existingHash = (Get-FileHash -LiteralPath $ModelPath -Algorithm SHA256).Hash.ToLowerInvariant()
   if ($existingHash -ne $ExpectedSha256) { throw "Existing model failed SHA-256 verification; file left untouched: $ModelPath" }
   Write-Host "Verified model already exists." -ForegroundColor Green
-} else {
+} elseif (-not $RuntimeOnly) {
   Write-Host "Downloading pinned Qwen model..." -ForegroundColor Yellow
   Save-VerifiedDownload -Url $ModelUrl -PartialPath $ModelPartialPath -FinalPath $ModelPath -Sha256 $ExpectedSha256 -MinimumBytes $ExpectedBytes
   Write-Host "Model downloaded and SHA-256 verified." -ForegroundColor Green
@@ -140,6 +143,11 @@ if (-not (Test-LlamaServer $RuntimeServer)) {
   }
 }
 if (-not (Test-LlamaServer $RuntimeServer)) { throw "Pinned llama.cpp runtime failed its final executable check: $RuntimeServer" }
+
+if ($RuntimeOnly) {
+  Write-Host "Pinned CPU runtime restored and verified. Existing model and settings were preserved; inference was not started." -ForegroundColor Green
+  exit 0
+}
 
 $keyBytes = New-Object byte[] 32
 $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()

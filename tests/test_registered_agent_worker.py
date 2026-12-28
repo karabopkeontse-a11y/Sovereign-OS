@@ -103,6 +103,73 @@ class RegisteredAgentWorkerTests(unittest.TestCase):
         self.assertFalse(target.exists())
         self.assertEqual(self.store.get_step(step.id).status, "awaiting_approval")
 
+    def test_restart_replays_verified_step_then_queues_and_completes_successor(self):
+        problem, first = self.create_step(
+            tool="workspace.create_note",
+            arguments={"filename": "restart-chain.md", "content": "Persist exactly once"},
+            permission="external_effect",
+            approved=True,
+        )
+        second = self.store.add_plan_step(
+            problem.id, 2, "List workspace files after the note is created", "read_only"
+        )
+        self.store.add_step_spec(
+            second.id, "workspace.list_files", json.dumps({}),
+            "The created note appears in the workspace file listing.",
+        )
+        first_job = self.create_job(problem, first)
+        stop = Event()
+        original = __import__(
+            "sovereign_core.agent_execution", fromlist=["execute_workspace_tool"]
+        ).execute_workspace_tool
+        calls = []
+
+        def create_then_request_shutdown(tool_name, arguments, root):
+            calls.append(tool_name)
+            result = original(tool_name, arguments, root)
+            if tool_name == "workspace.create_note":
+                stop.set()
+            return result
+
+        with patch(
+            "sovereign_core.agent_execution.execute_workspace_tool",
+            side_effect=create_then_request_shutdown,
+        ):
+            self.worker(stop_event=stop).run_once()
+
+        interrupted = self.store.get_mission_job(self.workspace.id, first_job["id"])
+        self.assertEqual(interrupted["status"], "retryable")
+        self.assertEqual(self.store.get_step(first.id).status, "verified")
+        self.assertEqual(self.store.get_step(second.id).status, "planned")
+        self.assertEqual(
+            self.store.get_step_execution_receipt(self.workspace.id, first.id)["status"],
+            "verified",
+        )
+        self.assertEqual(len(self.store.list_mission_jobs(self.workspace.id)), 1)
+
+        with patch(
+            "sovereign_core.agent_execution.execute_workspace_tool",
+            side_effect=create_then_request_shutdown,
+        ):
+            self.worker().run_once()
+
+        completed_first = self.store.get_mission_job(self.workspace.id, first_job["id"])
+        self.assertEqual(completed_first["status"], "completed")
+        self.assertTrue(completed_first["result"]["replayed"])
+        successor_jobs = [
+            item for item in self.store.list_mission_jobs(self.workspace.id)
+            if item["payload"].get("step_id") == second.id
+        ]
+        self.assertEqual(len(successor_jobs), 1)
+        self.assertEqual(successor_jobs[0]["status"], "completed")
+        self.assertTrue(successor_jobs[0]["result"]["verified"])
+        self.assertEqual(
+            [item.status for item in self.store.list_steps(problem.id)],
+            ["verified", "verified"],
+        )
+        self.assertEqual(self.store.get_problem(problem.id).status, "completed")
+        self.assertEqual(calls, ["workspace.create_note", "workspace.list_files"])
+
     def test_shutdown_after_verified_step_retries_queue_and_replays_receipt(self):
         problem, step = self.create_step(
             tool="workspace.create_note",

@@ -1128,9 +1128,73 @@ async function conversations(){
   });
   box.append(rail);await showHistory(chosen);
 }
+async function refreshLocalBrain(){
+ const status=el("local-brain-status"),message=el("local-brain-message"),detail=el("local-brain-detail");
+ const start=el("local-brain-start"),stop=el("local-brain-stop"),repair=el("local-brain-repair");
+ if(!status||!message||!start||!stop||!repair)return null;
+ const data=await api("/api/v1/local-brain/status");
+ const labels={responding:"RESPONDING",installed_stopped:"INSTALLED · STOPPED",not_configured:"SETUP NEEDED",unavailable:"UNAVAILABLE"};
+ status.textContent=labels[data.status]||String(data.status||"UNKNOWN").replaceAll("_"," ").toUpperCase();
+ status.className="status-tag "+(data.responding?"status-safe":data.status==="installed_stopped"?"status-idle":"status-warn");
+ message.textContent=data.message||"Local Brain status updated.";
+ detail.textContent=data.responding
+  ?(data.managed?"Running privately in the background.":"A local inference server is responding; SovereignOS did not start or take ownership of it.")
+  :data.status==="installed_stopped"?"The lightweight local model is ready to start on demand. Startup checks available memory first; if memory is tight, SovereignOS will defer safely."
+  :data.status==="not_configured"?"Finish the verified local model setup before starting the runtime. No model will be downloaded automatically."
+  :"Runtime components are incomplete. Repair SovereignOS setup before trying again.";
+ start.disabled=!data.installed||!data.configured||data.responding;
+ stop.disabled=!data.managed;
+ repair.hidden=!(data.status==="unavailable"&&data.configured&&data.management_installed);
+ repair.disabled=repair.hidden;
+ return data;
+}
+async function repairLocalBrain(){
+ const button=el("local-brain-repair");
+ if(!await inAppConfirm({title:"Repair Local Intelligence?",message:"SovereignOS will restore and verify its pinned Windows CPU runtime (about 75 MB). Your existing model and workspace data will be checked and preserved. This will not start the model or use inference.",confirmLabel:"Repair runtime"}))return;
+ setBusy(button,true,"Repairing safely…");
+ try{
+  const result=await api("/api/v1/local-brain/setup",{method:"POST",body:"{}",timeoutMs:900000});
+  await refreshLocalBrain();
+  await models();
+  notice(result.message||"Local CPU runtime restored and verified. The model remains stopped.");
+ }catch(error){
+  notice("Local Intelligence repair could not complete: "+error.message,"error");
+  await refreshLocalBrain().catch(()=>{});
+ }finally{setBusy(button,false);}
+}
+async function startLocalBrain(){
+ const button=el("local-brain-start");setBusy(button,true,"Starting safely…");
+ try{
+  const result=await api("/api/v1/local-brain/start",{method:"POST",body:"{}",timeoutMs:90000});
+  await refreshLocalBrain();
+  await models();
+  if(result.action==="deferred_low_memory"){
+   el("local-brain-status").textContent="DEFERRED · LOW MEMORY";
+   el("local-brain-status").className="status-tag status-warn";
+   el("local-brain-message").textContent=result.message||"Local Brain was not started to protect your device.";
+   el("local-brain-detail").textContent="Available memory: "+(result.free_memory_mb??"unknown")+" MB · required: "+(result.required_free_memory_mb??"unknown")+" MB. Close other apps and retry when safe.";
+   notice("Local Brain was deferred to protect system memory.","warning");
+  }else notice("Local Brain is responding. Local model routing has been refreshed.");
+ }catch(error){notice("Local Brain could not start: "+error.message,"error");await refreshLocalBrain().catch(()=>{});}
+ finally{setBusy(button,false);}
+}
+async function stopLocalBrain(){
+ const button=el("local-brain-stop");
+ if(!await inAppConfirm({title:"Stop Local Brain?",message:"This stops the managed local inference process. Model files and workspace data are preserved. SovereignOS will no longer route requests to this local model until it is started again.",confirmLabel:"Stop Local Brain"}))return;
+ setBusy(button,true,"Stopping…");
+ try{
+  await api("/api/v1/local-brain/stop",{method:"POST",body:"{}",timeoutMs:30000});
+  const afterStop=await refreshLocalBrain();await models();
+  if(afterStop?.responding){
+   notice("The managed Local Brain process was stopped, but another local inference server is still responding and remains unmanaged. SovereignOS did not stop it.","warning");
+  }else notice("Local Brain stopped. Your model files and workspace data were preserved.");
+ }catch(error){notice("Local Brain could not stop: "+error.message,"error");}
+ finally{setBusy(button,false);}
+}
 async function models(){
  try{
   const data=await api("/api/v1/models/health");routerData=data;
+  await refreshLocalBrain().catch(error=>{const message=el("local-brain-message");if(message)message.textContent="Local Brain controls are unavailable: "+error.message;});
   const list=el("model-list");list.replaceChildren();
   const configured=data.providers||[];
   const count=status=>configured.filter(item=>item.status===status).length;
@@ -2852,6 +2916,9 @@ el("memory-vault-export")?.addEventListener("click",async()=>{
 bindPreferences();if(window.speechSynthesis)window.speechSynthesis.onvoiceschanged=populateVoiceOptions;
 document.querySelectorAll("[data-prompt]").forEach(b=>b.onclick=()=>{const field=el("message");field.value=b.dataset.prompt;field.dispatchEvent(new Event("input",{bubbles:true}));field.focus();});
 el("model-activate").onclick=activateModel;el("agent-plan-button").onclick=createAgentPlan;
+el("local-brain-repair")?.addEventListener("click",()=>repairLocalBrain());
+el("local-brain-start")?.addEventListener("click",()=>startLocalBrain());
+el("local-brain-stop")?.addEventListener("click",()=>stopLocalBrain());
 el("run-group-chat").onclick=runSpecialistGroup;
 el("refresh-models").onclick=async()=>{setBusy(el("refresh-models"),true,"Refreshing…");try{await models();notice("Model health refreshed.");}finally{setBusy(el("refresh-models"),false);}};
 el("chatform").onsubmit=async e=>{

@@ -111,6 +111,16 @@ def execute_registered_step(
         )
 
     if receipt and receipt["status"] == "verified":
+        # A crash or store error may occur after the step receipt is verified but
+        # before the parent task is marked complete. Reconcile that final state
+        # on replay instead of leaving an all-verified task stuck as running.
+        remaining = store.list_steps(problem.id)
+        if remaining and all(item.status == "verified" for item in remaining):
+            current_problem = store.get_problem(problem.id)
+            # Reconcile only recoverable in-flight tasks. Failed/cancelled tasks
+            # are terminal decisions and must not be silently resurrected.
+            if current_problem and current_problem.status in {"running", "verifying"}:
+                store.complete_problem(problem.id)
         saved_result = json.loads(receipt["result_json"] or "{}")
         return {
             "task_id": problem.id, "step": store.get_step(selected.id).__dict__,
@@ -374,7 +384,24 @@ def execute_registered_step(
                 except Exception:
                     pass
             current_problem = store.get_problem(problem.id)
-            if current_problem and current_problem.status == "running":
+            # A verified receipt is durable evidence that the step succeeded.
+            # If only the parent completion write failed, keep the task
+            # recoverable instead of converting an all-verified task to failed.
+            verified_receipt = (
+                store.get_step_execution_receipt(workspace.id, selected.id)
+                or {}
+            )
+            all_steps_verified = (
+                bool(store.list_steps(problem.id))
+                and all(item.status == "verified" for item in store.list_steps(problem.id))
+            )
+            if (
+                current_problem and current_problem.status == "running"
+                and not (
+                    verified_receipt.get("status") == "verified"
+                    and all_steps_verified
+                )
+            ):
                 try:
                     store.set_problem_status(problem.id, "failed")
                 except ValueError:
