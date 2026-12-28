@@ -30,6 +30,7 @@ class ManagedLocalBrainContractTests(unittest.TestCase):
         self.assertIn("A local inference server is already responding. It was not replaced.", start)
         self.assertIn("Start-SovereignOS-LocalModel\\.ps1", stop)
         self.assertIn("It was not stopped", stop)
+        self.assertIn("/T /F", stop)
         self.assertIn("workspace data were preserved", stop)
 
 
