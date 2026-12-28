@@ -73,16 +73,20 @@ try {
     Write-Host "Checking native desktop imports..."
     & $VenvPython -c "import nicegui, fastapi, uvicorn, webview, pyaudio, edge_tts, speech_recognition, pydub, langchain_core, langchain_groq, dotenv, clr; print('Python desktop runtime: OK')"
     if ($LASTEXITCODE -ne 0) { throw "Desktop runtime verification failed." }
-    $Launcher = Join-Path $Root "START-SOVEREIGNOS-DESKTOP.bat"
-$IconPath = Join-Path $Root "branding\sovereignos.ico"
-if (-not (Test-Path -LiteralPath $IconPath -PathType Leaf)) { throw "The SovereignOS brand icon is missing from the installation package." }
+    $HiddenLauncher = Join-Path $Root "START-SOVEREIGNOS-DESKTOP.vbs"
+    $WindowsScriptHost = Join-Path $env:WINDIR "System32\wscript.exe"
+    $IconPath = Join-Path $Root "branding\sovereignos.ico"
+    if (-not (Test-Path -LiteralPath $HiddenLauncher -PathType Leaf)) { throw "The hidden SovereignOS desktop launcher is missing from the installation package." }
+    if (-not (Test-Path -LiteralPath $WindowsScriptHost -PathType Leaf)) { throw "Windows Script Host is unavailable; SovereignOS shortcuts were not created." }
+    if (-not (Test-Path -LiteralPath $IconPath -PathType Leaf)) { throw "The SovereignOS brand icon is missing from the installation package." }
     $Shell = New-Object -ComObject WScript.Shell
     $Desktop = [Environment]::GetFolderPath("Desktop")
     $StartMenu = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs"
     foreach ($Destination in @($Desktop, $StartMenu)) {
         $ShortcutPath = Join-Path $Destination "SovereignOS.lnk"
         $Shortcut = $Shell.CreateShortcut($ShortcutPath)
-        $Shortcut.TargetPath = $Launcher
+        $Shortcut.TargetPath = $WindowsScriptHost
+        $Shortcut.Arguments = '"' + $HiddenLauncher + '"'
         $Shortcut.WorkingDirectory = $Root
         $Shortcut.Description = "Launch SovereignOS desktop"
         $Shortcut.IconLocation = "$IconPath,0"
@@ -90,7 +94,7 @@ if (-not (Test-Path -LiteralPath $IconPath -PathType Leaf)) { throw "The Soverei
         Write-Host "Shortcut created: $ShortcutPath"
     }
     Write-Host "SovereignOS desktop setup completed." -ForegroundColor Green
-    Write-Host "Launch from the desktop shortcut or START-SOVEREIGNOS-DESKTOP.bat."
+    Write-Host "Launch from the desktop or Start Menu SovereignOS shortcut."
     Write-Host "Setup log: $Log"
 } catch {
     Write-Host "SETUP FAILED: $($_.Exception.Message)" -ForegroundColor Red
