@@ -1285,6 +1285,7 @@ class SovereignAPITests(unittest.TestCase):
         completed=SimpleNamespace(returncode=0,stdout=json.dumps(payload),stderr="")
         with patch.dict("os.environ", {"LLAMACPP_MODEL":"Qwen3.5-0.8B-Q4_0"}, clear=False), \
              patch("sovereign_core.api.os.name", "nt"), \
+             patch("sovereign_core.api.PROJECT_ROOT", project_root), \\
              patch("sovereign_core.api.subprocess.run", return_value=completed), \
              patch("sovereign_core.api.urllib.request.urlopen", side_effect=OSError("not running")):
             response=self.client.post("/api/v1/local-brain/start",headers=self.headers,json={})
@@ -1322,6 +1323,16 @@ class SovereignAPITests(unittest.TestCase):
         runtime_exe=runtime_root/"b13638"/"llama-server.exe"
         runtime_exe.parent.mkdir(parents=True)
         runtime_exe.write_bytes(b"test runtime placeholder")
+        # Make manager-script availability deterministic for this status test.
+        project_root=Path(self.temp.name)/"project"
+        scripts=project_root/"scripts"
+        scripts.mkdir(parents=True)
+        for name in (
+            "Start-SovereignOS-LocalBrain.ps1",
+            "Stop-SovereignOS-LocalBrain.ps1",
+            "Start-SovereignOS-LocalModel.ps1",
+        ):
+            (scripts/name).write_text("# test fixture\\n",encoding="utf-8")
         managed=runtime_root/"managed"
         managed.mkdir(parents=True)
         pid_file=managed/"server.pid"
