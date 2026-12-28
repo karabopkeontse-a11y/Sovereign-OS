@@ -60,7 +60,7 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
         receipt = self.store.get_step_execution_receipt(self.workspace.id, step.id)
         self.assertEqual(receipt["status"], "verified")
         self.assertEqual(self.store.get_step(step.id).status, "verified")
-        self.assertNotEqual(self.store.get_problem(problem.id).status, "completed")
+        self.assertEqual(self.store.get_problem(problem.id).status, "running")
 
         replay = execute_registered_step(
             self.store, self.db_path, self.workspace.id, problem.id, step.id
