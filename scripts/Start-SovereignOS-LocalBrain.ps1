@@ -18,7 +18,13 @@ if ([string]::IsNullOrWhiteSpace($env:LLAMACPP_API_KEY)) {
 }
 $ExpectedModel = if ($env:LLAMACPP_MODEL) { [string]$env:LLAMACPP_MODEL } else { "Qwen3.5-0.8B-Q4_0" }
 function Test-LocalBrainReady {
-  if ([string]::IsNullOrWhiteSpace($env:LLAMACPP_API_KEY)) { throw "Local Brain is not configured. Complete the verified local-model setup first." }
+  if ([string]::IsNullOrWhiteSpace($env:LLAMACPP_API_KEY)) { return $false }
+  try {
+    $headers = @{ Authorization = "Bearer $env:LLAMACPP_API_KEY" }
+    $response = Invoke-RestMethod -Uri "http://127.0.0.1:8080/v1/models" -Headers $headers -Method Get -TimeoutSec 2
+    return (@($response.data | Where-Object { $_.id -eq $ExpectedModel }).Count -gt 0)
+  } catch { return $false }
+}
 New-Item -ItemType Directory -Force -Path $StateRoot | Out-Null
 if (Test-LocalBrainReady) { return @{ state="responding"; endpoint="http://127.0.0.1:8080/v1"; model=$ExpectedModel; managed=$false; message="The expected local model is already responding. It was not replaced." } }
 if (Test-Path -LiteralPath $PidPath) {
