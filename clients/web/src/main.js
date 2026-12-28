@@ -1130,8 +1130,8 @@ async function conversations(){
 }
 async function refreshLocalBrain(){
  const status=el("local-brain-status"),message=el("local-brain-message"),detail=el("local-brain-detail");
- const start=el("local-brain-start"),stop=el("local-brain-stop");
- if(!status||!message||!start||!stop)return null;
+ const start=el("local-brain-start"),stop=el("local-brain-stop"),repair=el("local-brain-repair");
+ if(!status||!message||!start||!stop||!repair)return null;
  const data=await api("/api/v1/local-brain/status");
  const labels={responding:"RESPONDING",installed_stopped:"INSTALLED · STOPPED",not_configured:"SETUP NEEDED",unavailable:"UNAVAILABLE"};
  status.textContent=labels[data.status]||String(data.status||"UNKNOWN").replaceAll("_"," ").toUpperCase();
@@ -1144,7 +1144,23 @@ async function refreshLocalBrain(){
   :"Runtime components are incomplete. Repair SovereignOS setup before trying again.";
  start.disabled=!data.installed||!data.configured||data.responding;
  stop.disabled=!data.managed;
+ repair.hidden=!(data.status==="unavailable"&&data.configured&&data.management_installed);
+ repair.disabled=repair.hidden;
  return data;
+}
+async function repairLocalBrain(){
+ const button=el("local-brain-repair");
+ if(!await inAppConfirm({title:"Repair Local Intelligence?",message:"SovereignOS will restore and verify its pinned Windows CPU runtime (about 75 MB). Your existing model and workspace data will be checked and preserved. This will not start the model or use inference.",confirmLabel:"Repair runtime"}))return;
+ setBusy(button,true,"Repairing safely…");
+ try{
+  const result=await api("/api/v1/local-brain/setup",{method:"POST",body:"{}",timeoutMs:900000});
+  await refreshLocalBrain();
+  await models();
+  notice(result.message||"Local CPU runtime restored and verified. The model remains stopped.");
+ }catch(error){
+  notice("Local Intelligence repair could not complete: "+error.message,"error");
+  await refreshLocalBrain().catch(()=>{});
+ }finally{setBusy(button,false);}
 }
 async function startLocalBrain(){
  const button=el("local-brain-start");setBusy(button,true,"Starting safely…");
@@ -2900,6 +2916,7 @@ el("memory-vault-export")?.addEventListener("click",async()=>{
 bindPreferences();if(window.speechSynthesis)window.speechSynthesis.onvoiceschanged=populateVoiceOptions;
 document.querySelectorAll("[data-prompt]").forEach(b=>b.onclick=()=>{const field=el("message");field.value=b.dataset.prompt;field.dispatchEvent(new Event("input",{bubbles:true}));field.focus();});
 el("model-activate").onclick=activateModel;el("agent-plan-button").onclick=createAgentPlan;
+el("local-brain-repair")?.addEventListener("click",()=>repairLocalBrain());
 el("local-brain-start")?.addEventListener("click",()=>startLocalBrain());
 el("local-brain-stop")?.addEventListener("click",()=>stopLocalBrain());
 el("run-group-chat").onclick=runSpecialistGroup;
