@@ -54,9 +54,9 @@ try {
     Copy-Item -LiteralPath $item.FullName -Destination $webStage -Recurse -Force
   }
   Copy-Item -LiteralPath (Join-Path $npmRoot "package-lock.json") -Destination (Join-Path $webStage "package-lock.json") -Force
-  Invoke-Logged "npm" @("ci","--offline","--cache",$npmRoot,"--no-audit","--no-fund") "Install web dependencies offline"
   Push-Location $webStage
   try {
+    Invoke-Logged "npm" @("ci","--offline","--cache",$npmRoot,"--no-audit","--no-fund") "Install web dependencies offline"
     Invoke-Logged "npm" @("test") "Run web tests"
     Invoke-Logged "npm" @("run","build") "Build web production bundle"
   } finally { Pop-Location }
