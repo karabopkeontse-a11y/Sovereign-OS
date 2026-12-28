@@ -89,7 +89,8 @@ if ($IncludeExistingLocalModel) {
     New-Item -ItemType Directory -Force -Path $assetRoot | Out-Null
     Copy-Item -LiteralPath $runtimeSource -Destination (Join-Path $assetRoot "runtime\llama.cpp") -Recurse -Force
   }
-  if (-not (Test-Path -LiteralPath (Join-Path $assetRoot "Qwen3.5-0.8B-Q4_0.gguf"))) {
+  $modelAssetsIncluded = Test-Path -LiteralPath (Join-Path $assetRoot "models\\Qwen3.5-0.8B-Q4_0.gguf")
+  if (-not $modelAssetsIncluded) {
     Write-Warning "The pinned local model is not present in the selected workspace; model inference will not be available offline."
   }
 }
