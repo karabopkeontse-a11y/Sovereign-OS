@@ -1063,28 +1063,28 @@ async function connect(){
   loadWorkspaceCapabilityContext().catch(error=>console.warn("Capability status refresh failed",error));
   updateCallSupport();
   el("dot").classList.add("online");
-  el("connection").textContent="API connected · loading services";
-  el("connect").textContent="API connected ✓";
+  el("connection").textContent="SovereignOS connected · preparing your workspace";
+  el("connect").textContent="Connected ✓";
   el("footer").textContent="API authenticated";
   el("mode").textContent="LIVE API";
-  el("settings-feedback").textContent="API authenticated successfully. Loading workspace services…";
-  notice("SovereignOS API authenticated. Loading workspace services…");
+  el("settings-feedback").textContent="SovereignOS is ready. Preparing your workspace…";
+  notice("Welcome in. SovereignOS is preparing your workspace.");
   const results=await Promise.allSettled([models(),devices(),approvals(),conversations(),voiceStatus()]);
   const failed=results.filter(x=>x.status==="rejected");
-  el("connection").textContent=routerData?.providers?.length?"API connected · models configured":"API connected · no model configured";
+  el("connection").textContent=routerData?.providers?.length?"SovereignOS ready · intelligence available":"SovereignOS ready · choose an intelligence provider";
   if(failed.length){
    const msg=failed.length+" optional service panel(s) could not load. The API connection is still active.";
    el("settings-feedback").textContent=msg;
    notice(msg,"error");
   }else{
    el("settings-feedback").textContent="Connected. Workspace, models, devices and approvals loaded.";
-   notice("SovereignOS API connected. All panels loaded.");
+   notice("SovereignOS is ready. Choose where you would like to begin.");
   }
  }catch(e){
   apiConnected=false;updateCallSupport();
   el("dot").classList.remove("online");
   el("connection").textContent="API disconnected";
-  el("connect").textContent="Connect API";
+  el("connect").textContent="Reconnect";
   el("footer").textContent="Connection failed";
   el("mode").textContent="OFFLINE";
   el("settings-feedback").textContent=e.message;
