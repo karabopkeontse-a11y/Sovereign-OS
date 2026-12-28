@@ -17,8 +17,11 @@ The script:
   local npm content cache without changing the repository's package files.
 - Creates a Git bundle of available refs when run from a full Git checkout.
 - Writes a manifest and SHA-256 inventory.
-- Does not install packages into the active environment, start the model,
-  change provider credentials, or alter the selected workspace.
+- Default preparation does not install packages into the active environment,
+  start the model, change provider credentials, or alter the selected workspace.
+  The explicit model option adds verified model/runtime assets to the existing
+  workspace and provisions per-user local endpoint variables; it does not start
+  inference or change cloud-provider credentials.
 
 Optional: download the pinned Qwen 0.8B model and CPU runtime while connected,
 then copy the verified assets into the kit:
