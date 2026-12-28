@@ -1,0 +1,49 @@
+"""Static safety contract tests for the offline build/test kit."""
+from pathlib import Path
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "scripts" / "Prepare-SovereignOS-OfflineKit.ps1"
+DOC = ROOT / "docs" / "OFFLINE_BUILD_TEST_KIT.md"
+
+
+class OfflineBuildKitContractTests(unittest.TestCase):
+    def test_script_caches_all_python_dependency_sets(self):
+        source = SCRIPT.read_text(encoding="utf-8")
+        for requirement in (
+            "requirements-api.txt",
+            "requirements_sovereign.txt",
+            "requirements-desktop-native.txt",
+        ):
+            self.assertIn(requirement, source)
+        self.assertIn('"download"', source)
+        self.assertIn('"--dest"', source)
+
+    def test_web_cache_is_created_in_staging_not_repository(self):
+        source = SCRIPT.read_text(encoding="utf-8")
+        self.assertIn('"--package-lock-only"', source)
+        self.assertIn('"ci"', source)
+        self.assertIn('"--cache"', source)
+        self.assertIn('Copy-Item -LiteralPath (Join-Path $npmStage "package-lock.json")', source)
+        self.assertIn('Remove-Item -LiteralPath $npmStage -Recurse -Force', source)
+
+    def test_optional_model_copy_never_starts_inference(self):
+        source = SCRIPT.read_text(encoding="utf-8")
+        self.assertIn("[switch]$IncludeExistingLocalModel", source)
+        self.assertIn("Copy-Item -LiteralPath $modelSource", source)
+        self.assertNotIn("Start-SovereignOS-LocalBrain.ps1", source)
+        self.assertNotIn("Start-SovereignOS-LocalModel.ps1", source)
+        self.assertIn("model inference will not be available offline", source)
+
+    def test_integrity_manifest_and_user_instructions_exist(self):
+        source = SCRIPT.read_text(encoding="utf-8")
+        docs = DOC.read_text(encoding="utf-8")
+        self.assertIn("SHA256SUMS.txt", source)
+        self.assertIn("manifest.json", source)
+        self.assertIn("--no-index", docs)
+        self.assertIn("npm ci --offline", docs)
+        self.assertIn("1,792 MB", docs)
+
+
+if __import__("sys").modules.get("__main__") and __name__ == "__main__":
+    unittest.main()
