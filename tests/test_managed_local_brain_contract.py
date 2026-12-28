@@ -21,6 +21,7 @@ class ManagedLocalBrainContractTests(unittest.TestCase):
         source = START.read_text(encoding="utf-8")
         self.assertIn("Registered SovereignOS workspace is missing", source)
         self.assertIn("Get-CimInstance Win32_OperatingSystem", source)
+        self.assertIn("[int]$MinimumFreeMemoryMB = 1792", source)
         self.assertIn("deferred_low_memory", source)
         self.assertIn("SovereignOS remains available", source)
 
