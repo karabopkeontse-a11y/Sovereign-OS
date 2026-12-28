@@ -2413,6 +2413,42 @@ def create_app(
     def local_brain_get_status():
         return local_brain_status()
 
+    @app.post("/api/v1/local-brain/setup", dependencies=[Depends(authorize)])
+    def local_brain_setup():
+        if os.name != "nt":
+            raise HTTPException(501, "Local Intelligence setup is available on Windows desktop.")
+        workspace_root = state.db_path.parent.resolve()
+        script = PROJECT_ROOT / "scripts" / "Install-SovereignOS-LocalModel.ps1"
+        if not script.is_file():
+            raise HTTPException(503, "Local Intelligence setup files are incomplete. Repair SovereignOS installation.")
+        quote = lambda value: "'" + str(value).replace("'", "''") + "'"
+        command = (
+            "$ErrorActionPreference='Stop'; & " + quote(script)
+            + " -WorkspaceRoot " + quote(workspace_root) + " -RuntimeOnly"
+        )
+        try:
+            completed = subprocess.run(
+                ["powershell.exe", "-NoProfile", "-NonInteractive",
+                 "-ExecutionPolicy", "Bypass", "-Command", command],
+                capture_output=True, text=True, timeout=900,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        except subprocess.TimeoutExpired:
+            raise HTTPException(504, "Local Intelligence repair took too long. SovereignOS remains available; retry when ready.")
+        except OSError:
+            raise HTTPException(503, "Windows could not launch Local Intelligence repair.")
+        if completed.returncode != 0:
+            raise HTTPException(409, "Local Intelligence could not verify the existing model and restore its CPU runtime. Your existing model was left untouched.")
+        snapshot = local_brain_status()
+        if not snapshot["runtime_installed"]:
+            raise HTTPException(503, "The runtime repair finished without a verified runtime. SovereignOS did not start inference.")
+        state.router = None
+        return {
+            **snapshot,
+            "action": "setup_complete",
+            "message": "Local CPU runtime restored and verified. Your existing model and workspace data were preserved. Local Brain has not been started.",
+        }
+
     @app.post("/api/v1/local-brain/start", dependencies=[Depends(authorize)])
     def local_brain_start():
         result = run_local_brain_script("Start-SovereignOS-LocalBrain.ps1")
