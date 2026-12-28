@@ -530,7 +530,8 @@ class ModelRouterTests(unittest.TestCase):
             "VLLM_MODEL": "mistral-small",
             "SOVEREIGN_MODEL_ORDER": "llamacpp,localai,vllm",
         })
-        with patch.object(router, "_openai_compatible", return_value=FakeClient("local")) as factory:
+        with patch("sovereign_core.model_router.urllib.request.urlopen"), \
+             patch.object(router, "_openai_compatible", return_value=FakeClient("local")) as factory:
             router.candidates = router._build_candidates()
         self.assertEqual(
             [item.info.provider for item in router.candidates],
