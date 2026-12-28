@@ -64,6 +64,19 @@ class DesktopShellContractTests(unittest.TestCase):
         self.assertIn('Join-Path $env:LOCALAPPDATA "SovereignOS\\Data\\sovereign_workspace"', launcher)
         self.assertNotIn('Join-Path $env:LOCALAPPDATA "SovereignOS\\\\Data\\\\sovereign_workspace"', launcher)
 
+
+    def test_desktop_shortcuts_use_hidden_script_host_not_a_console_batch_file(self):
+        installer = (ROOT / "scripts" / "Install-SovereignOS-Desktop.ps1").read_text(encoding="utf-8")
+        hidden_launcher = (ROOT / "START-SOVEREIGNOS-DESKTOP.vbs").read_text(encoding="utf-8")
+        self.assertIn('START-SOVEREIGNOS-DESKTOP.vbs', installer)
+        self.assertIn('System32\\wscript.exe', installer)
+        self.assertIn('$Shortcut.TargetPath = $WindowsScriptHost', installer)
+        self.assertIn('$Shortcut.Arguments = \'"\' + $HiddenLauncher + \'"\'', installer)
+        self.assertNotIn('$Shortcut.TargetPath = $Launcher', installer)
+        self.assertIn('shell.Run command, 0, False', hidden_launcher)
+        self.assertIn('Start-SOVEREIGNOS.ps1', hidden_launcher)
+        self.assertIn('vbCritical', hidden_launcher)
+
     def test_local_model_launcher_reverifies_pinned_model_before_start(self):
         launcher = (ROOT / "scripts" / "Start-SovereignOS-LocalModel.ps1").read_text(encoding="utf-8")
         self.assertIn("57d1997790d1744fba5b40a7317df71ea5e2acee28c47e78f0cce39c0703f8cf", launcher)
