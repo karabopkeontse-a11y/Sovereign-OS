@@ -97,17 +97,29 @@ class DeterministicPlannerAPITests(unittest.TestCase):
             self.assertEqual(body["planner"]["model"], "deterministic-local-v1")
             self.assertEqual(body["planner"]["runtime"], "local")
             self.assertEqual(body["planner"]["strategy"], "deterministic")
+            self.assertEqual(body["planner"]["fallback_reason"], "no_permitted_local_model")
             self.assertGreaterEqual(len(body["steps"]), 2)
             self.assertLessEqual(len(body["steps"]), 4)
             self.assertEqual(body["task"]["status"], "planned")
             self.assertTrue(all(step["status"] in {"planned", "awaiting_approval"} for step in body["steps"]))
-            self.assertEqual(
-                client.get(
-                    f"/api/v1/workspaces/{workspace_id}/agent/tasks",
-                    headers=headers,
-                ).json()["tasks"][0]["task"]["id"],
-                body["task"]["id"],
+            task_snapshot = client.get(
+                f"/api/v1/workspaces/{workspace_id}/agent/tasks/{body['task']['id']}",
+                headers=headers,
             )
+            self.assertEqual(task_snapshot.status_code, 200)
+            self.assertEqual(task_snapshot.json()["tool_specs"][0]["tool_name"], "workspace.list_files")
+            self.assertEqual(task_snapshot.json()["steps"][0]["status"], "planned")
+
+            # Only the first registered read-only inventory step can run. The
+            # deterministic review placeholders remain an explicit boundary.
+            safe_run = client.post(
+                f"/api/v1/workspaces/{workspace_id}/agent/tasks/{body['task']['id']}/run-safe",
+                headers=headers,
+            )
+            self.assertEqual(safe_run.status_code, 200, safe_run.text)
+            self.assertEqual(safe_run.json()["executed_count"], 1)
+            self.assertTrue(safe_run.json()["verified"])
+            self.assertIn("no registered tool", safe_run.json()["stop_reason"].lower())
             client.close()
 
     def test_intake_only_returns_deterministic_plan_without_saving_task(self):
