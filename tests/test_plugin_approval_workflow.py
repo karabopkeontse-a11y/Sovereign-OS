@@ -364,12 +364,16 @@ class PluginApprovalCentreAPITests(unittest.TestCase):
         )
         source.write_bytes(original)
 
-        with self.assertRaises(PluginApprovalRequired) as pending:
-            self.state.plugin_runtime.invoke(
-                self.workspace.id, plugin_id, capability_id,
-                {"path": "paint/approval-worker.bmp"},
-            )
-        approval_id = pending.exception.approval_id
+        requested = self.client.post(
+            "/api/v1/workspaces/" + self.workspace.id + "/plugins/" + plugin_id
+            + "/request-approval",
+            headers=self.headers,
+            json={"capability_id": capability_id, "payload": {"path": "paint/approval-worker.bmp"}},
+        )
+        self.assertEqual(requested.status_code, 202, requested.text)
+        self.assertEqual(requested.json()["status"], "awaiting_approval")
+        self.assertIn("No elevated action has been executed", requested.json()["note"])
+        approval_id = requested.json()["approval_id"]
 
         listed = self.client.get(
             "/api/v1/approvals?workspace_id=" + self.workspace.id,
