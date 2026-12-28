@@ -41,7 +41,15 @@ foreach ($set in $requirementSets) {
   if (-not (Test-Path -LiteralPath $requirements -PathType Leaf)) { throw "Required dependency manifest is missing: $requirements" }
   $destination = Join-Path $wheelRoot $set.Name
   New-Item -ItemType Directory -Force -Path $destination | Out-Null
-  Invoke-Checked "py" @("-3.11","-m","pip","download","--only-binary=:all:","--dest",$destination,"-r",$requirements) "Python $($set.Name) dependency cache"
+  if ($set.Name -eq "desktop") {
+    # pywebview depends on proxy-tools, an old pure-Python package published
+    # as an sdist only. Build a wheel on this connected preparation machine,
+    # then resolve the remaining desktop dependencies from binary wheels.
+    Invoke-Checked "py" @("-3.11","-m","pip","wheel","--no-deps","--wheel-dir",$destination,"proxy-tools==0.1.0") "Build proxy-tools desktop dependency wheel"
+    Invoke-Checked "py" @("-3.11","-m","pip","download","--only-binary=:all:","--find-links",$destination,"--dest",$destination,"-r",$requirements) "Python $($set.Name) dependency cache"
+  } else {
+    Invoke-Checked "py" @("-3.11","-m","pip","download","--only-binary=:all:","--dest",$destination,"-r",$requirements) "Python $($set.Name) dependency cache"
+  }
 }
 
 # Generate a lockfile in an isolated staging directory, then populate npm's
