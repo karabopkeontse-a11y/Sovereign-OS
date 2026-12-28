@@ -36,6 +36,17 @@ class DesktopShellTests(unittest.TestCase):
         self.assertNotIn('"run", "dev"', launcher)
         self.assertIn('"/@vite/client" not in page', launcher)
 
+    def test_native_window_adapts_to_the_available_display(self):
+        source = DESKTOP.read_text(encoding="utf-8")
+        self.assertIn("def get_desktop_window_geometry()", source)
+        self.assertIn("SystemParametersInfoW(0x0030", source)
+        self.assertIn("window_width, window_height = get_desktop_window_geometry()", source)
+        self.assertIn("width=window_width", source)
+        self.assertIn("height=window_height", source)
+        self.assertIn("min_size=(min(1024, window_width), min(700, window_height))", source)
+        self.assertNotIn("width=1440", source)
+        self.assertNotIn("height=900", source)
+
     def test_desktop_has_os_command_surface(self):
         source = DESKTOP.read_text(encoding="utf-8")
         self.assertIn("sovereign-desktop-dock", source)
