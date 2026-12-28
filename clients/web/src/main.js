@@ -1107,11 +1107,11 @@ async function voiceStatus(){try{voiceCapabilities=await api("/api/v1/voice/stat
 async function conversations(){
   const data=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/conversations");
   const box=el("messages");box.replaceChildren();
-  if(!data.conversations.length){intelligenceConversation=null;persistConversationContext("intelligence",null);box.textContent="No conversations in this workspace yet. Start a new conversation below.";return;}
+  if(!data.conversations.length){intelligenceConversation=null;persistConversationContext("intelligence",null);updateFirstRunGuide();box.textContent="No conversations in this workspace yet. Start a new conversation below.";return;}
   const current=data.conversations.find(item=>item.id===intelligenceConversation);
   const chosen=current||data.conversations[0];
   const showHistory=async item=>{
-    intelligenceConversation=item.id;persistConversationContext("intelligence",item.id);box.replaceChildren();
+    intelligenceConversation=item.id;persistConversationContext("intelligence",item.id);updateFirstRunGuide();box.replaceChildren();
     const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/conversations/"+encodeURIComponent(item.id)+"/messages");
     result.messages.forEach(message=>addBubble(message.role,message.content));
   };
