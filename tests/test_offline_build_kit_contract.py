@@ -65,6 +65,9 @@ class OfflineBuildKitContractTests(unittest.TestCase):
         self.assertIn("_cacache", source)
         self.assertIn('"*.whl"', source)
         self.assertIn("$integrityIssues", source)
+        self.assertIn("$listedPaths", source)
+        self.assertIn("Duplicate checksum inventory entry", source)
+        self.assertIn("Unlisted kit file (not covered by SHA256SUMS.txt)", source)
         self.assertIn("$integrityReady = ($integrityIssues.Count -eq 0", source)
         self.assertIn("if (-not $modelReady -or -not $runtimeReady -or -not $memoryGate) { exit 2 }", source)
 
