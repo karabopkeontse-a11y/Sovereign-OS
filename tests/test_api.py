@@ -1849,6 +1849,94 @@ class SovereignAPITests(unittest.TestCase):
                 b"application/vnd.oasis.opendocument.text",
             )
 
+    def test_prompt_to_approved_mission_worker_to_verified_odt_deliverable(self):
+        from sovereign_core.agent_execution import registered_agent_step_executor
+        from sovereign_core.store import TaskStore
+        from sovereign_core.worker import MissionWorkerSupervisor
+
+        db_path = Path(self.temp.name) / "prompt-mission-deliverable.sqlite3"
+        app = create_app(
+            db_path, router=FakeDocumentPlanningRouter(), token="test-secret"
+        )
+        with TestClient(app) as client:
+            workspaces = client.get(
+                "/api/v1/workspaces", headers=self.headers
+            ).json()["workspaces"]
+            workspace = next(
+                item for item in workspaces if item["name"] == "Hustle Pack BW"
+            )
+            planned = client.post(
+                f"/api/v1/workspaces/{workspace['id']}/agent/plan",
+                headers=self.headers,
+                json={
+                    "goal": "Create a business launch kit as an editable LibreOffice document."
+                },
+            )
+            self.assertEqual(planned.status_code, 200, planned.text)
+            task_id = planned.json()["task"]["id"]
+            step = planned.json()["steps"][0]
+            self.assertEqual(step["status"], "awaiting_approval")
+
+            decision = client.post(
+                f"/api/v1/workspaces/{workspace['id']}/agent/tasks/{task_id}/steps/{step['id']}/decision",
+                headers=self.headers,
+                json={"approved": True, "note": "Approve the requested launch deliverable."},
+            )
+            self.assertEqual(decision.status_code, 200, decision.text)
+            self.assertFalse(decision.json()["execution_started"])
+
+            queued = client.post(
+                f"/api/v1/workspaces/{workspace['id']}/agent/tasks/{task_id}/steps/{step['id']}/enqueue",
+                headers=self.headers,
+                json={},
+            )
+            self.assertEqual(queued.status_code, 202, queued.text)
+            mission_id = queued.json()["mission"]["id"]
+            self.assertEqual(queued.json()["mission"]["status"], "queued")
+
+            store = TaskStore(db_path)
+            worker = MissionWorkerSupervisor(
+                store,
+                registered_agent_step_executor(store, db_path),
+                worker_id="prompt-to-deliverable-test",
+                retry_base_seconds=0,
+                retry_max_seconds=0,
+                payload_kind="registered_agent_step",
+            )
+            cycle = worker.run_once()
+            self.assertEqual(cycle["claimed"], 1)
+
+            mission = client.get(
+                f"/api/v1/workspaces/{workspace['id']}/missions/{mission_id}",
+                headers=self.headers,
+            )
+            self.assertEqual(mission.status_code, 200, mission.text)
+            self.assertEqual(mission.json()["mission"]["status"], "completed")
+            self.assertTrue(mission.json()["mission"]["result"]["verified"])
+
+            detail = client.get(
+                f"/api/v1/workspaces/{workspace['id']}/agent/tasks/{task_id}",
+                headers=self.headers,
+            )
+            self.assertEqual(detail.status_code, 200, detail.text)
+            self.assertEqual(detail.json()["task"]["status"], "completed")
+            self.assertEqual(len(detail.json()["deliverables"]), 1)
+            output = detail.json()["deliverables"][0]
+            self.assertEqual(output["path"], "documents/business-launch-kit.odt")
+            self.assertTrue(output["verified"])
+
+            target = (
+                Path(self.temp.name) / "agent_workspace" / workspace["id"]
+                / "documents" / "business-launch-kit.odt"
+            )
+            self.assertTrue(target.is_file())
+            import zipfile
+            with zipfile.ZipFile(target) as archive:
+                self.assertEqual(
+                    archive.read("mimetype"),
+                    b"application/vnd.oasis.opendocument.text",
+                )
+
     def test_agent_tools_run_only_in_workspace_and_writes_require_approval(self):
         client = TestClient(create_app(Path(self.temp.name)/"tools.sqlite3",
                                        router=FakeToolPlanningRouter(), token="test-secret"))
