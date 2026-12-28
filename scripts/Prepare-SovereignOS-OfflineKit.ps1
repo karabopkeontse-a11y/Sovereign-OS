@@ -93,23 +93,42 @@ if ($IncludeExistingLocalModel -or $DownloadPinnedLocalModel) {
     if ($LASTEXITCODE -ne 0) { throw "Pinned local-model setup failed with exit code $LASTEXITCODE." }
   }
   $modelSource = Join-Path $WorkspaceRoot "models"
-  $runtimeSource = Join-Path $WorkspaceRoot "runtime\llama.cpp"
+  $modelFileSource = Join-Path $modelSource "Qwen3.5-0.8B-Q4_0.gguf"
+  $runtimeVersionSource = Join-Path $WorkspaceRoot "runtime\\llama.cpp\\b13638"
   $assetRoot = Join-Path $kit "local-model-assets"
   $modelDestination = Join-Path $assetRoot "models"
-  $runtimeDestination = Join-Path $assetRoot "runtime\llama.cpp"
-  New-Item -ItemType Directory -Force -Path $modelDestination | Out-Null
-  if (Test-Path -LiteralPath $modelSource -PathType Container) {
-    foreach ($item in Get-ChildItem -LiteralPath $modelSource -Force) { Copy-Item -LiteralPath $item.FullName -Destination $modelDestination -Recurse -Force }
+  $runtimeDestination = Join-Path $assetRoot "runtime\\llama.cpp\\b13638"
+  New-Item -ItemType Directory -Force -Path $modelDestination,$runtimeDestination | Out-Null
+
+  $copyBytes = 0L
+  if (Test-Path -LiteralPath $modelFileSource -PathType Leaf) {
+    $copyBytes += (Get-Item -LiteralPath $modelFileSource).Length
   }
-  if (Test-Path -LiteralPath $runtimeSource -PathType Container) {
-    New-Item -ItemType Directory -Force -Path $runtimeDestination | Out-Null
-    foreach ($item in Get-ChildItem -LiteralPath $runtimeSource -Force) { Copy-Item -LiteralPath $item.FullName -Destination $runtimeDestination -Recurse -Force }
+  if (Test-Path -LiteralPath $runtimeVersionSource -PathType Container) {
+    $runtimeFiles = Get-ChildItem -LiteralPath $runtimeVersionSource -File -Recurse
+    if ($runtimeFiles) { $copyBytes += [long](($runtimeFiles | Measure-Object -Property Length -Sum).Sum) }
+  }
+  $kitDriveRoot = [System.IO.Path]::GetPathRoot($kit)
+  $kitDrive = [System.IO.DriveInfo]::new($kitDriveRoot)
+  $copyReserve = 100MB
+  if ($kitDrive.IsReady -and $kitDrive.AvailableFreeSpace -lt ($copyBytes + $copyReserve)) {
+    $neededMb = [math]::Ceiling(($copyBytes + $copyReserve) / 1MB)
+    $availableMb = [math]::Floor($kitDrive.AvailableFreeSpace / 1MB)
+    throw "Verified model assets remain in the workspace, but the offline kit drive needs approximately $neededMb MB free to copy them; only $availableMb MB is available. Free space or choose an OutputRoot on another drive, then rerun with -IncludeExistingLocalModel."
+  }
+  if (Test-Path -LiteralPath $modelFileSource -PathType Leaf) {
+    Copy-Item -LiteralPath $modelFileSource -Destination $modelDestination -Force
+  }
+  if (Test-Path -LiteralPath $runtimeVersionSource -PathType Container) {
+    foreach ($item in Get-ChildItem -LiteralPath $runtimeVersionSource -Force) {
+      Copy-Item -LiteralPath $item.FullName -Destination $runtimeDestination -Recurse -Force
+    }
   }
   $modelAssetsIncluded = Test-Path -LiteralPath (Join-Path $modelDestination "Qwen3.5-0.8B-Q4_0.gguf") -PathType Leaf
   if (-not $modelAssetsIncluded) {
     Write-Warning "The pinned local model is not present in the selected workspace; model inference will not be available offline."
   }
-  if (-not (Test-Path -LiteralPath (Join-Path $runtimeDestination "b13638\llama-server.exe") -PathType Leaf)) {
+  if (-not (Test-Path -LiteralPath (Join-Path $runtimeDestination "llama-server.exe") -PathType Leaf)) {
     Write-Warning "The pinned CPU runtime is not present in the selected workspace; offline model inference is not ready."
   }
 }
