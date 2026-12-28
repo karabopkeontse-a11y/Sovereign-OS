@@ -49,7 +49,7 @@ foreach ($line in Get-Content -LiteralPath $checksumsPath) {
 # Require a complete inventory: files added or substituted after preparation
 # must not silently escape checksum verification.
 $unlistedFiles = Get-ChildItem -LiteralPath $KitRoot -File -Recurse | Where-Object {
-  $_.Name -ne "SHA256SUMS.txt" -and $_.FullName -notmatch "\\.prepare\\"
+  $_.Name -ne "SHA256SUMS.txt" -and $_.FullName -notmatch "\\\.prepare\\"
 }
 foreach ($file in $unlistedFiles) {
   $relative = $file.FullName.Substring($KitRoot.Length + 1)
