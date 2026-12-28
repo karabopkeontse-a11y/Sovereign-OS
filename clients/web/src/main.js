@@ -1,3 +1,4 @@
+import { updateFirstRunGuide as renderFirstRunGuide } from "./first-run-guide.js";
 const lowResourceRendering = Number(navigator.hardwareConcurrency || 0) > 0 && Number(navigator.hardwareConcurrency) <= 2
  || (Number(navigator.deviceMemory || 0) > 0 && Number(navigator.deviceMemory) <= 4);
 if (lowResourceRendering) document.documentElement.classList.add("so-low-resource-rendering");
@@ -34,6 +35,7 @@ function restoreConversationContexts(){
  if(!active)return;
  try{
   intelligenceConversation=localStorage.getItem(conversationStorageKey("intelligence"))||null;
+  updateFirstRunGuide();
   callConversation=localStorage.getItem(conversationStorageKey("call"))||null;
   collaborationConversation=localStorage.getItem(conversationStorageKey("collaboration"))||null;
  }catch(error){intelligenceConversation=null;callConversation=null;collaborationConversation=null;}
@@ -1022,7 +1024,10 @@ el("workspace-form")?.addEventListener("submit",async event=>{
  }
 });
 el("workspace-cancel")?.addEventListener("click",resetWorkspaceForm);
-function renderWorkspaces(){const s=el("workspace");s.replaceChildren();workspaces.forEach(w=>{const o=document.createElement("option");o.value=w.id;o.textContent=w.name;s.append(o)});s.value=active;const w=workspaces.find(x=>x.id===active);renderWorkspaceProfile(w);el("active").textContent=w?.name||"Not connected";el("chat-title").textContent=w?.name==="SmartFlow BW"?"Thothi · SmartFlow BW":"SovereignOS · "+(w?.name||"Workspace");if(el("intel-presence"))el("intel-presence").textContent=w?w.purpose:"No active workspace selected";el("workspace-list").replaceChildren(...workspaces.map(w=>{const d=document.createElement("div");d.className="workspace-row";const b=document.createElement("b");b.textContent=w.name;const p=document.createElement("small");p.textContent=w.purpose;d.append(b,p);return d;}));}
+function updateFirstRunGuide(){
+ renderFirstRunGuide({document,apiConnected,active,workspaces,intelligenceConversation});
+}
+function renderWorkspaces(){const s=el("workspace");s.replaceChildren();workspaces.forEach(w=>{const o=document.createElement("option");o.value=w.id;o.textContent=w.name;s.append(o)});s.value=active;const w=workspaces.find(x=>x.id===active);renderWorkspaceProfile(w);el("active").textContent=w?.name||"Not connected";el("chat-title").textContent=w?.name==="SmartFlow BW"?"Thothi · SmartFlow BW":"SovereignOS · "+(w?.name||"Workspace");if(el("intel-presence"))el("intel-presence").textContent=w?w.purpose:"No active workspace selected";el("workspace-list").replaceChildren(...workspaces.map(w=>{const d=document.createElement("div");d.className="workspace-row";const b=document.createElement("b");b.textContent=w.name;const p=document.createElement("small");p.textContent=w.purpose;d.append(b,p);return d;}));updateFirstRunGuide();}
 async function autoConnectLocal(){
  const feedback=el("settings-feedback");
  const preferred=Number(new URLSearchParams(location.search).get("apiPort"))||8765;
@@ -1059,32 +1064,33 @@ async function connect(){
   active=workspaces.some(w=>w.id===active)?active:(workspaces[0]?.id||"");
   renderWorkspaces();
   apiConnected=true;
+  updateFirstRunGuide();
   refreshMemoryVault().catch(error=>console.warn("Memory Vault refresh failed",error));
   loadWorkspaceCapabilityContext().catch(error=>console.warn("Capability status refresh failed",error));
   updateCallSupport();
   el("dot").classList.add("online");
-  el("connection").textContent="API connected · loading services";
-  el("connect").textContent="API connected ✓";
+  el("connection").textContent="SovereignOS connected · preparing your workspace";
+  el("connect").textContent="Connected ✓";
   el("footer").textContent="API authenticated";
   el("mode").textContent="LIVE API";
-  el("settings-feedback").textContent="API authenticated successfully. Loading workspace services…";
-  notice("SovereignOS API authenticated. Loading workspace services…");
+  el("settings-feedback").textContent="SovereignOS is ready. Preparing your workspace…";
+  notice("Welcome in. SovereignOS is preparing your workspace.");
   const results=await Promise.allSettled([models(),devices(),approvals(),conversations(),voiceStatus()]);
   const failed=results.filter(x=>x.status==="rejected");
-  el("connection").textContent=routerData?.providers?.length?"API connected · models configured":"API connected · no model configured";
+  el("connection").textContent=routerData?.providers?.length?"SovereignOS ready · intelligence available":"SovereignOS ready · choose an intelligence provider";
   if(failed.length){
    const msg=failed.length+" optional service panel(s) could not load. The API connection is still active.";
    el("settings-feedback").textContent=msg;
    notice(msg,"error");
   }else{
    el("settings-feedback").textContent="Connected. Workspace, models, devices and approvals loaded.";
-   notice("SovereignOS API connected. All panels loaded.");
+   notice("SovereignOS is ready. Choose where you would like to begin.");
   }
  }catch(e){
-  apiConnected=false;updateCallSupport();
+  apiConnected=false;updateCallSupport();updateFirstRunGuide();
   el("dot").classList.remove("online");
   el("connection").textContent="API disconnected";
-  el("connect").textContent="Connect API";
+  el("connect").textContent="Reconnect";
   el("footer").textContent="Connection failed";
   el("mode").textContent="OFFLINE";
   el("settings-feedback").textContent=e.message;
@@ -1095,11 +1101,11 @@ async function voiceStatus(){try{voiceCapabilities=await api("/api/v1/voice/stat
 async function conversations(){
   const data=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/conversations");
   const box=el("messages");box.replaceChildren();
-  if(!data.conversations.length){intelligenceConversation=null;persistConversationContext("intelligence",null);box.textContent="No conversations in this workspace yet. Start a new conversation below.";return;}
+  if(!data.conversations.length){intelligenceConversation=null;persistConversationContext("intelligence",null);updateFirstRunGuide();box.textContent="No conversations in this workspace yet. Start a new conversation below.";return;}
   const current=data.conversations.find(item=>item.id===intelligenceConversation);
   const chosen=current||data.conversations[0];
   const showHistory=async item=>{
-    intelligenceConversation=item.id;persistConversationContext("intelligence",item.id);box.replaceChildren();
+    intelligenceConversation=item.id;persistConversationContext("intelligence",item.id);updateFirstRunGuide();box.replaceChildren();
     const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/conversations/"+encodeURIComponent(item.id)+"/messages");
     result.messages.forEach(message=>addBubble(message.role,message.content));
   };
@@ -2739,7 +2745,7 @@ async function sendMessage(msg,{voice=false,voiceSession=callSession,images=[],o
   ? voiceModelCloudConsentSession===voiceSession
   : cloudConsent===true;
   const requestConversation=environment==="call"?callConversation:intelligenceConversation;
-  const rememberConversation=id=>{if(environment==="call")callConversation=id;else intelligenceConversation=id;persistConversationContext(environment,id);};
+  const rememberConversation=id=>{if(environment==="call")callConversation=id;else intelligenceConversation=id;persistConversationContext(environment,id);if(environment==="intelligence")updateFirstRunGuide();};
  if(!active)throw Error("Choose a workspace first.");
  stance=stance||el("companion-stance")?.value||"auto";
  setCoreState("thinking");const requestStarted=performance.now();
