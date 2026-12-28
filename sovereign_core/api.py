@@ -24,6 +24,7 @@ from .builtin_plugins import register_builtin_workspace_plugin, register_builtin
 from .local_tool_discovery import discover_local_tools
 from .local_tool_requests import LocalToolIntegrationRequests
 from .mailbox_security import MailboxConnectionManager, MailboxSecurityError, register_builtin_mailbox_plugin
+from .model_router import local_endpoint_has_model
 
 # Load local provider credentials from the project root without overriding
 # environment variables explicitly supplied by the launching process.
@@ -2346,12 +2347,11 @@ def create_app(
         runtime_path = workspace_root / "runtime" / "llama.cpp" / "b13638" / "llama-server.exe"
         runtime_installed = runtime_path.is_file()
         installed = management_installed and runtime_installed
-        responding = False
-        try:
-            with urllib.request.urlopen("http://127.0.0.1:8080/health", timeout=1.5) as response:
-                responding = 200 <= int(getattr(response, "status", 200)) < 300
-        except Exception:
-            responding = False
+        responding = local_endpoint_has_model(
+            os.getenv("LLAMACPP_BASE_URL", "http://127.0.0.1:8080/v1").strip(),
+            os.getenv("LLAMACPP_MODEL", "").strip(),
+            os.getenv("LLAMACPP_API_KEY", "").strip(),
+        )
         if responding:
             status = "responding"
         elif not configured:
