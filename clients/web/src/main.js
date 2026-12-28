@@ -1,4 +1,5 @@
 import { updateFirstRunGuide as renderFirstRunGuide } from "./first-run-guide.js";
+import { voiceDetectionThreshold, voiceStartFrameThreshold, shouldEndVoiceTurn, retainRecentAudioChunks } from "./voice-turn.js";
 const lowResourceRendering = Number(navigator.hardwareConcurrency || 0) > 0 && Number(navigator.hardwareConcurrency) <= 2
  || (Number(navigator.deviceMemory || 0) > 0 && Number(navigator.deviceMemory) <= 4);
 if (lowResourceRendering) document.documentElement.classList.add("so-low-resource-rendering");
@@ -3316,7 +3317,7 @@ async function startBatchRecognition(session){
    const calibrating=now-micCalibrationStartedAt<500;
    // Stricter threshold while Sovereign speaks to reject speaker echo.
    // During playback, require stronger sustained input so keyboard clicks and brief room transients do not cancel speech.
-   const threshold=bargeInMonitoring?Math.max(0.008,micNoiseFloor*3.8):Math.max(0.0018,micNoiseFloor*2.0);
+   const threshold=voiceDetectionThreshold(micNoiseFloor,bargeInMonitoring);
    if(now-lastMeterUpdate>=250){
     const detail=el("voice-state-detail");
     if(detail)detail.textContent="Microphone active · "+micLabel;
@@ -3326,10 +3327,12 @@ async function startBatchRecognition(session){
     if(!calibrating){
      if(rms>threshold)micAboveCount++;
      else{micAboveCount=0;micNoiseFloor=Math.min(0.01,micNoiseFloor*0.96+rms*0.04);}
-     if(micAboveCount>=(bargeInMonitoring?24:3)){
+     if(micAboveCount>=voiceStartFrameThreshold(bargeInMonitoring)){
       micSpeechStartedAt=now;
       micLastVoiceAt=now;
       if(bargeInMonitoring&&!bargeInTriggered){
+       // Keep a short ordered pre-roll; discard the assistant playback already captured.
+       micChunks=retainRecentAudioChunks(micChunks,2);
        bargeInTriggered=true;
        bargeInMonitoring=false;
        stopVoicePlayback();
@@ -3340,7 +3343,7 @@ async function startBatchRecognition(session){
     }
    }else{
     if(rms>threshold)micLastVoiceAt=now;
-    if(now-micLastVoiceAt>=1800||now-micSpeechStartedAt>=45000)finishUtterance();
+    if(shouldEndVoiceTurn(now,micLastVoiceAt,micSpeechStartedAt))finishUtterance();
    }
    if(!micSpeechStartedAt&&now-micCalibrationStartedAt>=12000){
     micDiscard=true;
