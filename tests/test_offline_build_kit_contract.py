@@ -18,6 +18,7 @@ class OfflineBuildKitContractTests(unittest.TestCase):
         ):
             self.assertIn(requirement, source)
         self.assertIn('"download"', source)
+        self.assertIn('"--only-binary=:all:"', source)
         self.assertIn('"--dest"', source)
 
     def test_web_cache_is_created_in_staging_not_repository(self):
