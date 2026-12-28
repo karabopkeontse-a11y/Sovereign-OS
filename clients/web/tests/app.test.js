@@ -129,9 +129,10 @@ test("live voice opens an echo-cancelled microphone monitor during speech playba
 });
 test("voice turn-taking rejects brief playback interruptions and allows natural speaking pauses",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
- assert.match(js,/micAboveCount>=\(bargeInMonitoring\?24:3\)/);
- assert.match(js,/bargeInMonitoring\?Math\.max\(0\.008,micNoiseFloor\*3\.8\)/);
- assert.match(js,/now-micLastVoiceAt>=1800\|\|now-micSpeechStartedAt>=45000/);
+ assert.match(js,/micAboveCount>=voiceStartFrameThreshold\(bargeInMonitoring\)/);
+ assert.match(js,/voiceDetectionThreshold\(micNoiseFloor,bargeInMonitoring\)/);
+ assert.match(js,/shouldEndVoiceTurn\(now,micLastVoiceAt,micSpeechStartedAt\)/);
+ assert.match(js,/micChunks=retainRecentAudioChunks\(micChunks,2\)/);
 });
 test("speaking over Sovereign cancels playback and the active model stream",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
