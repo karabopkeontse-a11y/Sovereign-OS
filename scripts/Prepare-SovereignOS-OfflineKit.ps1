@@ -85,17 +85,32 @@ if ($IncludeExistingLocalModel -or $DownloadPinnedLocalModel) {
   if (-not $WorkspaceRoot -or -not (Test-Path -LiteralPath $WorkspaceRoot -PathType Container)) {
     throw "A valid existing SovereignOS workspace is required to copy model assets. No workspace was created or changed."
   }
+  if ($DownloadPinnedLocalModel) {
+    $modelInstaller = Join-Path $PSScriptRoot "Install-SovereignOS-LocalModel.ps1"
+    if (-not (Test-Path -LiteralPath $modelInstaller -PathType Leaf)) { throw "Pinned local-model installer is missing: $modelInstaller" }
+    Write-Host "Downloading and verifying the pinned local model and CPU runtime into the existing workspace. Inference will not start." -ForegroundColor Yellow
+    & $modelInstaller -WorkspaceRoot $WorkspaceRoot
+    if ($LASTEXITCODE -ne 0) { throw "Pinned local-model setup failed with exit code $LASTEXITCODE." }
+  }
   $modelSource = Join-Path $WorkspaceRoot "models"
   $runtimeSource = Join-Path $WorkspaceRoot "runtime\llama.cpp"
   $assetRoot = Join-Path $kit "local-model-assets"
-  if (Test-Path -LiteralPath $modelSource) { Copy-Item -LiteralPath $modelSource -Destination $assetRoot -Recurse -Force }
-  if (Test-Path -LiteralPath $runtimeSource) {
-    New-Item -ItemType Directory -Force -Path $assetRoot | Out-Null
-    Copy-Item -LiteralPath $runtimeSource -Destination (Join-Path $assetRoot "runtime\llama.cpp") -Recurse -Force
+  $modelDestination = Join-Path $assetRoot "models"
+  $runtimeDestination = Join-Path $assetRoot "runtime\llama.cpp"
+  New-Item -ItemType Directory -Force -Path $modelDestination | Out-Null
+  if (Test-Path -LiteralPath $modelSource -PathType Container) {
+    Get-ChildItem -LiteralPath $modelSource -Force | Copy-Item -Destination $modelDestination -Recurse -Force
   }
-  $modelAssetsIncluded = Test-Path -LiteralPath (Join-Path $assetRoot "models\\Qwen3.5-0.8B-Q4_0.gguf")
+  if (Test-Path -LiteralPath $runtimeSource -PathType Container) {
+    New-Item -ItemType Directory -Force -Path $runtimeDestination | Out-Null
+    Get-ChildItem -LiteralPath $runtimeSource -Force | Copy-Item -Destination $runtimeDestination -Recurse -Force
+  }
+  $modelAssetsIncluded = Test-Path -LiteralPath (Join-Path $modelDestination "Qwen3.5-0.8B-Q4_0.gguf") -PathType Leaf
   if (-not $modelAssetsIncluded) {
     Write-Warning "The pinned local model is not present in the selected workspace; model inference will not be available offline."
+  }
+  if (-not (Test-Path -LiteralPath (Join-Path $runtimeDestination "b13638\llama-server.exe") -PathType Leaf)) {
+    Write-Warning "The pinned CPU runtime is not present in the selected workspace; offline model inference is not ready."
   }
 }
 
