@@ -2,7 +2,8 @@
 param(
   [string]$OutputRoot = "",
   [string]$WorkspaceRoot = "",
-  [switch]$IncludeExistingLocalModel
+  [switch]$IncludeExistingLocalModel,
+  [switch]$DownloadPinnedLocalModel
 )
 $ErrorActionPreference = "Stop"
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
@@ -72,11 +73,14 @@ if ($git -and (Test-Path -LiteralPath (Join-Path $ProjectRoot ".git"))) {
   Write-Warning "No Git checkout metadata found; source history bundle was not created."
 }
 
-if ($IncludeExistingLocalModel) {
+if ($IncludeExistingLocalModel -and $DownloadPinnedLocalModel) { throw "Choose either -IncludeExistingLocalModel or -DownloadPinnedLocalModel, not both." }
+$modelAssetsIncluded = $false
+if ($IncludeExistingLocalModel -or $DownloadPinnedLocalModel) {
   if (-not $WorkspaceRoot) {
     $identity = Get-ItemProperty -Path "HKCU:\Software\SovereignOS\Installations\Current" -ErrorAction SilentlyContinue
     if ($identity -and $identity.WorkspaceDir) { $WorkspaceRoot = [Environment]::ExpandEnvironmentVariables([string]$identity.WorkspaceDir) }
     elseif ($env:SOVEREIGN_WORKSPACE_DIR) { $WorkspaceRoot = $env:SOVEREIGN_WORKSPACE_DIR }
+    elseif ($env:SOVEREIGN_WORKSPACE_ROOT) { $WorkspaceRoot = $env:SOVEREIGN_WORKSPACE_ROOT }
   }
   if (-not $WorkspaceRoot -or -not (Test-Path -LiteralPath $WorkspaceRoot -PathType Container)) {
     throw "A valid existing SovereignOS workspace is required to copy model assets. No workspace was created or changed."
@@ -105,8 +109,9 @@ $manifest = [ordered]@{
   architecture = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
   dependency_sets = @("api","core","desktop")
   npm_lockfile = "npm\package-lock.json"
-  model_assets_included = [bool]$IncludeExistingLocalModel
-  note = "Caches are platform and interpreter specific. Verify requirements against the target checkout before offline installation."
+  model_assets_included = [bool]$modelAssetsIncluded
+  model_download_requested = [bool]$DownloadPinnedLocalModel
+  note = "Caches are platform and interpreter specific. Model assets are included only when the pinned model file is present. This preparation never starts inference."
 }
 $manifest | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $kit "manifest.json") -Encoding UTF8
 $hashes = Get-ChildItem -LiteralPath $kit -File -Recurse | Where-Object { $_.Name -ne "SHA256SUMS.txt" -and $_.FullName -notmatch "\\.prepare\\" } | ForEach-Object {
