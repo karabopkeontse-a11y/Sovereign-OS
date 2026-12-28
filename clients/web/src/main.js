@@ -34,6 +34,7 @@ function restoreConversationContexts(){
  if(!active)return;
  try{
   intelligenceConversation=localStorage.getItem(conversationStorageKey("intelligence"))||null;
+  updateFirstRunGuide();
   callConversation=localStorage.getItem(conversationStorageKey("call"))||null;
   collaborationConversation=localStorage.getItem(conversationStorageKey("collaboration"))||null;
  }catch(error){intelligenceConversation=null;callConversation=null;collaborationConversation=null;}
@@ -1022,7 +1023,17 @@ el("workspace-form")?.addEventListener("submit",async event=>{
  }
 });
 el("workspace-cancel")?.addEventListener("click",resetWorkspaceForm);
-function renderWorkspaces(){const s=el("workspace");s.replaceChildren();workspaces.forEach(w=>{const o=document.createElement("option");o.value=w.id;o.textContent=w.name;s.append(o)});s.value=active;const w=workspaces.find(x=>x.id===active);renderWorkspaceProfile(w);el("active").textContent=w?.name||"Not connected";el("chat-title").textContent=w?.name==="SmartFlow BW"?"Thothi · SmartFlow BW":"SovereignOS · "+(w?.name||"Workspace");if(el("intel-presence"))el("intel-presence").textContent=w?w.purpose:"No active workspace selected";el("workspace-list").replaceChildren(...workspaces.map(w=>{const d=document.createElement("div");d.className="workspace-row";const b=document.createElement("b");b.textContent=w.name;const p=document.createElement("small");p.textContent=w.purpose;d.append(b,p);return d;}));}
+function updateFirstRunGuide(){
+ const steps=[
+  {check:"first-run-core-check",status:"first-run-core-status",done:apiConnected,waiting:"Waiting for the local engine.",ready:"Your local intelligence is connected."},
+  {check:"first-run-workspace-check",status:"first-run-workspace-status",done:!!(apiConnected&&active),waiting:"Your projects stay separate.",ready:""+(workspaces.find(w=>w.id===active)?.name||"Workspace")+" is selected."},
+  {check:"first-run-chat-check",status:"first-run-chat-status",done:!!intelligenceConversation,waiting:"Ask a question or give Sovereign a task.",ready:"Your first conversation has started."}
+ ];
+ let count=0;
+ steps.forEach((step,index)=>{const check=el(step.check),status=el(step.status);if(!check||!status)return;if(step.done){count++;check.textContent="✓";check.classList.add("is-done");}else{check.textContent=String(index+1);check.classList.remove("is-done");}status.textContent=step.done?step.ready:step.waiting;});
+ const progress=el("first-run-progress");if(progress)progress.textContent=count+" of 3 ready";
+}
+function renderWorkspaces(){const s=el("workspace");s.replaceChildren();workspaces.forEach(w=>{const o=document.createElement("option");o.value=w.id;o.textContent=w.name;s.append(o)});s.value=active;const w=workspaces.find(x=>x.id===active);renderWorkspaceProfile(w);el("active").textContent=w?.name||"Not connected";el("chat-title").textContent=w?.name==="SmartFlow BW"?"Thothi · SmartFlow BW":"SovereignOS · "+(w?.name||"Workspace");if(el("intel-presence"))el("intel-presence").textContent=w?w.purpose:"No active workspace selected";el("workspace-list").replaceChildren(...workspaces.map(w=>{const d=document.createElement("div");d.className="workspace-row";const b=document.createElement("b");b.textContent=w.name;const p=document.createElement("small");p.textContent=w.purpose;d.append(b,p);return d;}));updateFirstRunGuide();}
 async function autoConnectLocal(){
  const feedback=el("settings-feedback");
  const preferred=Number(new URLSearchParams(location.search).get("apiPort"))||8765;
@@ -1059,6 +1070,7 @@ async function connect(){
   active=workspaces.some(w=>w.id===active)?active:(workspaces[0]?.id||"");
   renderWorkspaces();
   apiConnected=true;
+  updateFirstRunGuide();
   refreshMemoryVault().catch(error=>console.warn("Memory Vault refresh failed",error));
   loadWorkspaceCapabilityContext().catch(error=>console.warn("Capability status refresh failed",error));
   updateCallSupport();
@@ -1081,7 +1093,7 @@ async function connect(){
    notice("SovereignOS is ready. Choose where you would like to begin.");
   }
  }catch(e){
-  apiConnected=false;updateCallSupport();
+  apiConnected=false;updateCallSupport();updateFirstRunGuide();
   el("dot").classList.remove("online");
   el("connection").textContent="API disconnected";
   el("connect").textContent="Reconnect";
@@ -2739,7 +2751,7 @@ async function sendMessage(msg,{voice=false,voiceSession=callSession,images=[],o
   ? voiceModelCloudConsentSession===voiceSession
   : cloudConsent===true;
   const requestConversation=environment==="call"?callConversation:intelligenceConversation;
-  const rememberConversation=id=>{if(environment==="call")callConversation=id;else intelligenceConversation=id;persistConversationContext(environment,id);};
+  const rememberConversation=id=>{if(environment==="call")callConversation=id;else intelligenceConversation=id;persistConversationContext(environment,id);if(environment==="intelligence")updateFirstRunGuide();};
  if(!active)throw Error("Choose a workspace first.");
  stance=stance||el("companion-stance")?.value||"auto";
  setCoreState("thinking");const requestStarted=performance.now();
