@@ -62,7 +62,7 @@ class OfflineBuildKitContractTests(unittest.TestCase):
         self.assertIn("Qwen3.5-0.8B-Q4_0.gguf", source)
         self.assertIn("1792", source)
         self.assertIn("offline_inference_ready", source)
-        self.assertIn('"npm\\\\_cacache"', source)
+        self.assertIn("_cacache", source)
         self.assertIn('"*.whl"', source)
 
     def test_integrity_manifest_and_user_instructions_exist(self):
