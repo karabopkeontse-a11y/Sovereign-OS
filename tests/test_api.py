@@ -1318,7 +1318,11 @@ class SovereignAPITests(unittest.TestCase):
         from unittest.mock import patch
         from types import SimpleNamespace
         from pathlib import Path
-        managed=Path(self.temp.name)/"runtime"/"llama.cpp"/"managed"
+        runtime_root=Path(self.temp.name)/"runtime"/"llama.cpp"
+        runtime_exe=runtime_root/"b13638"/"llama-server.exe"
+        runtime_exe.parent.mkdir(parents=True)
+        runtime_exe.write_bytes(b"test runtime placeholder")
+        managed=runtime_root/"managed"
         managed.mkdir(parents=True)
         pid_file=managed/"server.pid"
         pid_file.write_text("4567",encoding="utf-8")
