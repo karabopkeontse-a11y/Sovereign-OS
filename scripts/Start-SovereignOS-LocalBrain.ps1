@@ -12,11 +12,15 @@ $StdoutPath = Join-Path $StateRoot "server.stdout.log"
 $StderrPath = Join-Path $StateRoot "server.stderr.log"
 $ServerScript = Join-Path $PSScriptRoot "Start-SovereignOS-LocalModel.ps1"
 if (-not (Test-Path -LiteralPath $ServerScript -PathType Leaf)) { throw "Local Brain server script is missing." }
-function Test-LocalBrainReady {
-  try { $response = Invoke-WebRequest -Uri "http://127.0.0.1:8080/health" -Method Get -UseBasicParsing -TimeoutSec 2; return ($response.StatusCode -ge 200 -and $response.StatusCode -lt 300) } catch { return $false }
+if ([string]::IsNullOrWhiteSpace($env:LLAMACPP_API_KEY)) {
+  $userEnvironment = Get-ItemProperty -Path "HKCU:\Environment" -ErrorAction SilentlyContinue
+  if ($userEnvironment) { $env:LLAMACPP_API_KEY = [string]$userEnvironment.LLAMACPP_API_KEY }
 }
+$ExpectedModel = if ($env:LLAMACPP_MODEL) { [string]$env:LLAMACPP_MODEL } else { "Qwen3.5-0.8B-Q4_0" }
+function Test-LocalBrainReady {
+  if ([string]::IsNullOrWhiteSpace($env:LLAMACPP_API_KEY)) { throw "Local Brain is not configured. Complete the verified local-model setup first." }
 New-Item -ItemType Directory -Force -Path $StateRoot | Out-Null
-if (Test-LocalBrainReady) { return @{ state="responding"; endpoint="http://127.0.0.1:8080/v1"; managed=$false; message="A local inference server is already responding. It was not replaced." } }
+if (Test-LocalBrainReady) { return @{ state="responding"; endpoint="http://127.0.0.1:8080/v1"; model=$ExpectedModel; managed=$false; message="The expected local model is already responding. It was not replaced." } }
 if (Test-Path -LiteralPath $PidPath) {
   $oldPid = 0
   [void][int]::TryParse((Get-Content -LiteralPath $PidPath -Raw).Trim(), [ref]$oldPid)
