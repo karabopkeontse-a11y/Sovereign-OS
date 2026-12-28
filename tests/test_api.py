@@ -1290,7 +1290,7 @@ class SovereignAPITests(unittest.TestCase):
             response=self.client.post("/api/v1/local-brain/start",headers=self.headers,json={})
         self.assertEqual(response.status_code,200)
         self.assertEqual(response.json()["action"],"deferred_low_memory")
-        self.assertEqual(response.json()["status"],"installed_stopped")
+        self.assertEqual(response.json()["status"],"unavailable")
         self.assertEqual(response.json()["free_memory_mb"],612)
         self.assertFalse(response.json()["responding"])
 
