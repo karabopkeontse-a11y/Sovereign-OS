@@ -30,7 +30,10 @@ class OfflineBuildKitContractTests(unittest.TestCase):
     def test_optional_model_copy_never_starts_inference(self):
         source = SCRIPT.read_text(encoding="utf-8")
         self.assertIn("[switch]$IncludeExistingLocalModel", source)
-        self.assertIn("Copy-Item -LiteralPath $modelSource", source)
+        self.assertIn('[switch]$DownloadPinnedLocalModel', source)
+        self.assertIn('$modelInstaller -WorkspaceRoot $WorkspaceRoot', source)
+        self.assertIn('Copy-Item -Path (Join-Path $modelSource "*")', source)
+        self.assertIn("does not start inference", source)
         self.assertNotIn("Start-SovereignOS-LocalBrain.ps1", source)
         self.assertNotIn("Start-SovereignOS-LocalModel.ps1", source)
         self.assertIn("model inference will not be available offline", source)
@@ -45,5 +48,5 @@ class OfflineBuildKitContractTests(unittest.TestCase):
         self.assertIn("1,792 MB", docs)
 
 
-if __import__("sys").modules.get("__main__") and __name__ == "__main__":
+if __name__ == "__main__":
     unittest.main()
