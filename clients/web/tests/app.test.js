@@ -1,3 +1,4 @@
+import { updateFirstRunGuide } from "../src/first-run-guide.js";
 import test from "node:test";import assert from "node:assert/strict";import{readFile}from"node:fs/promises";const root=new URL("../",import.meta.url);test("PWA manifest is standalone",async()=>{const m=JSON.parse(await readFile(new URL("public/manifest.webmanifest",root),"utf8"));assert.equal(m.display,"standalone");assert.ok(m.icons.length)});test("frontend does not embed provider secrets",async()=>{const s=await readFile(new URL("src/main.js",root),"utf8");assert.doesNotMatch(s,/GROQ_API_KEY|OPENROUTER_API_KEY|NVIDIA_API_KEY/)});test("physical actuation is disabled in UI",async()=>{const s=await readFile(new URL("index.html",root),"utf8");assert.match(s,/Device actuation disabled/)});test("model health distinguishes verified, untested and stale providers",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
  const css=await readFile(new URL("src/style.css",root),"utf8");
@@ -455,4 +456,50 @@ test("first-run guide reflects real connection, workspace and conversation state
  assert.match(js,/intelligenceConversation=null;persistConversationContext\("intelligence",null\);updateFirstRunGuide\(\);/);
  assert.match(js,/updateFirstRunGuide\(\)/);
  assert.match(css,/\.first-run-steps/);
+});
+
+import { updateFirstRunGuide } from "../src/first-run-guide.js";
+
+test("first-run guide updates actual step state and progress", () => {
+ const ids = [
+  "first-run-core-check", "first-run-core-status",
+  "first-run-workspace-check", "first-run-workspace-status",
+  "first-run-chat-check", "first-run-chat-status", "first-run-progress",
+ ];
+ const elements = new Map(ids.map(id => [id, {
+  textContent: "",
+  classes: new Set(),
+  classList: {
+   add(name) { elements.get(id).classes.add(name); },
+   remove(name) { elements.get(id).classes.delete(name); },
+   contains(name) { return elements.get(id).classes.has(name); },
+  },
+ }]));
+ const document = { getElementById: id => elements.get(id) || null };
+ const state = {
+  document, apiConnected: false, active: "", workspaces: [],
+  intelligenceConversation: null,
+ };
+ assert.equal(updateFirstRunGuide(state), 0);
+ assert.equal(elements.get("first-run-progress").textContent, "0 of 3 ready");
+ assert.equal(elements.get("first-run-core-check").textContent, "1");
+ assert.equal(elements.get("first-run-core-status").textContent, "Waiting for the local engine.");
+ assert.equal(elements.get("first-run-workspace-check").textContent, "2");
+ assert.equal(elements.get("first-run-chat-check").textContent, "3");
+
+ state.apiConnected = true;
+ state.active = "general";
+ state.workspaces = [{ id: "general", name: "General" }];
+ assert.equal(updateFirstRunGuide(state), 2);
+ assert.equal(elements.get("first-run-progress").textContent, "2 of 3 ready");
+ assert.equal(elements.get("first-run-core-check").classList.contains("is-done"), true);
+ assert.equal(elements.get("first-run-workspace-check").textContent, "✓");
+ assert.equal(elements.get("first-run-workspace-status").textContent, "General is selected.");
+ assert.equal(elements.get("first-run-chat-check").classList.contains("is-done"), false);
+
+ state.intelligenceConversation = "conversation-123";
+ assert.equal(updateFirstRunGuide(state), 3);
+ assert.equal(elements.get("first-run-progress").textContent, "3 of 3 ready");
+ assert.equal(elements.get("first-run-chat-check").textContent, "✓");
+ assert.equal(elements.get("first-run-chat-status").textContent, "Your first conversation has started.");
 });
