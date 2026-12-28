@@ -550,6 +550,21 @@ class ModelRouterTests(unittest.TestCase):
             "active": True,
         })
 
+    def test_stopped_llamacpp_is_not_advertised_to_the_router(self):
+        router = ModelRouter(environ={
+            "LLAMACPP_MODEL": "Qwen3.5-0.8B-Q4_0",
+            "LLAMACPP_BASE_URL": "http://127.0.0.1:8080/v1",
+            "SOVEREIGN_MODEL_ORDER": "llamacpp",
+        })
+        with patch("sovereign_core.model_router.urllib.request.urlopen",
+                   side_effect=OSError("connection refused")), \
+             patch.object(router, "_openai_compatible") as factory:
+            router.candidates = router._build_candidates()
+        self.assertEqual(router.candidates, [])
+        factory.assert_not_called()
+        self.assertTrue(any("not responding" in warning
+                            for warning in router.configuration_warnings))
+
     def test_llamacpp_output_budget_is_bounded_for_low_memory_devices(self):
         router = ModelRouter(environ={
             "LLAMACPP_MAX_TOKENS": "512",
