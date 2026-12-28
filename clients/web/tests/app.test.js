@@ -17,6 +17,18 @@ test("plugin missions clearly surface uncertain external outcomes without inviti
  assert.match(js,/automatic replay suppressed/);
  assert.match(js,/Reconcile the external action before creating a new mission/);
 });
+test("optional startup panels report the exact failing service and reason without disconnecting the API",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(js,/name:"Intelligence models",load:models/);
+ assert.match(js,/name:"Connected devices",load:devices/);
+ assert.match(js,/name:"Approvals",load:approvals/);
+ assert.match(js,/name:"Conversations",load:conversations/);
+ assert.match(js,/name:"Voice readiness",load:voiceStatus/);
+ assert.match(js,/Promise\.allSettled\(panelLoads\.map\(panel=>panel\.load\(\)\)\)/);
+ assert.match(js,/reason:result\.reason\?\.message/);
+ assert.match(js,/SovereignOS optional panel loading failures/);
+ assert.match(js,/Your API connection remains active/);
+});
 test("chat path is workspace scoped",async()=>{const s=await readFile(new URL("src/main.js",root),"utf8");assert.match(s,/api\/v1\/workspaces/)});
 test("chat and voice send server-verifiable cloud consent",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
