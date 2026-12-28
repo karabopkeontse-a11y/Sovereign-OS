@@ -1,0 +1,65 @@
+# Preparing the SovereignOS Offline Build and Test Kit
+
+Run this script **while internet is still available** on the Windows machine that
+will later be used offline:
+
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass
+.\scripts\Prepare-SovereignOS-OfflineKit.ps1
+```
+
+The script:
+- Requires Python 3.11, Node.js and npm.
+- Downloads Windows/Python-compatible wheels for API, core and optional desktop
+  dependency sets into separate wheelhouses.
+- Generates a web dependency lockfile in a temporary directory and fills a
+  local npm content cache without changing the repository's package files.
+- Creates a Git bundle of available refs when run from a full Git checkout.
+- Writes a manifest and SHA-256 inventory.
+- Does not install packages into the active environment, start the model,
+  change provider credentials, or alter the selected workspace.
+
+Optional: include model/runtime files that are **already present** in the
+selected workspace:
+
+```powershell
+.\scripts\Prepare-SovereignOS-OfflineKit.ps1 -IncludeExistingLocalModel -WorkspaceRoot "C:\SovereignOS\sovereign_workspace"
+```
+
+This option copies existing assets only. It does not download a model. If the
+pinned Qwen model is absent, the script says so rather than claiming offline
+inference is ready. Use the separately documented, hash-pinned local-model
+installer while connected if you choose to obtain those assets. The local
+inference launcher has a 1,792 MB free-memory gate; do not bypass it.
+
+## Offline installation and validation
+
+From the repository root, with the kit at `offline-kit\SovereignOS-Offline-Kit`:
+
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --no-index --find-links .\offline-kit\SovereignOS-Offline-Kit\python-wheelhouse\api -r requirements-api.txt
+.\.venv\Scripts\python.exe -m compileall -q sovereign_core tests
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+```
+
+For web build and tests, use the cached lockfile and npm cache:
+
+```powershell
+Copy-Item .\offline-kit\SovereignOS-Offline-Kit\npm\package-lock.json .\clients\web\package-lock.json
+Push-Location .\clients\web
+npm ci --offline --cache ..\..\offline-kit\SovereignOS-Offline-Kit\npm
+npm test
+npm run build
+Pop-Location
+```
+
+The copied lockfile is generated during preparation against the then-current
+package manifest. If package.json changes after preparation, regenerate the
+kit while online. Do not assume a cache prepared for one architecture, Python
+minor version or OS will work on another.
+
+The model pack is separate from the Python/npm build kit. A successful build
+kit does not prove local LLM inference is available. Always inspect
+`manifest.json`, `SHA256SUMS.txt`, model presence and the hardware gate
+before declaring the machine offline-ready.
