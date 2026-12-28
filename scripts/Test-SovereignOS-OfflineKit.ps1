@@ -34,7 +34,8 @@ $requiredPaths = @(
   "python-wheelhouse\api",
   "python-wheelhouse\core",
   "python-wheelhouse\desktop",
-  "npm\package-lock.json"
+  "npm\package-lock.json",
+  "npm\_cacache"
 )
 $buildCacheReady = $true
 foreach ($relative in $requiredPaths) {
@@ -48,6 +49,12 @@ foreach ($name in @("api","core","desktop")) {
     $issues.Add("Python wheelhouse has no installable .whl files: $name")
     $buildCacheReady = $false
   }
+}
+$npmCachePath = Join-Path $KitRoot "npm\_cacache"
+$npmCacheFiles = if (Test-Path -LiteralPath $npmCachePath -PathType Container) { @(Get-ChildItem -LiteralPath $npmCachePath -File -Recurse | Select-Object -First 1) } else { @() }
+if ($npmCacheFiles.Count -eq 0) {
+  $issues.Add("npm offline cache contains no cached files.")
+  $buildCacheReady = $false
 }
 $integrityReady = ($issues.Count -eq 0)
 $modelPath = Join-Path $KitRoot "local-model-assets\models\Qwen3.5-0.8B-Q4_0.gguf"
