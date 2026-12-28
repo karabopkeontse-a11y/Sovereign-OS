@@ -14,7 +14,12 @@ $ServerScript = Join-Path $PSScriptRoot "Start-SovereignOS-LocalModel.ps1"
 if (-not (Test-Path -LiteralPath $ServerScript -PathType Leaf)) { throw "Local Brain server script is missing." }
 if ([string]::IsNullOrWhiteSpace($env:LLAMACPP_API_KEY)) {
   $userEnvironment = Get-ItemProperty -Path "HKCU:\Environment" -ErrorAction SilentlyContinue
-  if ($userEnvironment) { $env:LLAMACPP_API_KEY = [string]$userEnvironment.LLAMACPP_API_KEY }
+  if ($userEnvironment) {
+    $env:LLAMACPP_API_KEY = [string]$userEnvironment.LLAMACPP_API_KEY
+    if ([string]::IsNullOrWhiteSpace($env:LLAMACPP_MODEL)) {
+      $env:LLAMACPP_MODEL = [string]$userEnvironment.LLAMACPP_MODEL
+    }
+  }
 }
 $ExpectedModel = if ($env:LLAMACPP_MODEL) { [string]$env:LLAMACPP_MODEL } else { "Qwen3.5-0.8B-Q4_0" }
 function Test-LocalBrainReady {
