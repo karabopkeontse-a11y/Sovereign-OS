@@ -44,7 +44,7 @@ def build_deterministic_plan(goal: str, workspace_name: str):
 
     actions = [
         (
-            "Restate the requested outcome and record its explicit constraints",
+            "Review the requested outcome and record its explicit constraints",
             "read_only",
             None,
             {},
@@ -70,14 +70,14 @@ def build_deterministic_plan(goal: str, workspace_name: str):
     actions.extend(
         [
             (
-                "Break the outcome into bounded reviewable work and identify any required human decisions",
+                "Review bounded work items and identify any required human decisions",
                 "read_only",
                 None,
                 {},
                 "The task contains only the steps saved in this plan; no unapproved action is implied.",
             ),
             (
-                "Review completion evidence against the original goal and report any remaining blockers",
+                "Verify completion evidence against the original goal and report any remaining blockers",
                 "read_only",
                 None,
                 {},
