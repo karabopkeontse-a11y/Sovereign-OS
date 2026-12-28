@@ -1192,7 +1192,19 @@ class SovereignAPITests(unittest.TestCase):
             headers=self.headers, json={"message": "Stay on-device for this request"},
         )
         self.assertEqual(result.status_code, 200, result.text)
+        body = result.json()
         self.assertEqual(router.candidate_indices, [0])
+        self.assertEqual(body["runtime"], "local")
+        self.assertEqual(body["provider"], "Test")
+        self.assertEqual(body["model"], "fake")
+        self.assertTrue(body["reply"])
+        history = client.get(
+            f"/api/v1/workspaces/{workspace['id']}/conversations/{body['conversation_id']}/messages",
+            headers=self.headers,
+        )
+        self.assertEqual(history.status_code, 200, history.text)
+        self.assertEqual([item["role"] for item in history.json()["messages"]], ["user", "assistant"])
+        self.assertEqual(history.json()["messages"][-1]["content"], body["reply"])
 
     def test_chat_stream_requires_auth(self):
         result = self.client.post(
