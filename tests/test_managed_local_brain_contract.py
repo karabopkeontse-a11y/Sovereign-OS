@@ -12,7 +12,9 @@ class ManagedLocalBrainContractTests(unittest.TestCase):
     def test_start_is_hidden_and_reports_readiness(self):
         source = START.read_text(encoding="utf-8")
         self.assertIn("-WindowStyle Hidden", source)
-        self.assertIn("http://127.0.0.1:8080/health", source)
+        self.assertIn("http://127.0.0.1:8080/v1/models", source)
+        self.assertIn("Authorization = \"Bearer $env:LLAMACPP_API_KEY\"", source)
+        self.assertIn("$_.id -eq $ExpectedModel", source)
         self.assertIn('state="responding"', source)
         self.assertIn("server.stdout.log", source)
         self.assertIn("server.stderr.log", source)
@@ -28,7 +30,7 @@ class ManagedLocalBrainContractTests(unittest.TestCase):
     def test_existing_server_is_not_replaced_and_stop_checks_process_identity(self):
         start = START.read_text(encoding="utf-8")
         stop = STOP.read_text(encoding="utf-8")
-        self.assertIn("A local inference server is already responding. It was not replaced.", start)
+        self.assertIn("The expected local model is already responding. It was not replaced.", start)
         self.assertIn("Start-SovereignOS-LocalModel\\.ps1", stop)
         self.assertIn("It was not stopped", stop)
         self.assertIn("/T /F", stop)
