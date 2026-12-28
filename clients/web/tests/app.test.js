@@ -538,9 +538,9 @@ test("Local Brain controls are explicit, status-driven and memory guarded",async
  const css=await readFile(new URL("../src/style.css",root),"utf8");
  assert.match(html,/id="local-brain-start"/);
  assert.match(html,/id="local-brain-stop"/);
- assert.match(js,//api/v1/local-brain/status/);
- assert.match(js,//api/v1/local-brain/start/);
- assert.match(js,//api/v1/local-brain/stop/);
+ assert.ok(js.includes('"/api/v1/local-brain/status"'));
+ assert.ok(js.includes('"/api/v1/local-brain/start"'));
+ assert.ok(js.includes('"/api/v1/local-brain/stop"'));
  assert.match(js,/DEFERRED · LOW MEMORY/);
  assert.match(js,/Start Local Brain/);
  assert.match(js,/Stop Local Brain/);
