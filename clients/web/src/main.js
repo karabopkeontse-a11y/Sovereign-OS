@@ -1075,11 +1075,21 @@ async function connect(){
   el("mode").textContent="LIVE API";
   el("settings-feedback").textContent="SovereignOS is ready. Preparing your workspace…";
   notice("Welcome in. SovereignOS is preparing your workspace.");
-  const results=await Promise.allSettled([models(),devices(),approvals(),conversations(),voiceStatus()]);
-  const failed=results.filter(x=>x.status==="rejected");
+  const panelLoads=[
+   {name:"Intelligence models",load:models},
+   {name:"Connected devices",load:devices},
+   {name:"Approvals",load:approvals},
+   {name:"Conversations",load:conversations},
+   {name:"Voice readiness",load:voiceStatus}
+  ];
+  const results=await Promise.allSettled(panelLoads.map(panel=>panel.load()));
+  const failed=results.flatMap((result,index)=>result.status==="rejected"
+   ?[{name:panelLoads[index].name,reason:result.reason?.message||String(result.reason||"Unknown error")}]:[]);
   el("connection").textContent=routerData?.providers?.length?"SovereignOS ready · intelligence available":"SovereignOS ready · choose an intelligence provider";
   if(failed.length){
-   const msg=failed.length+" optional service panel(s) could not load. The API connection is still active.";
+   const details=failed.map(item=>item.name+": "+item.reason);
+   const msg=failed.length+" service panel(s) need attention: "+details.join(" · ")+". Your API connection remains active.";
+   console.warn("SovereignOS optional panel loading failures",failed);
    el("settings-feedback").textContent=msg;
    notice(msg,"error");
   }else{
