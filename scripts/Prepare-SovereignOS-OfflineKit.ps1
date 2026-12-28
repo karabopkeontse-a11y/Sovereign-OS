@@ -41,7 +41,7 @@ foreach ($set in $requirementSets) {
   if (-not (Test-Path -LiteralPath $requirements -PathType Leaf)) { throw "Required dependency manifest is missing: $requirements" }
   $destination = Join-Path $wheelRoot $set.Name
   New-Item -ItemType Directory -Force -Path $destination | Out-Null
-  Invoke-Checked "py" @("-3.11","-m","pip","download","--dest",$destination,"-r",$requirements) "Python $($set.Name) dependency cache"
+  Invoke-Checked "py" @("-3.11","-m","pip","download","--only-binary=:all:","--dest",$destination,"-r",$requirements) "Python $($set.Name) dependency cache"
 }
 
 # Generate a lockfile in an isolated staging directory, then populate npm's
