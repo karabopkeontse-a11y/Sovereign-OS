@@ -533,9 +533,9 @@ test("first-run guide updates actual step state and progress", () => {
 });
 
 test("Local Brain controls are explicit, status-driven and memory guarded",async()=>{
- const html=await readFile(new URL("../index.html",root),"utf8");
- const js=await readFile(new URL("../src/main.js",root),"utf8");
- const css=await readFile(new URL("../src/style.css",root),"utf8");
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ const css=await readFile(new URL("src/style.css",root),"utf8");
  assert.match(html,/id="local-brain-start"/);
  assert.match(html,/id="local-brain-stop"/);
  assert.ok(js.includes('"/api/v1/local-brain/status"'));
