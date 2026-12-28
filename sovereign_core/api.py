@@ -25,6 +25,7 @@ from .local_tool_discovery import discover_local_tools
 from .local_tool_requests import LocalToolIntegrationRequests
 from .mailbox_security import MailboxConnectionManager, MailboxSecurityError, register_builtin_mailbox_plugin
 from .model_router import local_endpoint_has_model
+from .local_planner import build_deterministic_plan
 
 # Load local provider credentials from the project root without overriding
 # environment variables explicitly supplied by the launching process.
@@ -2505,7 +2506,6 @@ def create_app(
         except ValueError:
             raise HTTPException(404, "Workspace not found")
         try:
-            from langchain_core.messages import HumanMessage, SystemMessage
             planning_prompt = (
                 "You are the planning and outcome-discovery component of SovereignOS. Convert the user's goal into "
                 "a practical plan that produces the requested outcome, not merely a briefing. Return ONLY valid JSON "
@@ -2601,6 +2601,7 @@ def create_app(
                 )
             planner_router = state.get_router()
             candidate_indices = None
+            deterministic_reason = None
             if hasattr(planner_router, "candidates") and not payload.allow_cloud_processing:
                 # Provider-neutral privacy gate: any configured local model may plan.
                 # Cloud models require explicit session consent, regardless of provider.
@@ -2609,14 +2610,33 @@ def create_app(
                     if candidate.info.runtime == "local"
                 ]
                 if not candidate_indices:
-                    raise HTTPException(
-                        403,
-                        "No local planner is available. Explicit cloud-processing consent is required before a cloud model can receive this goal."
-                    )
-            planning_messages = [
-                SystemMessage(content=planning_prompt),
-                HumanMessage(content="Workspace: " + workspace.name + "\nGoal: " + payload.goal),
-            ]
+                    # A configured cloud-only planner is available but not permitted
+                    # by the user's current consent. Preserve the explicit privacy
+                    # boundary instead of disguising a consent denial as offline
+                    # fallback. Deterministic planning is for an absent/unavailable
+                    # planner, not a way around a configured provider's policy gate.
+                    if planner_router.candidates:
+                        raise HTTPException(
+                            403,
+                            "No local planner is available. Explicit cloud-processing consent is required before a cloud model can receive this goal.",
+                        )
+                    candidate_indices = []
+                    deterministic_reason = "no_permitted_local_model"
+            planner_candidates = getattr(planner_router, "candidates", None)
+            permitted_model_candidates = bool(planner_candidates) and (
+                candidate_indices is None or bool(candidate_indices)
+            )
+            if permitted_model_candidates:
+                # Import model-message classes only when a model is actually
+                # eligible. The deterministic path remains independent of the
+                # inference stack and its optional dependencies.
+                from langchain_core.messages import HumanMessage, SystemMessage
+                planning_messages = [
+                    SystemMessage(content=planning_prompt),
+                    HumanMessage(content="Workspace: " + workspace.name + "\nGoal: " + payload.goal),
+                ]
+            else:
+                planning_messages = None
 
             def validate_planner_response(response):
                 raw = response.content if hasattr(response, "content") else str(response)
@@ -2709,13 +2729,12 @@ def create_app(
                     actions.append((action, permission, tool_name, arguments, criterion))
                 return title, description, actions, []
 
-            planner_candidates = getattr(planner_router, "candidates", None)
             if isinstance(planner_candidates, list) and planner_candidates:
                 permitted = (
                     list(candidate_indices) if candidate_indices is not None
                     else list(range(len(planner_candidates)))
                 )
-                active_index = getattr(planner_router, "active_index", permitted[0])
+                active_index = getattr(planner_router, "active_index", permitted[0] if permitted else None)
                 if active_index in permitted:
                     start = permitted.index(active_index)
                     permitted = permitted[start:] + permitted[:start]
@@ -2731,8 +2750,13 @@ def create_app(
                             max_tokens=900,
                             candidate_indices=remaining,
                         )
-                    except HTTPException:
-                        raise
+                    except HTTPException as exc:
+                        # Preserve policy/client errors. Provider-side failures
+                        # (5xx) are eligible for the deterministic offline fallback.
+                        if exc.status_code < 500 and exc.status_code not in {408, 425, 429}:
+                            raise
+                        validation_failures.append("HTTP" + str(exc.status_code))
+                        break
                     except Exception as exc:
                         validation_failures.append(type(exc).__name__)
                         break
@@ -2748,10 +2772,16 @@ def create_app(
                         else:
                             remaining = remaining[1:]
                 if selected_plan is None:
-                    raise HTTPException(
-                        503,
-                        "No permitted model could produce a valid structured plan. Your goal was not saved or executed. Check Model health and retry; Sovereign preserved your request.",
-                    )
+                    # A failed or unavailable local model must not strand planning.
+                    # Fall back to a fixed, bounded plan with no inferred write or
+                    # external permissions.
+                    selected_plan = build_deterministic_plan(payload.goal, workspace.name)
+                    deterministic_reason = deterministic_reason or "model_unavailable_or_invalid_plan"
+                    info = type("DeterministicPlannerInfo", (), {
+                        "provider": "SovereignOS",
+                        "model": "deterministic-local-v1",
+                        "runtime": "local",
+                    })()
                 title, description, actions, questions = selected_plan
                 if questions:
                     return {
@@ -2763,34 +2793,31 @@ def create_app(
                         "note": "No task or tool steps were saved. Answer these outcome questions to continue planning.",
                     }
             else:
-                try:
-                    response, info, used_index = planner_router.invoke(
-                        planning_messages, max_tokens=900,
-                        candidate_indices=candidate_indices,
-                    )
-                    title, description, actions, questions = validate_planner_response(response)
-                    if questions:
-                        return {
-                            "status": "needs_clarification",
-                            "title": title,
-                            "description": description,
-                            "questions": questions,
-                            "execution_started": False,
-                            "note": "No task or tool steps were saved. Answer these outcome questions to continue planning.",
-                        }
-                except HTTPException:
-                    raise
-                except Exception as exc:
-                    raise HTTPException(
-                        503,
-                        "The configured planner could not produce a valid structured plan. Your goal was not saved or executed. Validation detail: " + type(exc).__name__ + ": " + str(exc),
-                    ) from exc
+                # No configured model candidates: plan locally without inference.
+                title, description, actions, questions = build_deterministic_plan(
+                    payload.goal, workspace.name
+                )
+                deterministic_reason = "no_configured_model_candidates"
+                info = type("DeterministicPlannerInfo", (), {
+                    "provider": "SovereignOS",
+                    "model": "deterministic-local-v1",
+                    "runtime": "local",
+                })()
+            planner_details = {
+                "provider": info.provider,
+                "model": info.model,
+                "runtime": getattr(info, "runtime", "unknown"),
+                "strategy": "deterministic" if info.provider == "SovereignOS" else "model",
+            }
+            if deterministic_reason:
+                planner_details["fallback_reason"] = deterministic_reason
             if payload.intake_only:
                 return {
                     "status": "ready",
                     "title": title,
                     "description": description,
                     "questions": [],
+                    "planner": planner_details,
                     "execution_started": False,
                     "note": "Outcome intake is complete. No task or tool steps were saved.",
                 }
@@ -2810,7 +2837,7 @@ def create_app(
                 tasks.set_problem_status(problem.id, "awaiting_approval")
             return {"task": tasks.get_problem(problem.id).__dict__,
                     "steps": [step.__dict__ for step in steps],
-                    "planner": {"provider": info.provider, "model": info.model},
+                    "planner": planner_details,
                     "execution_started": False,
                     "note": "Plan saved. No tools or external actions have been executed."}
         except HTTPException:
