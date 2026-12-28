@@ -361,6 +361,78 @@ class PluginApprovalCentreAPITests(unittest.TestCase):
         self.assertEqual(len(self.adapter.calls), 1)
 
 
+
+    def test_paint_image_removed_after_approval_fails_with_safe_diagnostic_and_closes_approval(self):
+        import struct
+        from sovereign_core.agent_tools import workspace_root
+        from sovereign_core.worker import MissionWorkerSupervisor
+        from sovereign_core.plugin_runtime import plugin_runtime_invocation_executor
+
+        plugin_id = "sovereign.paint"
+        capability_id = "paint.open_workspace_image"
+        self.state.plugins.install(self.workspace.id, plugin_id)
+        self.state.plugins.set_permission(
+            self.workspace.id, plugin_id, capability_id, True,
+            note="Workspace owner granted Paint access",
+        )
+        self.state.plugins.set_enabled(self.workspace.id, plugin_id, True)
+        root = workspace_root(self.db_path, self.workspace.id)
+        paint_dir = root / "paint"
+        paint_dir.mkdir(parents=True, exist_ok=True)
+        source = paint_dir / "removed-after-approval.bmp"
+        source.write_bytes(
+            struct.pack("<2sIHHI", b"BM", 58, 0, 0, 54)
+            + struct.pack("<IiiHHIIiiII", 40, 1, 1, 1, 24, 0, 4, 2835, 2835, 0, 0)
+            + bytes(4)
+        )
+
+        requested = self.client.post(
+            "/api/v1/workspaces/" + self.workspace.id + "/plugins/" + plugin_id
+            + "/request-approval",
+            headers=self.headers,
+            json={"capability_id": capability_id, "payload": {"path": "paint/removed-after-approval.bmp"}},
+        )
+        self.assertEqual(requested.status_code, 202, requested.text)
+        approval_id = requested.json()["approval_id"]
+        decision = self.client.post(
+            "/api/v1/workspaces/" + self.workspace.id
+            + "/plugins/approvals/" + approval_id + "/decision",
+            headers=self.headers,
+            json={"approved": True, "note": "Approve this one image handoff."},
+        )
+        self.assertEqual(decision.status_code, 200, decision.text)
+        mission = decision.json()["mission"]
+        source.unlink()
+
+        worker = MissionWorkerSupervisor(
+            self.state.workspaces.tasks,
+            plugin_runtime_invocation_executor(self.state.plugin_runtime),
+            worker_id="approval-paint-preflight-worker",
+            payload_kind="plugin_runtime_invocation",
+            retry_base_seconds=0,
+            retry_max_seconds=0,
+        )
+        result = worker.run_once()
+        self.assertEqual(result["claimed"], 1)
+        failed = self.state.workspaces.tasks.get_mission_job(
+            self.workspace.id, mission["id"]
+        )
+        self.assertEqual(failed["status"], "failed")
+        self.assertIn("paint_image_not_found", failed["last_error"])
+        self.assertNotIn(str(root), failed["last_error"])
+        approval = self.state.workspaces.tasks.get_plugin_approval_request(
+            self.workspace.id, approval_id
+        )
+        self.assertEqual(approval["status"], "failed")
+        self.assertEqual(approval["error_type"], "ValueError")
+        worker.run_once()
+        self.assertEqual(
+            self.state.workspaces.tasks.get_mission_job(
+                self.workspace.id, mission["id"]
+            )["attempts"],
+            1,
+        )
+
     def test_approved_paint_action_completes_through_api_queue_and_worker(self):
         import struct
         from unittest.mock import patch
