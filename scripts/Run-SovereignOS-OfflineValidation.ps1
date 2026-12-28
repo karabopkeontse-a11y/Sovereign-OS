@@ -30,8 +30,17 @@ function Invoke-Logged([string]$File, [string[]]$Arguments, [string]$Label) {
   $log = Join-Path $logRoot (($Label -replace '[^a-zA-Z0-9_-]','-') + ".log")
   Add-Content -LiteralPath $log -Value ("=== " + [DateTime]::UtcNow.ToString("o") + " ===")
   Write-Host "[$Label] running..." -ForegroundColor Cyan
-  & $File @Arguments 2>&1 | Tee-Object -FilePath $log -Append
-  $code = $LASTEXITCODE
+  # Native tools such as Python unittest may write normal progress to stderr.
+  # Keep PowerShell from promoting that stream to a terminating error; use the
+  # native process exit code as the authoritative pass/fail signal instead.
+  $previousErrorActionPreference = $ErrorActionPreference
+  try {
+    $ErrorActionPreference = "Continue"
+    & $File @Arguments 2>&1 | Tee-Object -FilePath $log -Append
+    $code = $LASTEXITCODE
+  } finally {
+    $ErrorActionPreference = $previousErrorActionPreference
+  }
   if ($code -ne 0) { throw "$Label failed with exit code $code. See $log" }
   $summary.Add("$Label : PASS")
 }
