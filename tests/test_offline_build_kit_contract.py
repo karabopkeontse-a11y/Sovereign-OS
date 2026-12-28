@@ -37,7 +37,7 @@ class OfflineBuildKitContractTests(unittest.TestCase):
         self.assertIn('& $modelInstaller -WorkspaceRoot $WorkspaceRoot', source)
         self.assertIn('$modelFileSource = Join-Path $modelSource "Qwen3.5-0.8B-Q4_0.gguf"', source)
         self.assertIn('Copy-Item -LiteralPath $modelFileSource -Destination $modelDestination', source)
-        self.assertIn('$runtimeVersionSource = Join-Path $WorkspaceRoot "runtime\\llama.cpp\\b13638"', source)
+        self.assertIn('$runtimeVersionSource = Join-Path (Join-Path $WorkspaceRoot "runtime") (Join-Path "llama.cpp" "b13638")', source)
         self.assertIn("$copyReserve = 100MB", source)
         self.assertIn("Inference will not start", source)
         self.assertNotIn("Start-SovereignOS-LocalBrain.ps1", source)
