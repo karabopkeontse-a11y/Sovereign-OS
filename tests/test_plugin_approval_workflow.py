@@ -214,6 +214,30 @@ class PersistentPluginApprovalTests(unittest.TestCase):
             request_id,
         )
 
+
+    def test_approved_request_is_failed_when_dispatch_preflight_rejects_action(self):
+        class PreflightFailingAdapter(RecordingAdapter):
+            def validate(self, context, payload):
+                raise ValueError("workspace image changed after approval")
+
+        request_id = self.create_pending()
+        self.approve(request_id)
+        runtime = PluginRuntime(self.lifecycle, approval_store=self.tasks)
+        adapter = PreflightFailingAdapter()
+        runtime.register_builtin("approval.demo", "demo.publish", adapter)
+
+        with self.assertRaisesRegex(ValueError, "changed after approval"):
+            runtime.invoke(
+                self.workspace.id, "approval.demo", "demo.publish",
+                {"title": "Approved launch", "destination": "local-preview"},
+                approval_request_id=request_id,
+            )
+
+        failed = self.tasks.get_plugin_approval_request(self.workspace.id, request_id)
+        self.assertEqual(failed["status"], "failed")
+        self.assertEqual(failed["error_type"], "ValueError")
+        self.assertEqual(adapter.calls, [])
+
     def test_adapter_exception_keeps_approval_executing_without_replay(self):
         class FailingAdapter(RecordingAdapter):
             def execute(self, context, payload):
