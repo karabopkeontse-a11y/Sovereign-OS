@@ -6,6 +6,7 @@ import asyncio, io, json
 import os, secrets, sqlite3, shutil, subprocess, zipfile, struct, math
 import time
 import logging
+import urllib.request
 import threading
 from pathlib import Path
 from uuid import uuid4
@@ -2334,6 +2335,97 @@ def create_app(
             raise
         except ValueError:
             raise HTTPException(404, "Collaboration run not found in this workspace")
+
+    def local_brain_status():
+        workspace_root = state.db_path.parent.resolve()
+        start_script = PROJECT_ROOT / "scripts" / "Start-SovereignOS-LocalBrain.ps1"
+        stop_script = PROJECT_ROOT / "scripts" / "Stop-SovereignOS-LocalBrain.ps1"
+        model_script = PROJECT_ROOT / "scripts" / "Start-SovereignOS-LocalModel.ps1"
+        configured = bool(os.getenv("LLAMACPP_MODEL", "").strip())
+        installed = start_script.is_file() and stop_script.is_file() and model_script.is_file()
+        responding = False
+        try:
+            with urllib.request.urlopen("http://127.0.0.1:8080/health", timeout=1.5) as response:
+                responding = 200 <= int(getattr(response, "status", 200)) < 300
+        except Exception:
+            responding = False
+        if responding:
+            status = "responding"
+        elif not installed:
+            status = "unavailable"
+        elif not configured:
+            status = "not_configured"
+        else:
+            status = "installed_stopped"
+        return {
+            "status": status,
+            "installed": installed,
+            "configured": configured,
+            "responding": responding,
+            "managed": (workspace_root / "runtime" / "llama.cpp" / "managed" / "server.pid").is_file(),
+            "message": (
+                "Local Brain is ready." if responding else
+                "Local Brain is installed and stopped. Start it when you want local intelligence." if status == "installed_stopped" else
+                "Complete the verified local-model setup before starting Local Brain." if status == "not_configured" else
+                "Local Brain runtime files are incomplete. Repair SovereignOS setup."
+            ),
+        }
+
+    def run_local_brain_script(script_name: str):
+        if os.name != "nt":
+            raise HTTPException(501, "Local Brain lifecycle controls are available on Windows desktop.")
+        workspace_root = state.db_path.parent.resolve()
+        script = PROJECT_ROOT / "scripts" / script_name
+        if not script.is_file():
+            raise HTTPException(503, "Local Brain runtime files are incomplete. Repair SovereignOS setup.")
+        quote = lambda value: "'" + str(value).replace("'", "''") + "'"
+        command = (
+            "$ErrorActionPreference='Stop'; $result = & " + quote(script)
+            + " -WorkspaceRoot " + quote(workspace_root)
+            + "; $result | ConvertTo-Json -Compress"
+        )
+        try:
+            completed = subprocess.run(
+                ["powershell.exe", "-NoProfile", "-NonInteractive",
+                 "-ExecutionPolicy", "Bypass", "-Command", command],
+                capture_output=True, text=True, timeout=75,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        except subprocess.TimeoutExpired:
+            raise HTTPException(504, "Local Brain did not finish its requested lifecycle action in time.")
+        except OSError:
+            raise HTTPException(503, "Windows could not launch the Local Brain manager.")
+        if completed.returncode != 0:
+            raise HTTPException(409, "Local Brain could not complete that action. Review its workspace diagnostics.")
+        try:
+            result = json.loads(completed.stdout.strip().splitlines()[-1])
+        except (ValueError, IndexError):
+            raise HTTPException(503, "Local Brain returned an unreadable status. Review its workspace diagnostics.")
+        return result if isinstance(result, dict) else {"state": "unavailable"}
+
+    @app.get("/api/v1/local-brain/status", dependencies=[Depends(authorize)])
+    def local_brain_get_status():
+        return local_brain_status()
+
+    @app.post("/api/v1/local-brain/start", dependencies=[Depends(authorize)])
+    def local_brain_start():
+        result = run_local_brain_script("Start-SovereignOS-LocalBrain.ps1")
+        snapshot = local_brain_status()
+        if snapshot["responding"]:
+            state.router = None
+            return {**snapshot, "action": result.get("state", "responding")}
+        if result.get("state") == "deferred_low_memory":
+            return {**snapshot, "action": "deferred_low_memory",
+                    "free_memory_mb": result.get("free_memory_mb"),
+                    "required_free_memory_mb": result.get("required_free_memory_mb"),
+                    "message": result.get("message", "Local Brain was deferred to protect system memory.")}
+        raise HTTPException(503, "Local Brain did not become ready. SovereignOS remains available; review workspace diagnostics.")
+
+    @app.post("/api/v1/local-brain/stop", dependencies=[Depends(authorize)])
+    def local_brain_stop():
+        result = run_local_brain_script("Stop-SovereignOS-LocalBrain.ps1")
+        state.router = None
+        return {**local_brain_status(), "action": result.get("state", "stopped")}
 
     @app.get("/api/v1/models/health", dependencies=[Depends(authorize)])
     def model_health():
