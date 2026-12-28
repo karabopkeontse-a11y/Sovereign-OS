@@ -1257,7 +1257,7 @@ class SovereignAPITests(unittest.TestCase):
         from unittest.mock import patch
         from types import SimpleNamespace
         payload={"state":"deferred_low_memory","free_memory_mb":612,
-                 "required_free_memory_mb":1024,
+                 "required_free_memory_mb":1792,
                  "message":"Local Brain was deferred to protect system memory."}
         completed=SimpleNamespace(returncode=0,stdout=json.dumps(payload),stderr="")
         with patch.dict("os.environ", {"LLAMACPP_MODEL":"Qwen3.5-0.8B-Q4_0"}, clear=False), \
