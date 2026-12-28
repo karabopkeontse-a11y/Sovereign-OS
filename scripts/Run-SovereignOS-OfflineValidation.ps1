@@ -36,6 +36,7 @@ function Invoke-Logged([string]$File, [string[]]$Arguments, [string]$Label) {
   $summary.Add("$Label : PASS")
 }
 
+Push-Location $ProjectRoot
 try {
   Invoke-Logged "py" @("-3.11","-m","venv",$venv) "Create isolated validation environment"
   $python = Join-Path $venv "Scripts\python.exe"
@@ -69,4 +70,5 @@ try {
   throw
 } finally {
   if (Test-Path -LiteralPath $tempRoot) { Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue }
+  Pop-Location
 }
