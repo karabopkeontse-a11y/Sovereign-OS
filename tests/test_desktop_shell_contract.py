@@ -52,21 +52,26 @@ class DesktopShellContractTests(unittest.TestCase):
         self.assertIn("Review the current launch logs in the active workspace logs folder.", launcher)
         self.assertNotIn("Review desktop-runtime.stderr.log and desktop-runtime.stdout.log", launcher)
 
-    def test_launcher_fails_closed_on_ambiguous_or_missing_registered_workspaces(self):
+    def test_launcher_offers_safe_interactive_workspace_choice(self):
         launcher = (ROOT / "scripts" / "Start-SOVEREIGNOS.ps1").read_text(encoding="utf-8")
-        self.assertIn("$ApplicationWorkspace = [IO.Path]::GetFullPath((Join-Path $Root \"sovereign_workspace\"))", launcher)
+        self.assertIn('$ApplicationWorkspace = [IO.Path]::GetFullPath((Join-Path $Root "sovereign_workspace"))', launcher)
         self.assertIn("$RegisteredWorkspacePopulated = $false", launcher)
-        self.assertIn("Registered workspace is authoritative:", launcher)
-        self.assertIn("Other populated legacy folders were retained untouched:", launcher)
-        self.assertIn("# An empty registered folder must not shadow populated legacy data.", launcher)
-        self.assertIn("$ExternalPopulatedCandidates = @($PopulatedCandidates | Where-Object", launcher)
-        self.assertIn("Legacy app-local workspace also contains data and was retained untouched", launcher)
-        self.assertIn("Multiple populated customer workspaces were found outside the application folder.", launcher)
+        self.assertIn("$WorkspaceChoices = @($PopulatedCandidates)", launcher)
+        self.assertIn('Choose your SovereignOS workspace', launcher)
+        self.assertIn("More than one workspace contains data.", launcher)
+        self.assertIn("Use selected workspace", launcher)
+        self.assertIn("Other workspaces will be kept exactly as they are", launcher)
+        self.assertIn("You can keep both.", launcher)
+        self.assertIn("Workspace selection cancelled; installation identity and workspace data were not changed.", launcher)
+        self.assertIn("The selected workspace is no longer available.", launcher)
+        self.assertIn("Other candidates retained untouched:", launcher)
+        self.assertIn('New-ItemProperty -Path $IdentityKey -Name "WorkspaceDir"', launcher)
         self.assertIn("} elseif ($RegisteredWorkspace) {", launcher)
         self.assertIn("The registered SovereignOS workspace is missing:", launcher)
         self.assertIn("no replacement workspace was created.", launcher)
         self.assertIn('Join-Path $env:LOCALAPPDATA "SovereignOS\\Data\\sovereign_workspace"', launcher)
         self.assertNotIn('Join-Path $env:LOCALAPPDATA "SovereignOS\\\\Data\\\\sovereign_workspace"', launcher)
+        self.assertNotIn('throw ("Multiple populated customer workspaces', launcher)
 
 
     def test_desktop_shortcuts_use_hidden_script_host_not_a_console_batch_file(self):
