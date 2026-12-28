@@ -2708,7 +2708,7 @@ function createLiveSpeechQueue(session){
   const utterance=new SpeechSynthesisUtterance(phrase);utterance.voice=selected||null;utterance.lang=prefs.voiceLanguage||"en-GB";utterance.rate=Math.min(1.2,Math.max(.75,Number(prefs.voiceRate)||1.14));
   utterance.onstart=()=>{
    if(session!==callSession||!callActive)return;
-   setCallState("speaking","SPEAKING","Sovereign is responding.","Speaking and listening for interruptions · echo cancellation enabled.");
+   setCallState("speaking","SPEAKING","Sovereign is responding.","Preparing the microphone monitor for deliberate interruptions.");
    if(!monitorStarted&&!bargeInTriggered){monitorStarted=true;bargeInMonitoring=true;startBatchRecognition(session);}
   };
   utterance.onend=()=>{active=false;pump();};
@@ -3288,11 +3288,12 @@ async function startBatchRecognition(session){
    startLiveRecognition();
   }
 
+  const echoText=trackSettings.echoCancellation===true?"Echo cancellation active":trackSettings.echoCancellation===false?"Echo cancellation unavailable":"Echo cancellation status not reported";
   const gainText=trackSettings.autoGainControl===false?"Automatic microphone gain unavailable":"Automatic microphone gain enabled";
   if(bargeInMonitoring&&!bargeInTriggered){
-   setCallState("speaking","SPEAKING","Sovereign is responding.","Listening for your interruption · "+gainText+" · "+micLabel);
+   setCallState("speaking","SPEAKING","Sovereign is responding.","Listening for your interruption · "+echoText+" · "+gainText+" · "+micLabel);
   }else{
-   setCallState("listening","LISTENING","I'm listening",gainText+" · "+micLabel);
+   setCallState("listening","LISTENING","I'm listening",echoText+" · "+gainText+" · "+micLabel);
   }
 
   const samples=new Float32Array(micAnalyser.fftSize);
