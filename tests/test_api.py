@@ -1354,6 +1354,41 @@ class SovereignAPITests(unittest.TestCase):
         self.assertFalse(pid_file.exists())
         self.assertEqual(run.call_count,1)
 
+    def test_local_brain_setup_is_authenticated_and_never_starts_inference(self):
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        from pathlib import Path
+        project_root=Path(self.temp.name)/"setup-project"
+        scripts=project_root/"scripts"
+        scripts.mkdir(parents=True)
+        for name in (
+            "Start-SovereignOS-LocalBrain.ps1",
+            "Stop-SovereignOS-LocalBrain.ps1",
+            "Start-SovereignOS-LocalModel.ps1",
+            "Install-SovereignOS-LocalModel.ps1",
+        ):
+            (scripts/name).write_text("# test fixture\\n",encoding="utf-8")
+        runtime_exe=Path(self.temp.name)/"runtime"/"llama.cpp"/"b13638"/"llama-server.exe"
+        runtime_exe.parent.mkdir(parents=True)
+        runtime_exe.write_bytes(b"verified runtime placeholder")
+        completed=SimpleNamespace(returncode=0,stdout="runtime repaired",stderr="")
+        with patch.dict("os.environ", {"LLAMACPP_MODEL":"Qwen3.5-0.8B-Q4_0"}, clear=False), \\
+             patch("sovereign_core.api.os.name", "nt"), \\
+             patch("sovereign_core.api.PROJECT_ROOT", project_root), \\
+             patch("sovereign_core.api.subprocess.run", return_value=completed) as run, \\
+             patch("sovereign_core.api.urllib.request.urlopen", side_effect=OSError("connection refused")):
+            denied=self.client.post("/api/v1/local-brain/setup",json={})
+            self.assertEqual(denied.status_code,401)
+            response=self.client.post("/api/v1/local-brain/setup",headers=self.headers,json={})
+        self.assertEqual(response.status_code,200,response.text)
+        self.assertEqual(response.json()["action"],"setup_complete")
+        self.assertEqual(response.json()["status"],"installed_stopped")
+        self.assertTrue(response.json()["runtime_installed"])
+        self.assertFalse(response.json()["responding"])
+        self.assertIn("-RuntimeOnly",run.call_args.args[0][-1])
+        self.assertEqual(run.call_count,1)
+        self.assertTrue(runtime_exe.is_file())
+
     def test_model_health_comes_from_router(self):
         data=self.client.get("/api/v1/models/health",headers=self.headers).json()
         self.assertEqual(data["providers"][0]["provider"],"Test")
