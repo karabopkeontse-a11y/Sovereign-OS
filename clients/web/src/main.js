@@ -1168,7 +1168,10 @@ async function stopLocalBrain(){
  setBusy(button,true,"Stopping…");
  try{
   await api("/api/v1/local-brain/stop",{method:"POST",body:"{}",timeoutMs:30000});
-  await refreshLocalBrain();await models();notice("Local Brain stopped. Your model files and workspace data were preserved.");
+  const afterStop=await refreshLocalBrain();await models();
+  if(afterStop?.responding){
+   notice("The managed Local Brain process was stopped, but another local inference server is still responding and remains unmanaged. SovereignOS did not stop it.","warning");
+  }else notice("Local Brain stopped. Your model files and workspace data were preserved.");
  }catch(error){notice("Local Brain could not stop: "+error.message,"error");}
  finally{setBusy(button,false);}
 }
