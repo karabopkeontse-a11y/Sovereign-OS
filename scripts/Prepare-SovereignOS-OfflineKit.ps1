@@ -90,14 +90,14 @@ if ($IncludeExistingLocalModel -or $DownloadPinnedLocalModel) {
     if (-not (Test-Path -LiteralPath $modelInstaller -PathType Leaf)) { throw "Pinned local-model installer is missing: $modelInstaller" }
     Write-Host "Downloading and verifying the pinned local model and CPU runtime into the existing workspace. Inference will not start." -ForegroundColor Yellow
     & $modelInstaller -WorkspaceRoot $WorkspaceRoot
-    if ($LASTEXITCODE -ne 0) { throw "Pinned local-model setup failed with exit code $LASTEXITCODE." }
+    if (-not $?) { throw "Pinned local-model setup failed; see the installer error above." }
   }
   $modelSource = Join-Path $WorkspaceRoot "models"
   $modelFileSource = Join-Path $modelSource "Qwen3.5-0.8B-Q4_0.gguf"
-  $runtimeVersionSource = Join-Path $WorkspaceRoot "runtime\\llama.cpp\\b13638"
+  $runtimeVersionSource = Join-Path (Join-Path $WorkspaceRoot "runtime") (Join-Path "llama.cpp" "b13638")
   $assetRoot = Join-Path $kit "local-model-assets"
   $modelDestination = Join-Path $assetRoot "models"
-  $runtimeDestination = Join-Path $assetRoot "runtime\\llama.cpp\\b13638"
+  $runtimeDestination = Join-Path (Join-Path $assetRoot "runtime") (Join-Path "llama.cpp" "b13638")
   New-Item -ItemType Directory -Force -Path $modelDestination,$runtimeDestination | Out-Null
 
   $copyBytes = 0L
