@@ -54,6 +54,31 @@ try {
     }
     $PopulatedCandidates = @($PopulatedCandidates | Select-Object -Unique)
 
+    # A populated registered workspace is the installation's authoritative
+    # data location. Other populated legacy folders are retained, not treated
+    # as competing active workspaces. Only perform legacy discovery when the
+    # registered location is absent or empty.
+    $RegisteredWorkspacePopulated = $false
+    if ($RegisteredWorkspace -and (Test-Path -LiteralPath $RegisteredWorkspace -PathType Container)) {
+        $RegisteredWorkspacePopulated = [bool](Get-ChildItem -LiteralPath $RegisteredWorkspace -Force -ErrorAction SilentlyContinue | Select-Object -First 1)
+    }
+    if ($RegisteredWorkspacePopulated) {
+        $RegisteredNormalized = [IO.Path]::GetFullPath($RegisteredWorkspace).TrimEnd('\')
+        $RetainedAlternates = @($PopulatedCandidates | Where-Object {
+            [IO.Path]::GetFullPath($_).TrimEnd('\') -ne $RegisteredNormalized
+        })
+        if ($RetainedAlternates.Count -gt 0) {
+            "[$(Get-Date -Format o)] Registered workspace is authoritative: $RegisteredWorkspace. Other populated legacy folders were retained untouched: $($RetainedAlternates -join '; ')" | Add-Content -Encoding UTF8 $LauncherLog
+        }
+        $PopulatedCandidates = @((Resolve-Path -LiteralPath $RegisteredWorkspace).Path)
+    } elseif ($RegisteredWorkspace) {
+        # An empty registered folder must not shadow populated legacy data.
+        $RegisteredNormalized = [IO.Path]::GetFullPath($RegisteredWorkspace).TrimEnd('\')
+        $PopulatedCandidates = @($PopulatedCandidates | Where-Object {
+            [IO.Path]::GetFullPath($_).TrimEnd('\') -ne $RegisteredNormalized
+        })
+    }
+
     # A workspace inside the replaceable application directory is a legacy
     # fallback, not a second customer data store. Older installers could leave
     # a populated copy here after the real workspace had already been moved to
