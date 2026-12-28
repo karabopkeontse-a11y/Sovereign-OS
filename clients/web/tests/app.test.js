@@ -134,6 +134,15 @@ test("voice turn-taking rejects brief playback interruptions and allows natural 
  assert.match(js,/shouldEndVoiceTurn\(now,micLastVoiceAt,micSpeechStartedAt\)/);
  assert.match(js,/micChunks=retainRecentAudioChunks\(micChunks,2\)/);
 });
+test("automatic barge-in can only be triggered by the microphone analyser",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ const trigger=js.indexOf("bargeInTriggered=true");
+ const analyser=js.indexOf("const inspectLevel=()=>");
+ const end=js.indexOf("micFrame=requestAnimationFrame(inspectLevel)",analyser);
+ assert.ok(trigger>analyser&&trigger<end);
+ assert.equal(js.indexOf("bargeInTriggered=true",trigger+1),-1);
+ assert.ok(js.slice(analyser,end).includes("voiceStartFrameThreshold(bargeInMonitoring)"));
+});
 test("speaking over Sovereign cancels playback and the active model stream",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
  assert.match(js,/if\(bargeInMonitoring&&!bargeInTriggered\)/);
