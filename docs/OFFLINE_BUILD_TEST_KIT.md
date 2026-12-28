@@ -19,7 +19,20 @@ The script:
 - Does not install packages into the active environment, start the model,
   change provider credentials, or alter the selected workspace.
 
-Optional: include model/runtime files that are **already present** in the
+Optional: download the pinned Qwen 0.8B model and CPU runtime while connected,
+then copy the verified assets into the kit: 
+
+```powershell
+.\\scripts\\Prepare-SovereignOS-OfflineKit.ps1 -DownloadPinnedLocalModel -WorkspaceRoot "C:\\SovereignOS\\sovereign_workspace"
+```
+
+This explicit option uses the existing hash-pinned installer. It downloads into
+the selected existing workspace, provisions the per-user local endpoint
+environment settings, and does **not** start inference. It requires enough free
+disk space for the model and runtime. The inference launcher still enforces its
+1,792 MB free-memory gate.
+
+Alternatively, include model/runtime files that are **already present** in the
 selected workspace:
 
 ```powershell
@@ -28,9 +41,8 @@ selected workspace:
 
 This option copies existing assets only. It does not download a model. If the
 pinned Qwen model is absent, the script says so rather than claiming offline
-inference is ready. Use the separately documented, hash-pinned local-model
-installer while connected if you choose to obtain those assets. The local
-inference launcher has a 1,792 MB free-memory gate; do not bypass it.
+inference is ready. The local inference launcher has a 1,792 MB free-memory
+gate; do not bypass it.
 
 ## Offline installation and validation
 
