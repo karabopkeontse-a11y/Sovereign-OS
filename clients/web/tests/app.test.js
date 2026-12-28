@@ -125,7 +125,11 @@ test("live voice opens an echo-cancelled microphone monitor during speech playba
  const js=await readFile(new URL("src/main.js",root),"utf8");
  assert.match(js,/monitorStarted=true;bargeInMonitoring=true;startBatchRecognition\(session\)/);
  assert.match(js,/echoCancellation:true/);
+ assert.match(js,/trackSettings\.echoCancellation===true/);
+ assert.match(js,/trackSettings\.echoCancellation===false/);
+ assert.match(js,/Echo cancellation status not reported/);
  assert.match(js,/Listening for your interruption/);
+ assert.doesNotMatch(js,/echo cancellation enabled/);
 });
 test("voice turn-taking rejects brief playback interruptions and allows natural speaking pauses",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
