@@ -1301,12 +1301,13 @@ class SovereignAPITests(unittest.TestCase):
         from types import SimpleNamespace
         payload={"state":"responding"}
         completed=SimpleNamespace(returncode=0,stdout=json.dumps(payload),stderr="")
-        health=SimpleNamespace(status=200)
-        with patch.dict("os.environ", {"LLAMACPP_MODEL":"Qwen3.5-0.8B-Q4_0"}, clear=False), \
+        with patch.dict("os.environ", {"LLAMACPP_MODEL":"Qwen3.5-0.8B-Q4_0", "LLAMACPP_API_KEY":"test-local-key"}, clear=False), \
              patch("sovereign_core.api.os.name", "nt"), \
              patch("sovereign_core.api.subprocess.run", return_value=completed) as run, \
              patch("sovereign_core.api.urllib.request.urlopen") as urlopen:
-            urlopen.return_value.__enter__.return_value=health
+            endpoint = urlopen.return_value.__enter__.return_value
+            endpoint.status=200
+            endpoint.read.return_value=json.dumps({"data":[{"id":"Qwen3.5-0.8B-Q4_0"}]}).encode()
             response=self.client.post("/api/v1/local-brain/start",headers=self.headers,json={})
         self.assertEqual(response.status_code,200,response.text)
         self.assertEqual(response.json()["action"],"responding")
