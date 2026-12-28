@@ -55,8 +55,15 @@ class AgentWorkspaceToolTests(unittest.TestCase):
         self.assertTrue(verify_workspace_tool(
             "workspace.search_files", args, result, self.root
         )[0])
+        expected_args = {**args, "expected_filename": "Annual-Report.md"}
+        self.assertTrue(verify_workspace_tool(
+            "workspace.search_files", expected_args, result, self.root
+        )[0])
         empty_result = {"matches": [], "count": 0, "truncated": False}
         self.assertFalse(verify_workspace_tool(
+            "workspace.search_files", expected_args, empty_result, self.root
+        )[0])
+        self.assertTrue(verify_workspace_tool(
             "workspace.search_files", args, empty_result, self.root
         )[0])
 
@@ -81,6 +88,10 @@ class AgentWorkspaceToolTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_tool_input("workspace.search_files", {
                 "query": "ok", "unexpected": True
+            })
+        with self.assertRaises(ValueError):
+            validate_tool_input("workspace.search_files", {
+                "query": "ok", "expected_filename": "../outside.odt"
             })
 
         for index in range(4):
@@ -125,7 +136,8 @@ class AgentWorkspaceToolTests(unittest.TestCase):
         self.assertTrue(target.is_file())
         listing = execute_workspace_tool("workspace.list_files", {}, self.root)
         self.assertIn("documents/business-launch-kit.odt", listing["files"])
-        search_args = {"query": "business-launch-kit.odt", "limit": 5}
+        search_args = {"query": "business-launch-kit.odt", "limit": 5,
+                       "expected_filename": "business-launch-kit.odt"}
         search_result = execute_workspace_tool("workspace.search_files", search_args, self.root)
         self.assertEqual(search_result["matches"], ["documents/business-launch-kit.odt"])
         self.assertTrue(verify_workspace_tool(
