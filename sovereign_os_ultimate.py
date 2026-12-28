@@ -2138,6 +2138,38 @@ def start_embedded_api():
     raise RuntimeError(f"SovereignOS API startup timed out on {host}:{port}.")
 
 
+def get_desktop_window_geometry():
+    """Choose a native window size that fits the usable display work area."""
+    default_width, default_height = 1440, 900
+    try:
+        if os.name != "nt":
+            return default_width, default_height
+
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.windll.user32
+        work_area = wintypes.RECT()
+        # SPI_GETWORKAREA excludes the taskbar and other reserved desktop areas.
+        if user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(work_area), 0):
+            available_width = work_area.right - work_area.left
+            available_height = work_area.bottom - work_area.top
+        else:
+            available_width = user32.GetSystemMetrics(0)
+            available_height = user32.GetSystemMetrics(1)
+
+        if available_width <= 0 or available_height <= 0:
+            return default_width, default_height
+
+        # Keep a small margin so the title bar and resize edges remain reachable.
+        width = max(640, min(default_width, int(available_width * 0.92)))
+        height = max(480, min(default_height, int(available_height * 0.92)))
+        return width, height
+    except Exception as exc:
+        print(f"Could not read Windows display work area; using safe default window size: {exc}")
+        return default_width, default_height
+
+
 if __name__ == "__main__":
     web_client_process = start_web_client()
     embedded_api = start_embedded_api()
@@ -2163,12 +2195,14 @@ if __name__ == "__main__":
         # actual SovereignOS client. Open the Vite client directly instead.
         import webview
         print("Launching SovereignOS native desktop shell directly on the Vite client.")
+        window_width, window_height = get_desktop_window_geometry()
+        print(f"Using desktop window size {window_width}x{window_height} for the available display.")
         webview.create_window(
             "SovereignOS",
             "http://127.0.0.1:5173/",
-            width=1440,
-            height=900,
-            min_size=(1024, 700),
+            width=window_width,
+            height=window_height,
+            min_size=(min(1024, window_width), min(700, window_height)),
         )
         # Use a stable, app-specific WebView2 profile instead of pywebview's
         # disposable temporary profile. Windows can keep WebView2 child-process
