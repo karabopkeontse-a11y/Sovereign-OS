@@ -46,7 +46,7 @@ class OfflineBuildKitContractTests(unittest.TestCase):
 
     def test_validation_runner_uses_isolated_python_and_web_environments(self):
         source = RUNNER.read_text(encoding="utf-8")
-        self.assertIn("python -m unittest", source)
+        self.assertIn('"unittest"', source)
         self.assertIn('"--no-index"', source)
         self.assertIn('"--offline"', source)
         self.assertIn("SovereignOS-offline-validation-", source)
