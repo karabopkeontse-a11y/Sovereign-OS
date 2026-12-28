@@ -26,9 +26,11 @@ then copy the verified assets into the kit:
 .\scripts\Prepare-SovereignOS-OfflineKit.ps1 -DownloadPinnedLocalModel -WorkspaceRoot "C:\SovereignOS\sovereign_workspace"
 ~~~
 
-This explicit option uses the existing hash-pinned installer. It downloads into
+This explicit option invokes the existing hash-pinned installer. It downloads into
 the selected existing workspace, provisions the per-user local endpoint
-environment settings, and does **not** start inference. It requires enough free
+environment settings, then copies the model and CPU runtime into the kit. It does
+**not** start inference. The manifest marks model assets present only when the
+pinned GGUF file is actually copied. It requires enough free
 disk space for the model and runtime. The inference launcher still enforces its
 1,792 MB free-memory gate.
 
@@ -76,5 +78,7 @@ minor version or OS will work on another.
 
 The model pack is separate from the Python/npm build kit. A successful build
 kit does not prove local LLM inference is available. Always inspect
-manifest.json, SHA256SUMS.txt, model presence and the hardware gate
-before declaring the machine offline-ready.
+manifest.json, SHA256SUMS.txt, model and CPU runtime presence, and the hardware
+gate before declaring the machine offline-ready. The model installer may set
+per-user local endpoint variables, but it does not launch the server or alter
+cloud-provider credentials.
