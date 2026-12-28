@@ -1,3 +1,4 @@
+import { updateFirstRunGuide as renderFirstRunGuide } from "./first-run-guide.js";
 const lowResourceRendering = Number(navigator.hardwareConcurrency || 0) > 0 && Number(navigator.hardwareConcurrency) <= 2
  || (Number(navigator.deviceMemory || 0) > 0 && Number(navigator.deviceMemory) <= 4);
 if (lowResourceRendering) document.documentElement.classList.add("so-low-resource-rendering");
@@ -1024,14 +1025,7 @@ el("workspace-form")?.addEventListener("submit",async event=>{
 });
 el("workspace-cancel")?.addEventListener("click",resetWorkspaceForm);
 function updateFirstRunGuide(){
- const steps=[
-  {check:"first-run-core-check",status:"first-run-core-status",done:apiConnected,waiting:"Waiting for the local engine.",ready:"Your local intelligence is connected."},
-  {check:"first-run-workspace-check",status:"first-run-workspace-status",done:!!(apiConnected&&active),waiting:"Your projects stay separate.",ready:""+(workspaces.find(w=>w.id===active)?.name||"Workspace")+" is selected."},
-  {check:"first-run-chat-check",status:"first-run-chat-status",done:!!intelligenceConversation,waiting:"Ask a question or give Sovereign a task.",ready:"Your first conversation has started."}
- ];
- let count=0;
- steps.forEach((step,index)=>{const check=el(step.check),status=el(step.status);if(!check||!status)return;if(step.done){count++;check.textContent="✓";check.classList.add("is-done");}else{check.textContent=String(index+1);check.classList.remove("is-done");}status.textContent=step.done?step.ready:step.waiting;});
- const progress=el("first-run-progress");if(progress)progress.textContent=count+" of 3 ready";
+ renderFirstRunGuide({document,apiConnected,active,workspaces,intelligenceConversation});
 }
 function renderWorkspaces(){const s=el("workspace");s.replaceChildren();workspaces.forEach(w=>{const o=document.createElement("option");o.value=w.id;o.textContent=w.name;s.append(o)});s.value=active;const w=workspaces.find(x=>x.id===active);renderWorkspaceProfile(w);el("active").textContent=w?.name||"Not connected";el("chat-title").textContent=w?.name==="SmartFlow BW"?"Thothi · SmartFlow BW":"SovereignOS · "+(w?.name||"Workspace");if(el("intel-presence"))el("intel-presence").textContent=w?w.purpose:"No active workspace selected";el("workspace-list").replaceChildren(...workspaces.map(w=>{const d=document.createElement("div");d.className="workspace-row";const b=document.createElement("b");b.textContent=w.name;const p=document.createElement("small");p.textContent=w.purpose;d.append(b,p);return d;}));updateFirstRunGuide();}
 async function autoConnectLocal(){
