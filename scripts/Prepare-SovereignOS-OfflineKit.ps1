@@ -114,6 +114,9 @@ if ($IncludeExistingLocalModel -or $DownloadPinnedLocalModel) {
   }
 }
 
+$modelAssetsIncluded = Test-Path -LiteralPath (Join-Path $kit "local-model-assets\models\Qwen3.5-0.8B-Q4_0.gguf") -PathType Leaf
+$runtimeAssetsIncluded = Test-Path -LiteralPath (Join-Path $kit "local-model-assets\runtime\llama.cpp\b13638\llama-server.exe") -PathType Leaf
+
 $manifest = [ordered]@{
   product = "SovereignOS Offline Build and Test Kit"
   created_utc = [DateTime]::UtcNow.ToString("o")
@@ -125,7 +128,7 @@ $manifest = [ordered]@{
   dependency_sets = @("api","core","desktop")
   npm_lockfile = "npm\package-lock.json"
   model_assets_included = [bool]$modelAssetsIncluded
-  runtime_assets_included = [bool](Test-Path -LiteralPath (Join-Path $assetRoot "runtime\\llama.cpp\\b13638\\llama-server.exe") -PathType Leaf)
+  runtime_assets_included = [bool]$runtimeAssetsIncluded
   model_download_requested = [bool]$DownloadPinnedLocalModel
   note = "Caches are platform and interpreter specific. Model assets are included only when the pinned model file is present. This preparation never starts inference."
 }
