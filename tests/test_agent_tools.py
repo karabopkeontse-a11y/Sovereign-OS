@@ -55,6 +55,10 @@ class AgentWorkspaceToolTests(unittest.TestCase):
         self.assertTrue(verify_workspace_tool(
             "workspace.search_files", args, result, self.root
         )[0])
+        empty_result = {"matches": [], "count": 0, "truncated": False}
+        self.assertFalse(verify_workspace_tool(
+            "workspace.search_files", args, empty_result, self.root
+        )[0])
 
     def test_search_files_ignores_symlinks_resolving_outside_workspace(self):
         outside = Path(self.temp.name) / "outside-report.md"
@@ -121,6 +125,12 @@ class AgentWorkspaceToolTests(unittest.TestCase):
         self.assertTrue(target.is_file())
         listing = execute_workspace_tool("workspace.list_files", {}, self.root)
         self.assertIn("documents/business-launch-kit.odt", listing["files"])
+        search_args = {"query": "business-launch-kit.odt", "limit": 5}
+        search_result = execute_workspace_tool("workspace.search_files", search_args, self.root)
+        self.assertEqual(search_result["matches"], ["documents/business-launch-kit.odt"])
+        self.assertTrue(verify_workspace_tool(
+            "workspace.search_files", search_args, search_result, self.root
+        )[0])
         with self.assertRaises(FileExistsError):
             execute_workspace_tool("workspace.create_document", args, self.root)
 
