@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 import os
 import re
 import time
+import urllib.request
 import random
 from urllib.parse import urlparse
 from email.utils import parsedate_to_datetime
@@ -367,6 +368,23 @@ class ModelRouter:
                 "Remote endpoints must use an explicitly consented cloud provider."
             )
             return
+        # The managed llama.cpp endpoint is advertised only while its
+        # health endpoint responds. Keep configuration available while stopped
+        # so the in-app lifecycle controls can start it and rebuild the router.
+        if provider.casefold() == "llama.cpp":
+            health_url = base_url.rstrip("/")
+            if health_url.endswith("/v1"):
+                health_url = health_url[:-3]
+            health_url += "/health"
+            try:
+                with urllib.request.urlopen(health_url, timeout=1.5) as response:
+                    if not 200 <= int(getattr(response, "status", 200)) < 300:
+                        raise OSError("health endpoint returned a non-success status")
+            except Exception:
+                self.configuration_warnings.append(
+                    "Local Brain is configured but not responding; start it from SovereignOS to enable local intelligence."
+                )
+                return
         api_key = self.env.get("LLAMACPP_API_KEY", "local").strip() or "local"
         client = self._openai_compatible(provider, api_key, model, base_url, "local")
         if client is not None:
