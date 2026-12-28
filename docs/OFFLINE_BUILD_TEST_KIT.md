@@ -10,8 +10,9 @@ Set-ExecutionPolicy -Scope Process Bypass
 
 The script:
 - Requires Python 3.11, Node.js and npm.
-- Downloads Windows/Python-compatible wheels for API, core and optional desktop
-  dependency sets into separate wheelhouses.
+- Downloads Windows/Python-compatible wheels only (no source archives) for API,
+  core and optional desktop dependency sets into separate wheelhouses. Preparation
+  stops early if any required dependency has no compatible wheel.
 - Generates a web dependency lockfile in a temporary directory and fills a
   local npm content cache without changing the repository's package files.
 - Creates a Git bundle of available refs when run from a full Git checkout.
