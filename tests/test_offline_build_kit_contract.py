@@ -33,13 +33,14 @@ class OfflineBuildKitContractTests(unittest.TestCase):
         self.assertIn("[switch]$IncludeExistingLocalModel", source)
         self.assertIn('[switch]$DownloadPinnedLocalModel', source)
         self.assertIn('& $modelInstaller -WorkspaceRoot $WorkspaceRoot', source)
-        self.assertIn('Get-ChildItem -LiteralPath $modelSource -Force | Copy-Item', source)
+        self.assertIn('foreach ($item in Get-ChildItem -LiteralPath $modelSource -Force)', source)
         self.assertIn("Inference will not start", source)
         self.assertNotIn("Start-SovereignOS-LocalBrain.ps1", source)
         self.assertNotIn("Start-SovereignOS-LocalModel.ps1", source)
         self.assertIn("model inference will not be available offline", source)
         self.assertIn("model_assets_included = [bool]$modelAssetsIncluded", source)
         self.assertIn("model_download_requested = [bool]$DownloadPinnedLocalModel", source)
+        self.assertIn("runtime_assets_included = [bool]$runtimeAssetsIncluded", source)
 
     def test_offline_audit_checks_hashes_model_and_memory_gate(self):
         source = AUDIT.read_text(encoding="utf-8")
