@@ -47,6 +47,29 @@ class RegisteredAgentExecutionServiceTests(unittest.TestCase):
         self.assertEqual(result["tool_result"]["tool"], "workspace.list_files")
         self.assertEqual(self.store.get_problem(problem.id).status, "completed")
 
+    def test_verified_receipt_replay_reconciles_parent_task_completion(self):
+        problem, step = self.create_task()
+        with patch.object(
+            self.store, "complete_problem", side_effect=RuntimeError("simulated completion write failure")
+        ):
+            with self.assertRaises(AgentStepExecutionError):
+                execute_registered_step(
+                    self.store, self.db_path, self.workspace.id, problem.id, step.id
+                )
+
+        receipt = self.store.get_step_execution_receipt(self.workspace.id, step.id)
+        self.assertEqual(receipt["status"], "verified")
+        self.assertEqual(self.store.get_step(step.id).status, "verified")
+        self.assertNotEqual(self.store.get_problem(problem.id).status, "completed")
+
+        replay = execute_registered_step(
+            self.store, self.db_path, self.workspace.id, problem.id, step.id
+        )
+
+        self.assertTrue(replay["verified"])
+        self.assertTrue(replay["replayed"])
+        self.assertEqual(self.store.get_problem(problem.id).status, "completed")
+
     def test_filename_search_summary_is_persisted_without_file_contents(self):
         root = Path(self.temp.name) / "agent_workspace" / self.workspace.id
         (root / "Reports").mkdir(parents=True)
