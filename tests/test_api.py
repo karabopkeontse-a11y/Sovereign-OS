@@ -222,9 +222,9 @@ class FakeDocumentPlanningRouter(FakeRouter):
                 '"content":"Business launch kit\\nTarget customer: local households.\\nOffer: weekly delivery."},'
                 '"verification_criterion":"The ODT package is valid and saved in the active workspace documents folder."},'
                 '{"action":"Read back the created document and verify its workspace file is present",'
-                '"tool_name":"workspace.read_file",'
-                '"arguments":{"path":"documents/business-launch-kit.odt"},'
-                '"verification_criterion":"The saved ODT document is present and its byte size matches the read-back result."}]}'
+                '"tool_name":"workspace.search_files",'
+                '"arguments":{"query":"business-launch-kit.odt","limit":5},'
+                '"verification_criterion":"The created ODT is discoverable by exact filename in the active workspace."}]}'
             )
         class Info:
             provider = "Test"
