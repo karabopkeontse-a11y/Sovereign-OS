@@ -42,21 +42,14 @@ def build_deterministic_plan(goal: str, workspace_name: str):
         "explicitly approved plan."
     )[:2000]
 
-    actions = [
-        (
-            "Review the requested outcome and record its explicit constraints",
-            "read_only",
-            None,
-            {},
-            "The task brief and its stated boundaries are visible in the saved task.",
-        )
-    ]
-
+    actions = []
     workspace_terms = (
         "workspace", "file", "folder", "document", "note", "directory",
         "inventory", "local", "artifact", "project",
     )
     if any(term in normalized_goal.casefold() for term in workspace_terms):
+        # Put the one registered, read-only operation first so the safe runner
+        # can execute it without crossing an unregistered-step boundary.
         actions.append(
             (
                 "Inspect the active workspace's scoped file inventory",
@@ -69,6 +62,13 @@ def build_deterministic_plan(goal: str, workspace_name: str):
 
     actions.extend(
         [
+            (
+                "Review the requested outcome and record its explicit constraints",
+                "read_only",
+                None,
+                {},
+                "The task brief and its stated boundaries are visible in the saved task.",
+            ),
             (
                 "Review bounded work items and identify any required human decisions",
                 "read_only",
