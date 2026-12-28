@@ -443,15 +443,16 @@ test("first-run overview gives new users clear, human-language starting points",
 test("first-run guide reflects real connection, workspace and conversation state",async()=>{
  const html=await readFile(new URL("index.html",root),"utf8");
  const js=await readFile(new URL("src/main.js",root),"utf8");
+ const guide=await readFile(new URL("src/first-run-guide.js",root),"utf8");
  const css=await readFile(new URL("src/style.css",root),"utf8");
  assert.match(html,/id="first-run-title">Your first steps/);
  assert.match(html,/id="first-run-core-status"/);
  assert.match(html,/id="first-run-workspace-status"/);
  assert.match(html,/id="first-run-chat-status"/);
  assert.match(js,/function updateFirstRunGuide\(\)/);
- assert.match(js,/done:apiConnected/);
- assert.match(js,/done:!!\(apiConnected&&active\)/);
- assert.match(js,/done:!!intelligenceConversation/);
+ assert.match(guide,/done:\s*apiConnected/);
+ assert.match(guide,/done:\s*Boolean\(apiConnected\s*&&\s*active\)/);
+ assert.match(guide,/done:\s*Boolean\(intelligenceConversation\)/);
  assert.match(js,/intelligenceConversation=item\.id;persistConversationContext\("intelligence",item\.id\);updateFirstRunGuide\(\);/);
  assert.match(js,/intelligenceConversation=null;persistConversationContext\("intelligence",null\);updateFirstRunGuide\(\);/);
  assert.match(js,/updateFirstRunGuide\(\)/);
