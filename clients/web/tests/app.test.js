@@ -125,13 +125,29 @@ test("live voice opens an echo-cancelled microphone monitor during speech playba
  const js=await readFile(new URL("src/main.js",root),"utf8");
  assert.match(js,/monitorStarted=true;bargeInMonitoring=true;startBatchRecognition\(session\)/);
  assert.match(js,/echoCancellation:true/);
+ assert.match(js,/trackSettings\.echoCancellation===true/);
+ assert.match(js,/trackSettings\.echoCancellation===false/);
+ assert.match(js,/trackSettings\.echoCancellation!==true/);
+ assert.match(js,/Automatic voice interruption is unavailable[\s\S]*?Use Interrupt audio to take your turn/);
+ assert.match(js,/Echo cancellation status not reported/);
  assert.match(js,/Listening for your interruption/);
+ assert.doesNotMatch(js,/echo cancellation enabled/);
 });
 test("voice turn-taking rejects brief playback interruptions and allows natural speaking pauses",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
- assert.match(js,/micAboveCount>=\(bargeInMonitoring\?24:3\)/);
- assert.match(js,/bargeInMonitoring\?Math\.max\(0\.008,micNoiseFloor\*3\.8\)/);
- assert.match(js,/now-micLastVoiceAt>=1800\|\|now-micSpeechStartedAt>=45000/);
+ assert.match(js,/micAboveCount>=voiceStartFrameThreshold\(bargeInMonitoring\)/);
+ assert.match(js,/voiceDetectionThreshold\(micNoiseFloor,bargeInMonitoring\)/);
+ assert.match(js,/shouldEndVoiceTurn\(now,micLastVoiceAt,micSpeechStartedAt\)/);
+ assert.match(js,/micChunks=retainRecentAudioChunks\(micChunks,2\)/);
+});
+test("automatic barge-in can only be triggered by the microphone analyser",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ const trigger=js.indexOf("bargeInTriggered=true");
+ const analyser=js.indexOf("const inspectLevel=()=>");
+ const end=js.indexOf("micFrame=requestAnimationFrame(inspectLevel)",analyser);
+ assert.ok(trigger>analyser&&trigger<end);
+ assert.equal(js.indexOf("bargeInTriggered=true",trigger+1),-1);
+ assert.ok(js.slice(analyser,end).includes("voiceStartFrameThreshold(bargeInMonitoring)"));
 });
 test("speaking over Sovereign cancels playback and the active model stream",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");

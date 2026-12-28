@@ -1,4 +1,5 @@
 import { updateFirstRunGuide as renderFirstRunGuide } from "./first-run-guide.js";
+import { voiceDetectionThreshold, voiceStartFrameThreshold, shouldEndVoiceTurn, retainRecentAudioChunks } from "./voice-turn.js";
 const lowResourceRendering = Number(navigator.hardwareConcurrency || 0) > 0 && Number(navigator.hardwareConcurrency) <= 2
  || (Number(navigator.deviceMemory || 0) > 0 && Number(navigator.deviceMemory) <= 4);
 if (lowResourceRendering) document.documentElement.classList.add("so-low-resource-rendering");
@@ -2707,7 +2708,7 @@ function createLiveSpeechQueue(session){
   const utterance=new SpeechSynthesisUtterance(phrase);utterance.voice=selected||null;utterance.lang=prefs.voiceLanguage||"en-GB";utterance.rate=Math.min(1.2,Math.max(.75,Number(prefs.voiceRate)||1.14));
   utterance.onstart=()=>{
    if(session!==callSession||!callActive)return;
-   setCallState("speaking","SPEAKING","Sovereign is responding.","Speaking and listening for interruptions · echo cancellation enabled.");
+   setCallState("speaking","SPEAKING","Sovereign is responding.","Preparing the microphone monitor for deliberate interruptions.");
    if(!monitorStarted&&!bargeInTriggered){monitorStarted=true;bargeInMonitoring=true;startBatchRecognition(session);}
   };
   utterance.onend=()=>{active=false;pump();};
@@ -3161,6 +3162,15 @@ async function startBatchRecognition(session){
   const track=stream.getAudioTracks()[0];
   const trackSettings=track?.getSettings?.()||{};
   const micLabel=track?.label||"Browser-selected microphone";
+  if(bargeInMonitoring&&trackSettings.echoCancellation!==true){
+   // Without confirmed acoustic echo cancellation, automatic interruption
+   // could mistake Sovereign's own speaker output for the user's voice.
+   // Keep the explicit manual Interrupt control available instead.
+   bargeInMonitoring=false;
+   stopMicrophone(true);
+   setCallState("speaking","SPEAKING","Sovereign is responding.","Automatic voice interruption is unavailable because this microphone does not confirm echo cancellation. Use Interrupt audio to take your turn.");
+   return;
+  }
   const AudioContextClass=window.AudioContext||window.webkitAudioContext;
   micAudioContext=new AudioContextClass();
   await micAudioContext.resume();
@@ -3287,11 +3297,12 @@ async function startBatchRecognition(session){
    startLiveRecognition();
   }
 
+  const echoText=trackSettings.echoCancellation===true?"Echo cancellation active":trackSettings.echoCancellation===false?"Echo cancellation unavailable":"Echo cancellation status not reported";
   const gainText=trackSettings.autoGainControl===false?"Automatic microphone gain unavailable":"Automatic microphone gain enabled";
   if(bargeInMonitoring&&!bargeInTriggered){
-   setCallState("speaking","SPEAKING","Sovereign is responding.","Listening for your interruption · "+gainText+" · "+micLabel);
+   setCallState("speaking","SPEAKING","Sovereign is responding.","Listening for your interruption · "+echoText+" · "+gainText+" · "+micLabel);
   }else{
-   setCallState("listening","LISTENING","I'm listening",gainText+" · "+micLabel);
+   setCallState("listening","LISTENING","I'm listening",echoText+" · "+gainText+" · "+micLabel);
   }
 
   const samples=new Float32Array(micAnalyser.fftSize);
@@ -3316,7 +3327,7 @@ async function startBatchRecognition(session){
    const calibrating=now-micCalibrationStartedAt<500;
    // Stricter threshold while Sovereign speaks to reject speaker echo.
    // During playback, require stronger sustained input so keyboard clicks and brief room transients do not cancel speech.
-   const threshold=bargeInMonitoring?Math.max(0.008,micNoiseFloor*3.8):Math.max(0.0018,micNoiseFloor*2.0);
+   const threshold=voiceDetectionThreshold(micNoiseFloor,bargeInMonitoring);
    if(now-lastMeterUpdate>=250){
     const detail=el("voice-state-detail");
     if(detail)detail.textContent="Microphone active · "+micLabel;
@@ -3326,10 +3337,12 @@ async function startBatchRecognition(session){
     if(!calibrating){
      if(rms>threshold)micAboveCount++;
      else{micAboveCount=0;micNoiseFloor=Math.min(0.01,micNoiseFloor*0.96+rms*0.04);}
-     if(micAboveCount>=(bargeInMonitoring?24:3)){
+     if(micAboveCount>=voiceStartFrameThreshold(bargeInMonitoring)){
       micSpeechStartedAt=now;
       micLastVoiceAt=now;
       if(bargeInMonitoring&&!bargeInTriggered){
+       // Keep a short ordered pre-roll; discard the assistant playback already captured.
+       micChunks=retainRecentAudioChunks(micChunks,2);
        bargeInTriggered=true;
        bargeInMonitoring=false;
        stopVoicePlayback();
@@ -3340,7 +3353,7 @@ async function startBatchRecognition(session){
     }
    }else{
     if(rms>threshold)micLastVoiceAt=now;
-    if(now-micLastVoiceAt>=1800||now-micSpeechStartedAt>=45000)finishUtterance();
+    if(shouldEndVoiceTurn(now,micLastVoiceAt,micSpeechStartedAt))finishUtterance();
    }
    if(!micSpeechStartedAt&&now-micCalibrationStartedAt>=12000){
     micDiscard=true;
