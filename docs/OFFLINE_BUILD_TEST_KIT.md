@@ -76,6 +76,21 @@ package manifest. If package.json changes after preparation, regenerate the
 kit while online. Do not assume a cache prepared for one architecture, Python
 minor version or OS will work on another.
 
+## Offline kit audit
+
+After preparing or copying the kit, run this audit on the target Windows machine:
+
+~~~powershell
+.\\scripts\\Test-SovereignOS-OfflineKit.ps1
+~~~
+
+It verifies the SHA-256 inventory, required wheelhouses, npm lockfile, pinned
+Qwen model hash, CPU runtime presence and currently available physical memory.
+Exit code 0 means the build/test kit and local inference gates are all ready;
+exit code 1 means the build cache or integrity check failed; exit code 2 means
+the build kit is intact but model assets or the 1,792 MB memory gate are not
+ready. This is a readiness audit, not a claim that inference has been run.
+
 The model pack is separate from the Python/npm build kit. A successful build
 kit does not prove local LLM inference is available. Always inspect
 manifest.json, SHA256SUMS.txt, model and CPU runtime presence, and the hardware
