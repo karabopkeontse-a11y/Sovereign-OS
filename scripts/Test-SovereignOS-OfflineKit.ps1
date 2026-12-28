@@ -1,0 +1,85 @@
+[CmdletBinding()]
+param([string]$KitRoot = "")
+
+$ErrorActionPreference = "Stop"
+if (-not $KitRoot) {
+  $ProjectRoot = Split-Path -Parent $PSScriptRoot
+  $KitRoot = Join-Path $ProjectRoot "offline-kit\SovereignOS-Offline-Kit"
+}
+$KitRoot = [System.IO.Path]::GetFullPath($KitRoot)
+$manifestPath = Join-Path $KitRoot "manifest.json"
+$checksumsPath = Join-Path $KitRoot "SHA256SUMS.txt"
+$issues = [System.Collections.Generic.List[string]]::new()
+$verified = 0
+
+if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) { throw "Offline kit manifest is missing: $manifestPath" }
+if (-not (Test-Path -LiteralPath $checksumsPath -PathType Leaf)) { throw "Offline kit checksum inventory is missing: $checksumsPath" }
+$manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+foreach ($line in Get-Content -LiteralPath $checksumsPath) {
+  if ($line -notmatch '^([a-fA-F0-9]{64})  (.+)$') { $issues.Add("Malformed checksum line: $line"); continue }
+  $expected = $Matches[1].ToLowerInvariant()
+  $relative = $Matches[2]
+  $path = [System.IO.Path]::GetFullPath((Join-Path $KitRoot $relative))
+  if (-not $path.StartsWith($KitRoot.TrimEnd('\') + '\',[System.StringComparison]::OrdinalIgnoreCase)) {
+    $issues.Add("Checksum path escapes the kit root: $relative")
+    continue
+  }
+  if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { $issues.Add("Missing kit file: $relative"); continue }
+  $actual = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+  if ($actual -ne $expected) { $issues.Add("Checksum mismatch: $relative"); continue }
+  $verified++
+}
+
+$requiredPaths = @(
+  "python-wheelhouse\api",
+  "python-wheelhouse\core",
+  "python-wheelhouse\desktop",
+  "npm\package-lock.json"
+)
+$buildCacheReady = $true
+foreach ($relative in $requiredPaths) {
+  $path = Join-Path $KitRoot $relative
+  if (-not (Test-Path -LiteralPath $path)) { $issues.Add("Required build cache missing: $relative"); $buildCacheReady = $false }
+}
+foreach ($name in @("api","core","desktop")) {
+  $path = Join-Path $KitRoot "python-wheelhouse\$name"
+  if ((Test-Path -LiteralPath $path -PathType Container) -and -not (Get-ChildItem -LiteralPath $path -File -Recurse | Select-Object -First 1)) {
+    $issues.Add("Python wheelhouse is empty: $name")
+    $buildCacheReady = $false
+  }
+}
+$integrityReady = ($issues.Count -eq 0)
+$modelPath = Join-Path $KitRoot "local-model-assets\models\Qwen3.5-0.8B-Q4_0.gguf"
+$runtimePath = Join-Path $KitRoot "local-model-assets\runtime\llama.cpp\b13638\llama-server.exe"
+$modelHash = "57d1997790d1744fba5b40a7317df71ea5e2acee28c47e78f0cce39c0703f8cf"
+$modelReady = $false
+if (Test-Path -LiteralPath $modelPath -PathType Leaf) {
+  $actualModelHash = (Get-FileHash -LiteralPath $modelPath -Algorithm SHA256).Hash.ToLowerInvariant()
+  $modelReady = ($actualModelHash -eq $modelHash)
+  if (-not $modelReady) { $issues.Add("Pinned Qwen model SHA-256 mismatch.") }
+} else { $issues.Add("Pinned Qwen model is not included in this kit.") }
+$runtimeReady = Test-Path -LiteralPath $runtimePath -PathType Leaf
+if (-not $runtimeReady) { $issues.Add("Pinned llama.cpp CPU runtime is not included in this kit.") }
+
+$os = Get-CimInstance -ClassName Win32_OperatingSystem
+$freeMb = [math]::Floor(([double]$os.FreePhysicalMemory * 1KB) / 1MB)
+$memoryGate = ($freeMb -ge 1792)
+$report = [ordered]@{
+  kit_root = $KitRoot
+  manifest_python = $manifest.python
+  manifest_node = $manifest.node
+  checksums_verified = $verified
+  integrity_ready = $integrityReady
+  build_test_cache_ready = $buildCacheReady
+  model_hash_verified = $modelReady
+  cpu_runtime_present = $runtimeReady
+  model_pack_ready = ($modelReady -and $runtimeReady)
+  free_memory_mb = $freeMb
+  inference_memory_gate_passed = $memoryGate
+  offline_inference_ready = ($integrityReady -and $modelReady -and $runtimeReady -and $memoryGate)
+  issues = @($issues)
+}
+$report | ConvertTo-Json -Depth 5
+if (-not $integrityReady -or -not $buildCacheReady) { exit 1 }
+if (-not $modelReady -or -not $runtimeReady -or -not $memoryGate) { exit 2 }
+exit 0
