@@ -2506,7 +2506,6 @@ def create_app(
         except ValueError:
             raise HTTPException(404, "Workspace not found")
         try:
-            from langchain_core.messages import HumanMessage, SystemMessage
             planning_prompt = (
                 "You are the planning and outcome-discovery component of SovereignOS. Convert the user's goal into "
                 "a practical plan that produces the requested outcome, not merely a briefing. Return ONLY valid JSON "
@@ -2616,10 +2615,21 @@ def create_app(
                     # to a cloud provider without explicit consent.
                     candidate_indices = []
                     deterministic_reason = "no_permitted_local_model"
-            planning_messages = [
-                SystemMessage(content=planning_prompt),
-                HumanMessage(content="Workspace: " + workspace.name + "\nGoal: " + payload.goal),
-            ]
+            planner_candidates = getattr(planner_router, "candidates", None)
+            permitted_model_candidates = bool(planner_candidates) and (
+                candidate_indices is None or bool(candidate_indices)
+            )
+            if permitted_model_candidates:
+                # Import model-message classes only when a model is actually
+                # eligible. The deterministic path remains independent of the
+                # inference stack and its optional dependencies.
+                from langchain_core.messages import HumanMessage, SystemMessage
+                planning_messages = [
+                    SystemMessage(content=planning_prompt),
+                    HumanMessage(content="Workspace: " + workspace.name + "\nGoal: " + payload.goal),
+                ]
+            else:
+                planning_messages = None
 
             def validate_planner_response(response):
                 raw = response.content if hasattr(response, "content") else str(response)
@@ -2712,7 +2722,6 @@ def create_app(
                     actions.append((action, permission, tool_name, arguments, criterion))
                 return title, description, actions, []
 
-            planner_candidates = getattr(planner_router, "candidates", None)
             if isinstance(planner_candidates, list) and planner_candidates:
                 permitted = (
                     list(candidate_indices) if candidate_indices is not None
