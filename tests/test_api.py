@@ -1241,6 +1241,23 @@ class SovereignAPITests(unittest.TestCase):
         self.assertFalse(response.json()["responding"])
         self.assertFalse(response.json()["configured"])
 
+    def test_local_brain_start_reports_low_memory_without_claiming_ready(self):
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        payload={"state":"deferred_low_memory","free_memory_mb":612,
+                 "required_free_memory_mb":1024,
+                 "message":"Local Brain was deferred to protect system memory."}
+        completed=SimpleNamespace(returncode=0,stdout=json.dumps(payload),stderr="")
+        with patch.dict("os.environ", {"LLAMACPP_MODEL":"Qwen3.5-0.8B-Q4_0"}, clear=False), \
+             patch("sovereign_core.api.subprocess.run", return_value=completed), \
+             patch("sovereign_core.api.urllib.request.urlopen", side_effect=OSError("not running")):
+            response=self.client.post("/api/v1/local-brain/start",headers=self.headers,json={})
+        self.assertEqual(response.status_code,200)
+        self.assertEqual(response.json()["action"],"deferred_low_memory")
+        self.assertEqual(response.json()["status"],"installed_stopped")
+        self.assertEqual(response.json()["free_memory_mb"],612)
+        self.assertFalse(response.json()["responding"])
+
     def test_model_health_comes_from_router(self):
         data=self.client.get("/api/v1/models/health",headers=self.headers).json()
         self.assertEqual(data["providers"][0]["provider"],"Test")
