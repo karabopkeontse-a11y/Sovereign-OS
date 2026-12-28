@@ -1265,9 +1265,9 @@ class SovereignAPITests(unittest.TestCase):
         payload={"state":"responding"}
         completed=SimpleNamespace(returncode=0,stdout=json.dumps(payload),stderr="")
         health=SimpleNamespace(status=200)
-        with patch.dict("os.environ", {"LLAMACPP_MODEL":"Qwen3.5-0.8B-Q4_0"}, clear=False), \\
-             patch("sovereign_core.api.os.name", "nt"), \\
-             patch("sovereign_core.api.subprocess.run", return_value=completed) as run, \\
+        with patch.dict("os.environ", {"LLAMACPP_MODEL":"Qwen3.5-0.8B-Q4_0"}, clear=False), \
+             patch("sovereign_core.api.os.name", "nt"), \
+             patch("sovereign_core.api.subprocess.run", return_value=completed) as run, \
              patch("sovereign_core.api.urllib.request.urlopen") as urlopen:
             urlopen.return_value.__enter__.return_value=health
             response=self.client.post("/api/v1/local-brain/start",headers=self.headers,json={})
@@ -1291,9 +1291,9 @@ class SovereignAPITests(unittest.TestCase):
         def stop_process(*args, **kwargs):
             pid_file.unlink(missing_ok=True)
             return completed
-        with patch.dict("os.environ", {"LLAMACPP_MODEL":"Qwen3.5-0.8B-Q4_0"}, clear=False), \\
-             patch("sovereign_core.api.os.name", "nt"), \\
-             patch("sovereign_core.api.subprocess.run", side_effect=stop_process) as run, \\
+        with patch.dict("os.environ", {"LLAMACPP_MODEL":"Qwen3.5-0.8B-Q4_0"}, clear=False), \
+             patch("sovereign_core.api.os.name", "nt"), \
+             patch("sovereign_core.api.subprocess.run", side_effect=stop_process) as run, \
              patch("sovereign_core.api.urllib.request.urlopen", side_effect=OSError("connection refused")):
             response=self.client.post("/api/v1/local-brain/stop",headers=self.headers,json={})
         self.assertEqual(response.status_code,200,response.text)
