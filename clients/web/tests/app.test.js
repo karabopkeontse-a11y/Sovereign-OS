@@ -531,3 +531,19 @@ test("first-run guide updates actual step state and progress", () => {
  assert.equal(elements.get("first-run-chat-check").textContent, "✓");
  assert.equal(elements.get("first-run-chat-status").textContent, "Your first conversation has started.");
 });
+
+test("Local Brain controls are explicit, status-driven and memory guarded",async()=>{
+ const html=await readFile(new URL("../index.html",root),"utf8");
+ const js=await readFile(new URL("../src/main.js",root),"utf8");
+ const css=await readFile(new URL("../src/style.css",root),"utf8");
+ assert.match(html,/id="local-brain-start"/);
+ assert.match(html,/id="local-brain-stop"/);
+ assert.match(js,//api/v1/local-brain/status/);
+ assert.match(js,//api/v1/local-brain/start/);
+ assert.match(js,//api/v1/local-brain/stop/);
+ assert.match(js,/DEFERRED · LOW MEMORY/);
+ assert.match(js,/Start Local Brain/);
+ assert.match(js,/Stop Local Brain/);
+ assert.match(js,/inAppConfirm\(\{title:"Stop Local Brain\?"/);
+ assert.match(css,/\.local-brain-panel/);
+});
