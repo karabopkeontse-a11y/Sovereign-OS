@@ -542,8 +542,8 @@ test("Local Brain controls are explicit, status-driven and memory guarded",async
  assert.ok(js.includes('"/api/v1/local-brain/start"'));
  assert.ok(js.includes('"/api/v1/local-brain/stop"'));
  assert.match(js,/DEFERRED · LOW MEMORY/);
- assert.match(js,/Start Local Brain/);
- assert.match(js,/Stop Local Brain/);
+ assert.match(html,/Start Local Brain/);
+ assert.match(html,/id="local-brain-stop"[^>]*>Stop/);
  assert.match(js,/inAppConfirm\(\{title:"Stop Local Brain\?"/);
  assert.match(css,/\.local-brain-panel/);
 });
