@@ -451,6 +451,8 @@ test("first-run guide reflects real connection, workspace and conversation state
  assert.match(js,/done:apiConnected/);
  assert.match(js,/done:!!\(apiConnected&&active\)/);
  assert.match(js,/done:!!intelligenceConversation/);
+ assert.match(js,/intelligenceConversation=item\.id;persistConversationContext\("intelligence",item\.id\);updateFirstRunGuide\(\);/);
+ assert.match(js,/intelligenceConversation=null;persistConversationContext\("intelligence",null\);updateFirstRunGuide\(\);/);
  assert.match(js,/updateFirstRunGuide\(\)/);
  assert.match(css,/\.first-run-steps/);
 });
