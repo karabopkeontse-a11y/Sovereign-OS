@@ -10,7 +10,13 @@ if (-not (Test-Path -LiteralPath $PidPath -PathType Leaf)) { return @{ state="st
 $serverPid = 0
 if (-not [int]::TryParse((Get-Content -LiteralPath $PidPath -Raw).Trim(), [ref]$serverPid) -or $serverPid -le 0) { Remove-Item -LiteralPath $PidPath -Force; throw "Local Brain process record is invalid and was cleared." }
 $process = Get-CimInstance Win32_Process -Filter "ProcessId = $serverPid" -ErrorAction SilentlyContinue
-if ($process -and $process.CommandLine -match "Start-SovereignOS-LocalModel\.ps1") { Stop-Process -Id $serverPid -Force }
+if ($process -and $process.CommandLine -match "Start-SovereignOS-LocalModel\.ps1") {
+  # The recorded PID is the hidden PowerShell supervisor; terminate its child tree too
+  # so llama-server.exe cannot survive as an orphaned inference process.
+  $taskkill = Join-Path $env:SystemRoot "System32\taskkill.exe"
+  & $taskkill /PID $serverPid /T /F | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw "Windows could not stop the managed Local Brain process tree." }
+}
 elseif ($process) { throw "The recorded process no longer identifies the SovereignOS Local Brain launcher. It was not stopped." }
 Remove-Item -LiteralPath $PidPath -Force
 return @{ state="stopped"; message="Managed Local Brain process stopped. Model files and workspace data were preserved." }
