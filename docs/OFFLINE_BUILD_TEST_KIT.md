@@ -80,6 +80,23 @@ package manifest. If package.json changes after preparation, regenerate the
 kit while online. Do not assume a cache prepared for one architecture, Python
 minor version or OS will work on another.
 
+## One-command offline validation
+
+Run the full Python and web test/build sequence without modifying the active
+Python environment or the repository's existing `clients/web/node_modules`:
+
+~~~powershell
+.\scripts\Run-SovereignOS-OfflineValidation.ps1
+~~~
+
+The runner creates a temporary Python virtual environment and a temporary web
+source copy, installs only from the kit's local wheelhouses/npm cache, compiles
+Python sources, runs the Python and web tests, and builds the production web
+bundle. Use `-IncludeDesktopDependencies` to include the optional native
+desktop Python dependency set. Logs are retained under
+`offline-kit\SovereignOS-Offline-Kit\validation-logs`; temporary environments
+are removed when the run finishes.
+
 ## Offline kit audit
 
 After preparing or copying the kit, run this audit on the target Windows machine:
