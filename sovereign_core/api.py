@@ -2342,7 +2342,10 @@ def create_app(
         stop_script = PROJECT_ROOT / "scripts" / "Stop-SovereignOS-LocalBrain.ps1"
         model_script = PROJECT_ROOT / "scripts" / "Start-SovereignOS-LocalModel.ps1"
         configured = bool(os.getenv("LLAMACPP_MODEL", "").strip())
-        installed = start_script.is_file() and stop_script.is_file() and model_script.is_file()
+        management_installed = start_script.is_file() and stop_script.is_file() and model_script.is_file()
+        runtime_path = workspace_root / "runtime" / "llama.cpp" / "b13638" / "llama-server.exe"
+        runtime_installed = runtime_path.is_file()
+        installed = management_installed and runtime_installed
         responding = False
         try:
             with urllib.request.urlopen("http://127.0.0.1:8080/health", timeout=1.5) as response:
@@ -2351,15 +2354,18 @@ def create_app(
             responding = False
         if responding:
             status = "responding"
-        elif not installed:
-            status = "unavailable"
         elif not configured:
             status = "not_configured"
+        elif not management_installed or not runtime_installed:
+            status = "unavailable"
         else:
             status = "installed_stopped"
         return {
             "status": status,
             "installed": installed,
+            "management_installed": management_installed,
+            "runtime_installed": runtime_installed,
+            "runtime_path": str(runtime_path),
             "configured": configured,
             "responding": responding,
             "managed": (workspace_root / "runtime" / "llama.cpp" / "managed" / "server.pid").is_file(),
@@ -2367,7 +2373,7 @@ def create_app(
                 "Local Brain is ready." if responding else
                 "Local Brain is installed and stopped. Start it when you want local intelligence." if status == "installed_stopped" else
                 "Complete the verified local-model setup before starting Local Brain." if status == "not_configured" else
-                "Local Brain runtime files are incomplete. Repair SovereignOS setup."
+                "The pinned llama.cpp runtime is missing or incomplete. Run Local Intelligence setup to restore the verified CPU runtime."
             ),
         }
 
