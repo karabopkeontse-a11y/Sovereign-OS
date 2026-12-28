@@ -2342,7 +2342,7 @@ def create_app(
         start_script = PROJECT_ROOT / "scripts" / "Start-SovereignOS-LocalBrain.ps1"
         stop_script = PROJECT_ROOT / "scripts" / "Stop-SovereignOS-LocalBrain.ps1"
         model_script = PROJECT_ROOT / "scripts" / "Start-SovereignOS-LocalModel.ps1"
-        configured = bool(os.getenv("LLAMACPP_MODEL", "").strip())
+        configured = bool(os.getenv("LLAMACPP_MODEL", "").strip()) and bool(os.getenv("LLAMACPP_API_KEY", "").strip())
         management_installed = start_script.is_file() and stop_script.is_file() and model_script.is_file()
         runtime_path = workspace_root / "runtime" / "llama.cpp" / "b13638" / "llama-server.exe"
         runtime_installed = runtime_path.is_file()
