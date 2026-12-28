@@ -426,3 +426,15 @@ test("Approval Centre visibly labels plugin requests as elevated actions",async(
  assert.ok(js.includes('notice("Elevated action approval required. No local application action has run.'));
  assert.match(html,/<div id="notification-stack" class="notification-stack" role="status" aria-live="polite"/);
 });
+
+test("first-run overview gives new users clear, human-language starting points",async()=>{
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const css=await readFile(new URL("src/style.css",root),"utf8");
+ assert.match(html,/id="quickstart-title">Make SovereignOS yours\./);
+ assert.match(html,/Start a conversation/);
+ assert.match(html,/Open Mission Control/);
+ assert.match(html,/Explore workspaces/);
+ assert.match(html,/id="mode">STARTING/);
+ assert.match(css,/\.quickstart-grid/);
+ assert.match(css,/@media\(max-width:900px\)\{\.quickstart-grid\{grid-template-columns:1fr\}/);
+});
