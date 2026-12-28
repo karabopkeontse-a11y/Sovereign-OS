@@ -1265,8 +1265,8 @@ class SovereignAPITests(unittest.TestCase):
             for name in ("Start-SovereignOS-LocalBrain.ps1", "Stop-SovereignOS-LocalBrain.ps1",
                          "Start-SovereignOS-LocalModel.ps1"):
                 (scripts / name).write_text("# test", encoding="utf-8")
-            with patch.object(api_module, "PROJECT_ROOT", root), \\
-                 patch.dict("os.environ", {"LLAMACPP_MODEL": "Qwen3.5-0.8B-Q4_0"}, clear=False), \\
+            with patch.object(api_module, "PROJECT_ROOT", root), \
+                 patch.dict("os.environ", {"LLAMACPP_MODEL": "Qwen3.5-0.8B-Q4_0"}, clear=False), \
                  patch("sovereign_core.api.urllib.request.urlopen", side_effect=OSError("not running")):
                 response = self.client.get("/api/v1/local-brain/status", headers=self.headers)
         self.assertEqual(response.status_code, 200)
