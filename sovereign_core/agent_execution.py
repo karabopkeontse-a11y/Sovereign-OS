@@ -111,6 +111,14 @@ def execute_registered_step(
         )
 
     if receipt and receipt["status"] == "verified":
+        # A crash or store error may occur after the step receipt is verified but
+        # before the parent task is marked complete. Reconcile that final state
+        # on replay instead of leaving an all-verified task stuck as running.
+        remaining = store.list_steps(problem.id)
+        if remaining and all(item.status == "verified" for item in remaining):
+            current_problem = store.get_problem(problem.id)
+            if current_problem and current_problem.status != "completed":
+                store.complete_problem(problem.id)
         saved_result = json.loads(receipt["result_json"] or "{}")
         return {
             "task_id": problem.id, "step": store.get_step(selected.id).__dict__,
