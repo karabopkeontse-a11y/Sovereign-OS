@@ -1253,6 +1253,29 @@ class SovereignAPITests(unittest.TestCase):
         self.assertFalse(response.json()["responding"])
         self.assertFalse(response.json()["configured"])
 
+    def test_local_brain_status_reports_missing_runtime_as_unavailable(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        import sovereign_core.api as api_module
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            scripts = root / "scripts"
+            scripts.mkdir()
+            for name in ("Start-SovereignOS-LocalBrain.ps1", "Stop-SovereignOS-LocalBrain.ps1",
+                         "Start-SovereignOS-LocalModel.ps1"):
+                (scripts / name).write_text("# test", encoding="utf-8")
+            with patch.object(api_module, "PROJECT_ROOT", root), \\
+                 patch.dict("os.environ", {"LLAMACPP_MODEL": "Qwen3.5-0.8B-Q4_0"}, clear=False), \\
+                 patch("sovereign_core.api.urllib.request.urlopen", side_effect=OSError("not running")):
+                response = self.client.get("/api/v1/local-brain/status", headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], "unavailable")
+        self.assertTrue(response.json()["management_installed"])
+        self.assertFalse(response.json()["runtime_installed"])
+        self.assertFalse(response.json()["installed"])
+        self.assertIn("runtime is missing", response.json()["message"])
+
     def test_local_brain_start_reports_low_memory_without_claiming_ready(self):
         from unittest.mock import patch
         from types import SimpleNamespace
