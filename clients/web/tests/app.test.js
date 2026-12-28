@@ -545,5 +545,6 @@ test("Local Brain controls are explicit, status-driven and memory guarded",async
  assert.match(html,/Start Local Brain/);
  assert.match(html,/id="local-brain-stop"[^>]*>Stop/);
  assert.match(js,/inAppConfirm\(\{title:"Stop Local Brain\?"/);
+ assert.match(js,/another local inference server is still responding and remains unmanaged/);
  assert.match(css,/\.local-brain-panel/);
 });
