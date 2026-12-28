@@ -20,7 +20,7 @@ The script:
   change provider credentials, or alter the selected workspace.
 
 Optional: download the pinned Qwen 0.8B model and CPU runtime while connected,
-then copy the verified assets into the kit: 
+then copy the verified assets into the kit:
 
 ```powershell
 .\\scripts\\Prepare-SovereignOS-OfflineKit.ps1 -DownloadPinnedLocalModel -WorkspaceRoot "C:\\SovereignOS\\sovereign_workspace"
