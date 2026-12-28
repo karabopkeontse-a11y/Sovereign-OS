@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$WorkspaceRoot = "", [int]$StartupTimeoutSeconds = 45, [int]$MinimumFreeMemoryMB = 1024)
+param([string]$WorkspaceRoot = "", [int]$StartupTimeoutSeconds = 45, [int]$MinimumFreeMemoryMB = 1792)
 $ErrorActionPreference = "Stop"
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
 $Identity = Get-ItemProperty -Path "HKCU:\Software\SovereignOS\Installations\Current" -ErrorAction SilentlyContinue
