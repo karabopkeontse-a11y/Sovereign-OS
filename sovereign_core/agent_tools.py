@@ -464,12 +464,15 @@ def verify_workspace_tool(tool_name: str, arguments: dict, result: dict, root: P
         return passed, "A scoped file listing was returned.", "file-count:" + str(result.get("count", 0))
     if tool_name == "workspace.search_files":
         matches = result.get("matches")
+        query = arguments.get("query", "").casefold()
         passed = (
             isinstance(matches, list)
             and result.get("count") == len(matches)
             and len(matches) <= arguments.get("limit", 25)
             and all(isinstance(path, str) and not Path(path).is_absolute()
                     and ".." not in Path(path).parts for path in matches)
+            and bool(query)
+            and any(query in Path(path).name.casefold() for path in matches)
         )
         return passed, "Matching filenames were returned from the active workspace only.", "search-count:" + str(result.get("count", 0))
     if tool_name == "workspace.read_file":
