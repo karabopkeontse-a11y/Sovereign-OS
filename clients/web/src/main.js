@@ -3162,6 +3162,15 @@ async function startBatchRecognition(session){
   const track=stream.getAudioTracks()[0];
   const trackSettings=track?.getSettings?.()||{};
   const micLabel=track?.label||"Browser-selected microphone";
+  if(bargeInMonitoring&&trackSettings.echoCancellation!==true){
+   // Without confirmed acoustic echo cancellation, automatic interruption
+   // could mistake Sovereign's own speaker output for the user's voice.
+   // Keep the explicit manual Interrupt control available instead.
+   bargeInMonitoring=false;
+   stopMicrophone(true);
+   setCallState("speaking","SPEAKING","Sovereign is responding.","Automatic voice interruption is unavailable because this microphone does not confirm echo cancellation. Use Interrupt audio to take your turn.");
+   return;
+  }
   const AudioContextClass=window.AudioContext||window.webkitAudioContext;
   micAudioContext=new AudioContextClass();
   await micAudioContext.resume();
