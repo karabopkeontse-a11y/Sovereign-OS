@@ -76,6 +76,13 @@ class DesktopShellContractTests(unittest.TestCase):
         self.assertIn('SetEnvironmentVariable("SOVEREIGN_MODEL_ORDER", "llamacpp", "User")', installer)
         self.assertNotIn('SetEnvironmentVariable("SOVEREIGN_MODEL_ORDER", "llamacpp,', installer)
 
+    def test_installer_shows_visible_progress_during_hidden_runtime_preparation(self):
+        installer = (ROOT / "packaging" / "windows" / "SovereignOS.iss").read_text(encoding="utf-8")
+        self.assertIn("WizardForm.ProgressGauge.Style := npbstMarquee", installer)
+        self.assertIn("WizardForm.StatusLabel.Caption := 'Preparing SovereignOS. Checking and installing required components...'", installer)
+        self.assertIn("setup remains open until completion.", installer)
+        self.assertIn("WizardForm.ProgressGauge.Position := 100", installer)
+
     def test_windows_installer_signing_is_verified_or_explicitly_marked_unsigned(self):
         workflow = (ROOT / ".github" / "workflows" / "windows-desktop.yml").read_text(encoding="utf-8")
         self.assertIn("WINDOWS_SIGNING_CERTIFICATE_BASE64", workflow)
