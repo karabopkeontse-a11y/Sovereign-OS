@@ -30,7 +30,7 @@ def build_deterministic_plan(goal: str, workspace_name: str):
     if not workspace:
         workspace = "active workspace"
 
-    first_sentence = re.split(r"(?<=[.!?])\\s+", normalized_goal, maxsplit=1)[0]
+    first_sentence = re.split(r"(?<=[.!?])\s+", normalized_goal, maxsplit=1)[0]
     title_seed = first_sentence[:96].rstrip(" .,:;")
     title = ("Plan: " + title_seed)[:120]
     description = (
