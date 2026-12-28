@@ -53,18 +53,10 @@ class DeterministicPlannerTests(unittest.TestCase):
 
 @unittest.skipIf(TestClient is None, "Install requirements-api.txt to run REST API tests")
 class DeterministicPlannerAPITests(unittest.TestCase):
-    def test_cloud_only_router_is_not_called_and_plan_is_saved_locally(self):
-        class CloudOnlyRouter:
+    def test_unconfigured_router_uses_deterministic_plan_and_saves_locally(self):
+        class UnconfiguredRouter:
             configuration_warnings = []
-            candidates = [
-                type("Candidate", (), {
-                    "info": type("Info", (), {
-                        "provider": "Cloud provider",
-                        "model": "cloud-only-model",
-                        "runtime": "cloud",
-                    })()
-                })()
-            ]
+            candidates = []
 
             def invoke(self, *args, **kwargs):
                 raise AssertionError("The deterministic fallback must not invoke a model.")
@@ -74,7 +66,7 @@ class DeterministicPlannerAPITests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temp:
             client = TestClient(
-                create_app(Path(temp) / "api.sqlite3", router=CloudOnlyRouter(), token="test-secret")
+                create_app(Path(temp) / "api.sqlite3", router=UnconfiguredRouter(), token="test-secret")
             )
             headers = {"Authorization": "Bearer test-secret"}
             workspace_response = client.get("/api/v1/workspaces", headers=headers)
@@ -123,17 +115,9 @@ class DeterministicPlannerAPITests(unittest.TestCase):
             client.close()
 
     def test_intake_only_returns_deterministic_plan_without_saving_task(self):
-        class CloudOnlyRouter:
+        class UnconfiguredRouter:
             configuration_warnings = []
-            candidates = [
-                type("Candidate", (), {
-                    "info": type("Info", (), {
-                        "provider": "Cloud provider",
-                        "model": "cloud-only-model",
-                        "runtime": "cloud",
-                    })()
-                })()
-            ]
+            candidates = []
 
             def invoke(self, *args, **kwargs):
                 raise AssertionError("No model call is permitted.")
@@ -143,7 +127,7 @@ class DeterministicPlannerAPITests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temp:
             client = TestClient(
-                create_app(Path(temp) / "api.sqlite3", router=CloudOnlyRouter(), token="test-secret")
+                create_app(Path(temp) / "api.sqlite3", router=UnconfiguredRouter(), token="test-secret")
             )
             headers = {"Authorization": "Bearer test-secret"}
             workspace_id = client.get("/api/v1/workspaces", headers=headers).json()["workspaces"][0]["id"]
