@@ -2746,7 +2746,7 @@ def create_app(
                     except HTTPException as exc:
                         # Preserve policy/client errors. Provider-side failures
                         # (5xx) are eligible for the deterministic offline fallback.
-                        if exc.status_code < 500:
+                        if exc.status_code < 500 and exc.status_code not in {408, 425, 429}:
                             raise
                         validation_failures.append("HTTP" + str(exc.status_code))
                         break
