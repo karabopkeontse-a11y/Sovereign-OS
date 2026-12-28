@@ -1343,6 +1343,7 @@ class SovereignAPITests(unittest.TestCase):
             return completed
         with patch.dict("os.environ", {"LLAMACPP_MODEL":"Qwen3.5-0.8B-Q4_0"}, clear=False), \
              patch("sovereign_core.api.os.name", "nt"), \
+             patch("sovereign_core.api.PROJECT_ROOT", project_root), \
              patch("sovereign_core.api.subprocess.run", side_effect=stop_process) as run, \
              patch("sovereign_core.api.urllib.request.urlopen", side_effect=OSError("connection refused")):
             response=self.client.post("/api/v1/local-brain/stop",headers=self.headers,json={})
@@ -1372,10 +1373,10 @@ class SovereignAPITests(unittest.TestCase):
         runtime_exe.parent.mkdir(parents=True)
         runtime_exe.write_bytes(b"verified runtime placeholder")
         completed=SimpleNamespace(returncode=0,stdout="runtime repaired",stderr="")
-        with patch.dict("os.environ", {"LLAMACPP_MODEL":"Qwen3.5-0.8B-Q4_0"}, clear=False), \\
-             patch("sovereign_core.api.os.name", "nt"), \\
-             patch("sovereign_core.api.PROJECT_ROOT", project_root), \\
-             patch("sovereign_core.api.subprocess.run", return_value=completed) as run, \\
+        with patch.dict("os.environ", {"LLAMACPP_MODEL":"Qwen3.5-0.8B-Q4_0"}, clear=False), \
+             patch("sovereign_core.api.os.name", "nt"), \
+             patch("sovereign_core.api.PROJECT_ROOT", project_root), \
+             patch("sovereign_core.api.subprocess.run", return_value=completed) as run, \
              patch("sovereign_core.api.urllib.request.urlopen", side_effect=OSError("connection refused")):
             denied=self.client.post("/api/v1/local-brain/setup",json={})
             self.assertEqual(denied.status_code,401)
