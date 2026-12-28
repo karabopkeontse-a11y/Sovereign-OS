@@ -3201,7 +3201,8 @@ def create_app(
             "task_id": problem.id,
             "results": results,
             "executed_count": len(results),
-            # Empty execution is not evidence of verification.\n            "verified": bool(results) and all(item.get("verified") for item in results),
+            # Empty execution is not evidence of verification.
+            "verified": bool(results) and all(item.get("verified") for item in results),
             "stopped_at_approval": stopped_at_approval,
             "stop_reason": stop_reason,
             "task_status": current.status if current else "unknown",
