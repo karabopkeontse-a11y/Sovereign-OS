@@ -2734,8 +2734,13 @@ def create_app(
                             max_tokens=900,
                             candidate_indices=remaining,
                         )
-                    except HTTPException:
-                        raise
+                    except HTTPException as exc:
+                        # Preserve policy/client errors. Provider-side failures
+                        # (5xx) are eligible for the deterministic offline fallback.
+                        if exc.status_code < 500:
+                            raise
+                        validation_failures.append("HTTP" + str(exc.status_code))
+                        break
                     except Exception as exc:
                         validation_failures.append(type(exc).__name__)
                         break
