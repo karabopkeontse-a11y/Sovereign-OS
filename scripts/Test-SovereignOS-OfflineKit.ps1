@@ -12,6 +12,7 @@ $checksumsPath = Join-Path $KitRoot "SHA256SUMS.txt"
 $issues = [System.Collections.Generic.List[string]]::new()
 $integrityIssues = [System.Collections.Generic.List[string]]::new()
 $verified = 0
+$listedPaths = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
 
 if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) { throw "Offline kit manifest is missing: $manifestPath" }
 if (-not (Test-Path -LiteralPath $checksumsPath -PathType Leaf)) { throw "Offline kit checksum inventory is missing: $checksumsPath" }
@@ -28,6 +29,11 @@ foreach ($line in Get-Content -LiteralPath $checksumsPath) {
     $message = "Checksum path escapes the kit root: $relative"
     $issues.Add($message); $integrityIssues.Add($message); continue
   }
+  $normalizedRelative = $relative.Replace('/','\\')
+  if (-not $listedPaths.Add($normalizedRelative)) {
+    $message = "Duplicate checksum inventory entry: $relative"
+    $issues.Add($message); $integrityIssues.Add($message); continue
+  }
   if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
     $message = "Missing kit file: $relative"
     $issues.Add($message); $integrityIssues.Add($message); continue
@@ -38,6 +44,19 @@ foreach ($line in Get-Content -LiteralPath $checksumsPath) {
     $issues.Add($message); $integrityIssues.Add($message); continue
   }
   $verified++
+}
+
+# Require a complete inventory: files added or substituted after preparation
+# must not silently escape checksum verification.
+$unlistedFiles = Get-ChildItem -LiteralPath $KitRoot -File -Recurse | Where-Object {
+  $_.Name -ne "SHA256SUMS.txt" -and $_.FullName -notmatch "\\\\.prepare\\\\"
+}
+foreach ($file in $unlistedFiles) {
+  $relative = $file.FullName.Substring($KitRoot.Length + 1)
+  if (-not $listedPaths.Contains($relative)) {
+    $message = "Unlisted kit file (not covered by SHA256SUMS.txt): $relative"
+    $issues.Add($message); $integrityIssues.Add($message)
+  }
 }
 
 $requiredPaths = @(
