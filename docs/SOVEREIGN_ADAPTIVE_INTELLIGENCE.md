@@ -14,7 +14,7 @@ The first implementation slice is deliberately read-only:
 - Classify the machine into a broad resource tier.
 - Evaluate reviewed model manifests against conservative resource gates.
 - Recommend only a model with a reviewed manifest and compatible task tags.
-- Return a plain-data intelligence summary for later onboarding/dashboard use.
+- Return a plain-data intelligence summary for later onboarding/dashboard use.\n- Expose the hardware profile and recommendations as additive fields on the authenticated `/api/v1/models/health` response.
 
 ## Current catalogue
 
