@@ -75,3 +75,8 @@ A failed or unmeasured gate must remain visible. Never convert missing measureme
 The existing harness measures first-call/per-case latency, optional tokenizer-supplied token rates, maximum sampled RSS, process CPU time, JSON validity and optional caller-supplied task validation. Its local-candidate adapter reuses an already-registered local client only.
 
 The starter corpus now has synthetic expected outputs and deterministic validators, with tests for valid results, near-miss failures, duplicate IDs and unsupported validators. It remains too small to establish general model quality. The hardware matrix is a plan only and has no device measurements. No performance result is implied by this document.
+
+
+## Executable corpus report
+
+`run_benchmark_corpus` combines the starter corpus with the caller-supplied local inference callable. It returns the corpus ID, version and SHA-256 alongside raw per-case samples and deterministic pass/fail counts grouped by category. It does not choose, launch, download or switch a model. A caller must explicitly supply the local inference function; no cloud candidate or fallback is selected by this runner. This report is still a small smoke-test result until the corpus is expanded and reviewed.
