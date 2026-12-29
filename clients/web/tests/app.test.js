@@ -44,6 +44,7 @@ test("workspace responsibility manager uses isolated APIs and exposes bounded re
  assert.match(js,/Queue trigger review/);
  assert.match(js,/\/agent\/plan/);
  assert.match(js,/allow_cloud_processing:false/);
+ assert.match(js,/allowed_tools:item\.allowed_tools/);
  assert.match(js,/No tools or external actions were executed/);
  assert.match(js,/Open mission board/);
  assert.match(js,/evidence:\[\]/);
