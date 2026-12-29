@@ -2342,9 +2342,39 @@ async function decideResponsibilityReview(item,decision,button){
    "/reviews/"+encodeURIComponent(item.mission_id)+"/decision",{
     method:"POST",body:JSON.stringify({decision,note})
    });
+  if(decision==="needs_changes"){
+   notice("Changes requested. Add the revised workspace evidence below to queue the one permitted re-review.");
+   const actions=button.parentElement;
+   actions.replaceChildren();
+   const evidence=document.createElement("textarea");
+   evidence.className="approval-evidence-input";
+   evidence.rows=3;
+   evidence.maxLength=16000;
+   evidence.placeholder="One item per line: workspace://relative/path.txt | exact observation to verify";
+   const queue=document.createElement("button");
+   queue.type="button";queue.className="primary";queue.textContent="Queue one re-review";
+   queue.onclick=async()=>{
+    const items=responsibilityLines(evidence.value).map(line=>{
+     const split=line.indexOf("|");
+     return split<0?{source:"",observation:line}:{source:line.slice(0,split).trim(),observation:line.slice(split+1).trim()};
+    });
+    if(!items.length){notice("Add at least one evidence item before requesting re-review.","error");return;}
+    setBusy(queue,true,"Queueing…");
+    try{
+     const result=await api("/api/v1/workspaces/"+encodeURIComponent(item.workspace_id)+
+      "/responsibilities/"+encodeURIComponent(item.responsibility_id)+
+      "/reviews/"+encodeURIComponent(item.mission_id)+"/re-review",{
+       method:"POST",body:JSON.stringify({evidence:items})
+      });
+     notice("Re-review queued. It will check the supplied workspace evidence only; no task or tool execution was authorized.");
+     await approvals();
+    }catch(error){notice("Re-review could not be queued: "+error.message,"error");setBusy(queue,false);}
+   };
+   actions.append(evidence,queue);
+   return;
+  }
   notice(decision==="accepted"?"Review accepted. No work was authorized or executed.":
-   decision==="rejected"?"Review rejected. No work was authorized or executed.":
-   "Changes requested. No work was authorized or executed.");
+   "Review rejected. No work was authorized or executed.");
   await approvals();
  }catch(error){
   await approvals();
