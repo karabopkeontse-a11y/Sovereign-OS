@@ -1,9 +1,12 @@
 """Offline tests for the opt-in local inference benchmark harness."""
 import json
 import unittest
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
-from types import SimpleNamespace\nfrom unittest.mock import Mock\n\nfrom sovereign_core.model_benchmark import (\n    BenchmarkCase, local_candidate_inference_adapter, run_local_benchmark,\n)
+from sovereign_core.model_benchmark import (
+    BenchmarkCase, local_candidate_inference_adapter, run_local_benchmark,
+)
 
 
 class ModelBenchmarkTests(unittest.TestCase):
@@ -52,10 +55,6 @@ class ModelBenchmarkTests(unittest.TestCase):
             result = run_local_benchmark(lambda prompt: "ok", [BenchmarkCase("one", "prompt")])
         self.assertIsNone(result["max_sampled_process_rss_bytes"])
 
-
-if __name__ == "__main__":
-    unittest.main()
-
     def test_adapter_reuses_only_explicit_local_candidate_without_tools(self):
         client = Mock()
         client.invoke.return_value = SimpleNamespace(content="local answer")
@@ -66,7 +65,7 @@ if __name__ == "__main__":
         infer = local_candidate_inference_adapter(candidate)
         self.assertEqual(infer("hello"), "local answer")
         client.invoke.assert_called_once_with("hello")
-        self.assertFalse(hasattr(client, "bind_tools"))
+        client.bind_tools.assert_not_called()
 
     def test_adapter_rejects_cloud_or_unknown_candidates(self):
         for provider, runtime in (("Groq", "cloud"), ("custom", "local")):
@@ -91,3 +90,6 @@ if __name__ == "__main__":
         with self.assertRaises(TypeError):
             infer("hello")
 
+
+if __name__ == "__main__":
+    unittest.main()
