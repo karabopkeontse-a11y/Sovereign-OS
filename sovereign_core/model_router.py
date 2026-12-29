@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 import json
 import os
+import ipaddress
 import re
 import time
 import urllib.request
@@ -29,6 +30,21 @@ def local_endpoint_has_model(base_url: str, expected_model: str, api_key: str,
     """
     if not base_url or not expected_model or not api_key:
         return False
+    # This probe is only for a local model server. Do not let a misconfigured
+    # endpoint turn model discovery into a file read or a credentialed SSRF.
+    try:
+        parsed = urlparse(base_url)
+        host = parsed.hostname
+        if (
+            parsed.scheme.casefold() != "http" or not host
+            or parsed.username is not None or parsed.password is not None
+            or parsed.query or parsed.fragment
+        ):
+            return False
+        if host.casefold() != "localhost" and not ipaddress.ip_address(host).is_loopback:
+            return False
+    except (ValueError, UnicodeError):
+        return False
     endpoint = base_url.rstrip("/")
     if not endpoint.endswith("/v1"):
         endpoint += "/v1"
@@ -38,6 +54,8 @@ def local_endpoint_has_model(base_url: str, expected_model: str, api_key: str,
         method="GET",
     )
     try:
+        # nosec B310: URL scheme and host are restricted above to HTTP loopback;
+        # redirects from a local inference server are not followed by this probe.
         with urllib.request.urlopen(request, timeout=timeout) as response:
             if not 200 <= int(getattr(response, "status", 200)) < 300:
                 return False
