@@ -1269,7 +1269,7 @@ class SovereignAPITests(unittest.TestCase):
                 (scripts / name).write_text("# test", encoding="utf-8")
             with patch.object(api_module, "PROJECT_ROOT", root), \
                  patch.dict("os.environ", {"LLAMACPP_MODEL": "Qwen3.5-0.8B-Q4_0", "LLAMACPP_API_KEY": "test-local-key"}, clear=False), \
-                 patch("sovereign_core.api.urllib.request.urlopen", side_effect=OSError("not running")):
+                 patch("sovereign_core.api.local_endpoint_has_model", return_value=False):
                 response = self.client.get("/api/v1/local-brain/status", headers=self.headers)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["status"], "unavailable")
@@ -1304,10 +1304,7 @@ class SovereignAPITests(unittest.TestCase):
         with patch.dict("os.environ", {"LLAMACPP_MODEL":"Qwen3.5-0.8B-Q4_0", "LLAMACPP_API_KEY":"test-local-key"}, clear=False), \
              patch("sovereign_core.api.os.name", "nt"), \
              patch("sovereign_core.api.subprocess.run", return_value=completed) as run, \
-             patch("sovereign_core.api.urllib.request.urlopen") as urlopen:
-            endpoint = urlopen.return_value.__enter__.return_value
-            endpoint.status=200
-            endpoint.read.return_value=json.dumps({"data":[{"id":"Qwen3.5-0.8B-Q4_0"}]}).encode()
+             patch("sovereign_core.api.local_endpoint_has_model", return_value=True):
             response=self.client.post("/api/v1/local-brain/start",headers=self.headers,json={})
         self.assertEqual(response.status_code,200,response.text)
         self.assertEqual(response.json()["action"],"responding")
@@ -1315,7 +1312,6 @@ class SovereignAPITests(unittest.TestCase):
         self.assertTrue(response.json()["responding"])
         self.assertEqual(run.call_count,1)
         self.assertIn("Start-SovereignOS-LocalBrain.ps1",run.call_args.args[0][-1])
-        self.assertEqual(urlopen.call_count,1)
 
     def test_local_brain_stop_refreshes_status_after_managed_process_stops(self):
         from unittest.mock import patch
