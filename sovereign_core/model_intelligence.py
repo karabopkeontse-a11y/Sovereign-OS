@@ -4,9 +4,62 @@ from dataclasses import dataclass
 import os
 import platform
 import shutil
+from pathlib import Path
 
 _GIB = 1024 ** 3
 _MIB = 1024 ** 2
+
+def _gpu_adapters():
+    """Read display-adapter identifiers without installing drivers or running shell commands."""
+    if os.name == "nt":
+        try:
+            import ctypes
+            from ctypes import wintypes
+            class DISPLAY_DEVICEW(ctypes.Structure):
+                _fields_ = [("cb", wintypes.DWORD), ("DeviceName", wintypes.WCHAR * 32),
+                    ("DeviceString", wintypes.WCHAR * 128), ("StateFlags", wintypes.DWORD),
+                    ("DeviceID", wintypes.WCHAR * 128), ("DeviceKey", wintypes.WCHAR * 128)]
+            user32 = ctypes.windll.user32
+            adapters = []
+            for index in range(16):
+                item = DISPLAY_DEVICEW()
+                item.cb = ctypes.sizeof(item)
+                if not user32.EnumDisplayDevicesW(None, index, ctypes.byref(item), 0):
+                    break
+                if item.DeviceString:
+                    adapters.append({"name": item.DeviceString,
+                                     "attached": bool(item.StateFlags & 0x1)})
+            return adapters, "measured"
+        except Exception:
+            return [], "unavailable"
+    if platform.system().casefold() == "linux":
+        try:
+            adapters = []
+            for device in sorted(Path("/sys/class/drm").glob("card[0-9]*/device")):
+                vendor = (device / "vendor").read_text(encoding="ascii").strip()
+                product = (device / "device").read_text(encoding="ascii").strip()
+                adapters.append({"name": f"PCI display adapter {vendor}:{product}",
+                                 "attached": True})
+            return adapters, "measured"
+        except OSError:
+            return [], "unavailable"
+    return [], "unsupported"
+
+
+def _network_link_status():
+    """Report active non-loopback interface links; this does not test internet access."""
+    try:
+        import psutil
+        stats = psutil.net_if_stats()
+        addresses = psutil.net_if_addrs()
+        candidates = [name for name in stats if name in addresses
+                      and not name.casefold().startswith(("lo", "loopback"))]
+        if not candidates:
+            return "disconnected"
+        return "connected" if any(stats[name].isup for name in candidates) else "disconnected"
+    except Exception:
+        return "unknown"
+
 
 def _system_memory():
     try:
@@ -45,6 +98,10 @@ class HardwareProfile:
     architecture: str
     operating_system: str
     workspace_free_bytes: int | None = None
+    gpu_adapters: tuple[dict, ...] = ()
+    gpu_detection_status: str = "not_measured"
+    network_link_status: str = "unknown"
+    internet_connectivity: str = "not_tested"
 
     @property
     def memory_total_gib(self):
@@ -72,8 +129,10 @@ class HardwareProfile:
         if workspace_path:
             try: free = int(shutil.disk_usage(workspace_path).free)
             except (OSError, ValueError): pass
+        adapters, gpu_status = _gpu_adapters()
         return cls(total, available, int(cores) if cores else None,
-                   platform.machine().casefold(), platform.system().casefold(), free)
+                   platform.machine().casefold(), platform.system().casefold(), free,
+                   tuple(adapters), gpu_status, _network_link_status(), "not_tested")
 
 @dataclass(frozen=True)
 class ModelManifest:
@@ -192,6 +251,25 @@ def intelligence_summary(hardware, catalog=None):
         "cpu_logical_cores": hardware.cpu_logical_cores,
         "architecture": hardware.architecture,
         "operating_system": hardware.operating_system,
+        "gpu": {
+            "adapters": list(hardware.gpu_adapters),
+            "detection_status": hardware.gpu_detection_status,
+            "measurement_note": "Adapter identification only; dedicated/shared GPU memory and compute capability are not measured.",
+        },
+        "connectivity": {
+            "network_link_status": hardware.network_link_status,
+            "internet_status": hardware.internet_connectivity,
+            "internet_tested": False,
+            "measurement_note": "Network-interface link state is not proof of internet access. No external connectivity request was made.",
+        },
+        "measurement_availability": {
+            "memory": "measured" if hardware.memory_total_bytes is not None and hardware.memory_available_bytes is not None else "unavailable",
+            "cpu": "measured" if hardware.cpu_logical_cores is not None else "unavailable",
+            "workspace_storage": "measured" if hardware.workspace_free_bytes is not None else "unavailable",
+            "gpu_adapter": hardware.gpu_detection_status,
+            "network_link": hardware.network_link_status,
+            "internet": "not_tested",
+        },
         "recommendations": recommendations,
         "automatic_downloads_enabled": False,
         "paid_services_enabled": False,
