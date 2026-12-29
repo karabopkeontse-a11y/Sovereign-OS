@@ -406,7 +406,8 @@ class SovereignAPI:
                            (conversation_id, workspace.id, payload.message[:72], stamp, stamp))
                 db.commit()
             prior = db.execute("SELECT role, content FROM api_messages WHERE conversation_id=? "
-                               "ORDER BY created_at DESC LIMIT " + ("6" if payload.voice_mode else "12"), (conversation_id,)).fetchall()
+                               "ORDER BY created_at DESC LIMIT ?",
+                               (conversation_id, 6 if payload.voice_mode else 12)).fetchall()
         finally:
             db.close()
         memories = self.workspaces.search(workspace.id, payload.message, limit=2 if payload.voice_mode else 5, verified_only=True)
@@ -502,8 +503,8 @@ class SovereignAPI:
                     db.commit()
                 prior = db.execute(
                     "SELECT role, content FROM api_messages WHERE conversation_id=? "
-                    "ORDER BY created_at DESC LIMIT " + ("6" if payload.voice_mode else "12"),
-                    (conversation_id,),
+                    "ORDER BY created_at DESC LIMIT ?",
+                    (conversation_id, 6 if payload.voice_mode else 12),
                 ).fetchall()
             finally:
                 db.close()
