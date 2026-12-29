@@ -1009,6 +1009,7 @@ class SovereignAPITests(unittest.TestCase):
         router = FakeRouter()
         client = TestClient(create_app(
             Path(self.temp.name) / "companion-verified-memory.sqlite3",
+            enable_responsibility_worker=False,
             router=router, token="test-secret",
         ))
         self._extra_clients.append(client)
@@ -1190,6 +1191,7 @@ class SovereignAPITests(unittest.TestCase):
         router = FakeMixedChatRouter()
         client = TestClient(create_app(
             Path(self.temp.name) / "mixed-chat.sqlite3",
+            enable_responsibility_worker=False,
             router=router, token="test-secret",
         ))
         self._extra_clients.append(client)
