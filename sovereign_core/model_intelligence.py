@@ -102,6 +102,10 @@ class HardwareProfile:
     gpu_detection_status: str = "not_measured"
     network_link_status: str = "unknown"
     internet_connectivity: str = "not_tested"
+    cpu_usage_percent: float | None = None
+    memory_used_percent: float | None = None
+    workspace_total_bytes: int | None = None
+    workspace_used_bytes: int | None = None
 
     @property
     def memory_total_gib(self):
@@ -125,14 +129,28 @@ class HardwareProfile:
         total, available = _system_memory()
         try: cores = os.cpu_count()
         except Exception: cores = None
-        free = None
+        free = disk_total = disk_used = None
         if workspace_path:
-            try: free = int(shutil.disk_usage(workspace_path).free)
-            except (OSError, ValueError): pass
+            try:
+                disk = shutil.disk_usage(workspace_path)
+                free, disk_total, disk_used = int(disk.free), int(disk.total), int(disk.used)
+            except (OSError, ValueError):
+                pass
+        cpu_usage = None
+        memory_used = (round((total - available) * 100 / total, 1)
+                       if total and available is not None else None)
+        try:
+            import psutil
+            sample = psutil.cpu_percent(interval=0.1)
+            if 0 <= sample <= 100:
+                cpu_usage = round(float(sample), 1)
+        except Exception:
+            pass
         adapters, gpu_status = _gpu_adapters()
         return cls(total, available, int(cores) if cores else None,
                    platform.machine().casefold(), platform.system().casefold(), free,
-                   tuple(adapters), gpu_status, _network_link_status(), "not_tested")
+                   tuple(adapters), gpu_status, _network_link_status(), "not_tested",
+                   cpu_usage, memory_used, disk_total, disk_used)
 
 @dataclass(frozen=True)
 class ModelManifest:
@@ -249,6 +267,10 @@ def intelligence_summary(hardware, catalog=None):
         "memory_total_gib": hardware.memory_total_gib,
         "memory_available_gib": hardware.memory_available_gib,
         "cpu_logical_cores": hardware.cpu_logical_cores,
+        "cpu_usage_percent": hardware.cpu_usage_percent,
+        "memory_used_percent": hardware.memory_used_percent,
+        "workspace_total_bytes": hardware.workspace_total_bytes,
+        "workspace_used_bytes": hardware.workspace_used_bytes,
         "architecture": hardware.architecture,
         "operating_system": hardware.operating_system,
         "gpu": {
@@ -265,6 +287,8 @@ def intelligence_summary(hardware, catalog=None):
         "measurement_availability": {
             "memory": "measured" if hardware.memory_total_bytes is not None and hardware.memory_available_bytes is not None else "unavailable",
             "cpu": "measured" if hardware.cpu_logical_cores is not None else "unavailable",
+            "cpu_load": "measured" if hardware.cpu_usage_percent is not None else "unavailable",
+            "memory_pressure": "measured" if hardware.memory_used_percent is not None else "unavailable",
             "workspace_storage": "measured" if hardware.workspace_free_bytes is not None else "unavailable",
             "gpu_adapter": hardware.gpu_detection_status,
             "network_link": hardware.network_link_status,
