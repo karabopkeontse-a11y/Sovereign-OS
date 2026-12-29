@@ -1047,7 +1047,7 @@ function renderResponsibilities(items,message="",missionControl=null){
     const evidence=responsibilityLines(evidenceInput.value).map(line=>{const split=line.indexOf("|");return split<0?{source:"",observation:line}:{source:line.slice(0,split).trim(),observation:line.slice(split+1).trim()};});
     const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/responsibilities/"+encodeURIComponent(item.id)+"/review",{method:"POST",body:JSON.stringify({evidence})});
     let output=card.querySelector(".responsibility-review-result");if(!output){output=document.createElement("div");output.className="responsibility-review-result";card.append(output);}
-    output.textContent="Review: "+result.review.status.replaceAll("_"," ")+" · "+result.review.blockers+" blockers · "+result.review.warnings+" warnings. Evidence references are not independently verified; execution is not authorized.";
+    output.textContent="Review: "+result.review.status.replaceAll("_"," ")+" · "+result.review.blockers+" blockers · "+result.review.warnings+" warnings. Text matches: "+(result.review.verified_evidence_count||0)+"/"+(result.review.evidence_count||0)+". A text match does not prove truth; execution is not authorized.";
    }
    catch(error){notice("Review failed: "+error.message,"error");}
   });
@@ -2300,8 +2300,9 @@ async function approvals(){
    preview.textContent="Review status: "+String(review.status||"unknown").replaceAll("_"," ")+
     "\nBlockers: "+(review.blockers??0)+" · Warnings: "+(review.warnings??0)+
     "\n\nFindings:\n"+(review.findings||[]).map(f=>"- "+f.severity+": "+f.message).join("\n")+
-    "\n\nEvidence items: "+(review.evidence_count??0)+
-    "\n\nThis is a completeness check, not proof of truth or permission to execute.";
+    "\n\nEvidence items: "+(review.evidence_count??0)+" · text matches: "+(review.verified_evidence_count??0)+
+    "\n"+(review.evidence_checks||[]).map((item,index)=>"Evidence "+(index+1)+": "+item.status+" — "+item.reason).join("\n")+
+    "\n\nA text match does not authenticate authorship or truth. No execution is authorized.";
   }else if(pluginRequest){
    preview=document.createElement("pre");preview.className="approval-tool-preview";
    preview.textContent="Exact payload bound to this approval:\n"+JSON.stringify(details,null,2)+"\n\nExpires: "+a.expires_at;
