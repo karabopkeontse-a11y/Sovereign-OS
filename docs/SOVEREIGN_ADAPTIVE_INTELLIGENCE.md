@@ -56,7 +56,7 @@ eligible or the machine is offline.
 
 ## Next implementation gates
 
-1. Extend the compact model-health device summary into the full live hardware dashboard and first-run onboarding, including CPU/GPU, connectivity, storage, capability and cost transparency.
+1. Extend the device summary into the full live hardware dashboard and first-run onboarding. The first dashboard increment now reports sampled CPU load, memory pressure, workspace storage totals/usage, GPU adapter identity, network-link state and local measurement time; internet reachability remains explicitly untested.
 2. Expand the reviewed manifest format to cover signed or pinned provenance, licence metadata, artifact size/hash, quantization, runtime and task tags.
 3. Build a reproducible benchmark harness: cold start, peak RAM, CPU load, tokens/second, task success, structured-output validity, tool-call safety and offline reliability.
 4. Add specialist routing only after each model has task-specific evidence.
