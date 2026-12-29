@@ -2489,6 +2489,10 @@ def create_app(
                     "architecture": hardware.architecture,
                     "operating_system": hardware.operating_system,
                     "workspace_free_bytes": hardware.workspace_free_bytes,
+                    "gpu_adapters": list(hardware.gpu_adapters),
+                    "gpu_detection_status": hardware.gpu_detection_status,
+                    "network_link_status": hardware.network_link_status,
+                    "internet_connectivity": hardware.internet_connectivity,
                 },
                 "intelligence": intelligence_summary(hardware)}
     @app.post("/api/v1/models/select", dependencies=[Depends(authorize)])
