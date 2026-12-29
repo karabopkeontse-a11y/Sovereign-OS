@@ -1,5 +1,6 @@
 ﻿"""REST API authentication, workspace isolation and IoT safety tests."""
 import tempfile
+import gc
 import json
 import sqlite3
 import unittest
@@ -318,14 +319,22 @@ class SovereignAPITests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self._extra_clients = []
-        self.client = TestClient(create_app(Path(self.temp.name)/"api.sqlite3",
-                                             router=FakeRouter(), token="test-secret"))
+        self.client = TestClient(create_app(
+            Path(self.temp.name)/"api.sqlite3",
+            router=FakeRouter(), token="test-secret",
+            enable_responsibility_worker=False,
+        ))
         self.client.__enter__()
         self.headers = {"Authorization":"Bearer test-secret"}
     def tearDown(self):
         for client in self._extra_clients:
             client.close()
+        self._extra_clients.clear()
         self.client.__exit__(None, None, None)
+        self.client = None
+        # TestClient/FastAPI and streaming response generators can retain
+        # short-lived SQLite handles in reference cycles on Windows.
+        gc.collect()
         self.temp.cleanup()
     def test_workspace_image_upload_is_authenticated_validated_and_workspace_scoped(self):
         import io
@@ -1000,6 +1009,7 @@ class SovereignAPITests(unittest.TestCase):
         router = FakeRouter()
         client = TestClient(create_app(
             Path(self.temp.name) / "companion-verified-memory.sqlite3",
+            enable_responsibility_worker=False,
             router=router, token="test-secret",
         ))
         self._extra_clients.append(client)
@@ -1181,6 +1191,7 @@ class SovereignAPITests(unittest.TestCase):
         router = FakeMixedChatRouter()
         client = TestClient(create_app(
             Path(self.temp.name) / "mixed-chat.sqlite3",
+            enable_responsibility_worker=False,
             router=router, token="test-secret",
         ))
         self._extra_clients.append(client)
@@ -1604,6 +1615,96 @@ class SovereignAPITests(unittest.TestCase):
         self.assertTrue(detail.json()["deliverables"][0]["verified"])
         backup = root / executed.json()["tool_result"]["backup_path"]
         self.assertEqual(backup.read_text(encoding="utf-8"), "Original approved source.")
+
+    def test_agent_planner_respects_responsibility_tool_allowlist_without_granting_permissions(self):
+        db_path = Path(self.temp.name) / "responsibility-tool-allowlist.sqlite3"
+        app = create_app(
+            db_path, router=FakePaintPlanningRouter(), token="test-secret",
+            enable_responsibility_worker=False,
+        )
+        client = TestClient(app)
+        self._extra_clients.append(client)
+        workspaces = client.get(
+            "/api/v1/workspaces", headers=self.headers
+        ).json()["workspaces"]
+        workspace = next(w for w in workspaces if w["name"] == "SovereignOS")
+        blocked = client.post(
+            f"/api/v1/workspaces/{workspace['id']}/agent/plan",
+            headers=self.headers,
+            json={
+                "goal": "Draw an original mountain sunrise illustration in Paint.",
+                "allowed_tools": [],
+                "allow_cloud_processing": False,
+            },
+        )
+        self.assertEqual(blocked.status_code, 200, blocked.text)
+        self.assertEqual(blocked.json()["planner"]["model"], "deterministic-local-v1")
+        self.assertFalse(blocked.json()["execution_started"])
+
+        class UnapprovedPublicReaderRouter(FakeRouter):
+            def invoke(self, messages, **kwargs):
+                class Reply:
+                    content = (
+                        '{"title":"Read an approved public report",'
+                        '"description":"Read a public report and summarize its findings.",'
+                        '"steps":[{"action":"Read the public report",'
+                        '"tool_name":"browser.read_public_page",'
+                        '"arguments":{"url":"https://example.com/report"},'
+                        '"verification_criterion":"A bounded page result is returned."}]}'
+                    )
+                class Info:
+                    provider = "Test"
+                    model = "unapproved-public-reader"
+                    runtime = "local"
+                return Reply(), Info(), 0
+
+        restricted_app = create_app(
+            Path(self.temp.name) / "unapproved-tool.sqlite3",
+            router=UnapprovedPublicReaderRouter(), token="test-secret",
+            enable_responsibility_worker=False,
+        )
+        restricted_client = TestClient(restricted_app)
+        restricted_client.__enter__()
+        self._extra_clients.append(restricted_client)
+        restricted_workspaces = restricted_client.get(
+            "/api/v1/workspaces", headers=self.headers
+        ).json()["workspaces"]
+        restricted_workspace = next(
+            w for w in restricted_workspaces if w["name"] == "Hustle Pack BW"
+        )
+        # The default Hustle Pack workspace may carry an explicit public-reader
+        # grant. Revoke it so this assertion tests the no-grant boundary.
+        from sovereign_core.plugin_lifecycle import PluginLifecycleStore
+        plugins = PluginLifecycleStore(Path(self.temp.name) / "unapproved-tool.sqlite3")
+        if not plugins.get_workspace_plugin(
+            restricted_workspace["id"], "sovereign.browser.reader"
+        ):
+            plugins.install(
+                restricted_workspace["id"], "sovereign.browser.reader"
+            )
+        plugins.set_permission(
+            restricted_workspace["id"], "sovereign.browser.reader",
+            "browser.read_public_page", False, note="Test ungranted tool rejection",
+        )
+        not_granted = restricted_client.post(
+            f"/api/v1/workspaces/{restricted_workspace['id']}/agent/plan",
+            headers=self.headers,
+            json={
+                "goal": "Read and summarize the public report at example.com.",
+                "allowed_tools": ["browser.read_public_page"],
+                "allow_cloud_processing": False,
+            },
+        )
+        self.assertEqual(not_granted.status_code, 200, not_granted.text)
+        self.assertEqual(not_granted.json()["planner"]["model"], "deterministic-local-v1")
+        self.assertFalse(not_granted.json()["execution_started"])
+        task_id = not_granted.json()["task"]["id"]
+        detail = restricted_client.get(
+            f"/api/v1/workspaces/{restricted_workspace['id']}/agent/tasks/{task_id}",
+            headers=self.headers,
+        )
+        self.assertEqual(detail.status_code, 200, detail.text)
+        self.assertTrue(all(not step.get("tool_specs") for step in detail.json()["steps"]))
 
     def test_agent_planner_creates_approved_paint_illustration_in_workspace(self):
         from sovereign_core.api import open_latest_paint_image

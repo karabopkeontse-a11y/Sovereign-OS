@@ -29,6 +29,30 @@ test("optional startup panels report the exact failing service and reason withou
  assert.match(js,/SovereignOS optional panel loading failures/);
  assert.match(js,/Your API connection remains active/);
 });
+test("workspace responsibility manager uses isolated APIs and exposes bounded review controls",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const css=await readFile(new URL("src/style.css",root),"utf8");
+ assert.match(html,/id="responsibility-form"/);
+ assert.match(html,/id="responsibility-schedule-form"/);
+ assert.match(html,/id="responsibility-list"/);
+ assert.match(html,/id="responsibility-sources"/);
+ assert.match(html,/id="responsibility-tools"/);
+ assert.match(js,/\/responsibilities\?limit=100/);
+ assert.match(js,/responsibility_due_review|triggers/);
+ assert.match(js,/execution was authorized|execution was not authorized|No agent action was authorized/);
+ assert.match(js,/Queue trigger review/);
+ assert.match(js,/\/agent\/plan/);
+ assert.match(js,/allow_cloud_processing:false/);
+ assert.match(js,/allowed_tools:item\.allowed_tools/);
+ assert.match(js,/No tools or external actions were executed/);
+ assert.match(js,/Open mission board/);
+ assert.match(js,/JSON\.stringify\(\{evidence\}\)/);
+ assert.match(js,/Attach evidence references/);
+ assert.match(js,/Workspace files are safely resolved/);
+ assert.match(js,/does not prove truth or authorship/);
+ assert.match(css,/\.responsibility-card/);
+});
 test("chat path is workspace scoped",async()=>{const s=await readFile(new URL("src/main.js",root),"utf8");assert.match(s,/api\/v1\/workspaces/)});
 test("chat and voice send server-verifiable cloud consent",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
@@ -451,7 +475,7 @@ test("elevated approval alert is emitted before navigation and is not delayed by
 test("Approval Centre visibly labels plugin requests as elevated actions",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
  const html=await readFile(new URL("index.html",root),"utf8");
- assert.ok(js.includes('heading.textContent=pluginRequest?"Elevated action approval · "+a.plugin_name:a.task_title;'));
+ assert.ok(js.includes('heading.textContent=isResponsibilityReview?(responsibilityReReview?"Follow-up evidence review · ":"Responsibility review · ")+a.task_title:pluginRequest?"Elevated action approval · "+a.plugin_name:a.task_title;'));
  assert.ok(js.includes('notice("Elevated action approval required. No local application action has run.'));
  assert.match(html,/<div id="notification-stack" class="notification-stack" role="status" aria-live="polite"/);
 });
@@ -547,4 +571,41 @@ test("Local Brain controls are explicit, status-driven and memory guarded",async
  assert.match(js,/inAppConfirm\(\{title:"Stop Local Brain\?"/);
  assert.match(js,/another local inference server is still responding and remains unmanaged/);
  assert.match(css,/\.local-brain-panel/);
+});
+
+
+test("responsibility manager renders workspace-scoped mission-control status", async () => {
+ const js=await readFile(new URL("../src/main.js",import.meta.url),"utf8");
+ assert.match(js,/\/api\/v1\/workspaces\/"\+encodeURIComponent\(workspaceAtStart\)\+"\/mission-control/);
+ assert.match(js,/function renderResponsibilities\(items,message="",missionControl=null\)/);
+ assert.match(js,/responsibility_counts/);
+ assert.match(js,/scheduled_review_count/);
+ assert.match(js,/pending_review_count/);
+ assert.match(js,/RECENT CHECK-INS/);
+ assert.match(js,/REVIEW DECISIONS & EVIDENCE HISTORY/);
+ assert.match(js,/entry\.can_request_re_review/);
+ assert.match(js,/follow_up_mission_id/);
+ assert.match(js,/Continue that review here, even after leaving Approval Centre/);
+ assert.match(js,/responsibility_re_review/);
+ assert.match(js,/\/re-review/);
+ assert.match(js,/Queue one re-review/);
+ assert.match(js,/ready_for_human_review/);
+ assert.match(js,/entry.review_status/);
+ assert.match(js,/Review-only queue\. No responsibility execution is authorized/);
+});
+
+
+test("Approval Centre distinguishes responsibility review dispositions from executable approvals", async () => {
+ const js=await readFile(new URL("../src/main.js",import.meta.url),"utf8");
+ assert.match(js,/approval_type==="responsibility_review"/);
+ assert.match(js,/Accept review/);
+ assert.match(js,/Request changes/);
+ assert.match(js,/Reject review/);
+ assert.match(js,/reviews\/"\+encodeURIComponent\(item\.mission_id\)\+"\/decision/);
+ assert.match(js,/No work was authorized or executed/);
+ assert.match(js,/verified_evidence_count/);
+ assert.match(js,/A text match does not prove truth/);
+ assert.match(js,/Queue one re-review/);
+ assert.match(js,/\/re-review/);
+ assert.match(js,/workspace:\/\/relative\/path\.txt/);
 });

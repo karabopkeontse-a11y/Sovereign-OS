@@ -1827,6 +1827,7 @@ class TaskStore:
 
     def promote_due_recurring_mission_schedules(
         self, workspace_id: str, limit: int = 50, now: str | None = None,
+        schedule_id: str | None = None,
     ) -> list[dict]:
         """Promote all due recurring occurrences atomically into the one mission queue."""
         from datetime import datetime, timezone
@@ -1846,11 +1847,19 @@ class TaskStore:
         max_items = max(1, min(int(limit), 200))
         with self._connection() as db:
             db.execute("BEGIN IMMEDIATE")
-            schedules = db.execute("""
-                SELECT * FROM mission_recurring_schedules
-                WHERE workspace_id=? AND status='enabled' AND next_run_utc<=?
-                ORDER BY next_run_utc, created_at LIMIT ?
-            """, (workspace_id, now_utc, max_items)).fetchall()
+            if schedule_id is None:
+                schedules = db.execute("""
+                    SELECT * FROM mission_recurring_schedules
+                    WHERE workspace_id=? AND status='enabled' AND next_run_utc<=?
+                    ORDER BY next_run_utc, created_at LIMIT ?
+                """, (workspace_id, now_utc, max_items)).fetchall()
+            else:
+                schedules = db.execute("""
+                    SELECT * FROM mission_recurring_schedules
+                    WHERE workspace_id=? AND status='enabled' AND next_run_utc<=?
+                      AND id=?
+                    ORDER BY next_run_utc, created_at LIMIT ?
+                """, (workspace_id, now_utc, schedule_id, max_items)).fetchall()
             for schedule in schedules:
                 current_schedule = schedule
                 while current_schedule and current_schedule["next_run_utc"] <= now_utc and len(promoted) < max_items:

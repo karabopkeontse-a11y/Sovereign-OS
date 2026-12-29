@@ -916,12 +916,242 @@ function renderWorkspaceProfile(workspace){
  host.append(controls);
 }
 async function loadWorkspaceManager(){
- if(!apiConnected){renderWorkspaceManager([],[],"Connect to the local engine to manage workspaces.");return;}
+ if(!apiConnected){renderWorkspaceManager([],[],"Connect to the local engine to manage workspaces.");renderResponsibilities([],"Connect to the local engine to load responsibilities.");return;}
  const [activeResult,recoveryResult]=await Promise.all([
   api("/api/v1/workspaces"),api("/api/v1/workspaces/recovery")
  ]);
  renderWorkspaceManager(activeResult.workspaces||[],recoveryResult.workspaces||[]);
+ await loadResponsibilities();
 }
+function responsibilityLines(value){
+ return String(value||"").split(/\r?\n/).map(item=>item.trim()).filter(Boolean).slice(0,30);
+}
+function initializeResponsibilityForm(){
+ const start=el("responsibility-start"),end=el("responsibility-end"),zone=el("responsibility-timezone");
+ if(start&&!start.value)start.value=new Date().toISOString().slice(0,10);
+ if(end&&!end.value){const date=new Date();date.setDate(date.getDate()+30);end.value=date.toISOString().slice(0,10);}
+ if(zone&&!zone.value)zone.value=Intl.DateTimeFormat().resolvedOptions().timeZone||"Africa/Gaborone";
+}
+async function loadResponsibilities(){
+ const host=el("responsibility-list"),target=el("responsibility-schedule-target");
+ if(!host||!target)return;
+ if(!apiConnected||!active){renderResponsibilities([],"Connect the local engine and choose a workspace.");return;}
+ const workspaceAtStart=active;
+ try{
+  const [data,missionControl]=await Promise.all([
+   api("/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/responsibilities?limit=100"),
+   api("/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/mission-control")
+  ]);
+  if(active!==workspaceAtStart)return;
+  renderResponsibilities(data.responsibilities||[],"",missionControl);
+ }catch(error){renderResponsibilities([],"Responsibilities could not be loaded: "+error.message);}
+}
+function renderResponsibilities(items,message="",missionControl=null){
+ const host=el("responsibility-list"),target=el("responsibility-schedule-target");
+ if(!host||!target)return;
+ host.replaceChildren();target.replaceChildren();
+ if(missionControl){
+  const panel=document.createElement("article");panel.className="panel responsibility-mission-control";
+  const heading=document.createElement("h3");heading.textContent="Mission Control";
+  const counts=missionControl.responsibility_counts||{};
+  const summary=document.createElement("p");summary.textContent=
+   (counts.active||0)+" active · "+(counts.paused||0)+" paused · "+
+   (missionControl.scheduled_review_count||0)+" scheduled reviews · "+
+   (missionControl.pending_review_count||0)+" pending reviews";
+  panel.append(heading,summary);
+  const next=(missionControl.next_reviews||[]).slice(0,3);
+  if(next.length){
+   const label=document.createElement("small");label.textContent="NEXT CHECK-INS";panel.append(label);
+   next.forEach(item=>{
+    const row=document.createElement("p");row.className="muted";
+    const responsibility=items.find(entry=>entry.id===item.responsibility_id);
+    row.textContent=(responsibility?.responsibility||"Responsibility review")+" · "+
+     (item.next_run_utc?new Date(item.next_run_utc).toLocaleString():"Time pending");
+    panel.append(row);
+   });
+  }
+  const recent=(missionControl.recent_reviews||[]).slice(0,3);
+  if(recent.length){
+   const label=document.createElement("small");label.textContent="RECENT CHECK-INS";panel.append(label);
+   recent.forEach(entry=>{
+    const row=document.createElement("p");row.className="muted";
+    const responsibility=items.find(item=>item.id===entry.responsibility_id);
+    const reviewStatus=entry.review_status||entry.mission_status||"pending";
+    row.textContent=(responsibility?.responsibility||"Responsibility review")+" · "+
+     String(reviewStatus).replaceAll("_"," ")+" · "+
+     (entry.blockers??0)+" blockers / "+(entry.warnings??0)+" warnings";
+    panel.append(row);
+   });
+  }
+  const history=missionControl.review_history||[];
+  if(history.length){
+   const label=document.createElement("small");label.textContent="REVIEW DECISIONS & EVIDENCE HISTORY";panel.append(label);
+   history.slice(0,10).forEach(entry=>{
+    const record=document.createElement("section");record.className="responsibility-history-entry";
+    const title=document.createElement("strong");
+    title.textContent=(entry.responsibility||"Responsibility review")+" · "+
+     String(entry.decision||"decision").replaceAll("_"," ").toUpperCase();
+    const detail=document.createElement("p");detail.className="muted";
+    detail.textContent=(entry.decided_at?new Date(entry.decided_at).toLocaleString():"Decision recorded")+
+     (entry.note?" · "+entry.note:"");
+    record.append(title,detail);
+    if(entry.follow_up_mission_id){
+     const followup=document.createElement("small");followup.className="muted";
+     followup.textContent="Follow-up "+entry.follow_up_mission_id.slice(0,8)+" · "+
+      String(entry.follow_up_status||"queued").replaceAll("_"," ")+
+      (entry.follow_up_review_status?" · "+String(entry.follow_up_review_status).replaceAll("_"," "):"")+
+      " · "+(entry.follow_up_evidence_count||0)+" evidence items";
+     record.append(followup);
+    }else if(entry.can_request_re_review){
+     const recovery=document.createElement("div");recovery.className="responsibility-history-recovery";
+     const prompt=document.createElement("small");prompt.textContent="You requested changes earlier. Continue that review here, even after leaving Approval Centre.";
+     recovery.append(prompt);
+     renderResponsibilityReReviewForm(recovery,{
+      workspace_id:active,
+      responsibility_id:entry.responsibility_id,
+      mission_id:entry.mission_id
+     });
+     record.append(recovery);
+    }
+    panel.append(record);
+   });
+  }
+  const note=document.createElement("small");note.className="muted";
+  note.textContent="Review-only queue. No responsibility execution is authorized by these check-ins.";
+  panel.append(note);host.append(panel);
+ }
+ const activeItems=items.filter(item=>item.status==="active");
+ el("responsibility-count").textContent=activeItems.length+" ACTIVE";
+ if(message){const p=document.createElement("p");p.className="muted";p.textContent=message;host.append(p);}
+ else if(!items.length){const p=document.createElement("p");p.className="muted";p.textContent="No ongoing responsibilities yet. Create one with a clear scope and measurable result.";host.append(p);}
+ const placeholder=document.createElement("option");placeholder.value="";placeholder.textContent=activeItems.length?"Choose a responsibility":"Create an active responsibility first";target.append(placeholder);
+ activeItems.forEach(item=>{const option=document.createElement("option");option.value=item.id;option.textContent=item.responsibility;target.append(option);});
+ items.forEach(item=>{
+  const card=document.createElement("article");card.className="responsibility-card";
+  const top=document.createElement("div");top.className="responsibility-card-top";
+  const name=document.createElement("strong");name.textContent=item.responsibility;
+  const status=document.createElement("span");status.className="status-tag "+(item.status==="active"?"status-safe":item.status==="paused"?"status-warn":"status-idle");status.textContent=String(item.status||"unknown").toUpperCase();
+  top.append(name,status);card.append(top);
+  const meta=document.createElement("small");meta.textContent=[item.agent,item.owner,"Review by "+new Date(item.term_end).toLocaleDateString()].filter(Boolean).join(" · ");card.append(meta);
+  const scope=document.createElement("p");scope.textContent=item.operations_scope;card.append(scope);
+  const results=document.createElement("small");results.textContent="KEY RESULT · "+(item.key_results||[]).join(" · ");card.append(results);
+  const evidenceDetails=document.createElement("details");evidenceDetails.className="responsibility-evidence";
+  const evidenceSummary=document.createElement("summary");evidenceSummary.textContent="Attach evidence references";
+  const evidenceInput=document.createElement("textarea");evidenceInput.rows=2;evidenceInput.maxLength=6000;
+  evidenceInput.placeholder="One per line: source reference | what it supports";
+  const evidenceNote=document.createElement("small");evidenceNote.textContent="Workspace files are safely resolved and checked for an exact text match. External sources are not fetched; a match does not prove truth or authorship.";
+  evidenceDetails.append(evidenceSummary,evidenceInput,evidenceNote);card.append(evidenceDetails);
+  const actions=document.createElement("div");actions.className="responsibility-actions";
+  const plan=workspaceActionButton("Draft work plan","secondary",async()=>{
+   const goal=[
+    "Create a practical, bounded task plan for this ongoing workspace responsibility.",
+    "Responsibility: "+item.responsibility,
+    "Responsible agent role: "+item.agent,
+    "Operating scope and boundaries: "+item.operations_scope,
+    "Cadence: "+item.cadence,
+    "Key results: "+(item.key_results||[]).join("; "),
+    "Declared triggers: "+(item.triggers||[]).join("; "),
+    "Escalation and engagement: "+item.engagement,
+    "Term: "+item.term_start+" through "+item.term_end,
+    "Declared sources: "+(item.allowed_sources||[]).join("; "),
+    "Declared tools: "+(item.allowed_tools||[]).join("; "),
+    "Do not expand permissions beyond the existing workspace policy. Propose reviewable steps only."
+   ].join("\n").slice(0,3900);
+   setBusy(plan,true,"Planning…");
+   try{
+    const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent/plan",{method:"POST",body:JSON.stringify({goal,allow_cloud_processing:false,intake_only:false,allowed_tools:item.allowed_tools||[]})});
+    let output=card.querySelector(".responsibility-review-result");
+    if(!output){output=document.createElement("div");output.className="responsibility-review-result";card.append(output);}
+    if(result.status==="needs_clarification"){
+     output.textContent="Plan needs your input: "+(result.questions||[]).join(" · ")+" No task or tool steps were saved.";
+    }else{
+     output.textContent="Plan saved: "+(result.task?.title||result.title||"New task")+" · "+(result.steps||[]).length+" steps. No tools or external actions were executed.";
+     if(!actions.querySelector(".responsibility-open-board")){
+      const openBoard=workspaceActionButton("Open mission board","secondary",()=>view("agent"));
+      openBoard.classList.add("responsibility-open-board");actions.append(openBoard);
+     }
+    }
+   }catch(error){notice("Work plan could not be drafted: "+error.message,"error");}
+   finally{setBusy(plan,false);}
+  });
+  actions.append(plan);
+  const review=workspaceActionButton("Review","secondary",async()=>{
+   try{
+    const evidence=responsibilityLines(evidenceInput.value).map(line=>{const split=line.indexOf("|");return split<0?{source:"",observation:line}:{source:line.slice(0,split).trim(),observation:line.slice(split+1).trim()};});
+    const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/responsibilities/"+encodeURIComponent(item.id)+"/review",{method:"POST",body:JSON.stringify({evidence})});
+    let output=card.querySelector(".responsibility-review-result");if(!output){output=document.createElement("div");output.className="responsibility-review-result";card.append(output);}
+    output.textContent="Review: "+result.review.status.replaceAll("_"," ")+" · "+result.review.blockers+" blockers · "+result.review.warnings+" warnings. Text matches: "+(result.review.verified_evidence_count||0)+"/"+(result.review.evidence_count||0)+". A text match does not prove truth; execution is not authorized.";
+   }
+   catch(error){notice("Review failed: "+error.message,"error");}
+  });
+  actions.append(review);
+  if(item.status==="active"||item.status==="paused"){
+   const next=item.status==="active"?"paused":"active";
+   actions.append(workspaceActionButton(item.status==="active"?"Pause":"Resume","secondary",async()=>{
+    try{await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/responsibilities/"+encodeURIComponent(item.id),{method:"PATCH",body:JSON.stringify({status:next})});await loadResponsibilities();notice("Responsibility "+next+".");}
+    catch(error){notice("Could not update responsibility: "+error.message,"error");}
+   }));
+  }
+  if(item.status==="active"){
+   actions.append(workspaceActionButton("Complete","secondary",async()=>{
+    if(!await inAppConfirm({title:"Complete this responsibility?",message:"Its recurring check-in will be cancelled. The record and review history remain available.",confirmLabel:"Complete"}))return;
+    try{await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/responsibilities/"+encodeURIComponent(item.id),{method:"PATCH",body:JSON.stringify({status:"completed"})});await loadResponsibilities();notice("Responsibility completed.");}
+    catch(error){notice("Could not complete responsibility: "+error.message,"error");}
+   }));
+   (item.triggers||[]).forEach(trigger=>{
+    actions.append(workspaceActionButton("Queue trigger review","secondary",async()=>{
+     try{const eventId=globalThis.crypto?.randomUUID?.()||("event-"+Date.now()+"-"+Math.random().toString(16).slice(2));await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/responsibilities/"+encodeURIComponent(item.id)+"/triggers",{method:"POST",body:JSON.stringify({event_id:eventId,trigger,detail:""})});notice("Trigger check-in queued. No agent action was authorized.");}
+     catch(error){notice("Trigger check-in could not be queued: "+error.message,"error");}
+    }));
+   });
+  }
+  card.append(actions);host.append(card);
+ });
+ initializeResponsibilityForm();
+}
+el("responsibility-frequency")?.addEventListener("change",()=>{
+ const box=el("responsibility-weekdays");if(box)box.classList.toggle("hidden",el("responsibility-frequency").value!=="weekly");
+});
+el("responsibility-form")?.addEventListener("submit",async event=>{
+ event.preventDefault();
+ const button=el("responsibility-create"),start=el("responsibility-start").value,end=el("responsibility-end").value;
+ if(!start||!end||end<start){notice("Choose a valid responsibility term with an end date after its start date.","warning");return;}
+ const payload={
+  owner:el("responsibility-owner").value.trim(),
+  agent:el("responsibility-agent").value.trim(),
+  responsibility:el("responsibility-title").value.trim(),
+  operations_scope:el("responsibility-scope").value.trim(),
+  cadence:el("responsibility-cadence").value.trim(),
+  key_results:responsibilityLines(el("responsibility-results").value),
+  triggers:responsibilityLines(el("responsibility-triggers").value),
+  engagement:el("responsibility-engagement").value.trim(),
+  term_start:start+"T00:00:00+00:00",
+  term_end:end+"T23:59:59+00:00",
+  allowed_sources:responsibilityLines(el("responsibility-sources").value),
+  allowed_tools:responsibilityLines(el("responsibility-tools").value),
+  approval_policy:{},status:"active"
+ };
+ setBusy(button,true,"Creating…");
+ try{
+  await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/responsibilities",{method:"POST",body:JSON.stringify(payload)});
+  el("responsibility-form").reset();initializeResponsibilityForm();await loadResponsibilities();notice("Responsibility created in this workspace.");
+ }catch(error){el("responsibility-form-feedback").textContent=error.message;notice("Responsibility could not be created: "+error.message,"error");}
+ finally{setBusy(button,false);}
+});
+el("responsibility-schedule-form")?.addEventListener("submit",async event=>{
+ event.preventDefault();
+ const responsibilityId=el("responsibility-schedule-target").value;
+ if(!responsibilityId){notice("Choose an active responsibility first.","warning");return;}
+ const recurrenceType=el("responsibility-frequency").value;
+ const weekdays=Array.from(el("responsibility-weekdays").querySelectorAll("input:checked")).map(input=>Number(input.value));
+ if(recurrenceType==="weekly"&&!weekdays.length){notice("Choose at least one weekday for a weekly check-in.","warning");return;}
+ const button=el("responsibility-schedule-submit");setBusy(button,true,"Saving…");
+ try{
+  await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/responsibilities/"+encodeURIComponent(responsibilityId)+"/schedules",{method:"POST",body:JSON.stringify({recurrence_type:recurrenceType,local_time:el("responsibility-time").value,timezone_name:el("responsibility-timezone").value.trim(),weekdays})});
+  notice("Check-in schedule saved. It will create review-only mission items when due.");
+ }catch(error){notice("Check-in schedule could not be saved: "+error.message,"error");}
+ finally{setBusy(button,false);}
+});
 function workspaceActionButton(label,className,handler){
  const button=document.createElement("button");button.type="button";button.className=className;button.textContent=label;
  button.addEventListener("click",handler);return button;
@@ -2083,19 +2313,32 @@ async function approvals(){
  el("approval-heading").textContent=count?count+" action"+(count===1?"":"s")+" need your review":"Your approval centre is clear.";
  el("approval-subtitle").textContent=count?"Review each proposed step or plugin capability. Approval records the decision but does not execute the action.":"No pending actions in this workspace.";
  const list=el("approval-list");list.replaceChildren();
- if(!count){const empty=document.createElement("div");empty.className="approval-empty";const symbol=document.createElement("div");symbol.className="empty-symbol";symbol.textContent="◇";const heading=document.createElement("strong");heading.textContent="All quiet for now";const copy=document.createElement("p");copy.textContent="Sensitive plan steps and plugin capability requests will appear here with their workspace, purpose, risk and exact requested details.";empty.append(symbol,heading,copy);list.append(empty);return;}
+ if(!count){const empty=document.createElement("div");empty.className="approval-empty";const symbol=document.createElement("div");symbol.className="empty-symbol";symbol.textContent="◇";const heading=document.createElement("strong");heading.textContent="All quiet for now";const copy=document.createElement("p");copy.textContent="Sensitive plan steps, plugin capability requests and completed responsibility reviews appear here with their workspace, purpose, risk and exact review details.";empty.append(symbol,heading,copy);list.append(empty);return;}
  d.approvals.forEach(a=>{
   const pluginRequest=a.approval_type==="plugin_runtime";
+  const responsibilityReview=a.approval_type==="responsibility_review";
+  const responsibilityReReview=a.approval_type==="responsibility_re_review";
+  const isResponsibilityReview=responsibilityReview||responsibilityReReview;
   const card=document.createElement("article");card.className="approval-item";
-  const heading=document.createElement("h3");heading.textContent=pluginRequest?"Elevated action approval · "+a.plugin_name:a.task_title;
-  const scope=document.createElement("small");scope.textContent=pluginRequest
-   ?a.workspace_name+" · Plugin v"+a.plugin_version+" · "+a.risk_level.replaceAll("_"," ").toUpperCase()
+  const heading=document.createElement("h3");heading.textContent=isResponsibilityReview?(responsibilityReReview?"Follow-up evidence review · ":"Responsibility review · ")+a.task_title:pluginRequest?"Elevated action approval · "+a.plugin_name:a.task_title;
+  const scope=document.createElement("small");scope.textContent=isResponsibilityReview
+   ?a.workspace_name+" · "+(responsibilityReReview?"Revised evidence requested · ":"Review disposition only · ")+String(a.review?.status||"review").replaceAll("_"," ").toUpperCase()
+   :pluginRequest?a.workspace_name+" · Plugin v"+a.plugin_version+" · "+a.risk_level.replaceAll("_"," ").toUpperCase()
    :a.workspace_name+" · Step "+a.step_number+" · "+a.permission_level.replaceAll("_"," ").toUpperCase();
-  const action=document.createElement("p");action.textContent=pluginRequest?"Capability: "+a.capability_id:a.action;
+  const action=document.createElement("p");action.textContent=responsibilityReReview?"Submit revised evidence for the one permitted follow-up review.":responsibilityReview?"Human decision requested for a completed, deterministic review.":pluginRequest?"Capability: "+a.capability_id:a.action;
   const description=document.createElement("p");description.textContent=a.task_description;
   const details=a.requested_details||{};
   let preview=null;
-  if(pluginRequest){
+  if(isResponsibilityReview){
+   preview=document.createElement("pre");preview.className="approval-tool-preview";
+   const review=a.review||{};
+   preview.textContent="Review status: "+String(review.status||"unknown").replaceAll("_"," ")+
+    "\nBlockers: "+(review.blockers??0)+" · Warnings: "+(review.warnings??0)+
+    "\n\nFindings:\n"+(review.findings||[]).map(f=>"- "+f.severity+": "+f.message).join("\n")+
+    "\n\nEvidence items: "+(review.evidence_count??0)+" · text matches: "+(review.verified_evidence_count??0)+
+    "\n"+(review.evidence_checks||[]).map((item,index)=>"Evidence "+(index+1)+": "+item.status+" — "+item.reason).join("\n")+
+    "\n\nA text match does not authenticate authorship or truth. No execution is authorized.";
+  }else if(pluginRequest){
    preview=document.createElement("pre");preview.className="approval-tool-preview";
    preview.textContent="Exact payload bound to this approval:\n"+JSON.stringify(details,null,2)+"\n\nExpires: "+a.expires_at;
   }else if(a.tool_name==="workspace.create_note"){
@@ -2106,11 +2349,84 @@ async function approvals(){
    preview.textContent="Read-only file scope: "+(details.path||"unspecified");
   }
   const actions=document.createElement("div");actions.className="approval-actions";
-  const reject=document.createElement("button");reject.type="button";reject.className="danger";reject.textContent="Reject";
-  const approve=document.createElement("button");approve.type="button";approve.className="primary";approve.textContent=pluginRequest?"Approve request":"Approve step";
-  reject.onclick=()=>decideApproval(a,false,reject);approve.onclick=()=>decideApproval(a,true,approve);
-  actions.append(reject,approve);card.append(heading,scope,action,description);if(preview)card.append(preview);card.append(actions);list.append(card);
+  if(responsibilityReview){
+   const accept=document.createElement("button");accept.type="button";accept.className="primary";accept.textContent="Accept review";
+   const changes=document.createElement("button");changes.type="button";changes.className="secondary";changes.textContent="Request changes";
+   const reject=document.createElement("button");reject.type="button";reject.className="danger";reject.textContent="Reject review";
+   accept.onclick=()=>decideResponsibilityReview(a,"accepted",accept);
+   changes.onclick=()=>decideResponsibilityReview(a,"needs_changes",changes);
+   reject.onclick=()=>decideResponsibilityReview(a,"rejected",reject);
+   if(a.review?.status==="ready_for_human_review")actions.append(accept);
+   if(Number(a.review_cycle||0)<1)actions.append(changes);
+   else{
+    const finalNote=document.createElement("small");finalNote.textContent="This is the final review cycle. No further re-review can be requested.";
+    actions.append(finalNote);
+   }
+   actions.append(reject);
+  }else if(responsibilityReReview){
+   renderResponsibilityReReviewForm(actions,a);
+  }else{
+   const reject=document.createElement("button");reject.type="button";reject.className="danger";reject.textContent="Reject";
+   const approve=document.createElement("button");approve.type="button";approve.className="primary";approve.textContent=pluginRequest?"Approve request":"Approve step";
+   reject.onclick=()=>decideApproval(a,false,reject);approve.onclick=()=>decideApproval(a,true,approve);
+   actions.append(reject,approve);
+  }
+  card.append(heading,scope,action,description);if(preview)card.append(preview);card.append(actions);list.append(card);
  });
+}
+function renderResponsibilityReReviewForm(actions,item){
+ const evidence=document.createElement("textarea");
+ evidence.className="approval-evidence-input";
+ evidence.rows=3;
+ evidence.maxLength=16000;
+ evidence.placeholder="One item per line: workspace://relative/path.txt | exact observation to verify";
+ const queue=document.createElement("button");
+ queue.type="button";queue.className="primary";queue.textContent="Queue one re-review";
+ queue.onclick=async()=>{
+  const items=responsibilityLines(evidence.value).map(line=>{
+   const split=line.indexOf("|");
+   return split<0?{source:"",observation:line}:{source:line.slice(0,split).trim(),observation:line.slice(split+1).trim()};
+  });
+  if(!items.length){notice("Add at least one evidence item before requesting re-review.","error");return;}
+  setBusy(queue,true,"Queueing…");
+  try{
+   await api("/api/v1/workspaces/"+encodeURIComponent(item.workspace_id)+
+    "/responsibilities/"+encodeURIComponent(item.responsibility_id)+
+    "/reviews/"+encodeURIComponent(item.mission_id)+"/re-review",{
+     method:"POST",body:JSON.stringify({evidence:items})
+    });
+   notice("Re-review queued. It will check the supplied workspace evidence only; no task or tool execution was authorized.");
+   await Promise.all([approvals(),loadResponsibilities()]);
+  }catch(error){notice("Re-review could not be queued: "+error.message,"error");setBusy(queue,false);}
+ };
+ actions.append(evidence,queue);
+}
+async function decideResponsibilityReview(item,decision,button){
+ setBusy(button,true,decision==="accepted"?"Saving…":decision==="rejected"?"Rejecting…":"Recording…");
+ try{
+  const note=decision==="accepted"?"Human accepted the review disposition in the Approval Centre.":
+   decision==="rejected"?"Human rejected the review disposition in the Approval Centre.":
+   "Human requested changes in the Approval Centre.";
+  await api("/api/v1/workspaces/"+encodeURIComponent(item.workspace_id)+
+   "/responsibilities/"+encodeURIComponent(item.responsibility_id)+
+   "/reviews/"+encodeURIComponent(item.mission_id)+"/decision",{
+    method:"POST",body:JSON.stringify({decision,note})
+   });
+  if(decision==="needs_changes"){
+   notice("Changes requested. Add the revised workspace evidence below to queue the one permitted re-review.");
+   const actions=button.parentElement;
+   actions.replaceChildren();
+   renderResponsibilityReReviewForm(actions,item);
+   return;
+  }
+  notice(decision==="accepted"?"Review accepted. No work was authorized or executed.":
+   "Review rejected. No work was authorized or executed.");
+  await approvals();
+ }catch(error){
+  await approvals();
+  notice("Review decision failed: "+error.message,"error");
+  setBusy(button,false);
+ }
 }
 async function decideApproval(item,approved,button){
  setBusy(button,true,approved?"Approving…":"Rejecting…");

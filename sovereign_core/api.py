@@ -26,6 +26,9 @@ from .local_tool_requests import LocalToolIntegrationRequests
 from .mailbox_security import MailboxConnectionManager, MailboxSecurityError, register_builtin_mailbox_plugin
 from .model_router import local_endpoint_has_model
 from .model_intelligence import HardwareProfile, intelligence_summary
+from .responsibilities import (
+    ResponsibilityStore, review_responsibility, responsibility_review_executor,
+)
 from .local_planner import build_deterministic_plan
 
 # Load local provider credentials from the project root without overriding
@@ -195,6 +198,78 @@ class LocalToolIntegrationRequestInput(BaseModel):
     requested_workflow: str = Field(min_length=10, max_length=2000)
 
 
+class ResponsibilityInput(BaseModel):
+    owner: str = Field(min_length=1, max_length=120)
+    agent: str = Field(min_length=1, max_length=120)
+    responsibility: str = Field(min_length=1, max_length=1000)
+    operations_scope: str = Field(min_length=1, max_length=3000)
+    cadence: str = Field(min_length=1, max_length=160)
+    triggers: list[str] = Field(default_factory=list, max_length=30)
+    key_results: list[str] = Field(min_length=1, max_length=30)
+    engagement: str = Field(min_length=1, max_length=2000)
+    term_start: str = Field(min_length=1, max_length=80)
+    term_end: str = Field(min_length=1, max_length=80)
+    allowed_sources: list[str] = Field(default_factory=list, max_length=30)
+    allowed_tools: list[str] = Field(default_factory=list, max_length=30)
+    approval_policy: dict = Field(default_factory=dict)
+    status: str = "active"
+
+
+class ResponsibilityStatusInput(BaseModel):
+    status: str = Field(min_length=1, max_length=20)
+
+
+class ResponsibilityReviewInput(BaseModel):
+    evidence: list[dict] = Field(default_factory=list, max_length=50)
+
+    @field_validator("evidence")
+    @classmethod
+    def validate_evidence_items(cls, value):
+        for index, item in enumerate(value):
+            if not isinstance(item, dict):
+                raise ValueError(f"Evidence item {index + 1} must be an object.")
+            source = item.get("source", "")
+            observation = item.get("observation", "")
+            if not isinstance(source, str) or len(source) > 1024:
+                raise ValueError(f"Evidence item {index + 1} source must be text up to 1024 characters.")
+            if not isinstance(observation, str) or len(observation) > 2000:
+                raise ValueError(f"Evidence item {index + 1} observation must be text up to 2000 characters.")
+        return value
+
+class ResponsibilityDecisionInput(BaseModel):
+    decision: str = Field(min_length=1, max_length=24)
+    note: str = Field(default="", max_length=1000)
+
+    @field_validator("decision")
+    @classmethod
+    def validate_decision(cls, value):
+        normalized = (value or "").strip().lower()
+        if normalized not in {"accepted", "rejected", "needs_changes"}:
+            raise ValueError("Decision must be accepted, rejected or needs_changes.")
+        return normalized
+
+    @field_validator("note")
+    @classmethod
+    def validate_decision_note(cls, value):
+        return (value or "").strip()
+
+
+class ResponsibilityScheduleInput(BaseModel):
+    recurrence_type: str = Field(default="daily", min_length=1, max_length=16)
+    local_time: str = Field(min_length=5, max_length=5)
+    timezone_name: str = Field(min_length=1, max_length=80)
+    start_date: str | None = Field(default=None, max_length=10)
+    end_date: str | None = Field(default=None, max_length=10)
+    weekdays: list[int] = Field(default_factory=list, max_length=7)
+    priority: int = Field(default=0, ge=-100, le=100)
+
+
+class ResponsibilityTriggerInput(BaseModel):
+    event_id: str = Field(min_length=1, max_length=160)
+    trigger: str = Field(min_length=1, max_length=240)
+    detail: str = Field(default="", max_length=1000)
+
+
 class WorkspaceMemoryVerifyInput(BaseModel):
     expected_revision: int | None = Field(default=None, ge=1)
 
@@ -273,6 +348,7 @@ class AgentPlanInput(BaseModel):
     goal: str = Field(min_length=10, max_length=4000)
     allow_cloud_processing: bool = False
     intake_only: bool = False
+    allowed_tools: list[str] | None = Field(default=None, max_length=30)
 
 
 class AgentDecisionInput(BaseModel):
@@ -1101,7 +1177,8 @@ def _workspace_agent_tool_granted(plugin_store, workspace_id: str, tool_name: st
 
 def create_app(
     db_path=None, router=None, token=None, *,
-    enable_mission_worker=False, mission_worker_poll_seconds=1.0,
+    enable_mission_worker=False, enable_responsibility_worker=True,
+    mission_worker_poll_seconds=1.0,
 ):
     state = SovereignAPI(db_path or os.getenv("SOVEREIGN_DB_PATH",
                           "sovereign_workspace/sovereign_tasks.sqlite3"), router)
@@ -1109,18 +1186,87 @@ def create_app(
     mission_runtime = {
         "worker": None, "thread": None, "stop_event": None,
         "plugin_worker": None, "plugin_thread": None,
+        "responsibility_worker": None, "responsibility_thread": None,
+        "responsibility_promoter_thread": None,
     }
+
+    def promote_responsibility_schedules(stop_event):
+        """Promote only responsibility-owned schedules; leave other schedules untouched."""
+        interval = max(5.0, float(mission_worker_poll_seconds))
+        while not stop_event.is_set():
+            try:
+                for workspace in state.workspaces.list_workspaces():
+                    schedules = state.workspaces.tasks.list_recurring_mission_schedules(
+                        workspace.id, limit=200
+                    )
+                    for schedule in schedules:
+                        payload = schedule.get("payload") or {}
+                        if (
+                            schedule.get("status") == "enabled"
+                            and payload.get("kind") == "responsibility_due_review"
+                        ):
+                            state.workspaces.tasks.promote_due_recurring_mission_schedules(
+                                workspace.id, limit=20, now=now(),
+                                schedule_id=schedule["id"],
+                            )
+            except Exception as exc:
+                logging.getLogger("sovereignos.responsibilities").warning(
+                    "Responsibility schedule promotion failed: %s", type(exc).__name__
+                )
+            stop_event.wait(interval)
 
     @asynccontextmanager
     async def lifespan(app):
         app.state.sovereign = state
         app.state.mission_worker = None
+        app.state.plugin_mission_worker = None
+        app.state.responsibility_worker = None
+        stop_event = (
+            threading.Event()
+            if enable_mission_worker or enable_responsibility_worker else None
+        )
+        if stop_event is not None:
+            mission_runtime["stop_event"] = stop_event
+
+        if enable_responsibility_worker:
+            from .worker import MissionWorkerSupervisor
+
+            responsibility_supervisor = MissionWorkerSupervisor(
+                state.workspaces.tasks,
+                responsibility_review_executor(state.db_path),
+                worker_id="api-responsibility-review-" + uuid4().hex[:12],
+                poll_interval_seconds=max(5.0, float(mission_worker_poll_seconds)),
+                stop_event=stop_event,
+                payload_kind="responsibility_due_review",
+                retry_base_seconds=0,
+                retry_max_seconds=0,
+                batch_limit=10,
+            )
+            responsibility_thread = threading.Thread(
+                target=responsibility_supervisor.run_forever,
+                name="SovereignOS-Responsibility-Review-Worker",
+                daemon=True,
+            )
+            promoter_thread = threading.Thread(
+                target=promote_responsibility_schedules,
+                args=(stop_event,),
+                name="SovereignOS-Responsibility-Schedule-Promoter",
+                daemon=True,
+            )
+            mission_runtime.update(
+                responsibility_worker=responsibility_supervisor,
+                responsibility_thread=responsibility_thread,
+                responsibility_promoter_thread=promoter_thread,
+            )
+            app.state.responsibility_worker = responsibility_supervisor
+            responsibility_thread.start()
+            promoter_thread.start()
+
         if enable_mission_worker:
             from .agent_execution import registered_agent_step_executor
             from .plugin_runtime import plugin_runtime_invocation_executor
             from .worker import MissionWorkerSupervisor
 
-            stop_event = threading.Event()
             executor = registered_agent_step_executor(
                 state.workspaces.tasks, state.db_path, state.plugin_runtime
             )
@@ -1154,7 +1300,7 @@ def create_app(
                 daemon=True,
             )
             mission_runtime.update(
-                worker=supervisor, thread=thread, stop_event=stop_event,
+                worker=supervisor, thread=thread,
                 plugin_worker=plugin_supervisor, plugin_thread=plugin_thread,
             )
             app.state.mission_worker = supervisor
@@ -1164,21 +1310,24 @@ def create_app(
         try:
             yield
         finally:
-            stop_event = mission_runtime.get("stop_event")
-            thread = mission_runtime.get("thread")
             if stop_event is not None:
                 stop_event.set()
-            if thread is not None:
-                thread.join(timeout=15)
-            plugin_thread = mission_runtime.get("plugin_thread")
-            if plugin_thread is not None:
-                plugin_thread.join(timeout=15)
+            for thread_key in (
+                "thread", "plugin_thread", "responsibility_thread",
+                "responsibility_promoter_thread",
+            ):
+                thread = mission_runtime.get(thread_key)
+                if thread is not None:
+                    thread.join(timeout=15)
             mission_runtime.update(
                 worker=None, thread=None, stop_event=None,
                 plugin_worker=None, plugin_thread=None,
+                responsibility_worker=None, responsibility_thread=None,
+                responsibility_promoter_thread=None,
             )
             app.state.mission_worker = None
             app.state.plugin_mission_worker = None
+            app.state.responsibility_worker = None
 
     app = FastAPI(title="SovereignOS API", version="1.0.0", lifespan=lifespan)
     origins = [x.strip() for x in os.getenv("SOVEREIGN_API_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080,http://127.0.0.1:8080").split(",") if x.strip()]
@@ -1495,6 +1644,349 @@ def create_app(
     def list_workspaces():
         return {"workspaces": [{"id": w.id, "name": w.name, "purpose": w.purpose}
                                 for w in state.workspaces.list_workspaces()]}
+
+    def _responsibility_store():
+        return ResponsibilityStore(state.db_path)
+
+    @app.get("/api/v1/workspaces/{workspace_id}/responsibilities", dependencies=[Depends(authorize)])
+    def list_workspace_responsibilities(workspace_id: str, limit: int = 100):
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        return {"responsibilities": _responsibility_store().list_for_workspace(workspace.id, limit)}
+
+    @app.post("/api/v1/workspaces/{workspace_id}/responsibilities", status_code=201,
+              dependencies=[Depends(authorize)])
+    def create_workspace_responsibility(workspace_id: str, payload: ResponsibilityInput):
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+            item = _responsibility_store().create(workspace.id, payload.model_dump())
+            return {"responsibility": item, "execution_authorized": False}
+        except ValueError as exc:
+            if "Workspace" in str(exc):
+                raise HTTPException(404, "Workspace not found")
+            raise HTTPException(422, str(exc))
+
+    @app.patch("/api/v1/workspaces/{workspace_id}/responsibilities/{responsibility_id}",
+               dependencies=[Depends(authorize)])
+    def update_workspace_responsibility_status(
+        workspace_id: str, responsibility_id: str, payload: ResponsibilityStatusInput
+    ):
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+            item = _responsibility_store().set_status(workspace.id, responsibility_id, payload.status)
+            for schedule in state.workspaces.tasks.list_recurring_mission_schedules(
+                workspace.id, limit=200
+            ):
+                schedule_payload = schedule.get("payload") or {}
+                if (schedule_payload.get("kind") != "responsibility_due_review"
+                    or schedule_payload.get("responsibility_id") != responsibility_id):
+                    continue
+                current_status = schedule.get("status")
+                if item["status"] == "active" and current_status == "disabled":
+                    state.workspaces.tasks.set_recurring_mission_schedule_status(
+                        workspace.id, schedule["id"], "enabled"
+                    )
+                elif item["status"] == "paused" and current_status == "enabled":
+                    state.workspaces.tasks.set_recurring_mission_schedule_status(
+                        workspace.id, schedule["id"], "disabled"
+                    )
+                elif item["status"] in {"completed", "archived"} and current_status in {"enabled", "disabled"}:
+                    state.workspaces.tasks.set_recurring_mission_schedule_status(
+                        workspace.id, schedule["id"], "cancelled"
+                    )
+            return {"responsibility": item}
+        except ValueError as exc:
+            raise HTTPException(404 if "Workspace" in str(exc) else 422, str(exc))
+        except KeyError:
+            raise HTTPException(404, "Responsibility not found in this workspace")
+
+    @app.post("/api/v1/workspaces/{workspace_id}/responsibilities/{responsibility_id}/review",
+              dependencies=[Depends(authorize)])
+    def review_workspace_responsibility(
+        workspace_id: str, responsibility_id: str, payload: ResponsibilityReviewInput
+    ):
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        item = _responsibility_store().get(workspace.id, responsibility_id)
+        if item is None:
+            raise HTTPException(404, "Responsibility not found in this workspace")
+        try:
+            return {"review": review_responsibility(
+                item, payload.evidence, workspace_root(state.db_path, workspace.id)
+            )}
+        except ValueError as exc:
+            raise HTTPException(422, str(exc))
+
+    @app.get("/api/v1/workspaces/{workspace_id}/responsibilities/{responsibility_id}/schedules",
+              dependencies=[Depends(authorize)])
+    def list_responsibility_schedules(workspace_id: str, responsibility_id: str):
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        item = _responsibility_store().get(workspace.id, responsibility_id)
+        if item is None:
+            raise HTTPException(404, "Responsibility not found in this workspace")
+        schedules = state.workspaces.tasks.list_recurring_mission_schedules(
+            workspace.id, limit=200
+        )
+        return {"schedules": [
+            schedule for schedule in schedules
+            if (schedule.get("payload") or {}).get("responsibility_id") == responsibility_id
+            and (schedule.get("payload") or {}).get("kind") == "responsibility_due_review"
+        ]}
+
+    @app.post("/api/v1/workspaces/{workspace_id}/responsibilities/{responsibility_id}/schedules",
+              status_code=201, dependencies=[Depends(authorize)])
+    def create_responsibility_schedule(
+        workspace_id: str, responsibility_id: str, payload: ResponsibilityScheduleInput
+    ):
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        item = _responsibility_store().get(workspace.id, responsibility_id)
+        if item is None:
+            raise HTTPException(404, "Responsibility not found in this workspace")
+        if item.get("status") != "active":
+            raise HTTPException(409, "Only active responsibilities can be scheduled")
+        try:
+            term_start = datetime.fromisoformat(item["term_start"].replace("Z", "+00:00")).date()
+            term_end = datetime.fromisoformat(item["term_end"].replace("Z", "+00:00")).date()
+            start_date = payload.start_date or term_start.isoformat()
+            end_date = payload.end_date or term_end.isoformat()
+            if datetime.fromisoformat(start_date).date() < term_start:
+                raise ValueError("Schedule cannot start before the responsibility term.")
+            if datetime.fromisoformat(end_date).date() > term_end:
+                raise ValueError("Schedule cannot extend beyond the responsibility term.")
+            if datetime.fromisoformat(end_date).date() < datetime.fromisoformat(start_date).date():
+                raise ValueError("Schedule end date cannot precede its start date.")
+            if payload.recurrence_type not in {"daily", "weekly"}:
+                raise ValueError("recurrence_type must be daily or weekly.")
+            if payload.recurrence_type == "daily" and payload.weekdays:
+                raise ValueError("Daily schedules do not accept weekdays.")
+            if payload.recurrence_type == "weekly" and not payload.weekdays:
+                raise ValueError("Weekly schedules require one or more weekdays.")
+            schedule_config = {
+                "recurrence_type": payload.recurrence_type,
+                "local_time": payload.local_time,
+                "timezone_name": payload.timezone_name,
+                "start_date": start_date,
+                "end_date": end_date,
+                "weekdays": sorted(set(payload.weekdays)),
+            }
+            import hashlib
+            config_hash = hashlib.sha256(
+                json.dumps(schedule_config, sort_keys=True).encode("utf-8")
+            ).hexdigest()[:16]
+            schedule = state.workspaces.tasks.create_recurring_mission_schedule(
+                workspace.id,
+                ("Responsibility review: " + item["responsibility"])[:240],
+                {
+                    "kind": "responsibility_due_review",
+                    "responsibility_id": responsibility_id,
+                    "review_only": True,
+                },
+                recurrence_type=payload.recurrence_type,
+                local_time=payload.local_time,
+                timezone_name=payload.timezone_name,
+                start_date=start_date,
+                weekdays=payload.weekdays,
+                end_date=end_date,
+                priority=payload.priority,
+                max_attempts=1,
+                idempotency_key="responsibility-cadence:" + responsibility_id + ":" + config_hash,
+            )
+            schedule_id = schedule["id"]
+            # Replace older cadence definitions only after the new definition is durable.
+            for old in state.workspaces.tasks.list_recurring_mission_schedules(
+                workspace.id, limit=200
+            ):
+                old_payload = old.get("payload") or {}
+                if (old["id"] != schedule_id
+                    and old_payload.get("kind") == "responsibility_due_review"
+                    and old_payload.get("responsibility_id") == responsibility_id
+                    and old.get("status") == "enabled"):
+                    state.workspaces.tasks.set_recurring_mission_schedule_status(
+                        workspace.id, old["id"], "disabled"
+                    )
+            current = next(
+                entry for entry in state.workspaces.tasks.list_recurring_mission_schedules(
+                    workspace.id, limit=200
+                ) if entry["id"] == schedule_id
+            )
+            return {"schedule": current, "execution_authorized": False}
+        except (ValueError, StopIteration) as exc:
+            raise HTTPException(422, str(exc))
+
+    @app.post("/api/v1/workspaces/{workspace_id}/responsibilities/{responsibility_id}/triggers",
+              status_code=202, dependencies=[Depends(authorize)])
+    def trigger_responsibility_review(
+        workspace_id: str, responsibility_id: str, payload: ResponsibilityTriggerInput
+    ):
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        item = _responsibility_store().get(workspace.id, responsibility_id)
+        if item is None:
+            raise HTTPException(404, "Responsibility not found in this workspace")
+        if item.get("status") != "active":
+            raise HTTPException(409, "Only active responsibilities accept trigger events")
+        if payload.trigger not in item.get("triggers", []):
+            raise HTTPException(422, "Trigger does not match a trigger declared by this responsibility")
+        try:
+            import hashlib
+            event_digest = hashlib.sha256(payload.event_id.encode("utf-8")).hexdigest()
+            idempotency_key = "responsibility-trigger:" + responsibility_id + ":" + event_digest
+            job = state.workspaces.tasks.create_mission_job(
+                workspace.id,
+                ("Triggered responsibility review: " + item["responsibility"])[:240],
+                {
+                    "kind": "responsibility_due_review",
+                    "responsibility_id": responsibility_id,
+                    "trigger": payload.trigger,
+                    "event_id": payload.event_id,
+                    "detail": payload.detail,
+                    "review_only": True,
+                },
+                priority=0,
+                max_attempts=1,
+                idempotency_key=idempotency_key,
+            )
+            return {
+                "mission": job,
+                "idempotency_key": idempotency_key,
+                "execution_authorized": False,
+            }
+        except ValueError as exc:
+            raise HTTPException(409, str(exc))
+
+    @app.get("/api/v1/workspaces/{workspace_id}/mission-control", dependencies=[Depends(authorize)])
+    def workspace_mission_control(workspace_id: str):
+        """Return a privacy-bounded operational snapshot for this workspace."""
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        responsibilities = _responsibility_store().list_for_workspace(
+            workspace.id, limit=200
+        )
+        schedules = state.workspaces.tasks.list_recurring_mission_schedules(
+            workspace.id, limit=200
+        )
+        jobs = state.workspaces.tasks.list_mission_jobs(workspace.id, limit=200)
+        owned_schedules = [
+            schedule for schedule in schedules
+            if (schedule.get("payload") or {}).get("kind") == "responsibility_due_review"
+            and (schedule.get("payload") or {}).get("responsibility_id")
+        ]
+        responsibility_ids = {item["id"] for item in responsibilities}
+        owned_schedules = [
+            schedule for schedule in owned_schedules
+            if (schedule.get("payload") or {}).get("responsibility_id") in responsibility_ids
+        ]
+        review_jobs = [
+            job for job in jobs
+            if (job.get("payload") or {}).get("kind") == "responsibility_due_review"
+            and (job.get("payload") or {}).get("responsibility_id") in responsibility_ids
+        ]
+        counts = {
+            status: sum(1 for item in responsibilities if item.get("status") == status)
+            for status in ("active", "paused", "completed", "archived")
+        }
+        pending_statuses = {"scheduled", "queued", "running", "retryable"}
+        pending = [job for job in review_jobs if job.get("status") in pending_statuses]
+        recent = sorted(
+            review_jobs,
+            key=lambda item: str(item.get("updated_at") or item.get("created_at") or ""),
+            reverse=True,
+        )[:10]
+        next_reviews = sorted(
+            [schedule for schedule in owned_schedules if schedule.get("status") == "enabled"],
+            key=lambda item: str(item.get("next_run_utc") or ""),
+        )[:10]
+        decisions = _responsibility_store().list_review_decisions(
+            workspace.id, limit=100
+        )
+        responsibility_by_id = {item["id"]: item for item in responsibilities}
+        review_history = []
+        for decision in decisions:
+            parent = next(
+                (job for job in review_jobs if job.get("id") == decision.get("mission_id")),
+                None,
+            )
+            parent_payload = (parent or {}).get("payload") or {}
+            followups = sorted(
+                [
+                    job for job in review_jobs
+                    if (job.get("payload") or {}).get("re_review_of") == decision.get("mission_id")
+                ],
+                key=lambda item: str(item.get("created_at") or ""),
+                reverse=True,
+            )
+            followup = followups[0] if followups else None
+            followup_payload = (followup or {}).get("payload") or {}
+            followup_result = (followup or {}).get("result") or {}
+            followup_review = followup_result.get("review") or {}
+            responsibility = responsibility_by_id.get(decision.get("responsibility_id")) or {}
+            review_history.append({
+                "decision_id": decision.get("id"),
+                "mission_id": decision.get("mission_id"),
+                "responsibility_id": decision.get("responsibility_id"),
+                "responsibility": responsibility.get("responsibility"),
+                "decision": decision.get("decision"),
+                "note": decision.get("note"),
+                "decided_by": decision.get("decided_by"),
+                "decided_at": decision.get("created_at"),
+                "follow_up_mission_id": (followup or {}).get("id"),
+                "follow_up_status": (followup or {}).get("status"),
+                "follow_up_review_status": (
+                    followup_result.get("review_status") or followup_review.get("status")
+                ),
+                "follow_up_evidence_count": len(followup_payload.get("evidence") or []),
+                "can_request_re_review": bool(
+                    decision.get("decision") == "needs_changes"
+                    and responsibility.get("status") == "active"
+                    and parent is not None
+                    and int(parent_payload.get("review_cycle", 0) or 0) < 1
+                    and followup is None
+                ),
+            })
+        return {
+            "workspace_id": workspace.id,
+            "responsibility_counts": counts,
+            "scheduled_review_count": len([
+                item for item in owned_schedules if item.get("status") == "enabled"
+            ]),
+            "pending_review_count": len(pending),
+            "next_reviews": [{
+                "schedule_id": item.get("id"),
+                "responsibility_id": (item.get("payload") or {}).get("responsibility_id"),
+                "next_run_utc": item.get("next_run_utc"),
+                "timezone_name": item.get("timezone_name"),
+            } for item in next_reviews],
+            "recent_reviews": [{
+                "mission_id": item.get("id"),
+                "responsibility_id": (item.get("payload") or {}).get("responsibility_id"),
+                "mission_status": item.get("status"),
+                "review_status": (
+                    (item.get("result") or {}).get("review_status")
+                    or ((item.get("result") or {}).get("review") or {}).get("status")
+                ),
+                "blockers": ((item.get("result") or {}).get("review") or {}).get("blockers"),
+                "warnings": ((item.get("result") or {}).get("review") or {}).get("warnings"),
+                "created_at": item.get("created_at"),
+                "updated_at": item.get("updated_at"),
+            } for item in recent],
+            "review_history": review_history,
+            "execution_authorized": False,
+            "note": "Workspace-scoped status only. Review jobs do not authorize or perform responsibility execution.",
+        }
 
     @app.post("/api/v1/workspaces", status_code=201, dependencies=[Depends(authorize)])
     def create_workspace(payload: WorkspaceInput):
@@ -2706,6 +3198,13 @@ def create_app(
                     if tool_name is not None:
                         if not isinstance(tool_name, str):
                             raise ValueError("The planner returned an invalid tool name.")
+                        if (
+                            payload.allowed_tools is not None
+                            and tool_name not in payload.allowed_tools
+                        ):
+                            raise ValueError(
+                                "The proposed tool is outside the caller's declared tool allowlist."
+                            )
                         arguments = validate_tool_input(tool_name, arguments)
                         if not _workspace_agent_tool_granted(state.plugins, workspace.id, tool_name):
                             raise HTTPException(403, "This agent tool is not enabled for the active workspace in Security Centre.")
@@ -3368,9 +3867,87 @@ def create_app(
                     "expires_at": request["expires_at"],
                     "requested_details": details,
                 })
+            # Completed responsibility reviews appear as human decisions, not
+            # executable approvals. A disposition is recorded separately.
+            if workspace_id:
+                review_rows = db.execute("""
+                    SELECT m.id AS mission_id, m.workspace_id, m.title, m.status,
+                           m.payload_json, m.result_json, m.created_at,
+                           w.name AS workspace_name
+                    FROM mission_jobs m JOIN workspaces w ON w.id=m.workspace_id
+                    WHERE m.status='completed'
+                      AND json_extract(m.payload_json, '$.kind')='responsibility_due_review'
+                      AND m.workspace_id=?
+                    ORDER BY m.created_at DESC LIMIT 200
+                """, (workspace_id,)).fetchall()
+            else:
+                review_rows = db.execute("""
+                    SELECT m.id AS mission_id, m.workspace_id, m.title, m.status,
+                           m.payload_json, m.result_json, m.created_at,
+                           w.name AS workspace_name
+                    FROM mission_jobs m JOIN workspaces w ON w.id=m.workspace_id
+                    WHERE m.status='completed'
+                      AND json_extract(m.payload_json, '$.kind')='responsibility_due_review'
+                    ORDER BY m.created_at DESC LIMIT 200
+                """).fetchall()
+            responsibility_store = _responsibility_store()
+            for row in review_rows:
+                try:
+                    mission_payload = json.loads(row["payload_json"] or "{}")
+                    result = json.loads(row["result_json"] or "{}")
+                except (TypeError, ValueError):
+                    continue
+                review = result.get("review") if isinstance(result, dict) else None
+                responsibility_id = mission_payload.get("responsibility_id")
+                if not isinstance(review, dict) or not responsibility_id:
+                    continue
+                decision = responsibility_store.get_review_decision(
+                    row["workspace_id"], row["mission_id"]
+                )
+                if decision:
+                    if (
+                        decision.get("decision") != "needs_changes"
+                        or int(mission_payload.get("review_cycle", 0) or 0) >= 1
+                    ):
+                        continue
+                    followup = state.workspaces.tasks.get_mission_job_by_idempotency_key(
+                        row["workspace_id"],
+                        "responsibility-re-review:" + row["mission_id"],
+                    )
+                    if followup is not None:
+                        continue
+                responsibility = responsibility_store.get(
+                    row["workspace_id"], responsibility_id
+                )
+                if not responsibility:
+                    continue
+                items.append({
+                    "approval_type": (
+                        "responsibility_re_review" if decision else "responsibility_review"
+                    ),
+                    "approval_id": row["mission_id"],
+                    "mission_id": row["mission_id"],
+                    "workspace_id": row["workspace_id"],
+                    "workspace_name": row["workspace_name"],
+                    "responsibility_id": responsibility_id,
+                    "task_title": responsibility["responsibility"],
+                    "task_description": responsibility["operations_scope"],
+                    "action": (
+                        "Submit revised evidence for one human-requested follow-up review"
+                        if decision else "Human disposition of a completed review"
+                    ),
+                    "permission_level": "review_only",
+                    "step_number": "Re-review" if decision else "Review",
+                    "created_at": row["created_at"],
+                    "review": review,
+                    "review_cycle": int(mission_payload.get("review_cycle", 0) or 0),
+                    "decision_note": decision.get("note") if decision else "",
+                    "next_action": result.get("next_action", "human_review"),
+                    "execution_authorized": False,
+                })
             items.sort(key=lambda item: item.get("created_at", ""))
             return {"approvals": items,
-                    "note": "Approval decisions are persisted. Approval does not itself execute an action."}
+                    "note": "Approval decisions are persisted. Responsibility review decisions never authorize execution; plugin and agent-step approval semantics remain unchanged."}
         finally:
             db.close()
 
@@ -3433,6 +4010,125 @@ def create_app(
             message = str(exc)
             status = 404 if "not found" in message.lower() else 409
             raise HTTPException(status, message) from exc
+
+    @app.post(
+        "/api/v1/workspaces/{workspace_id}/responsibilities/{responsibility_id}/reviews/{mission_id}/decision",
+        dependencies=[Depends(authorize)],
+    )
+    def decide_responsibility_review(
+        workspace_id: str, responsibility_id: str, mission_id: str,
+        payload: ResponsibilityDecisionInput,
+    ):
+        try:
+            state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        responsibility = _responsibility_store().get(workspace_id, responsibility_id)
+        if responsibility is None:
+            raise HTTPException(404, "Responsibility not found in this workspace")
+        mission = state.workspaces.tasks.get_mission_job(workspace_id, mission_id)
+        if mission is None:
+            raise HTTPException(404, "Review mission not found in this workspace")
+        if mission.get("status") != "completed":
+            raise HTTPException(409, "Only completed responsibility reviews can receive a human decision.")
+        result = mission.get("result") or {}
+        review = result.get("review") if isinstance(result, dict) else None
+        mission_payload = mission.get("payload") or {}
+        if (
+            mission_payload.get("kind") != "responsibility_due_review"
+            or mission_payload.get("responsibility_id") != responsibility_id
+            or mission_payload.get("review_only") is not True
+            or not isinstance(review, dict)
+        ):
+            raise HTTPException(409, "Mission is not a completed review for this responsibility.")
+        if payload.decision == "needs_changes" and int(mission_payload.get("review_cycle", 0) or 0) >= 1:
+            raise HTTPException(409, "The single permitted re-review has already been used; accept or reject this final review.")
+        if payload.decision == "accepted" and review.get("status") != "ready_for_human_review":
+            raise HTTPException(
+                409,
+                "This review has blockers or outstanding evidence warnings; request changes or reject it instead.",
+            )
+        try:
+            decision = _responsibility_store().record_review_decision(
+                workspace_id, responsibility_id, mission_id,
+                payload.decision, payload.note,
+            )
+        except KeyError as exc:
+            raise HTTPException(404, str(exc))
+        except ValueError as exc:
+            raise HTTPException(409, str(exc))
+        return {
+            "decision": decision,
+            "execution_authorized": False,
+            "mission_created": False,
+            "note": "Human review disposition recorded. No task, tool or external action was approved or executed.",
+        }
+
+    @app.post(
+        "/api/v1/workspaces/{workspace_id}/responsibilities/{responsibility_id}/reviews/{mission_id}/re-review",
+        status_code=202, dependencies=[Depends(authorize)],
+    )
+    def request_responsibility_re_review(
+        workspace_id: str, responsibility_id: str, mission_id: str,
+        payload: ResponsibilityReviewInput,
+    ):
+        """Queue one human-requested, evidence-bearing review follow-up."""
+        try:
+            state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        store = _responsibility_store()
+        responsibility = store.get(workspace_id, responsibility_id)
+        if responsibility is None:
+            raise HTTPException(404, "Responsibility not found in this workspace")
+        if responsibility.get("status") != "active":
+            raise HTTPException(409, "Only active responsibilities can receive a re-review.")
+        previous = state.workspaces.tasks.get_mission_job(workspace_id, mission_id)
+        if previous is None:
+            raise HTTPException(404, "Previous review mission not found in this workspace")
+        previous_payload = previous.get("payload") or {}
+        if (
+            previous.get("status") != "completed"
+            or previous_payload.get("kind") != "responsibility_due_review"
+            or previous_payload.get("responsibility_id") != responsibility_id
+            or previous_payload.get("review_only") is not True
+        ):
+            raise HTTPException(409, "Only a completed review for this responsibility can be re-reviewed.")
+        if previous_payload.get("review_cycle", 0) >= 1:
+            raise HTTPException(409, "The human-requested re-review limit has been reached.")
+        decision = store.get_review_decision(workspace_id, mission_id)
+        if not decision or decision.get("decision") != "needs_changes":
+            raise HTTPException(409, "A recorded Request changes disposition is required before re-review.")
+        # One follow-up slot per parent review, regardless of how many times
+        # the client retries. The first evidence snapshot is immutable.
+        idempotency_key = "responsibility-re-review:" + mission_id
+        try:
+            job = state.workspaces.tasks.create_mission_job(
+                workspace_id,
+                ("Re-review responsibility: " + responsibility["responsibility"])[:240],
+                {
+                    "kind": "responsibility_due_review",
+                    "responsibility_id": responsibility_id,
+                    "review_only": True,
+                    "review_cycle": 1,
+                    "re_review_of": mission_id,
+                    "evidence": payload.evidence,
+                },
+                priority=0,
+                max_attempts=1,
+                idempotency_key=idempotency_key,
+            )
+            if (job.get("payload") or {}).get("evidence") != payload.evidence:
+                raise HTTPException(409, "A re-review is already queued with a different immutable evidence snapshot.")
+        except ValueError as exc:
+            raise HTTPException(409, str(exc))
+        return {
+            "mission": job,
+            "review_cycle": 1,
+            "max_review_cycles": 1,
+            "execution_authorized": False,
+            "note": "One human-requested evidence re-review was queued. No task or tool execution was authorized.",
+        }
 
     @app.get("/api/v1/plugins", dependencies=[Depends(authorize)])
     def list_plugin_registry():
