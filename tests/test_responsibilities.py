@@ -94,6 +94,7 @@ class ResponsibilityStoreTests(unittest.TestCase):
             "payload": {
                 "kind": "responsibility_due_review",
                 "responsibility_id": created["id"],
+                "review_only": True,
             }
         }, Context())
         self.assertEqual(result["review_status"], "needs_evidence")
