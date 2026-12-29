@@ -100,3 +100,21 @@ metadata rather than copying mission payload details or evidence into a
 dashboard response. The endpoint is workspace-scoped and always reports
 `execution_authorized: false`. It is a read-only control-room data source;
 it does not promote schedules or execute work.
+
+
+## Human review dispositions in the Approval Centre
+
+Completed `responsibility_due_review` missions with a stored deterministic review
+result are surfaced in the existing authenticated `GET /api/v1/approvals`
+response as `responsibility_review` items. The Approval Centre offers three
+separate dispositions: accept the review, request changes, or reject the
+review. Acceptance is limited to a review whose status is
+`ready_for_human_review`; blocked or evidence-incomplete reviews cannot be
+accepted.
+
+Dispositions are append-only records scoped to the workspace and unique per
+review mission. Repeated decisions are rejected. A disposition does not
+approve a plan step, create a mission, grant a capability, call an agent, or
+execute a tool. It records only the human's assessment of the review outcome.
+The original plugin and agent-step approval flows retain their existing
+semantics and remain separate.
