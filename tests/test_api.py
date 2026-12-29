@@ -1666,7 +1666,14 @@ class SovereignAPITests(unittest.TestCase):
         )
         # The default Hustle Pack workspace may carry an explicit public-reader
         # grant. Revoke it so this assertion tests the no-grant boundary.
-        restricted_client.app.state.sovereign.plugins.set_permission(
+        plugins = restricted_client.app.state.sovereign.plugins
+        if not plugins.get_workspace_plugin(
+            restricted_workspace["id"], "sovereign.browser.reader"
+        ):
+            plugins.install(
+                restricted_workspace["id"], "sovereign.browser.reader"
+            )
+        plugins.set_permission(
             restricted_workspace["id"], "sovereign.browser.reader",
             "browser.read_public_page", False, note="Test ungranted tool rejection",
         )
