@@ -20,6 +20,13 @@ from urllib.parse import urlparse
 from email.utils import parsedate_to_datetime
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Never forward a local model API key to a redirect destination."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 def local_endpoint_has_model(base_url: str, expected_model: str, api_key: str,
                              timeout: float = 1.5) -> bool:
     """Verify the authenticated OpenAI-compatible endpoint serves the expected model.
@@ -54,9 +61,10 @@ def local_endpoint_has_model(base_url: str, expected_model: str, api_key: str,
         method="GET",
     )
     try:
-        # nosec B310: URL scheme and host are restricted above to HTTP loopback;
-        # redirects from a local inference server are not followed by this probe.
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        # nosec B310: URL scheme and host are restricted to HTTP loopback and
+        # this opener refuses redirects, so the local API key cannot leave the host.
+        opener = urllib.request.build_opener(_NoRedirect())
+        with opener.open(request, timeout=timeout) as response:
             if not 200 <= int(getattr(response, "status", 200)) < 300:
                 return False
             payload = json.loads(response.read().decode("utf-8"))
