@@ -3805,16 +3805,28 @@ def create_app(
                 })
             # Completed responsibility reviews appear as human decisions, not
             # executable approvals. A disposition is recorded separately.
-            review_rows = db.execute(
-                "SELECT m.id AS mission_id, m.workspace_id, m.title, m.status, "
-                "m.payload_json, m.result_json, m.created_at, w.name AS workspace_name "
-                "FROM mission_jobs m JOIN workspaces w ON w.id=m.workspace_id "
-                "WHERE m.status='completed' "
-                "AND json_extract(m.payload_json, '$.kind')='responsibility_due_review' "
-                + ("AND m.workspace_id=? " if workspace_id else "")
-                + "ORDER BY m.created_at DESC LIMIT 200",
-                ([workspace_id] if workspace_id else []),
-            ).fetchall()
+            if workspace_id:
+                review_rows = db.execute("""
+                    SELECT m.id AS mission_id, m.workspace_id, m.title, m.status,
+                           m.payload_json, m.result_json, m.created_at,
+                           w.name AS workspace_name
+                    FROM mission_jobs m JOIN workspaces w ON w.id=m.workspace_id
+                    WHERE m.status='completed'
+                      AND json_extract(m.payload_json, '$.kind')='responsibility_due_review'
+                      AND m.workspace_id=?
+                    ORDER BY m.created_at DESC LIMIT 200
+                """, (workspace_id,)).fetchall()
+            else:
+                review_rows = db.execute("""
+                    SELECT m.id AS mission_id, m.workspace_id, m.title, m.status,
+                           m.payload_json, m.result_json, m.created_at,
+                           w.name AS workspace_name
+                    FROM mission_jobs m JOIN workspaces w ON w.id=m.workspace_id
+                    WHERE m.status='completed'
+                      AND json_extract(m.payload_json, '$.kind')='responsibility_due_review'
+                    ORDER BY m.created_at DESC LIMIT 200
+                """).fetchall()
+            responsibility_store = _responsibility_store()
             for row in review_rows:
                 try:
                     mission_payload = json.loads(row["payload_json"] or "{}")
@@ -3825,12 +3837,12 @@ def create_app(
                 responsibility_id = mission_payload.get("responsibility_id")
                 if not isinstance(review, dict) or not responsibility_id:
                     continue
-                decisions = _responsibility_store().list_review_decisions(
+                decisions = responsibility_store.list_review_decisions(
                     row["workspace_id"], responsibility_id, limit=200
                 )
                 if any(item["mission_id"] == row["mission_id"] for item in decisions):
                     continue
-                responsibility = _responsibility_store().get(
+                responsibility = responsibility_store.get(
                     row["workspace_id"], responsibility_id
                 )
                 if not responsibility:
@@ -3943,6 +3955,7 @@ def create_app(
         if (
             (mission.get("payload") or {}).get("kind") != "responsibility_due_review"
             or (mission.get("payload") or {}).get("responsibility_id") != responsibility_id
+            or (mission.get("payload") or {}).get("review_only") is not True
             or not isinstance(review, dict)
         ):
             raise HTTPException(409, "Mission is not a completed review for this responsibility.")
