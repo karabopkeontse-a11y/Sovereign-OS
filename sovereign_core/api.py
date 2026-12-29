@@ -3853,18 +3853,30 @@ def create_app(
                 responsibility_id = mission_payload.get("responsibility_id")
                 if not isinstance(review, dict) or not responsibility_id:
                     continue
-                decisions = responsibility_store.list_review_decisions(
-                    row["workspace_id"], responsibility_id, limit=200
+                decision = responsibility_store.get_review_decision(
+                    row["workspace_id"], row["mission_id"]
                 )
-                if any(item["mission_id"] == row["mission_id"] for item in decisions):
-                    continue
+                if decision:
+                    if (
+                        decision.get("decision") != "needs_changes"
+                        or int(mission_payload.get("review_cycle", 0) or 0) >= 1
+                    ):
+                        continue
+                    followup = state.workspaces.tasks.get_mission_job_by_idempotency_key(
+                        row["workspace_id"],
+                        "responsibility-re-review:" + row["mission_id"],
+                    )
+                    if followup is not None:
+                        continue
                 responsibility = responsibility_store.get(
                     row["workspace_id"], responsibility_id
                 )
                 if not responsibility:
                     continue
                 items.append({
-                    "approval_type": "responsibility_review",
+                    "approval_type": (
+                        "responsibility_re_review" if decision else "responsibility_review"
+                    ),
                     "approval_id": row["mission_id"],
                     "mission_id": row["mission_id"],
                     "workspace_id": row["workspace_id"],
@@ -3872,11 +3884,15 @@ def create_app(
                     "responsibility_id": responsibility_id,
                     "task_title": responsibility["responsibility"],
                     "task_description": responsibility["operations_scope"],
-                    "action": "Human disposition of a completed review",
+                    "action": (
+                        "Submit revised evidence for one human-requested follow-up review"
+                        if decision else "Human disposition of a completed review"
+                    ),
                     "permission_level": "review_only",
-                    "step_number": "Review",
+                    "step_number": "Re-review" if decision else "Review",
                     "created_at": row["created_at"],
                     "review": review,
+                    "decision_note": decision.get("note") if decision else "",
                     "next_action": result.get("next_action", "human_review"),
                     "execution_authorized": False,
                 })
