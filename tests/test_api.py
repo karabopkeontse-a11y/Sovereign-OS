@@ -1663,6 +1663,12 @@ class SovereignAPITests(unittest.TestCase):
         restricted_workspace = next(
             w for w in restricted_workspaces if w["name"] == "Hustle Pack BW"
         )
+        # The default Hustle Pack workspace may carry an explicit public-reader
+        # grant. Revoke it so this assertion tests the no-grant boundary.
+        restricted_client.app.state.sovereign.plugins.set_permission(
+            restricted_workspace["id"], "sovereign.browser.reader",
+            "browser.read_public_page", False, note="Test ungranted tool rejection",
+        )
         not_granted = restricted_client.post(
             f"/api/v1/workspaces/{restricted_workspace['id']}/agent/plan",
             headers=self.headers,
