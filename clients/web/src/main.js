@@ -1083,7 +1083,9 @@ el("responsibility-form")?.addEventListener("submit",async event=>{
   engagement:el("responsibility-engagement").value.trim(),
   term_start:start+"T00:00:00+00:00",
   term_end:end+"T23:59:59+00:00",
-  allowed_sources:[],allowed_tools:[],approval_policy:{},status:"active"
+  allowed_sources:responsibilityLines(el("responsibility-sources").value),
+  allowed_tools:responsibilityLines(el("responsibility-tools").value),
+  approval_policy:{},status:"active"
  };
  setBusy(button,true,"Creating…");
  try{
