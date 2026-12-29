@@ -2493,6 +2493,10 @@ def create_app(
                     "gpu_detection_status": hardware.gpu_detection_status,
                     "network_link_status": hardware.network_link_status,
                     "internet_connectivity": hardware.internet_connectivity,
+                    "cpu_usage_percent": hardware.cpu_usage_percent,
+                    "memory_used_percent": hardware.memory_used_percent,
+                    "workspace_total_bytes": hardware.workspace_total_bytes,
+                    "workspace_used_bytes": hardware.workspace_used_bytes,
                 },
                 "intelligence": intelligence_summary(hardware)}
     @app.post("/api/v1/models/select", dependencies=[Depends(authorize)])
