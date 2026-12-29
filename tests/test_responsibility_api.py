@@ -43,6 +43,22 @@ class ResponsibilityAPITests(unittest.TestCase):
             "allowed_tools": ["workspace.search_files"],
         }
 
+    def test_review_worker_is_independent_of_general_agent_execution_workers(self):
+        temp = tempfile.TemporaryDirectory()
+        try:
+            app = create_app(
+                Path(temp.name) / "review-worker.sqlite3",
+                token="responsibility-review-worker-token",
+                enable_mission_worker=False,
+                enable_responsibility_worker=True,
+            )
+            with TestClient(app) as client:
+                self.assertIsNotNone(client.app.state.responsibility_worker)
+                self.assertIsNone(client.app.state.mission_worker)
+                self.assertIsNone(client.app.state.plugin_mission_worker)
+        finally:
+            temp.cleanup()
+
     def test_endpoints_require_authentication_and_are_workspace_scoped(self):
         denied = self.client.get(f"/api/v1/workspaces/{self.workspace_id}/responsibilities")
         self.assertEqual(denied.status_code, 401)
