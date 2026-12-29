@@ -219,3 +219,71 @@ def review_responsibility(responsibility: dict, evidence: list[dict] | None = No
         "reviewer": "sovereign_deterministic_review",
         "note": "This review checks record completeness only; it does not verify truth, grant permissions or authorize execution.",
     }
+
+def responsibility_review_executor(db_path):
+    """Build a mission executor that reviews responsibility metadata only.
+
+    It does not invoke an agent, read external sources, or execute declared tools.
+    """
+    def execute(job, context):
+        from .worker import MissionExecutionError
+
+        payload = job.get("payload")
+        if not isinstance(payload, dict) or payload.get("kind") != "responsibility_due_review":
+            raise MissionExecutionError(
+                "Unsupported responsibility mission payload.", retryable=False
+            )
+        responsibility_id = payload.get("responsibility_id")
+        if not isinstance(responsibility_id, str) or not responsibility_id.strip():
+            raise MissionExecutionError(
+                "Responsibility mission is missing its responsibility ID.", retryable=False
+            )
+        context.check_cancelled()
+        item = ResponsibilityStore(db_path).get(
+            context.workspace_id, responsibility_id.strip()
+        )
+        if item is None:
+            raise MissionExecutionError(
+                "Responsibility no longer exists in this workspace.", retryable=False
+            )
+        if item.get("status") != "active":
+            return {
+                "kind": "responsibility_due_review",
+                "responsibility_id": responsibility_id,
+                "review_status": "skipped",
+                "reason": "Responsibility is not active.",
+                "execution_authorized": False,
+            }
+        current = datetime.now(timezone.utc)
+        try:
+            term_end = datetime.fromisoformat(
+                item["term_end"].replace("Z", "+00:00")
+            )
+        except (KeyError, TypeError, ValueError):
+            raise MissionExecutionError(
+                "Responsibility has an invalid term end; human correction required.",
+                retryable=False,
+            )
+        if term_end.tzinfo is None:
+            term_end = term_end.replace(tzinfo=timezone.utc)
+        if current > term_end.astimezone(timezone.utc):
+            return {
+                "kind": "responsibility_due_review",
+                "responsibility_id": responsibility_id,
+                "review_status": "skipped",
+                "reason": "Responsibility term has expired.",
+                "execution_authorized": False,
+            }
+        context.check_cancelled()
+        review = review_responsibility(item)
+        return {
+            "kind": "responsibility_due_review",
+            "responsibility_id": responsibility_id,
+            "review": review,
+            "review_status": review["status"],
+            "next_action": "human_review",
+            "execution_authorized": False,
+        }
+
+    return execute
+
