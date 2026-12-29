@@ -983,6 +983,39 @@ function renderResponsibilities(items,message="",missionControl=null){
     panel.append(row);
    });
   }
+  const history=missionControl.review_history||[];
+  if(history.length){
+   const label=document.createElement("small");label.textContent="REVIEW DECISIONS & EVIDENCE HISTORY";panel.append(label);
+   history.slice(0,10).forEach(entry=>{
+    const record=document.createElement("section");record.className="responsibility-history-entry";
+    const title=document.createElement("strong");
+    title.textContent=(entry.responsibility||"Responsibility review")+" · "+
+     String(entry.decision||"decision").replaceAll("_"," ").toUpperCase();
+    const detail=document.createElement("p");detail.className="muted";
+    detail.textContent=(entry.decided_at?new Date(entry.decided_at).toLocaleString():"Decision recorded")+
+     (entry.note?" · "+entry.note:"");
+    record.append(title,detail);
+    if(entry.follow_up_mission_id){
+     const followup=document.createElement("small");followup.className="muted";
+     followup.textContent="Follow-up "+entry.follow_up_mission_id.slice(0,8)+" · "+
+      String(entry.follow_up_status||"queued").replaceAll("_"," ")+
+      (entry.follow_up_review_status?" · "+String(entry.follow_up_review_status).replaceAll("_"," "):"")+
+      " · "+(entry.follow_up_evidence_count||0)+" evidence items";
+     record.append(followup);
+    }else if(entry.can_request_re_review){
+     const recovery=document.createElement("div");recovery.className="responsibility-history-recovery";
+     const prompt=document.createElement("small");prompt.textContent="You requested changes earlier. Continue that review here, even after leaving Approval Centre.";
+     recovery.append(prompt);
+     renderResponsibilityReReviewForm(recovery,{
+      workspace_id:active,
+      responsibility_id:entry.responsibility_id,
+      mission_id:entry.mission_id
+     });
+     record.append(recovery);
+    }
+    panel.append(record);
+   });
+  }
   const note=document.createElement("small");note.className="muted";
   note.textContent="Review-only queue. No responsibility execution is authorized by these check-ins.";
   panel.append(note);host.append(panel);
@@ -2363,7 +2396,7 @@ function renderResponsibilityReReviewForm(actions,item){
      method:"POST",body:JSON.stringify({evidence:items})
     });
    notice("Re-review queued. It will check the supplied workspace evidence only; no task or tool execution was authorized.");
-   await approvals();
+   await Promise.all([approvals(),loadResponsibilities()]);
   }catch(error){notice("Re-review could not be queued: "+error.message,"error");setBusy(queue,false);}
  };
  actions.append(evidence,queue);
