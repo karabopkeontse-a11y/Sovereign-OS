@@ -2284,17 +2284,19 @@ async function approvals(){
  d.approvals.forEach(a=>{
   const pluginRequest=a.approval_type==="plugin_runtime";
   const responsibilityReview=a.approval_type==="responsibility_review";
+  const responsibilityReReview=a.approval_type==="responsibility_re_review";
+  const isResponsibilityReview=responsibilityReview||responsibilityReReview;
   const card=document.createElement("article");card.className="approval-item";
-  const heading=document.createElement("h3");heading.textContent=responsibilityReview?"Responsibility review · "+a.task_title:pluginRequest?"Elevated action approval · "+a.plugin_name:a.task_title;
-  const scope=document.createElement("small");scope.textContent=responsibilityReview
-   ?a.workspace_name+" · Review disposition only · "+String(a.review?.status||"review").replaceAll("_"," ").toUpperCase()
+  const heading=document.createElement("h3");heading.textContent=isResponsibilityReview?(responsibilityReReview?"Follow-up evidence review · ":"Responsibility review · ")+a.task_title:pluginRequest?"Elevated action approval · "+a.plugin_name:a.task_title;
+  const scope=document.createElement("small");scope.textContent=isResponsibilityReview
+   ?a.workspace_name+" · "+(responsibilityReReview?"Revised evidence requested · ":"Review disposition only · ")+String(a.review?.status||"review").replaceAll("_"," ").toUpperCase()
    :pluginRequest?a.workspace_name+" · Plugin v"+a.plugin_version+" · "+a.risk_level.replaceAll("_"," ").toUpperCase()
    :a.workspace_name+" · Step "+a.step_number+" · "+a.permission_level.replaceAll("_"," ").toUpperCase();
-  const action=document.createElement("p");action.textContent=responsibilityReview?"Human decision requested for a completed, deterministic review.":pluginRequest?"Capability: "+a.capability_id:a.action;
+  const action=document.createElement("p");action.textContent=responsibilityReReview?"Submit revised evidence for the one permitted follow-up review.":responsibilityReview?"Human decision requested for a completed, deterministic review.":pluginRequest?"Capability: "+a.capability_id:a.action;
   const description=document.createElement("p");description.textContent=a.task_description;
   const details=a.requested_details||{};
   let preview=null;
-  if(responsibilityReview){
+  if(isResponsibilityReview){
    preview=document.createElement("pre");preview.className="approval-tool-preview";
    const review=a.review||{};
    preview.textContent="Review status: "+String(review.status||"unknown").replaceAll("_"," ")+
@@ -2322,6 +2324,8 @@ async function approvals(){
    changes.onclick=()=>decideResponsibilityReview(a,"needs_changes",changes);
    reject.onclick=()=>decideResponsibilityReview(a,"rejected",reject);
    actions.append(accept,changes,reject);
+  }else if(responsibilityReReview){
+   renderResponsibilityReReviewForm(actions,a);
   }else{
    const reject=document.createElement("button");reject.type="button";reject.className="danger";reject.textContent="Reject";
    const approve=document.createElement("button");approve.type="button";approve.className="primary";approve.textContent=pluginRequest?"Approve request":"Approve step";
@@ -2330,6 +2334,33 @@ async function approvals(){
   }
   card.append(heading,scope,action,description);if(preview)card.append(preview);card.append(actions);list.append(card);
  });
+}
+function renderResponsibilityReReviewForm(actions,item){
+ const evidence=document.createElement("textarea");
+ evidence.className="approval-evidence-input";
+ evidence.rows=3;
+ evidence.maxLength=16000;
+ evidence.placeholder="One item per line: workspace://relative/path.txt | exact observation to verify";
+ const queue=document.createElement("button");
+ queue.type="button";queue.className="primary";queue.textContent="Queue one re-review";
+ queue.onclick=async()=>{
+  const items=responsibilityLines(evidence.value).map(line=>{
+   const split=line.indexOf("|");
+   return split<0?{source:"",observation:line}:{source:line.slice(0,split).trim(),observation:line.slice(split+1).trim()};
+  });
+  if(!items.length){notice("Add at least one evidence item before requesting re-review.","error");return;}
+  setBusy(queue,true,"Queueing…");
+  try{
+   await api("/api/v1/workspaces/"+encodeURIComponent(item.workspace_id)+
+    "/responsibilities/"+encodeURIComponent(item.responsibility_id)+
+    "/reviews/"+encodeURIComponent(item.mission_id)+"/re-review",{
+     method:"POST",body:JSON.stringify({evidence:items})
+    });
+   notice("Re-review queued. It will check the supplied workspace evidence only; no task or tool execution was authorized.");
+   await approvals();
+  }catch(error){notice("Re-review could not be queued: "+error.message,"error");setBusy(queue,false);}
+ };
+ actions.append(evidence,queue);
 }
 async function decideResponsibilityReview(item,decision,button){
  setBusy(button,true,decision==="accepted"?"Saving…":decision==="rejected"?"Rejecting…":"Recording…");
@@ -2346,31 +2377,7 @@ async function decideResponsibilityReview(item,decision,button){
    notice("Changes requested. Add the revised workspace evidence below to queue the one permitted re-review.");
    const actions=button.parentElement;
    actions.replaceChildren();
-   const evidence=document.createElement("textarea");
-   evidence.className="approval-evidence-input";
-   evidence.rows=3;
-   evidence.maxLength=16000;
-   evidence.placeholder="One item per line: workspace://relative/path.txt | exact observation to verify";
-   const queue=document.createElement("button");
-   queue.type="button";queue.className="primary";queue.textContent="Queue one re-review";
-   queue.onclick=async()=>{
-    const items=responsibilityLines(evidence.value).map(line=>{
-     const split=line.indexOf("|");
-     return split<0?{source:"",observation:line}:{source:line.slice(0,split).trim(),observation:line.slice(split+1).trim()};
-    });
-    if(!items.length){notice("Add at least one evidence item before requesting re-review.","error");return;}
-    setBusy(queue,true,"Queueing…");
-    try{
-     const result=await api("/api/v1/workspaces/"+encodeURIComponent(item.workspace_id)+
-      "/responsibilities/"+encodeURIComponent(item.responsibility_id)+
-      "/reviews/"+encodeURIComponent(item.mission_id)+"/re-review",{
-       method:"POST",body:JSON.stringify({evidence:items})
-      });
-     notice("Re-review queued. It will check the supplied workspace evidence only; no task or tool execution was authorized.");
-     await approvals();
-    }catch(error){notice("Re-review could not be queued: "+error.message,"error");setBusy(queue,false);}
-   };
-   actions.append(evidence,queue);
+   renderResponsibilityReReviewForm(actions,item);
    return;
   }
   notice(decision==="accepted"?"Review accepted. No work was authorized or executed.":
