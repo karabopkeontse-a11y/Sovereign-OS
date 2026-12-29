@@ -69,13 +69,15 @@ Routes:
 - `POST /api/v1/workspaces/{workspace_id}/responsibilities/{responsibility_id}/schedules`
 - `POST /api/v1/workspaces/{workspace_id}/responsibilities/{responsibility_id}/triggers`
 
-When the API is started with its existing mission worker enabled, a dedicated
-promoter advances only responsibility-owned recurring schedules, and a
-dedicated worker performs a deterministic responsibility review. It does not
-invoke the named agent or execute the responsibility's declared tools. The
-review result is stored in the mission queue as a completed review job.
-Other recurring schedules are not promoted by this responsibility-specific
-promoter.
+The API starts a lightweight responsibility-only promoter and review worker by
+default, independently of the general agent and plugin execution workers. The
+promoter advances only responsibility-owned recurring schedules, and the
+worker performs deterministic responsibility review. It does not invoke the
+named agent or execute the responsibility's declared tools. The review result
+is stored in the mission queue as a completed review job. Other recurring
+schedules are not promoted by this responsibility-specific promoter. The
+review-only worker can be disabled explicitly for tests or controlled
+deployments; enabling the general mission worker remains a separate setting.
 
 Pausing a responsibility disables its cadence; resuming re-enables it.
 Completing or archiving a responsibility cancels its cadence. Expired or
