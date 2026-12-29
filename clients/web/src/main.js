@@ -938,15 +938,42 @@ async function loadResponsibilities(){
  if(!apiConnected||!active){renderResponsibilities([],"Connect the local engine and choose a workspace.");return;}
  const workspaceAtStart=active;
  try{
-  const data=await api("/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/responsibilities?limit=100");
+  const [data,missionControl]=await Promise.all([
+   api("/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/responsibilities?limit=100"),
+   api("/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/mission-control")
+  ]);
   if(active!==workspaceAtStart)return;
-  renderResponsibilities(data.responsibilities||[]);
+  renderResponsibilities(data.responsibilities||[],"",missionControl);
  }catch(error){renderResponsibilities([],"Responsibilities could not be loaded: "+error.message);}
 }
-function renderResponsibilities(items,message=""){
+function renderResponsibilities(items,message="",missionControl=null){
  const host=el("responsibility-list"),target=el("responsibility-schedule-target");
  if(!host||!target)return;
  host.replaceChildren();target.replaceChildren();
+ if(missionControl){
+  const panel=document.createElement("article");panel.className="panel responsibility-mission-control";
+  const heading=document.createElement("h3");heading.textContent="Mission Control";
+  const counts=missionControl.responsibility_counts||{};
+  const summary=document.createElement("p");summary.textContent=
+   (counts.active||0)+" active · "+(counts.paused||0)+" paused · "+
+   (missionControl.scheduled_review_count||0)+" scheduled reviews · "+
+   (missionControl.pending_review_count||0)+" pending reviews";
+  panel.append(heading,summary);
+  const next=(missionControl.next_reviews||[]).slice(0,3);
+  if(next.length){
+   const label=document.createElement("small");label.textContent="NEXT CHECK-INS";panel.append(label);
+   next.forEach(item=>{
+    const row=document.createElement("p");row.className="muted";
+    const responsibility=items.find(entry=>entry.id===item.responsibility_id);
+    row.textContent=(responsibility?.responsibility||"Responsibility review")+" · "+
+     (item.next_run_utc?new Date(item.next_run_utc).toLocaleString():"Time pending");
+    panel.append(row);
+   });
+  }
+  const note=document.createElement("small");note.className="muted";
+  note.textContent="Review-only queue. No responsibility execution is authorized by these check-ins.";
+  panel.append(note);host.append(panel);
+ }
  const activeItems=items.filter(item=>item.status==="active");
  el("responsibility-count").textContent=activeItems.length+" ACTIVE";
  if(message){const p=document.createElement("p");p.className="muted";p.textContent=message;host.append(p);}
