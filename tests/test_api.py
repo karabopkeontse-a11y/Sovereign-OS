@@ -1,5 +1,6 @@
 ﻿"""REST API authentication, workspace isolation and IoT safety tests."""
 import tempfile
+import gc
 import json
 import sqlite3
 import unittest
@@ -328,7 +329,12 @@ class SovereignAPITests(unittest.TestCase):
     def tearDown(self):
         for client in self._extra_clients:
             client.close()
+        self._extra_clients.clear()
         self.client.__exit__(None, None, None)
+        self.client = None
+        # TestClient/FastAPI and streaming response generators can retain
+        # short-lived SQLite handles in reference cycles on Windows.
+        gc.collect()
         self.temp.cleanup()
     def test_workspace_image_upload_is_authenticated_validated_and_workspace_scoped(self):
         import io
