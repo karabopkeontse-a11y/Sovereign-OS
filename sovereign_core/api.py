@@ -1578,8 +1578,6 @@ def create_app(
 
     @app.post("/api/v1/workspaces", status_code=201, dependencies=[Depends(authorize)])
     def create_workspace(payload: WorkspaceInput):
-    @app.post("/api/v1/workspaces", status_code=201, dependencies=[Depends(authorize)])
-    def create_workspace(payload: WorkspaceInput):
         try:
             workspace = state.workspaces.create_workspace(payload.name, payload.purpose)
             return {"workspace": {"id": workspace.id, "name": workspace.name,
