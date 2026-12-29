@@ -1666,7 +1666,8 @@ class SovereignAPITests(unittest.TestCase):
         )
         # The default Hustle Pack workspace may carry an explicit public-reader
         # grant. Revoke it so this assertion tests the no-grant boundary.
-        plugins = restricted_client.app.state.sovereign.plugins
+        from sovereign_core.plugin_lifecycle import PluginLifecycleStore
+        plugins = PluginLifecycleStore(Path(self.temp.name) / "unapproved-tool.sqlite3")
         if not plugins.get_workspace_plugin(
             restricted_workspace["id"], "sovereign.browser.reader"
         ):
