@@ -1503,3 +1503,10 @@ video.workspace-media-full{width:100%;height:100%}
 .responsibility-actions button{font-size:.76rem;padding:6px 10px}
 .responsibility-review-result{margin-top:8px;padding:8px;border-radius:8px;background:rgba(255,255,255,.04);font-size:.78rem}
 @media(max-width:900px){.responsibility-layout{grid-template-columns:1fr}}
+.responsibility-evidence{margin-top:8px}
+.responsibility-evidence summary{cursor:pointer;font-size:.76rem;color:var(--muted,#98a2b3)}
+.responsibility-evidence textarea{width:100%;margin-top:7px;min-height:54px}
+.responsibility-evidence small{display:block;margin-top:5px;color:var(--muted,#98a2b3);font-size:.7rem}
+.responsibility-mission-control{padding:12px;margin-bottom:12px}
+.responsibility-mission-control h3{margin:0 0 8px}
+.responsibility-mission-control p{margin:6px 0;font-size:.78rem}
