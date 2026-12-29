@@ -426,7 +426,10 @@ def responsibility_review_executor(db_path):
                 "execution_authorized": False,
             }
         context.check_cancelled()
-        from .agent_tools import workspace_root as resolve_workspace_root\n        review = review_responsibility(\n            item, workspace_root=resolve_workspace_root(db_path, context.workspace_id)\n        )
+        from .agent_tools import workspace_root as resolve_workspace_root
+        review = review_responsibility(
+            item, workspace_root=resolve_workspace_root(db_path, context.workspace_id)
+        )
         return {
             "kind": "responsibility_due_review",
             "responsibility_id": responsibility_id,
