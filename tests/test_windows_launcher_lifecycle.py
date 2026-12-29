@@ -12,7 +12,7 @@ class WindowsLauncherLifecycleTests(unittest.TestCase):
         mutex = source.index('Local\\SovereignOS.DesktopLauncher')
         log_setup = source.index('$RunId = [Guid]::NewGuid().ToString')
         self.assertLess(mutex, log_setup)
-        self.assertIn('$LauncherMutex.WaitOne(15000)', source)
+        self.assertIn('$LauncherMutex.WaitOne(40000)', source)
         self.assertIn('Show-Notice "SovereignOS is already running or still shutting down.', source)
 
     def test_runtime_logs_are_unique_per_launch_and_never_deleted_before_start(self):
