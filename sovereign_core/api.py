@@ -1814,7 +1814,7 @@ def create_app(
             )
             return {
                 "mission": job,
-                "deduplicated": job.get("created_at") != job.get("updated_at"),
+                "idempotency_key": "responsibility-trigger:" + responsibility_id + ":" + payload.event_id,
                 "execution_authorized": False,
             }
         except ValueError as exc:
