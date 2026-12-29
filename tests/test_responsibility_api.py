@@ -251,6 +251,8 @@ class ResponsibilityAPITests(unittest.TestCase):
         self.assertEqual(snapshot["pending_review_count"], 1)
         self.assertFalse(snapshot["execution_authorized"])
         self.assertEqual(snapshot["recent_reviews"][0]["responsibility_id"], item["id"])
+        self.assertEqual(snapshot["recent_reviews"][0]["mission_status"], "queued")
+        self.assertIsNone(snapshot["recent_reviews"][0]["review_status"])
         other = self.workspaces[-1]["id"]
         other_snapshot = self.client.get(
             f"/api/v1/workspaces/{other}/mission-control", headers=self.headers)
