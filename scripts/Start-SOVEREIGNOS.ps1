@@ -13,6 +13,12 @@ function Show-Failure([string]$Message) {
         [System.Windows.MessageBox]::Show($body, "SovereignOS could not start", "OK", "Error") | Out-Null
     } catch { Write-Error $body }
 }
+function Show-Notice([string]$Message) {
+    try {
+        Add-Type -AssemblyName PresentationFramework
+        [System.Windows.MessageBox]::Show($Message, "SovereignOS", "OK", "Information") | Out-Null
+    } catch { Write-Output $Message }
+}
 
 # A named mutex makes startup single-instance across desktop shortcuts, Start
 # Menu launches and accidental double-clicks. Acquire it before touching either
@@ -21,12 +27,12 @@ $LauncherMutex = [System.Threading.Mutex]::new($false, 'Local\SovereignOS.Deskto
 $MutexAcquired = $false
 try {
     try {
-        $MutexAcquired = $LauncherMutex.WaitOne(0)
+        $MutexAcquired = $LauncherMutex.WaitOne(40000)
     } catch [System.Threading.AbandonedMutexException] {
         # The previous launcher exited unexpectedly; ownership is granted here.
         $MutexAcquired = $true
     }
-    if (-not $MutexAcquired) { exit 0 }
+    if (-not $MutexAcquired) { Show-Notice "SovereignOS is already running or still shutting down. Wait a few seconds, then try again."; exit 0 }
 } catch {
     $LauncherMutex.Dispose()
     throw

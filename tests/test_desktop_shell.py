@@ -30,7 +30,10 @@ class DesktopShellTests(unittest.TestCase):
             "def start_embedded_api():", 1
         )[0]
         self.assertIn('"run", "build"', launcher)
-        self.assertIn('"run", "preview"', launcher)
+        self.assertIn('str(vite_entry), "preview"', launcher)
+        self.assertIn('"--strictPort"', launcher)
+        self.assertIn("process.terminate()", launcher)
+        self.assertIn("process.wait(timeout=8)", launcher)
         self.assertIn("web-build.log", launcher)
         self.assertIn("vite-preview.log", launcher)
         self.assertNotIn('"run", "dev"', launcher)

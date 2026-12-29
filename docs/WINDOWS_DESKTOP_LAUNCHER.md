@@ -13,7 +13,7 @@ Legacy batch entry points remain available for developer diagnostics only; they 
 
 ## Normal launch
 
-The launcher performs read-only preflight checks, selects .venv\Scripts\python.exe, sets SOVEREIGN_NATIVE_WINDOW=1, and runs sovereign_os_ultimate.py from the repository root. The application remains responsible for its existing Vite production build, loopback preview, embedded API startup and WebView2 window.
+The launcher performs read-only preflight checks, selects .venv\\Scripts\\python.exe, sets SOVEREIGN_NATIVE_WINDOW=1, and runs sovereign_os_ultimate.py from the repository root. It allows up to 40 seconds for a previous launcher to finish its orderly shutdown before reporting that SO is still running. The application starts Vite preview as a direct Node child rather than through an npm parent, allowing shutdown to terminate the exact preview process it owns.
 
 For legacy Intel graphics drivers matching the launcher's compatibility check, `--disable-gpu` is added only to that SovereignOS WebView2 process. No driver, Windows policy, persistent WebView2 setting, CSS, or visual-design changes are made. The 3D orb, orbital animation, lighting and brand styling remain unchanged.
 

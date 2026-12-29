@@ -2041,8 +2041,11 @@ def start_web_client():
         print("SovereignOS production bundle rebuilt; the existing preview server is serving the updated dist folder.")
         return None
 
+    # Launch Vite directly rather than through "npm run preview". On Windows,
+    # terminating the npm parent can leave its Node/Vite child orphaned and
+    # holding port 5173 after the desktop window closes.
     command = [
-        node, str(npm_cli), "run", "preview", "--",
+        node, str(vite_entry), "preview",
         "--host", "127.0.0.1", "--port", "5173", "--strictPort",
     ]
     preview_log_path = vite_log_dir / "vite-preview.log"
