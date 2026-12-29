@@ -161,3 +161,8 @@ key derived from the parent and evidence content. A review may receive at most
 one follow-up cycle; there is no autonomous retry loop. The same request is
 idempotent, a second revision is rejected, and the worker remains limited to
 the deterministic workspace evidence checker. No task execution is authorized.
+
+
+## Durable review history and recovery
+
+Mission Control includes the workspace's recorded human review dispositions, their notes and timestamps, and any linked follow-up review mission. If a reviewer requests changes and leaves Approval Centre before submitting revised evidence, the original decision remains visible in Mission Control and the one permitted follow-up can be resumed there while the responsibility remains active. Once queued, the follow-up mission ID, status and evidence-item count remain visible in the history. The API returns metadata only; it does not expose evidence file contents, authorize execution, or create another follow-up cycle.
