@@ -1,0 +1,70 @@
+# Sovereign Adaptive Intelligence: model registry foundation
+
+## Purpose
+
+SovereignOS owns the model lifecycle and orchestration boundary. Models are
+replaceable engines; workspaces, memory, permissions, approvals, tools and
+user data remain governed by SovereignOS.
+
+The first implementation slice is deliberately read-only:
+
+- Detect physical and currently available memory, CPU logical-core count,
+  architecture, operating system and (when supplied) selected-workspace free
+  space.
+- Classify the machine into a broad resource tier.
+- Evaluate reviewed model manifests against conservative resource gates.
+- Recommend only a model with a reviewed manifest and compatible task tags.
+- Return a plain-data intelligence summary for later onboarding/dashboard use.
+
+## Current catalogue
+
+The only built-in entry is the existing installer-pinned
+**Qwen3.5 0.8B Q4_0** model. Its source revision, SHA-256 and published artifact
+size are copied from the existing local-model installer contract. This is not
+a new model download or a claim that inference has been benchmarked on every
+supported PC.
+
+The memory thresholds in the manifest are conservative admission heuristics.
+They must be validated against measured peak resident memory, context length,
+tokens/second and concurrent desktop load on a hardware test matrix before
+being presented as performance guarantees.
+
+Video-mentioned models and other third-party recommendations are not
+automatically added to the installable catalogue. Each candidate must first
+pass provenance, exact model-ID, licence, quantization, artifact-hash,
+runtime-compatibility, resource and task-quality review.
+
+## Safety and product boundaries
+
+This module does not:
+
+- download, install, execute or update model artifacts;
+- start or stop a local model server;
+- activate a cloud provider or incur charges;
+- silently change the configured model;
+- grant model output access to tools or workspaces;
+- weaken the existing approval, privacy or security controls.
+
+Unknown model IDs, unknown memory measurements, unsupported CPU architectures
+and unverified workspace free space fail closed. An already-installed model
+does not need free download space to pass the disk gate.
+
+Paid providers remain explicit opt-in through the existing model-router
+configuration. The deterministic planner remains available when no model is
+eligible or the machine is offline.
+
+## Next implementation gates
+
+1. Wire hardware detection into the existing system-status/onboarding response,
+   keeping the UI wording non-technical and avoiding repeated expensive probes.
+2. Add a verified model-manifest format with signed or pinned provenance,
+   licence metadata, artifact size/hash, quantization, runtime and task tags.
+3. Build a reproducible benchmark harness: cold start, peak RAM, CPU load,
+   tokens/second, task success, structured-output validity, tool-call safety
+   and offline reliability.
+4. Add specialist routing only after each model has task-specific evidence.
+5. Add model download/repair only after disk-space checks, resumable staging,
+   checksum verification, rollback and explicit user consent are implemented.
+
+A higher model freedom setting must never bypass SovereignOS's independent
+workspace isolation, capability checks, user approvals or safety policy.
