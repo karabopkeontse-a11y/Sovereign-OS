@@ -313,6 +313,17 @@ class ResponsibilityAPITests(unittest.TestCase):
         self.assertFalse(any(x.get("mission_id") == mission["id"] for x in refreshed.json()["approvals"]))
 
 
+    def test_review_evidence_fields_are_bounded(self):
+        too_long = self.client.post(
+            f"/api/v1/workspaces/{self.workspace_id}/responsibilities",
+            headers=self.headers, json=self.payload())
+        item = too_long.json()["responsibility"]
+        response = self.client.post(
+            f"/api/v1/workspaces/{self.workspace_id}/responsibilities/{item['id']}/review",
+            headers=self.headers,
+            json={"evidence": [{"source": "x" * 1025, "observation": "claim"}]})
+        self.assertEqual(response.status_code, 422)
+
     def test_needs_changes_allows_exactly_one_audited_human_requested_re_review(self):
         created = self.client.post(
             f"/api/v1/workspaces/{self.workspace_id}/responsibilities",
@@ -357,6 +368,10 @@ class ResponsibilityAPITests(unittest.TestCase):
         repeated = self.client.post(rereview_url, headers=self.headers, json={"evidence": evidence})
         self.assertEqual(repeated.status_code, 202, repeated.text)
         self.assertEqual(repeated.json()["mission"]["id"], job["id"])
+        changed_evidence = self.client.post(
+            rereview_url, headers=self.headers,
+            json={"evidence": [{"source": "workspace://different.txt", "observation": "Changed claim."}]})
+        self.assertEqual(changed_evidence.status_code, 409)
         third = self.client.post(
             f"/api/v1/workspaces/{self.workspace_id}/responsibilities/{item['id']}"
             f"/reviews/{job['id']}/re-review",
