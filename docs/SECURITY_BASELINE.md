@@ -11,7 +11,14 @@ to `main`, and manual dispatch. It provides:
 
 - Gitleaks scanning of repository history for accidentally committed secrets.
 - CodeQL static analysis for Python and JavaScript/TypeScript.
-- `pip-audit` checks against the API dependency requirements.
+- `pip-audit` checks against both API and core desktop dependency requirements.
+  The single temporary exception is CVE-2026-137940 in Pillow: upstream lists
+  no patched release yet. The flaw requires calling `PIL.ImageMath` integer
+  division/modulo on attacker-controlled mode-I pixels; SovereignOS uses Pillow
+  for image decoding/rendering and does not invoke ImageMath. Keep this exception
+  narrow, review the upstream advisory on every release, and remove it as soon
+  as a fixed Pillow release is available. This is a residual availability risk,
+  not a claim that Pillow is vulnerability-free.
 - Bandit checks against the `sovereign_core` Python package.
 - npm dependency auditing for the web client.
 
