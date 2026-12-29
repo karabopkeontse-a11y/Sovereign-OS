@@ -3892,6 +3892,7 @@ def create_app(
                     "step_number": "Re-review" if decision else "Review",
                     "created_at": row["created_at"],
                     "review": review,
+                    "review_cycle": int(mission_payload.get("review_cycle", 0) or 0),
                     "decision_note": decision.get("note") if decision else "",
                     "next_action": result.get("next_action", "human_review"),
                     "execution_authorized": False,
@@ -3984,13 +3985,16 @@ def create_app(
             raise HTTPException(409, "Only completed responsibility reviews can receive a human decision.")
         result = mission.get("result") or {}
         review = result.get("review") if isinstance(result, dict) else None
+        mission_payload = mission.get("payload") or {}
         if (
-            (mission.get("payload") or {}).get("kind") != "responsibility_due_review"
-            or (mission.get("payload") or {}).get("responsibility_id") != responsibility_id
-            or (mission.get("payload") or {}).get("review_only") is not True
+            mission_payload.get("kind") != "responsibility_due_review"
+            or mission_payload.get("responsibility_id") != responsibility_id
+            or mission_payload.get("review_only") is not True
             or not isinstance(review, dict)
         ):
             raise HTTPException(409, "Mission is not a completed review for this responsibility.")
+        if payload.decision == "needs_changes" and int(mission_payload.get("review_cycle", 0) or 0) >= 1:
+            raise HTTPException(409, "The single permitted re-review has already been used; accept or reject this final review.")
         if payload.decision == "accepted" and review.get("status") != "ready_for_human_review":
             raise HTTPException(
                 409,
