@@ -1,4 +1,5 @@
 import tempfile
+import gc
 import unittest
 import sqlite3
 import json
@@ -28,6 +29,9 @@ class ResponsibilityAPITests(unittest.TestCase):
 
     def tearDown(self):
         self.client.__exit__(None, None, None)
+        self.client = None
+        # Release app/service reference cycles before Windows removes SQLite files.
+        gc.collect()
         self.temp.cleanup()
 
     def payload(self):
