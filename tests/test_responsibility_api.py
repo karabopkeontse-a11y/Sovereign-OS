@@ -111,14 +111,14 @@ class ResponsibilityAPITests(unittest.TestCase):
         self.assertEqual(rejected.status_code, 422)
         accepted = self.client.post(
             url, headers=self.headers,
-            json={"event_id": "evt-1", "trigger": "New qualified opportunity appears"})
+            json={"event_id": "evt-1", "trigger": "New opportunity is discovered"})
         self.assertEqual(accepted.status_code, 202, accepted.text)
         job = accepted.json()["mission"]
         self.assertEqual(job["payload"]["kind"], "responsibility_due_review")
         self.assertEqual(job["payload"]["responsibility_id"], item["id"])
         repeated = self.client.post(
             url, headers=self.headers,
-            json={"event_id": "evt-1", "trigger": "New qualified opportunity appears"})
+            json={"event_id": "evt-1", "trigger": "New opportunity is discovered"})
         self.assertEqual(repeated.status_code, 202, repeated.text)
         self.assertEqual(repeated.json()["mission"]["id"], job["id"])
 
