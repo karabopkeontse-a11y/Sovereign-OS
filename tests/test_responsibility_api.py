@@ -270,7 +270,7 @@ class ResponsibilityAPITests(unittest.TestCase):
             f"/api/v1/workspaces/{self.workspace_id}/responsibilities",
             headers=self.headers, json=self.payload())
         item = created.json()["responsibility"]
-        mission = self.client.app.state.state.workspaces.tasks.create_mission_job(
+        mission = self.client.app.state.sovereign.workspaces.tasks.create_mission_job(
             self.workspace_id, "Review responsibility",
             {"kind": "responsibility_due_review", "responsibility_id": item["id"], "review_only": True},
             idempotency_key="approval-review-test",
