@@ -40,6 +40,10 @@ test("workspace responsibility manager uses isolated APIs and exposes bounded re
  assert.match(js,/responsibility_due_review|triggers/);
  assert.match(js,/execution was authorized|execution was not authorized|No agent action was authorized/);
  assert.match(js,/Queue trigger review/);
+ assert.match(js,/\/agent\/plan/);
+ assert.match(js,/allow_cloud_processing:false/);
+ assert.match(js,/No tools or external actions were executed/);
+ assert.match(js,/Open mission board/);
  assert.match(js,/evidence:\[\]/);
  assert.match(css,/\.responsibility-card/);
 });
