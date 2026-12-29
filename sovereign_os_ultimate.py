@@ -1589,8 +1589,16 @@ def main_page():
             available_memory = f"{hardware.memory_available_gib:.1f} GB" if hardware.memory_available_gib is not None else "Unavailable"
             cpu_cores = str(hardware.cpu_logical_cores) if hardware.cpu_logical_cores else "Unknown"
             workspace_space = f"{hardware.workspace_free_bytes / (1024 ** 3):.1f} GB free" if hardware.workspace_free_bytes is not None else "Unavailable"
-            ui.label(f"Memory: {available_memory} available / {total_memory} total · CPU threads: {cpu_cores}").classes("text-sm")
-            ui.label(f"Workspace storage: {workspace_space} · Resource tier: {hardware.resource_tier.replace('_', ' ')}").classes("text-xs")
+            cpu_load = f"{hardware.cpu_usage_percent:.1f}%" if hardware.cpu_usage_percent is not None else "Unavailable"
+            memory_load = f"{hardware.memory_used_percent:.1f}% used" if hardware.memory_used_percent is not None else "Unavailable"
+            storage_used = (f"{hardware.workspace_used_bytes / (1024 ** 3):.1f} GB used / "
+                            f"{hardware.workspace_total_bytes / (1024 ** 3):.1f} GB total"
+                            if hardware.workspace_used_bytes is not None and hardware.workspace_total_bytes else workspace_space)
+            measured_at = time.strftime("%Y-%m-%d %H:%M:%S %Z", time.localtime())
+            ui.label(f"CPU: {cpu_load} · {cpu_cores} logical threads").classes("text-sm")
+            ui.label(f"Memory: {available_memory} available / {total_memory} total · {memory_load}").classes("text-sm")
+            ui.label(f"Workspace storage: {storage_used} · {workspace_space} · Resource tier: {hardware.resource_tier.replace('_', ' ')}").classes("text-xs")
+            ui.label(f"Last measured: {measured_at} (local device time)").classes("text-xs text-grey")
             gpu_names = ", ".join(item.get("name", "Unknown adapter") for item in hardware.gpu_adapters)
             gpu_label = gpu_names if gpu_names else ("Not detected" if hardware.gpu_detection_status == "measured" else "Not available")
             ui.label(f"Graphics: {gpu_label} · Detection: {hardware.gpu_detection_status.replace('_', ' ')}").classes("text-xs")
