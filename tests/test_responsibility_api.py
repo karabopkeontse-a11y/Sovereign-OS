@@ -311,6 +311,13 @@ class ResponsibilityAPITests(unittest.TestCase):
         self.assertEqual(repeated.status_code, 409)
         refreshed = self.client.get("/api/v1/approvals?workspace_id="+self.workspace_id, headers=self.headers)
         self.assertFalse(any(x.get("mission_id") == mission["id"] for x in refreshed.json()["approvals"]))
+        history = self.client.get(
+            f"/api/v1/workspaces/{self.workspace_id}/mission-control", headers=self.headers
+        )
+        self.assertEqual(history.status_code, 200, history.text)
+        accepted = next(row for row in history.json()["review_history"] if row["mission_id"] == mission["id"])
+        self.assertEqual(accepted["decision"], "accepted")
+        self.assertFalse(accepted["can_request_re_review"])
 
 
     def test_review_evidence_fields_are_bounded(self):
@@ -356,6 +363,11 @@ class ResponsibilityAPITests(unittest.TestCase):
             decision_url, headers=self.headers,
             json={"decision": "needs_changes", "note": "Attach the missing workspace evidence."})
         self.assertEqual(decision.status_code, 200, decision.text)
+        before_queue = self.client.get(
+            f"/api/v1/workspaces/{self.workspace_id}/mission-control", headers=self.headers
+        ).json()["review_history"]
+        recoverable = next(row for row in before_queue if row["mission_id"] == previous["id"])
+        self.assertTrue(recoverable["can_request_re_review"])
         pending_followup = self.client.get(
             "/api/v1/approvals?workspace_id=" + self.workspace_id,
             headers=self.headers,
@@ -375,6 +387,14 @@ class ResponsibilityAPITests(unittest.TestCase):
         job = queued.json()["mission"]
         self.assertEqual(job["payload"]["re_review_of"], previous["id"])
         self.assertEqual(job["payload"]["evidence"], evidence)
+        history_after_queue = self.client.get(
+            f"/api/v1/workspaces/{self.workspace_id}/mission-control", headers=self.headers
+        ).json()["review_history"]
+        linked = next(row for row in history_after_queue if row["mission_id"] == previous["id"])
+        self.assertEqual(linked["follow_up_mission_id"], job["id"])
+        self.assertEqual(linked["follow_up_status"], "queued")
+        self.assertEqual(linked["follow_up_evidence_count"], 1)
+        self.assertFalse(linked["can_request_re_review"])
         after_queue = self.client.get(
             "/api/v1/approvals?workspace_id=" + self.workspace_id,
             headers=self.headers,
