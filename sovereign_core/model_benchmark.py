@@ -54,7 +54,7 @@ def run_local_benchmark(
     process, rss_before = _process_metrics()
     samples = []
     durations = []
-    observed_peak_rss = rss_before
+    max_sampled_rss = rss_before
     process_cpu_seconds_before = None
     if process is not None:
         try:
@@ -86,7 +86,7 @@ def run_local_benchmark(
         if process is not None:
             try:
                 rss_now = int(process.memory_info().rss)
-                observed_peak_rss = max(observed_peak_rss or 0, rss_now)
+                max_sampled_rss = max(max_sampled_rss or 0, rss_now)
             except Exception:
                 process = None
         samples.append({
@@ -123,7 +123,7 @@ def run_local_benchmark(
         "mean_case_seconds": round(statistics.mean(durations), 6),
         "mean_tokens_per_second": (round(statistics.mean(token_rates), 3)
                                    if token_rates else None),
-        "observed_peak_process_rss_bytes": observed_peak_rss,
+        "max_sampled_process_rss_bytes": max_sampled_rss,
         "process_cpu_seconds": cpu_seconds,
         "task_success_rate": (round(sum(task_results) / len(task_results), 4)
                               if task_results else None),
