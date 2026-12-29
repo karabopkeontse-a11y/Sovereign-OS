@@ -1797,6 +1797,9 @@ def create_app(
         if payload.trigger not in item.get("triggers", []):
             raise HTTPException(422, "Trigger does not match a trigger declared by this responsibility")
         try:
+            import hashlib
+            event_digest = hashlib.sha256(payload.event_id.encode("utf-8")).hexdigest()
+            idempotency_key = "responsibility-trigger:" + responsibility_id + ":" + event_digest
             job = state.workspaces.tasks.create_mission_job(
                 workspace.id,
                 ("Triggered responsibility review: " + item["responsibility"])[:240],
@@ -1810,11 +1813,11 @@ def create_app(
                 },
                 priority=0,
                 max_attempts=1,
-                idempotency_key="responsibility-trigger:" + responsibility_id + ":" + payload.event_id,
+                idempotency_key=idempotency_key,
             )
             return {
                 "mission": job,
-                "idempotency_key": "responsibility-trigger:" + responsibility_id + ":" + payload.event_id,
+                "idempotency_key": idempotency_key,
                 "execution_authorized": False,
             }
         except ValueError as exc:
