@@ -317,6 +317,7 @@ class AgentPlanInput(BaseModel):
     goal: str = Field(min_length=10, max_length=4000)
     allow_cloud_processing: bool = False
     intake_only: bool = False
+    allowed_tools: list[str] | None = Field(default=None, max_length=30)
 
 
 class AgentDecisionInput(BaseModel):
@@ -3116,6 +3117,13 @@ def create_app(
                     if tool_name is not None:
                         if not isinstance(tool_name, str):
                             raise ValueError("The planner returned an invalid tool name.")
+                        if (
+                            payload.allowed_tools is not None
+                            and tool_name not in payload.allowed_tools
+                        ):
+                            raise ValueError(
+                                "The proposed tool is outside the caller's declared tool allowlist."
+                            )
                         arguments = validate_tool_input(tool_name, arguments)
                         if not _workspace_agent_tool_granted(state.plugins, workspace.id, tool_name):
                             raise HTTPException(403, "This agent tool is not enabled for the active workspace in Security Centre.")
