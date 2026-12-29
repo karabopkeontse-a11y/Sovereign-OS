@@ -1,5 +1,7 @@
 import tempfile
 import unittest
+import sqlite3
+import json
 from pathlib import Path
 
 try:
@@ -13,8 +15,9 @@ except ImportError:
 class ResponsibilityAPITests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.temp.name) / "api.sqlite3"
         self.client = TestClient(create_app(
-            Path(self.temp.name) / "api.sqlite3",
+            self.db_path,
             token="responsibility-test-token",
             enable_responsibility_worker=False,
         ))
@@ -259,6 +262,55 @@ class ResponsibilityAPITests(unittest.TestCase):
         self.assertEqual(other_snapshot.status_code, 200)
         self.assertEqual(other_snapshot.json()["responsibility_counts"]["active"], 0)
         self.assertEqual(other_snapshot.json()["pending_review_count"], 0)
+
+
+
+    def test_completed_responsibility_review_appears_in_approval_centre_and_decision_is_non_executable(self):
+        created = self.client.post(
+            f"/api/v1/workspaces/{self.workspace_id}/responsibilities",
+            headers=self.headers, json=self.payload())
+        item = created.json()["responsibility"]
+        mission = self.client.app.state.state.workspaces.tasks.create_mission_job(
+            self.workspace_id, "Review responsibility",
+            {"kind": "responsibility_due_review", "responsibility_id": item["id"], "review_only": True},
+            idempotency_key="approval-review-test",
+        )
+        result = {
+            "kind": "responsibility_due_review",
+            "responsibility_id": item["id"],
+            "review": {
+                "status": "ready_for_human_review", "blockers": 0, "warnings": 0,
+                "findings": [], "evidence_count": 1, "execution_authorized": False,
+            },
+            "next_action": "human_review",
+            "execution_authorized": False,
+        }
+        with sqlite3.connect(self.db_path) as db:
+            db.execute(
+                "UPDATE mission_jobs SET status='completed', result_json=?, completed_at=?, updated_at=? WHERE id=?",
+                (json.dumps(result), "2026-12-28T10:00:00+00:00", "2026-12-28T10:00:00+00:00", mission["id"]),
+            )
+            db.commit()
+        pending = self.client.get("/api/v1/approvals?workspace_id="+self.workspace_id, headers=self.headers)
+        self.assertEqual(pending.status_code, 200, pending.text)
+        review_item = next(item for item in pending.json()["approvals"] if item["approval_type"] == "responsibility_review")
+        self.assertEqual(review_item["mission_id"], mission["id"])
+        decision_url = (
+            f"/api/v1/workspaces/{self.workspace_id}/responsibilities/{item['id']}"
+            f"/reviews/{mission['id']}/decision"
+        )
+        saved = self.client.post(
+            decision_url, headers=self.headers,
+            json={"decision": "accepted", "note": "Evidence reviewed."})
+        self.assertEqual(saved.status_code, 200, saved.text)
+        self.assertFalse(saved.json()["execution_authorized"])
+        self.assertFalse(saved.json()["mission_created"])
+        repeated = self.client.post(
+            decision_url, headers=self.headers,
+            json={"decision": "rejected", "note": "Duplicate decision attempt."})
+        self.assertEqual(repeated.status_code, 409)
+        refreshed = self.client.get("/api/v1/approvals?workspace_id="+self.workspace_id, headers=self.headers)
+        self.assertFalse(any(x.get("mission_id") == mission["id"] for x in refreshed.json()["approvals"]))
 
 
 if __name__ == "__main__":
