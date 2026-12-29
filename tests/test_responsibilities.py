@@ -2,7 +2,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from sovereign_core.responsibilities import (\n    ResponsibilityStore, review_responsibility, responsibility_review_executor,\n)
+from sovereign_core.responsibilities import (
+    ResponsibilityStore, review_responsibility, responsibility_review_executor,
+)
 
 
 def valid_payload():
