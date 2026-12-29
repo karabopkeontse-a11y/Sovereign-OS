@@ -1910,6 +1910,53 @@ def create_app(
             [schedule for schedule in owned_schedules if schedule.get("status") == "enabled"],
             key=lambda item: str(item.get("next_run_utc") or ""),
         )[:10]
+        decisions = _responsibility_store().list_review_decisions(
+            workspace.id, limit=100
+        )
+        responsibility_by_id = {item["id"]: item for item in responsibilities}
+        review_history = []
+        for decision in decisions:
+            parent = next(
+                (job for job in review_jobs if job.get("id") == decision.get("mission_id")),
+                None,
+            )
+            parent_payload = (parent or {}).get("payload") or {}
+            followups = sorted(
+                [
+                    job for job in review_jobs
+                    if (job.get("payload") or {}).get("re_review_of") == decision.get("mission_id")
+                ],
+                key=lambda item: str(item.get("created_at") or ""),
+                reverse=True,
+            )
+            followup = followups[0] if followups else None
+            followup_payload = (followup or {}).get("payload") or {}
+            followup_result = (followup or {}).get("result") or {}
+            followup_review = followup_result.get("review") or {}
+            responsibility = responsibility_by_id.get(decision.get("responsibility_id")) or {}
+            review_history.append({
+                "decision_id": decision.get("id"),
+                "mission_id": decision.get("mission_id"),
+                "responsibility_id": decision.get("responsibility_id"),
+                "responsibility": responsibility.get("responsibility"),
+                "decision": decision.get("decision"),
+                "note": decision.get("note"),
+                "decided_by": decision.get("decided_by"),
+                "decided_at": decision.get("created_at"),
+                "follow_up_mission_id": (followup or {}).get("id"),
+                "follow_up_status": (followup or {}).get("status"),
+                "follow_up_review_status": (
+                    followup_result.get("review_status") or followup_review.get("status")
+                ),
+                "follow_up_evidence_count": len(followup_payload.get("evidence") or []),
+                "can_request_re_review": bool(
+                    decision.get("decision") == "needs_changes"
+                    and responsibility.get("status") == "active"
+                    and parent is not None
+                    and int(parent_payload.get("review_cycle", 0) or 0) < 1
+                    and followup is None
+                ),
+            })
         return {
             "workspace_id": workspace.id,
             "responsibility_counts": counts,
@@ -1936,6 +1983,7 @@ def create_app(
                 "created_at": item.get("created_at"),
                 "updated_at": item.get("updated_at"),
             } for item in recent],
+            "review_history": review_history,
             "execution_authorized": False,
             "note": "Workspace-scoped status only. Review jobs do not authorize or perform responsibility execution.",
         }
