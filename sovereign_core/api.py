@@ -3982,6 +3982,70 @@ def create_app(
             "note": "Human review disposition recorded. No task, tool or external action was approved or executed.",
         }
 
+    @app.post(
+        "/api/v1/workspaces/{workspace_id}/responsibilities/{responsibility_id}/reviews/{mission_id}/re-review",
+        status_code=202, dependencies=[Depends(authorize)],
+    )
+    def request_responsibility_re_review(
+        workspace_id: str, responsibility_id: str, mission_id: str,
+        payload: ResponsibilityReviewInput,
+    ):
+        """Queue one human-requested, evidence-bearing review follow-up."""
+        try:
+            state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        store = _responsibility_store()
+        responsibility = store.get(workspace_id, responsibility_id)
+        if responsibility is None:
+            raise HTTPException(404, "Responsibility not found in this workspace")
+        previous = state.workspaces.tasks.get_mission_job(workspace_id, mission_id)
+        if previous is None:
+            raise HTTPException(404, "Previous review mission not found in this workspace")
+        previous_payload = previous.get("payload") or {}
+        if (
+            previous.get("status") != "completed"
+            or previous_payload.get("kind") != "responsibility_due_review"
+            or previous_payload.get("responsibility_id") != responsibility_id
+            or previous_payload.get("review_only") is not True
+        ):
+            raise HTTPException(409, "Only a completed review for this responsibility can be re-reviewed.")
+        if previous_payload.get("review_cycle", 0) >= 1:
+            raise HTTPException(409, "The human-requested re-review limit has been reached.")
+        decision = store.get_review_decision(workspace_id, mission_id)
+        if not decision or decision.get("decision") != "needs_changes":
+            raise HTTPException(409, "A recorded Request changes disposition is required before re-review.")
+        import hashlib
+        evidence_digest = hashlib.sha256(
+            json.dumps(payload.evidence, sort_keys=True, ensure_ascii=False).encode("utf-8")
+        ).hexdigest()
+        idempotency_key = "responsibility-re-review:" + mission_id + ":" + evidence_digest
+        try:
+            job = state.workspaces.tasks.create_mission_job(
+                workspace_id,
+                ("Re-review responsibility: " + responsibility["responsibility"])[:240],
+                {
+                    "kind": "responsibility_due_review",
+                    "responsibility_id": responsibility_id,
+                    "review_only": True,
+                    "review_cycle": 1,
+                    "re_review_of": mission_id,
+                    "evidence": payload.evidence,
+                },
+                priority=0,
+                max_attempts=1,
+                idempotency_key=idempotency_key,
+            )
+        except ValueError as exc:
+            raise HTTPException(409, str(exc))
+        return {
+            "mission": job,
+            "review_cycle": 1,
+            "max_review_cycles": 1,
+            "execution_authorized": False,
+            "note": "One human-requested evidence re-review was queued. No task or tool execution was authorized.",
+        }
+
     @app.get("/api/v1/plugins", dependencies=[Depends(authorize)])
     def list_plugin_registry():
         plugins = state.plugins.list_registry()
