@@ -50,7 +50,7 @@ class ModelBenchmarkTests(unittest.TestCase):
     def test_does_not_claim_peak_memory_when_process_metrics_unavailable(self):
         with patch("sovereign_core.model_benchmark._process_metrics", return_value=(None, None)):
             result = run_local_benchmark(lambda prompt: "ok", [BenchmarkCase("one", "prompt")])
-        self.assertIsNone(result["observed_peak_process_rss_bytes"])
+        self.assertIsNone(result["max_sampled_process_rss_bytes"])
 
 
 if __name__ == "__main__":
