@@ -47,6 +47,8 @@ test("workspace responsibility manager uses isolated APIs and exposes bounded re
  assert.match(js,/No tools or external actions were executed/);
  assert.match(js,/Open mission board/);
  assert.match(js,/evidence:\[\]/);
+ assert.match(js,/Attach evidence references/);
+ assert.match(js,/not independently authenticated/);
  assert.match(css,/\.responsibility-card/);
 });
 test("chat path is workspace scoped",async()=>{const s=await readFile(new URL("src/main.js",root),"utf8");assert.match(s,/api\/v1\/workspaces/)});
