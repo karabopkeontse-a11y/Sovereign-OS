@@ -1892,7 +1892,13 @@ def create_app(
             "recent_reviews": [{
                 "mission_id": item.get("id"),
                 "responsibility_id": (item.get("payload") or {}).get("responsibility_id"),
-                "status": item.get("status"),
+                "mission_status": item.get("status"),
+                "review_status": (
+                    (item.get("result") or {}).get("review_status")
+                    or ((item.get("result") or {}).get("review") or {}).get("status")
+                ),
+                "blockers": ((item.get("result") or {}).get("review") or {}).get("blockers"),
+                "warnings": ((item.get("result") or {}).get("review") or {}).get("warnings"),
                 "created_at": item.get("created_at"),
                 "updated_at": item.get("updated_at"),
             } for item in recent],
