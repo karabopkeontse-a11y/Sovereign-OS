@@ -56,16 +56,11 @@ eligible or the machine is offline.
 
 ## Next implementation gates
 
-1. Wire hardware detection into the existing system-status/onboarding response,
-   keeping the UI wording non-technical and avoiding repeated expensive probes.
-2. Add a verified model-manifest format with signed or pinned provenance,
-   licence metadata, artifact size/hash, quantization, runtime and task tags.
-3. Build a reproducible benchmark harness: cold start, peak RAM, CPU load,
-   tokens/second, task success, structured-output validity, tool-call safety
-   and offline reliability.
+1. Extend the compact model-health device summary into the full live hardware dashboard and first-run onboarding, including CPU/GPU, connectivity, storage, capability and cost transparency.
+2. Expand the reviewed manifest format to cover signed or pinned provenance, licence metadata, artifact size/hash, quantization, runtime and task tags.
+3. Build a reproducible benchmark harness: cold start, peak RAM, CPU load, tokens/second, task success, structured-output validity, tool-call safety and offline reliability.
 4. Add specialist routing only after each model has task-specific evidence.
-5. Add model download/repair only after disk-space checks, resumable staging,
-   checksum verification, rollback and explicit user consent are implemented.
+5. Add model download/repair only after disk-space checks, resumable staging, checksum verification, rollback and explicit user consent are implemented.
 
 A higher model freedom setting must never bypass SovereignOS's independent
 workspace isolation, capability checks, user approvals or safety policy.
