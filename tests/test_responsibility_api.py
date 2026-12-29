@@ -356,6 +356,16 @@ class ResponsibilityAPITests(unittest.TestCase):
             decision_url, headers=self.headers,
             json={"decision": "needs_changes", "note": "Attach the missing workspace evidence."})
         self.assertEqual(decision.status_code, 200, decision.text)
+        pending_followup = self.client.get(
+            "/api/v1/approvals?workspace_id=" + self.workspace_id,
+            headers=self.headers,
+        )
+        self.assertEqual(pending_followup.status_code, 200, pending_followup.text)
+        self.assertTrue(any(
+            item["approval_type"] == "responsibility_re_review"
+            and item["mission_id"] == previous["id"]
+            for item in pending_followup.json()["approvals"]
+        ))
         rereview_url = decision_url.replace("/decision", "/re-review")
         evidence = [{"source": "workspace://proof.txt", "observation": "The deliverable was checked."}]
         queued = self.client.post(rereview_url, headers=self.headers, json={"evidence": evidence})
@@ -365,6 +375,15 @@ class ResponsibilityAPITests(unittest.TestCase):
         job = queued.json()["mission"]
         self.assertEqual(job["payload"]["re_review_of"], previous["id"])
         self.assertEqual(job["payload"]["evidence"], evidence)
+        after_queue = self.client.get(
+            "/api/v1/approvals?workspace_id=" + self.workspace_id,
+            headers=self.headers,
+        )
+        self.assertFalse(any(
+            item["approval_type"] == "responsibility_re_review"
+            and item["mission_id"] == previous["id"]
+            for item in after_queue.json()["approvals"]
+        ))
         repeated = self.client.post(rereview_url, headers=self.headers, json={"evidence": evidence})
         self.assertEqual(repeated.status_code, 202, repeated.text)
         self.assertEqual(repeated.json()["mission"]["id"], job["id"])
