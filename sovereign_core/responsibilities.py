@@ -255,11 +255,59 @@ class ResponsibilityStore:
                 return self._public(row)
 
 
-def review_responsibility(responsibility: dict, evidence: list[dict] | None = None) -> dict:
-    """Deterministic quality gate; never calls a model or executes a task."""
+def _verify_workspace_evidence(item: dict, workspace_root: str | Path | None, allowed_sources: list[str]) -> dict:
+    """Resolve only an explicitly allowed workspace file; never fetch network URLs."""
+    source = str(item.get("source") or "").strip()
+    observation = str(item.get("observation") or "").strip()
+    if not source or not observation:
+        return {"status": "incomplete", "reason": "A source and observation are required."}
+    if not source.startswith("workspace://"):
+        return {"status": "unverified", "reason": "Only explicitly permitted workspace files are resolved; external and manual sources are not fetched."}
+    if "workspace://" not in allowed_sources:
+        return {"status": "unverified", "reason": "Workspace-file evidence is not declared in this responsibility's allowed sources."}
+    if workspace_root is None:
+        return {"status": "unverified", "reason": "No workspace file resolver was supplied."}
+    relative = source[len("workspace://"):]
+    if not relative or "\\\\" in relative or "\x00" in relative:
+        return {"status": "unresolved", "reason": "Workspace evidence path is malformed."}
+    from pathlib import PurePosixPath
+    rel = PurePosixPath(relative)
+    if rel.is_absolute() or any(part in {"", ".", ".."} for part in rel.parts):
+        return {"status": "unresolved", "reason": "Workspace evidence path escapes its approved scope."}
+    root = Path(workspace_root).resolve()
+    candidate = root.joinpath(*rel.parts)
+    try:
+        # Reject symlinks in every path component, then enforce containment again
+        # after resolution to protect against traversal and symlink escapes.
+        current = root
+        for part in rel.parts:
+            current = current / part
+            if current.is_symlink():
+                return {"status": "unresolved", "reason": "Symbolic-link evidence paths are not accepted."}
+        resolved = candidate.resolve(strict=True)
+        resolved.relative_to(root)
+        if not resolved.is_file() or resolved.stat().st_size > 1_048_576:
+            return {"status": "unresolved", "reason": "Evidence must be a regular file no larger than 1 MiB."}
+        content = resolved.read_text(encoding="utf-8")
+    except (OSError, UnicodeError, ValueError):
+        return {"status": "unresolved", "reason": "The workspace evidence file could not be safely resolved as UTF-8 text."}
+    matched = observation.casefold() in content.casefold()
+    return {
+        "status": "matched" if matched else "unverified",
+        "reason": "The stated observation appears verbatim in the resolved workspace file." if matched else "The stated observation was not found verbatim in the resolved workspace file.",
+        "source": source,
+        "file_size": len(content.encode("utf-8")),
+    }
+
+
+def review_responsibility(
+    responsibility: dict, evidence: list[dict] | None = None,
+    workspace_root: str | Path | None = None,
+) -> dict:
+    """Bounded deterministic evidence check; no model, network or task execution."""
     evidence = evidence or []
-    if not isinstance(evidence, list):
-        raise ValueError("Evidence must be a list.")
+    if not isinstance(evidence, list) or len(evidence) > 50:
+        raise ValueError("Evidence must be a list of no more than 50 items.")
     findings = []
     if not responsibility.get("responsibility"):
         findings.append({"severity": "blocker", "code": "missing_responsibility", "message": "A clear responsibility is required."})
@@ -277,23 +325,33 @@ def review_responsibility(responsibility: dict, evidence: list[dict] | None = No
     for key in ("external_communication", "publishing", "purchases_or_paid_compute", "physical_actuation"):
         if policy.get(key) != "human_approval":
             findings.append({"severity": "blocker", "code": "unsafe_approval_policy", "message": key + " must require human approval."})
+    checks = []
     if not evidence:
         findings.append({"severity": "warning", "code": "no_evidence", "message": "No outcome evidence has been attached yet."})
     else:
         for index, item in enumerate(evidence):
-            if not isinstance(item, dict) or not str(item.get("source") or "").strip() or not str(item.get("observation") or "").strip():
-                findings.append({"severity": "warning", "code": "incomplete_evidence", "message": "Evidence item " + str(index + 1) + " needs a source and observation."})
+            if not isinstance(item, dict):
+                item = {}
+            check = _verify_workspace_evidence(
+                item, workspace_root, responsibility.get("allowed_sources") or []
+            )
+            checks.append(check)
+            if check["status"] != "matched":
+                findings.append({
+                    "severity": "warning", "code": "evidence_" + check["status"],
+                    "message": "Evidence item " + str(index + 1) + ": " + check["reason"],
+                })
     blockers = sum(1 for item in findings if item["severity"] == "blocker")
     warnings = sum(1 for item in findings if item["severity"] == "warning")
     return {
-        "status": "blocked" if blockers else ("needs_evidence" if warnings else "ready_for_human_review"),
-        "blockers": blockers,
-        "warnings": warnings,
-        "findings": findings,
-        "evidence_count": len(evidence),
+        "status": "blocked" if blockers else (("needs_evidence" if warnings else "ready_for_human_review")),
+        "blockers": blockers, "warnings": warnings, "findings": findings,
+        "evidence_count": len(evidence), "evidence_checks": checks,
+        "verified_evidence_count": sum(1 for item in checks if item["status"] == "matched"),
+        "reviewer": "sovereign_deterministic_evidence_check",
+        "review_cycles": 1, "max_review_cycles": 2,
         "execution_authorized": False,
-        "reviewer": "sovereign_deterministic_review",
-        "note": "This review checks record completeness only; it does not verify truth, grant permissions or authorize execution.",
+        "note": "Workspace evidence is checked for safe resolution and exact observation text only. This does not authenticate authorship or truth, fetch external sources, grant permissions or authorize execution.",
     }
 
 def responsibility_review_executor(db_path):
@@ -368,7 +426,7 @@ def responsibility_review_executor(db_path):
                 "execution_authorized": False,
             }
         context.check_cancelled()
-        review = review_responsibility(item)
+        from .agent_tools import workspace_root as resolve_workspace_root\n        review = review_responsibility(\n            item, workspace_root=resolve_workspace_root(db_path, context.workspace_id)\n        )
         return {
             "kind": "responsibility_due_review",
             "responsibility_id": responsibility_id,
