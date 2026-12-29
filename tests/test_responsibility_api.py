@@ -13,8 +13,11 @@ except ImportError:
 class ResponsibilityAPITests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
-        self.client = TestClient(create_app(Path(self.temp.name) / "api.sqlite3",
-                                             token="responsibility-test-token"))
+        self.client = TestClient(create_app(
+            Path(self.temp.name) / "api.sqlite3",
+            token="responsibility-test-token",
+            enable_responsibility_worker=False,
+        ))
         self.client.__enter__()
         self.headers = {"Authorization": "Bearer responsibility-test-token"}
         self.workspaces = self.client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
