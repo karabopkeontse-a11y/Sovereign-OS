@@ -77,6 +77,21 @@ class ResponsibilityStore:
                 """)
                 db.execute("""CREATE INDEX IF NOT EXISTS idx_agent_responsibilities_workspace
                               ON agent_responsibilities(workspace_id, status, updated_at)""")
+                db.execute("""
+                    CREATE TABLE IF NOT EXISTS responsibility_review_decisions (
+                        id TEXT PRIMARY KEY,
+                        workspace_id TEXT NOT NULL,
+                        responsibility_id TEXT NOT NULL,
+                        mission_id TEXT NOT NULL,
+                        decision TEXT NOT NULL CHECK(decision IN ('accepted','rejected','needs_changes')),
+                        note TEXT NOT NULL,
+                        decided_by TEXT NOT NULL,
+                        created_at TEXT NOT NULL,
+                        UNIQUE(workspace_id, mission_id)
+                    )
+                """)
+                db.execute("""CREATE INDEX IF NOT EXISTS idx_responsibility_review_decisions_workspace
+                              ON responsibility_review_decisions(workspace_id, created_at)""")
 
     @staticmethod
     def _public(row):
@@ -161,6 +176,62 @@ class ResponsibilityStore:
             row = db.execute("""SELECT * FROM agent_responsibilities
                 WHERE workspace_id=? AND id=?""", (workspace_id, responsibility_id)).fetchone()
             return self._public(row) if row else None
+
+
+    def record_review_decision(
+        self, workspace_id: str, responsibility_id: str, mission_id: str,
+        decision: str, note: str = "", decided_by: str = "authenticated_api_client",
+    ) -> dict:
+        """Append a human disposition for a completed review; never enqueue execution."""
+        decision = str(decision or "").strip().lower()
+        if decision not in {"accepted", "rejected", "needs_changes"}:
+            raise ValueError("Decision must be accepted, rejected or needs_changes.")
+        mission_id = _clean_text(mission_id, "Mission ID", 160, True)
+        note = _clean_text(note, "Decision note", 1000)
+        decided_by = _clean_text(decided_by, "Decision maker", 120, True)
+        with closing(sqlite3.connect(self.db_path, timeout=15)) as db:
+            db.row_factory = sqlite3.Row
+            with db:
+                exists = db.execute(
+                    "SELECT 1 FROM agent_responsibilities WHERE workspace_id=? AND id=?",
+                    (workspace_id, responsibility_id),
+                ).fetchone()
+                if not exists:
+                    raise KeyError("Responsibility not found in this workspace.")
+                previous = db.execute(
+                    "SELECT * FROM responsibility_review_decisions WHERE workspace_id=? AND mission_id=?",
+                    (workspace_id, mission_id),
+                ).fetchone()
+                if previous:
+                    raise ValueError("A decision has already been recorded for this review.")
+                record_id = "rdec_" + uuid4().hex
+                stamp = _now()
+                db.execute("""
+                    INSERT INTO responsibility_review_decisions
+                    (id,workspace_id,responsibility_id,mission_id,decision,note,decided_by,created_at)
+                    VALUES (?,?,?,?,?,?,?,?)
+                """, (record_id, workspace_id, responsibility_id, mission_id,
+                      decision, note, decided_by, stamp))
+                row = db.execute(
+                    "SELECT * FROM responsibility_review_decisions WHERE id=?",
+                    (record_id,),
+                ).fetchone()
+                return dict(row)
+
+    def list_review_decisions(
+        self, workspace_id: str, responsibility_id: str | None = None, limit: int = 100
+    ) -> list[dict]:
+        limit = max(1, min(int(limit), 200))
+        sql = "SELECT * FROM responsibility_review_decisions WHERE workspace_id=?"
+        params = [workspace_id]
+        if responsibility_id:
+            sql += " AND responsibility_id=?"
+            params.append(responsibility_id)
+        sql += " ORDER BY created_at DESC LIMIT ?"
+        params.append(limit)
+        with closing(sqlite3.connect(self.db_path, timeout=15)) as db:
+            db.row_factory = sqlite3.Row
+            return [dict(row) for row in db.execute(sql, params).fetchall()]
 
     def set_status(self, workspace_id: str, responsibility_id: str, status: str) -> dict:
         status = str(status or "").strip().lower()
