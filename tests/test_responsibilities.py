@@ -83,6 +83,26 @@ class ResponsibilityStoreTests(unittest.TestCase):
         self.assertEqual(result["warnings"], 1)
         self.assertFalse(result["execution_authorized"])
 
+
+    def test_human_review_dispositions_are_workspace_scoped_and_idempotent(self):
+        created = self.store.create("workspace-a", valid_payload())
+        record = self.store.record_review_decision(
+            "workspace-a", created["id"], "mission-123", "needs_changes",
+            "Attach source evidence before accepting.", "workspace-owner",
+        )
+        self.assertEqual(record["decision"], "needs_changes")
+        self.assertEqual(record["workspace_id"], "workspace-a")
+        self.assertEqual(self.store.list_review_decisions("workspace-a")[0]["mission_id"], "mission-123")
+        self.assertEqual(self.store.list_review_decisions("workspace-b"), [])
+        with self.assertRaisesRegex(ValueError, "already been recorded"):
+            self.store.record_review_decision(
+                "workspace-a", created["id"], "mission-123", "accepted"
+            )
+        with self.assertRaises(KeyError):
+            self.store.record_review_decision(
+                "workspace-b", created["id"], "mission-456", "accepted"
+            )
+
     def test_due_review_executor_only_reviews_and_never_authorizes_execution(self):
         created = self.store.create("workspace-a", valid_payload())
 
