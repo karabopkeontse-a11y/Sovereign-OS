@@ -55,6 +55,47 @@
   <div><h2>Workspace manager</h2><p>Create, organise and recover private workspaces. Each workspace keeps its own conversations, memory, files and permissions.</p></div>
   <span class="status-tag status-safe">PRIVATE BY DESIGN</span>
  </div>
+ <article class="panel responsibility-manager-panel">
+  <div class="panelhead"><div><h3>Agent responsibilities</h3><p class="muted">Give an agent a clear, bounded ongoing responsibility. Check-ins create review work—not permission to act.</p></div><span class="status-tag status-safe">WORKSPACE-SCOPED</span></div>
+  <div class="responsibility-layout">
+   <form id="responsibility-form" class="responsibility-form">
+    <h4>Define a responsibility</h4>
+    <label for="responsibility-owner">Owner</label><input id="responsibility-owner" value="Workspace owner" maxlength="120" required>
+    <label for="responsibility-agent">Responsible agent</label><input id="responsibility-agent" maxlength="120" placeholder="e.g. Researcher" required>
+    <label for="responsibility-title">What outcome does it own?</label><input id="responsibility-title" maxlength="1000" placeholder="e.g. Keep the opportunity pipeline current" required>
+    <label for="responsibility-scope">Allowed operations and boundaries</label><textarea id="responsibility-scope" rows="3" maxlength="3000" placeholder="Approved sources, allowed workspace work, and what must be escalated." required></textarea>
+    <label for="responsibility-cadence">Cadence / operating rhythm</label><input id="responsibility-cadence" maxlength="160" placeholder="e.g. Weekday morning check-in" required>
+    <label for="responsibility-results">Measurable key results <span>One per line</span></label><textarea id="responsibility-results" rows="2" maxlength="1200" placeholder="Every lead has a source, owner, status and next step." required></textarea>
+    <label for="responsibility-triggers">Event triggers <span>One per line · optional</span></label><textarea id="responsibility-triggers" rows="2" maxlength="1200" placeholder="A new qualified opportunity is discovered"></textarea>
+    <label for="responsibility-engagement">Updates and escalation</label><textarea id="responsibility-engagement" rows="2" maxlength="2000" placeholder="When to update you, what requires a decision, and when to stop." required></textarea>
+    <div class="responsibility-date-grid">
+     <div><label for="responsibility-start">Starts</label><input id="responsibility-start" type="date" required></div>
+     <div><label for="responsibility-end">Review / expiry</label><input id="responsibility-end" type="date" required></div>
+    </div>
+    <button id="responsibility-create" class="primary" type="submit">Create responsibility</button>
+    <p id="responsibility-form-feedback" class="form-feedback" aria-live="polite">External messages, publishing, purchases and physical actions always require your approval.</p>
+   </form>
+   <div class="responsibility-side">
+    <form id="responsibility-schedule-form" class="responsibility-schedule-form">
+     <h4>Set a check-in</h4>
+     <label for="responsibility-schedule-target">Responsibility</label><select id="responsibility-schedule-target" required><option value="">Create a responsibility first</option></select>
+     <div class="responsibility-date-grid">
+      <div><label for="responsibility-frequency">Repeat</label><select id="responsibility-frequency"><option value="daily">Every day</option><option value="weekly">Selected weekdays</option></select></div>
+      <div><label for="responsibility-time">Local time</label><input id="responsibility-time" type="time" value="09:00" required></div>
+     </div>
+     <label for="responsibility-timezone">Time zone</label><input id="responsibility-timezone" maxlength="80" required>
+     <div id="responsibility-weekdays" class="responsibility-weekdays hidden" aria-label="Choose weekdays">
+      <label><input type="checkbox" value="0"> Mon</label><label><input type="checkbox" value="1"> Tue</label><label><input type="checkbox" value="2"> Wed</label><label><input type="checkbox" value="3"> Thu</label><label><input type="checkbox" value="4"> Fri</label><label><input type="checkbox" value="5"> Sat</label><label><input type="checkbox" value="6"> Sun</label>
+     </div>
+     <button id="responsibility-schedule-submit" class="secondary" type="submit">Save check-in</button>
+    </form>
+    <div class="responsibility-list-panel">
+     <div class="panelhead"><h4>Current responsibilities</h4><span id="responsibility-count" class="status-tag status-idle">0 ACTIVE</span></div>
+     <div id="responsibility-list" class="responsibility-list" aria-live="polite"><p class="muted">Connect the local engine to load responsibilities.</p></div>
+    </div>
+   </div>
+  </div>
+ </article>
  <div class="workspace-manager-grid">
   <article class="panel workspace-form-panel">
    <div class="panelhead"><div><h3 id="workspace-form-title">Create a workspace</h3><p class="muted">A clear name and purpose help keep each project focused.</p></div><span class="status-tag status-idle" id="workspace-form-mode">NEW</span></div>
