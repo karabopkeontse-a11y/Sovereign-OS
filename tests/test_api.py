@@ -1633,12 +1633,42 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(blocked.json()["planner"]["model"], "deterministic-local-v1")
         self.assertFalse(blocked.json()["execution_started"])
 
-        not_granted = client.post(
-            f"/api/v1/workspaces/{workspace['id']}/agent/plan",
+        class UnapprovedPublicReaderRouter(FakeRouter):
+            def invoke(self, messages, **kwargs):
+                class Reply:
+                    content = (
+                        '{"title":"Read an approved public report",'
+                        '"description":"Read a public report and summarize its findings.",'
+                        '"steps":[{"action":"Read the public report",'
+                        '"tool_name":"browser.read_public_page",'
+                        '"arguments":{"url":"https://example.com/report"},'
+                        '"verification_criterion":"A bounded page result is returned."}]}'
+                    )
+                class Info:
+                    provider = "Test"
+                    model = "unapproved-public-reader"
+                    runtime = "local"
+                return Reply(), Info(), 0
+
+        restricted_app = create_app(
+            Path(self.temp.name) / "unapproved-tool.sqlite3",
+            router=UnapprovedPublicReaderRouter(), token="test-secret",
+            enable_responsibility_worker=False,
+        )
+        restricted_client = TestClient(restricted_app)
+        self._extra_clients.append(restricted_client)
+        restricted_workspaces = restricted_client.get(
+            "/api/v1/workspaces", headers=self.headers
+        ).json()["workspaces"]
+        restricted_workspace = next(
+            w for w in restricted_workspaces if w["name"] == "Hustle Pack BW"
+        )
+        not_granted = restricted_client.post(
+            f"/api/v1/workspaces/{restricted_workspace['id']}/agent/plan",
             headers=self.headers,
             json={
-                "goal": "Draw an original mountain sunrise illustration in Paint.",
-                "allowed_tools": ["workspace.draw_illustration"],
+                "goal": "Read and summarize the public report at example.com.",
+                "allowed_tools": ["browser.read_public_page"],
                 "allow_cloud_processing": False,
             },
         )
