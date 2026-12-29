@@ -6,6 +6,7 @@ This checklist is for the first supervised test of a release-candidate installer
 
 - Confirm the installer was built from the reviewed release-candidate branch with the unique-runtime-log launcher fix included.
 - Verify the published SHA-256 checksum against the downloaded installer before running it.
+- Prefer a trusted Authenticode-signed build. The current candidate is not yet signed; if an unsigned test build is used, expect a Windows publisher warning, do not disable SmartScreen or bypass security controls, and stop if Windows blocks execution.
 - Close SovereignOS and wait for its Python, WebView2 and Vite processes to exit. Do not terminate unrelated Python or Node processes.
 - Record the currently registered installation path, workspace path and configuration path from:
   `HKCU:\Software\SovereignOS\Installations\Current`.
