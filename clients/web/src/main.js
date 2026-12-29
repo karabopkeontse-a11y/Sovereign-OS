@@ -1005,6 +1005,7 @@ function renderResponsibilities(items,message="",missionControl=null){
     "Declared tools: "+(item.allowed_tools||[]).join("; "),
     "Do not expand permissions beyond the existing workspace policy. Propose reviewable steps only."
    ].join("\n").slice(0,3900);
+   setBusy(plan,true,"Planning…");
    try{
     const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent/plan",{method:"POST",body:JSON.stringify({goal,allow_cloud_processing:false,intake_only:false})});
     let output=card.querySelector(".responsibility-review-result");
@@ -1013,9 +1014,13 @@ function renderResponsibilities(items,message="",missionControl=null){
      output.textContent="Plan needs your input: "+(result.questions||[]).join(" · ")+" No task or tool steps were saved.";
     }else{
      output.textContent="Plan saved: "+(result.task?.title||result.title||"New task")+" · "+(result.steps||[]).length+" steps. No tools or external actions were executed.";
-     actions.append(workspaceActionButton("Open mission board","secondary",()=>view("agent")));
+     if(!actions.querySelector(".responsibility-open-board")){
+      const openBoard=workspaceActionButton("Open mission board","secondary",()=>view("agent"));
+      openBoard.classList.add("responsibility-open-board");actions.append(openBoard);
+     }
     }
    }catch(error){notice("Work plan could not be drafted: "+error.message,"error");}
+   finally{setBusy(plan,false);}
   });
   actions.append(plan);
   const review=workspaceActionButton("Review","secondary",async()=>{
