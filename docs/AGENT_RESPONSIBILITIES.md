@@ -128,9 +128,13 @@ a separate audit table. They do not create a new mission, approve a task step,
 change tool permissions, or authorize execution. A later task plan must still
 pass the ordinary workspace planner, approval and execution-receipt controls.
 
-Evidence references entered by a human are checked for required source and
-observation fields only. They are not fetched or independently authenticated
-by this deterministic reviewer.
+Workspace-file evidence is resolved only beneath the workspace agent
+folder and only when `workspace://` is listed in the responsibility's allowed
+sources. Traversal, drive-qualified and symbolic-link paths are rejected;
+files must be regular UTF-8 text no larger than 1 MiB, and the observation must
+match the file text exactly. External URLs and manual claims are not fetched
+and remain unverified. A text match does not authenticate authorship, context
+or truth.
 
 
 ## Bounded workspace evidence check
@@ -141,9 +145,9 @@ and symlink paths, accepts only regular UTF-8 files up to 1 MiB, and checks
 whether the stated observation appears verbatim. External URLs and manual
 claims are never fetched and remain **unverified**. A text match proves only
 that the text exists in the scoped file; it does not authenticate authorship,
-context or truth. The check is one deterministic pass (maximum two review
-cycles reserved for future human-requested re-review); it never loops
-autonomously, invokes a model, or executes a task. Unresolved evidence remains
+context or truth. The process allows one initial deterministic review and at most one
+human-requested evidence follow-up. It never loops autonomously, invokes a
+model, or executes a task. Unresolved evidence remains
 a warning and cannot be accepted as a clean review.
 
 
