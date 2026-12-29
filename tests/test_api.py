@@ -1656,6 +1656,7 @@ class SovereignAPITests(unittest.TestCase):
             enable_responsibility_worker=False,
         )
         restricted_client = TestClient(restricted_app)
+        restricted_client.__enter__()
         self._extra_clients.append(restricted_client)
         restricted_workspaces = restricted_client.get(
             "/api/v1/workspaces", headers=self.headers
