@@ -3946,6 +3946,11 @@ def create_app(
             or not isinstance(review, dict)
         ):
             raise HTTPException(409, "Mission is not a completed review for this responsibility.")
+        if payload.decision == "accepted" and review.get("status") != "ready_for_human_review":
+            raise HTTPException(
+                409,
+                "This review has blockers or outstanding evidence warnings; request changes or reject it instead.",
+            )
         try:
             decision = _responsibility_store().record_review_decision(
                 workspace_id, responsibility_id, mission_id,
