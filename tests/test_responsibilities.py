@@ -123,12 +123,37 @@ class ResponsibilityStoreTests(unittest.TestCase):
         self.assertEqual(result["next_action"], "human_review")
         self.assertFalse(result["execution_authorized"])
 
-    def test_complete_record_with_cited_evidence_is_ready_only_for_human_review(self):
+    def test_workspace_evidence_requires_allowlist_and_exact_observation_match(self):
+        created = self.store.create("workspace-a", {**valid_payload(), "allowed_sources": ["workspace://"]})
+        root = Path(self.temp.name) / "agent_workspace" / "workspace-a"
+        (root / "pipeline").mkdir(parents=True)
+        (root / "pipeline" / "lead-42.txt").write_text(
+            "Lead record includes owner and next step.", encoding="utf-8"
+        )
+        result = review_responsibility(created, [
+            {"source": "workspace://pipeline/lead-42.txt", "observation": "Lead record includes owner and next step."}
+        ], root)
+        self.assertEqual(result["status"], "ready_for_human_review")
+        self.assertEqual(result["verified_evidence_count"], 1)
+        self.assertFalse(result["execution_authorized"])
+
+    def test_external_or_unresolved_evidence_is_never_counted_as_verified(self):
         created = self.store.create("workspace-a", valid_payload())
         result = review_responsibility(created, [
-            {"source": "workspace://pipeline/lead-42", "observation": "Lead record includes owner and next step."}
-        ])
-        self.assertEqual(result["status"], "ready_for_human_review")
+            {"source": "https://example.com/report", "observation": "Report says revenue increased."}
+        ], Path(self.temp.name))
+        self.assertEqual(result["status"], "needs_evidence")
+        self.assertEqual(result["verified_evidence_count"], 0)
+        self.assertEqual(result["evidence_checks"][0]["status"], "unverified")
+
+    def test_workspace_evidence_rejects_path_traversal_and_symlinks(self):
+        created = self.store.create("workspace-a", {**valid_payload(), "allowed_sources": ["workspace://"]})
+        root = Path(self.temp.name) / "workspace-root"
+        root.mkdir()
+        result = review_responsibility(created, [
+            {"source": "workspace://../outside.txt", "observation": "secret"}
+        ], root)
+        self.assertEqual(result["evidence_checks"][0]["status"], "unresolved")
         self.assertFalse(result["execution_authorized"])
 
 
