@@ -349,7 +349,7 @@ def review_responsibility(
         "evidence_count": len(evidence), "evidence_checks": checks,
         "verified_evidence_count": sum(1 for item in checks if item["status"] == "matched"),
         "reviewer": "sovereign_deterministic_evidence_check",
-        "review_cycles": 1, "max_review_cycles": 2,
+        "review_cycles": 1, "max_review_cycles": 1,
         "execution_authorized": False,
         "note": "Workspace evidence is checked for safe resolution and exact observation text only. This does not authenticate authorship or truth, fetch external sources, grant permissions or authorize execution.",
     }
