@@ -26,6 +26,7 @@ from .local_tool_requests import LocalToolIntegrationRequests
 from .mailbox_security import MailboxConnectionManager, MailboxSecurityError, register_builtin_mailbox_plugin
 from .model_router import local_endpoint_has_model
 from .model_intelligence import HardwareProfile, intelligence_summary
+from .responsibilities import ResponsibilityStore, review_responsibility
 from .local_planner import build_deterministic_plan
 
 # Load local provider credentials from the project root without overriding
@@ -193,6 +194,31 @@ class MissionScheduleInput(BaseModel):
 class LocalToolIntegrationRequestInput(BaseModel):
     candidate_id: str = Field(min_length=1, max_length=120)
     requested_workflow: str = Field(min_length=10, max_length=2000)
+
+
+class ResponsibilityInput(BaseModel):
+    owner: str = Field(min_length=1, max_length=120)
+    agent: str = Field(min_length=1, max_length=120)
+    responsibility: str = Field(min_length=1, max_length=1000)
+    operations_scope: str = Field(min_length=1, max_length=3000)
+    cadence: str = Field(min_length=1, max_length=160)
+    triggers: list[str] = Field(default_factory=list, max_length=30)
+    key_results: list[str] = Field(min_length=1, max_length=30)
+    engagement: str = Field(min_length=1, max_length=2000)
+    term_start: str = Field(min_length=1, max_length=80)
+    term_end: str = Field(min_length=1, max_length=80)
+    allowed_sources: list[str] = Field(default_factory=list, max_length=30)
+    allowed_tools: list[str] = Field(default_factory=list, max_length=30)
+    approval_policy: dict = Field(default_factory=dict)
+    status: str = "active"
+
+
+class ResponsibilityStatusInput(BaseModel):
+    status: str = Field(min_length=1, max_length=20)
+
+
+class ResponsibilityReviewInput(BaseModel):
+    evidence: list[dict] = Field(default_factory=list, max_length=50)
 
 
 class WorkspaceMemoryVerifyInput(BaseModel):
@@ -1496,6 +1522,62 @@ def create_app(
         return {"workspaces": [{"id": w.id, "name": w.name, "purpose": w.purpose}
                                 for w in state.workspaces.list_workspaces()]}
 
+    def _responsibility_store():
+        return ResponsibilityStore(state.db_path)
+
+    @app.get("/api/v1/workspaces/{workspace_id}/responsibilities", dependencies=[Depends(authorize)])
+    def list_workspace_responsibilities(workspace_id: str, limit: int = 100):
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        return {"responsibilities": _responsibility_store().list_for_workspace(workspace.id, limit)}
+
+    @app.post("/api/v1/workspaces/{workspace_id}/responsibilities", status_code=201,
+              dependencies=[Depends(authorize)])
+    def create_workspace_responsibility(workspace_id: str, payload: ResponsibilityInput):
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+            item = _responsibility_store().create(workspace.id, payload.model_dump())
+            return {"responsibility": item, "execution_authorized": False}
+        except ValueError as exc:
+            if "Workspace" in str(exc):
+                raise HTTPException(404, "Workspace not found")
+            raise HTTPException(422, str(exc))
+
+    @app.patch("/api/v1/workspaces/{workspace_id}/responsibilities/{responsibility_id}",
+               dependencies=[Depends(authorize)])
+    def update_workspace_responsibility_status(
+        workspace_id: str, responsibility_id: str, payload: ResponsibilityStatusInput
+    ):
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+            item = _responsibility_store().set_status(workspace.id, responsibility_id, payload.status)
+            return {"responsibility": item}
+        except ValueError as exc:
+            raise HTTPException(404 if "Workspace" in str(exc) else 422, str(exc))
+        except KeyError:
+            raise HTTPException(404, "Responsibility not found in this workspace")
+
+    @app.post("/api/v1/workspaces/{workspace_id}/responsibilities/{responsibility_id}/review",
+              dependencies=[Depends(authorize)])
+    def review_workspace_responsibility(
+        workspace_id: str, responsibility_id: str, payload: ResponsibilityReviewInput
+    ):
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        item = _responsibility_store().get(workspace.id, responsibility_id)
+        if item is None:
+            raise HTTPException(404, "Responsibility not found in this workspace")
+        try:
+            return {"review": review_responsibility(item, payload.evidence)}
+        except ValueError as exc:
+            raise HTTPException(422, str(exc))
+
+    @app.post("/api/v1/workspaces", status_code=201, dependencies=[Depends(authorize)])
+    def create_workspace(payload: WorkspaceInput):
     @app.post("/api/v1/workspaces", status_code=201, dependencies=[Depends(authorize)])
     def create_workspace(payload: WorkspaceInput):
         try:
