@@ -218,6 +218,15 @@ class ResponsibilityStore:
                 ).fetchone()
                 return dict(row)
 
+    def get_review_decision(self, workspace_id: str, mission_id: str) -> dict | None:
+        with closing(sqlite3.connect(self.db_path, timeout=15)) as db:
+            db.row_factory = sqlite3.Row
+            row = db.execute(
+                "SELECT * FROM responsibility_review_decisions WHERE workspace_id=? AND mission_id=?",
+                (workspace_id, mission_id),
+            ).fetchone()
+            return dict(row) if row else None
+
     def list_review_decisions(
         self, workspace_id: str, responsibility_id: str | None = None, limit: int = 100
     ) -> list[dict]:
@@ -427,8 +436,10 @@ def responsibility_review_executor(db_path):
             }
         context.check_cancelled()
         from .agent_tools import workspace_root as resolve_workspace_root
+        evidence = payload.get("evidence") or []
         review = review_responsibility(
-            item, workspace_root=resolve_workspace_root(db_path, context.workspace_id)
+            item, evidence,
+            workspace_root=resolve_workspace_root(db_path, context.workspace_id)
         )
         return {
             "kind": "responsibility_due_review",
