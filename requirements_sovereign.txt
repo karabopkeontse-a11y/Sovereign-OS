@@ -9,8 +9,8 @@
 nicegui
 fastapi>=0.110,<1
 uvicorn[standard]>=0.27,<1
-langchain-groq
-langchain-core
+langchain-groq>=1.2.1,<2
+langchain-core>=1.9.7,<2
 ddgs
 pydub
 SpeechRecognition
