@@ -103,6 +103,39 @@ class ResponsibilityStoreTests(unittest.TestCase):
                 "workspace-b", created["id"], "mission-456", "accepted"
             )
 
+    def test_review_executor_applies_immutable_workspace_evidence_snapshot(self):
+        from sovereign_core.agent_tools import workspace_root
+
+        payload = valid_payload()
+        payload["allowed_sources"] = ["workspace://"]
+        created = self.store.create("workspace-a", payload)
+        root = workspace_root(Path(self.temp.name) / "test.sqlite3", "workspace-a")
+        (root / "proof.txt").write_text(
+            "The deliverable was checked.", encoding="utf-8"
+        )
+
+        class Context:
+            workspace_id = "workspace-a"
+            def check_cancelled(self):
+                return None
+
+        executor = responsibility_review_executor(Path(self.temp.name) / "test.sqlite3")
+        result = executor({
+            "payload": {
+                "kind": "responsibility_due_review",
+                "responsibility_id": created["id"],
+                "review_only": True,
+                "review_cycle": 1,
+                "evidence": [{
+                    "source": "workspace://proof.txt",
+                    "observation": "The deliverable was checked.",
+                }],
+            }
+        }, Context())
+        self.assertEqual(result["review_status"], "ready_for_human_review")
+        self.assertEqual(result["review"]["verified_evidence_count"], 1)
+        self.assertFalse(result["execution_authorized"])
+
     def test_due_review_executor_only_reviews_and_never_authorizes_execution(self):
         created = self.store.create("workspace-a", valid_payload())
 
