@@ -575,5 +575,7 @@ test("responsibility manager renders workspace-scoped mission-control status", a
  assert.match(js,/responsibility_counts/);
  assert.match(js,/scheduled_review_count/);
  assert.match(js,/pending_review_count/);
+ assert.match(js,/RECENT CHECK-INS/);
+ assert.match(js,/entry.review_status/);
  assert.match(js,/Review-only queue\. No responsibility execution is authorized/);
 });
