@@ -582,6 +582,10 @@ test("responsibility manager renders workspace-scoped mission-control status", a
  assert.match(js,/scheduled_review_count/);
  assert.match(js,/pending_review_count/);
  assert.match(js,/RECENT CHECK-INS/);
+ assert.match(js,/REVIEW DECISIONS & EVIDENCE HISTORY/);
+ assert.match(js,/entry\.can_request_re_review/);
+ assert.match(js,/follow_up_mission_id/);
+ assert.match(js,/Continue that review here, even after leaving Approval Centre/);
  assert.match(js,/responsibility_re_review/);
  assert.match(js,/\/re-review/);
  assert.match(js,/Queue one re-review/);
