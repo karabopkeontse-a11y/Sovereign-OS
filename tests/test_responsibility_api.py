@@ -313,5 +313,57 @@ class ResponsibilityAPITests(unittest.TestCase):
         self.assertFalse(any(x.get("mission_id") == mission["id"] for x in refreshed.json()["approvals"]))
 
 
+    def test_needs_changes_allows_exactly_one_audited_human_requested_re_review(self):
+        created = self.client.post(
+            f"/api/v1/workspaces/{self.workspace_id}/responsibilities",
+            headers=self.headers, json=self.payload())
+        item = created.json()["responsibility"]
+        tasks = self.client.app.state.sovereign.workspaces.tasks
+        previous = tasks.create_mission_job(
+            self.workspace_id, "Initial responsibility review",
+            {"kind": "responsibility_due_review", "responsibility_id": item["id"],
+             "review_only": True, "review_cycle": 0},
+            idempotency_key="initial-review-for-rereview",
+        )
+        result = {
+            "kind": "responsibility_due_review", "responsibility_id": item["id"],
+            "review": {"status": "needs_evidence", "blockers": 0, "warnings": 1,
+                       "findings": [], "evidence_count": 0, "execution_authorized": False},
+            "execution_authorized": False,
+        }
+        with sqlite3.connect(self.db_path) as db:
+            db.execute(
+                "UPDATE mission_jobs SET status='completed', result_json=?, completed_at=?, updated_at=? WHERE id=?",
+                (json.dumps(result), "2026-12-28T10:00:00+00:00",
+                 "2026-12-28T10:00:00+00:00", previous["id"]))
+            db.commit()
+        decision_url = (
+            f"/api/v1/workspaces/{self.workspace_id}/responsibilities/{item['id']}"
+            f"/reviews/{previous['id']}/decision"
+        )
+        decision = self.client.post(
+            decision_url, headers=self.headers,
+            json={"decision": "needs_changes", "note": "Attach the missing workspace evidence."})
+        self.assertEqual(decision.status_code, 200, decision.text)
+        rereview_url = decision_url.replace("/decision", "/re-review")
+        evidence = [{"source": "workspace://proof.txt", "observation": "The deliverable was checked."}]
+        queued = self.client.post(rereview_url, headers=self.headers, json={"evidence": evidence})
+        self.assertEqual(queued.status_code, 202, queued.text)
+        self.assertFalse(queued.json()["execution_authorized"])
+        self.assertEqual(queued.json()["review_cycle"], 1)
+        job = queued.json()["mission"]
+        self.assertEqual(job["payload"]["re_review_of"], previous["id"])
+        self.assertEqual(job["payload"]["evidence"], evidence)
+        repeated = self.client.post(rereview_url, headers=self.headers, json={"evidence": evidence})
+        self.assertEqual(repeated.status_code, 202, repeated.text)
+        self.assertEqual(repeated.json()["mission"]["id"], job["id"])
+        third = self.client.post(
+            f"/api/v1/workspaces/{self.workspace_id}/responsibilities/{item['id']}"
+            f"/reviews/{job['id']}/re-review",
+            headers=self.headers, json={"evidence": evidence})
+        self.assertEqual(third.status_code, 409)
+        self.assertFalse(third.json().get("execution_authorized", False))
+
+
 if __name__ == "__main__":
     unittest.main()
