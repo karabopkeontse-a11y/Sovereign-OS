@@ -26,7 +26,9 @@ from .local_tool_requests import LocalToolIntegrationRequests
 from .mailbox_security import MailboxConnectionManager, MailboxSecurityError, register_builtin_mailbox_plugin
 from .model_router import local_endpoint_has_model
 from .model_intelligence import HardwareProfile, intelligence_summary
-from .responsibilities import ResponsibilityStore, review_responsibility
+from .responsibilities import (
+    ResponsibilityStore, review_responsibility, responsibility_review_executor,
+)
 from .local_planner import build_deterministic_plan
 
 # Load local provider credentials from the project root without overriding
@@ -1151,12 +1153,40 @@ def create_app(
     mission_runtime = {
         "worker": None, "thread": None, "stop_event": None,
         "plugin_worker": None, "plugin_thread": None,
+        "responsibility_worker": None, "responsibility_thread": None,
+        "responsibility_promoter_thread": None,
     }
+
+    def promote_responsibility_schedules(stop_event):
+        """Promote only responsibility-owned schedules; leave other schedules untouched."""
+        interval = max(5.0, float(mission_worker_poll_seconds))
+        while not stop_event.is_set():
+            try:
+                for workspace in state.workspaces.list_workspaces():
+                    schedules = state.workspaces.tasks.list_recurring_mission_schedules(
+                        workspace.id, limit=200
+                    )
+                    for schedule in schedules:
+                        payload = schedule.get("payload") or {}
+                        if (
+                            schedule.get("status") == "enabled"
+                            and payload.get("kind") == "responsibility_due_review"
+                        ):
+                            state.workspaces.tasks.promote_due_recurring_mission_schedules(
+                                workspace.id, limit=20, now=now(),
+                                schedule_id=schedule["id"],
+                            )
+            except Exception as exc:
+                logging.getLogger("sovereignos.responsibilities").warning(
+                    "Responsibility schedule promotion failed: %s", type(exc).__name__
+                )
+            stop_event.wait(interval)
 
     @asynccontextmanager
     async def lifespan(app):
         app.state.sovereign = state
         app.state.mission_worker = None
+        app.state.responsibility_worker = None
         if enable_mission_worker:
             from .agent_execution import registered_agent_step_executor
             from .plugin_runtime import plugin_runtime_invocation_executor
@@ -1185,6 +1215,16 @@ def create_app(
                 retry_base_seconds=0,
                 retry_max_seconds=0,
             )
+            responsibility_supervisor = MissionWorkerSupervisor(
+                state.workspaces.tasks,
+                responsibility_review_executor(state.db_path),
+                worker_id="api-responsibility-review-" + uuid4().hex[:12],
+                poll_interval_seconds=mission_worker_poll_seconds,
+                stop_event=stop_event,
+                payload_kind="responsibility_due_review",
+                retry_base_seconds=0,
+                retry_max_seconds=0,
+            )
             thread = threading.Thread(
                 target=supervisor.run_forever,
                 name="SovereignOS-Mission-Worker",
@@ -1195,14 +1235,31 @@ def create_app(
                 name="SovereignOS-Plugin-Worker",
                 daemon=True,
             )
+            responsibility_thread = threading.Thread(
+                target=responsibility_supervisor.run_forever,
+                name="SovereignOS-Responsibility-Review-Worker",
+                daemon=True,
+            )
+            promoter_thread = threading.Thread(
+                target=promote_responsibility_schedules,
+                args=(stop_event,),
+                name="SovereignOS-Responsibility-Schedule-Promoter",
+                daemon=True,
+            )
             mission_runtime.update(
                 worker=supervisor, thread=thread, stop_event=stop_event,
                 plugin_worker=plugin_supervisor, plugin_thread=plugin_thread,
+                responsibility_worker=responsibility_supervisor,
+                responsibility_thread=responsibility_thread,
+                responsibility_promoter_thread=promoter_thread,
             )
             app.state.mission_worker = supervisor
             app.state.plugin_mission_worker = plugin_supervisor
+            app.state.responsibility_worker = responsibility_supervisor
             thread.start()
             plugin_thread.start()
+            responsibility_thread.start()
+            promoter_thread.start()
         try:
             yield
         finally:
@@ -1215,12 +1272,21 @@ def create_app(
             plugin_thread = mission_runtime.get("plugin_thread")
             if plugin_thread is not None:
                 plugin_thread.join(timeout=15)
+            responsibility_thread = mission_runtime.get("responsibility_thread")
+            if responsibility_thread is not None:
+                responsibility_thread.join(timeout=15)
+            promoter_thread = mission_runtime.get("responsibility_promoter_thread")
+            if promoter_thread is not None:
+                promoter_thread.join(timeout=15)
             mission_runtime.update(
                 worker=None, thread=None, stop_event=None,
                 plugin_worker=None, plugin_thread=None,
+                responsibility_worker=None, responsibility_thread=None,
+                responsibility_promoter_thread=None,
             )
             app.state.mission_worker = None
             app.state.plugin_mission_worker = None
+            app.state.responsibility_worker = None
 
     app = FastAPI(title="SovereignOS API", version="1.0.0", lifespan=lifespan)
     origins = [x.strip() for x in os.getenv("SOVEREIGN_API_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080,http://127.0.0.1:8080").split(",") if x.strip()]
