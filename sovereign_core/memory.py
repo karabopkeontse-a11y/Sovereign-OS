@@ -198,6 +198,8 @@ class MemoryStore:
             return []
         clauses = " AND ".join("LOWER(content) LIKE ?" for _ in terms)
         params: list[object] = [workspace_id, *(f"%{term}%" for term in terms)]
+        # nosec B608: clauses contains only a fixed LIKE-placeholder template; all
+        # user-controlled search terms remain bound through the params sequence.
         sql = f"""SELECT * FROM memory_records_v2
                   WHERE workspace_id=? AND status='active' AND {clauses}"""
         if verified_only:
