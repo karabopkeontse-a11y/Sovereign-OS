@@ -145,3 +145,15 @@ context or truth. The check is one deterministic pass (maximum two review
 cycles reserved for future human-requested re-review); it never loops
 autonomously, invokes a model, or executes a task. Unresolved evidence remains
 a warning and cannot be accepted as a clean review.
+
+
+## Human-requested re-review
+
+A completed review can be sent back with **Request changes**. Only after that
+human disposition is durably recorded can the user request one follow-up review
+with revised evidence. The follow-up is a new review-only mission linked to its
+parent review, carries an immutable evidence snapshot and uses an idempotency
+key derived from the parent and evidence content. A review may receive at most
+one follow-up cycle; there is no autonomous retry loop. The same request is
+idempotent, a second revision is rejected, and the worker remains limited to
+the deterministic workspace evidence checker. No task execution is authorized.
