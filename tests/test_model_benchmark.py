@@ -3,7 +3,7 @@ import json
 import unittest
 from unittest.mock import patch
 
-from sovereign_core.model_benchmark import BenchmarkCase, run_local_benchmark
+from types import SimpleNamespace\nfrom unittest.mock import Mock\n\nfrom sovereign_core.model_benchmark import (\n    BenchmarkCase, local_candidate_inference_adapter, run_local_benchmark,\n)
 
 
 class ModelBenchmarkTests(unittest.TestCase):
@@ -55,3 +55,39 @@ class ModelBenchmarkTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_adapter_reuses_only_explicit_local_candidate_without_tools(self):
+        client = Mock()
+        client.invoke.return_value = SimpleNamespace(content="local answer")
+        candidate = SimpleNamespace(
+            info=SimpleNamespace(provider="llama.cpp", runtime="local"),
+            client=client,
+        )
+        infer = local_candidate_inference_adapter(candidate)
+        self.assertEqual(infer("hello"), "local answer")
+        client.invoke.assert_called_once_with("hello")
+        self.assertFalse(hasattr(client, "bind_tools"))
+
+    def test_adapter_rejects_cloud_or_unknown_candidates(self):
+        for provider, runtime in (("Groq", "cloud"), ("custom", "local")):
+            candidate = SimpleNamespace(
+                info=SimpleNamespace(provider=provider, runtime=runtime),
+                client=Mock(),
+            )
+            with self.subTest(provider=provider, runtime=runtime):
+                with self.assertRaises(ValueError):
+                    local_candidate_inference_adapter(candidate)
+
+    def test_adapter_rejects_empty_prompt_and_non_text_response(self):
+        client = Mock()
+        client.invoke.return_value = SimpleNamespace(content=[{"type": "text", "text": "x"}])
+        candidate = SimpleNamespace(
+            info=SimpleNamespace(provider="llama.cpp", runtime="local"),
+            client=client,
+        )
+        infer = local_candidate_inference_adapter(candidate)
+        with self.assertRaises(ValueError):
+            infer(" ")
+        with self.assertRaises(TypeError):
+            infer("hello")
+
