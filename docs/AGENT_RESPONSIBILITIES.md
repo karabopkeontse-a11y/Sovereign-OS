@@ -49,3 +49,39 @@ A later independent-model reviewer may add a second opinion, but must remain
 separate from the executing agent, use a bounded rubric/iteration budget, cite
 evidence, and escalate unresolved disagreement. It must not bypass the
 deterministic and human approval gates.
+
+## Cadence and event triggers
+
+Responsibilities can now attach to the existing durable daily/weekly mission
+scheduler. A schedule is bounded by the responsibility's start/end term and
+uses an explicit IANA timezone and local wall-clock time. Weekly schedules
+require explicit weekdays. Changing cadence creates a new idempotent schedule
+before older schedules for that responsibility are disabled.
+
+The API also accepts explicit trigger events. The event's trigger label must
+exactly match one declared on the responsibility, and the caller must provide
+a stable event ID. The mission queue's workspace-scoped idempotency key
+suppresses duplicate delivery of the same event.
+
+Routes:
+
+- `GET /api/v1/workspaces/{workspace_id}/responsibilities/{responsibility_id}/schedules`
+- `POST /api/v1/workspaces/{workspace_id}/responsibilities/{responsibility_id}/schedules`
+- `POST /api/v1/workspaces/{workspace_id}/responsibilities/{responsibility_id}/triggers`
+
+When the API is started with its existing mission worker enabled, a dedicated
+promoter advances only responsibility-owned recurring schedules, and a
+dedicated worker performs a deterministic responsibility review. It does not
+invoke the named agent or execute the responsibility's declared tools. The
+review result is stored in the mission queue as a completed review job.
+Other recurring schedules are not promoted by this responsibility-specific
+promoter.
+
+Pausing a responsibility disables its cadence; resuming re-enables it.
+Completing or archiving a responsibility cancels its cadence. Expired or
+inactive responsibilities are skipped by the review worker.
+
+The cadence worker is a review/check-in mechanism, not an autonomous employee
+runtime. A future agent-runner must create a normal persisted task plan, pass
+workspace capability checks, and use the existing approval and execution
+receipt machinery before tools or external actions can run.
