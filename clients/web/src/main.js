@@ -2283,16 +2283,26 @@ async function approvals(){
  if(!count){const empty=document.createElement("div");empty.className="approval-empty";const symbol=document.createElement("div");symbol.className="empty-symbol";symbol.textContent="◇";const heading=document.createElement("strong");heading.textContent="All quiet for now";const copy=document.createElement("p");copy.textContent="Sensitive plan steps and plugin capability requests will appear here with their workspace, purpose, risk and exact requested details.";empty.append(symbol,heading,copy);list.append(empty);return;}
  d.approvals.forEach(a=>{
   const pluginRequest=a.approval_type==="plugin_runtime";
+  const responsibilityReview=a.approval_type==="responsibility_review";
   const card=document.createElement("article");card.className="approval-item";
-  const heading=document.createElement("h3");heading.textContent=pluginRequest?"Elevated action approval · "+a.plugin_name:a.task_title;
-  const scope=document.createElement("small");scope.textContent=pluginRequest
-   ?a.workspace_name+" · Plugin v"+a.plugin_version+" · "+a.risk_level.replaceAll("_"," ").toUpperCase()
+  const heading=document.createElement("h3");heading.textContent=responsibilityReview?"Responsibility review · "+a.task_title:pluginRequest?"Elevated action approval · "+a.plugin_name:a.task_title;
+  const scope=document.createElement("small");scope.textContent=responsibilityReview
+   ?a.workspace_name+" · Review disposition only · "+String(a.review?.status||"review").replaceAll("_"," ").toUpperCase()
+   :pluginRequest?a.workspace_name+" · Plugin v"+a.plugin_version+" · "+a.risk_level.replaceAll("_"," ").toUpperCase()
    :a.workspace_name+" · Step "+a.step_number+" · "+a.permission_level.replaceAll("_"," ").toUpperCase();
-  const action=document.createElement("p");action.textContent=pluginRequest?"Capability: "+a.capability_id:a.action;
+  const action=document.createElement("p");action.textContent=responsibilityReview?"Human decision requested for a completed, deterministic review.":pluginRequest?"Capability: "+a.capability_id:a.action;
   const description=document.createElement("p");description.textContent=a.task_description;
   const details=a.requested_details||{};
   let preview=null;
-  if(pluginRequest){
+  if(responsibilityReview){
+   preview=document.createElement("pre");preview.className="approval-tool-preview";
+   const review=a.review||{};
+   preview.textContent="Review status: "+String(review.status||"unknown").replaceAll("_"," ")+
+    "\nBlockers: "+(review.blockers??0)+" · Warnings: "+(review.warnings??0)+
+    "\n\nFindings:\n"+(review.findings||[]).map(f=>"- "+f.severity+": "+f.message).join("\n")+
+    "\n\nEvidence items: "+(review.evidence_count??0)+
+    "\n\nThis is a completeness check, not proof of truth or permission to execute.";
+  }else if(pluginRequest){
    preview=document.createElement("pre");preview.className="approval-tool-preview";
    preview.textContent="Exact payload bound to this approval:\n"+JSON.stringify(details,null,2)+"\n\nExpires: "+a.expires_at;
   }else if(a.tool_name==="workspace.create_note"){
@@ -2303,11 +2313,43 @@ async function approvals(){
    preview.textContent="Read-only file scope: "+(details.path||"unspecified");
   }
   const actions=document.createElement("div");actions.className="approval-actions";
-  const reject=document.createElement("button");reject.type="button";reject.className="danger";reject.textContent="Reject";
-  const approve=document.createElement("button");approve.type="button";approve.className="primary";approve.textContent=pluginRequest?"Approve request":"Approve step";
-  reject.onclick=()=>decideApproval(a,false,reject);approve.onclick=()=>decideApproval(a,true,approve);
-  actions.append(reject,approve);card.append(heading,scope,action,description);if(preview)card.append(preview);card.append(actions);list.append(card);
+  if(responsibilityReview){
+   const accept=document.createElement("button");accept.type="button";accept.className="primary";accept.textContent="Accept review";
+   const changes=document.createElement("button");changes.type="button";changes.className="secondary";changes.textContent="Request changes";
+   const reject=document.createElement("button");reject.type="button";reject.className="danger";reject.textContent="Reject review";
+   accept.onclick=()=>decideResponsibilityReview(a,"accepted",accept);
+   changes.onclick=()=>decideResponsibilityReview(a,"needs_changes",changes);
+   reject.onclick=()=>decideResponsibilityReview(a,"rejected",reject);
+   actions.append(accept,changes,reject);
+  }else{
+   const reject=document.createElement("button");reject.type="button";reject.className="danger";reject.textContent="Reject";
+   const approve=document.createElement("button");approve.type="button";approve.className="primary";approve.textContent=pluginRequest?"Approve request":"Approve step";
+   reject.onclick=()=>decideApproval(a,false,reject);approve.onclick=()=>decideApproval(a,true,approve);
+   actions.append(reject,approve);
+  }
+  card.append(heading,scope,action,description);if(preview)card.append(preview);card.append(actions);list.append(card);
  });
+}
+async function decideResponsibilityReview(item,decision,button){
+ setBusy(button,true,decision==="accepted"?"Saving…":decision==="rejected"?"Rejecting…":"Recording…");
+ try{
+  const note=decision==="accepted"?"Human accepted the review disposition in the Approval Centre.":
+   decision==="rejected"?"Human rejected the review disposition in the Approval Centre.":
+   "Human requested changes in the Approval Centre.";
+  await api("/api/v1/workspaces/"+encodeURIComponent(item.workspace_id)+
+   "/responsibilities/"+encodeURIComponent(item.responsibility_id)+
+   "/reviews/"+encodeURIComponent(item.mission_id)+"/decision",{
+    method:"POST",body:JSON.stringify({decision,note})
+   });
+  notice(decision==="accepted"?"Review accepted. No work was authorized or executed.":
+   decision==="rejected"?"Review rejected. No work was authorized or executed.":
+   "Changes requested. No work was authorized or executed.");
+  await approvals();
+ }catch(error){
+  await approvals();
+  notice("Review decision failed: "+error.message,"error");
+  setBusy(button,false);
+ }
 }
 async function decideApproval(item,approved,button){
  setBusy(button,true,approved?"Approving…":"Rejecting…");
