@@ -1591,6 +1591,11 @@ def main_page():
             workspace_space = f"{hardware.workspace_free_bytes / (1024 ** 3):.1f} GB free" if hardware.workspace_free_bytes is not None else "Unavailable"
             ui.label(f"Memory: {available_memory} available / {total_memory} total · CPU threads: {cpu_cores}").classes("text-sm")
             ui.label(f"Workspace storage: {workspace_space} · Resource tier: {hardware.resource_tier.replace('_', ' ')}").classes("text-xs")
+            gpu_names = ", ".join(item.get("name", "Unknown adapter") for item in hardware.gpu_adapters)
+            gpu_label = gpu_names if gpu_names else ("Not detected" if hardware.gpu_detection_status == "measured" else "Not available")
+            ui.label(f"Graphics: {gpu_label} · Detection: {hardware.gpu_detection_status.replace('_', ' ')}").classes("text-xs")
+            ui.label(f"Network link: {hardware.network_link_status} · Internet: not tested").classes("text-xs")
+            ui.label("Internet access is not inferred from Wi-Fi/Ethernet link state; no external connectivity check was made.").classes("text-xs text-grey")
             if local_candidate:
                 ui.label("Local intelligence: the small-model resource checks are suitable. Actual speed depends on workload and context.").classes("text-sm")
             else:
