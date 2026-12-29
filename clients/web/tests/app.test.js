@@ -584,3 +584,14 @@ test("responsibility manager renders workspace-scoped mission-control status", a
  assert.match(js,/entry.review_status/);
  assert.match(js,/Review-only queue\. No responsibility execution is authorized/);
 });
+
+
+test("Approval Centre distinguishes responsibility review dispositions from executable approvals", async () => {
+ const js=await readFile(new URL("../src/main.js",import.meta.url),"utf8");
+ assert.match(js,/approval_type==="responsibility_review"/);
+ assert.match(js,/Accept review/);
+ assert.match(js,/Request changes/);
+ assert.match(js,/Reject review/);
+ assert.match(js,/reviews\/"\+encodeURIComponent\(item\.mission_id\)\+"\/decision/);
+ assert.match(js,/No work was authorized or executed/);
+});
