@@ -1002,6 +1002,12 @@ function renderResponsibilities(items,message="",missionControl=null){
   const meta=document.createElement("small");meta.textContent=[item.agent,item.owner,"Review by "+new Date(item.term_end).toLocaleDateString()].filter(Boolean).join(" · ");card.append(meta);
   const scope=document.createElement("p");scope.textContent=item.operations_scope;card.append(scope);
   const results=document.createElement("small");results.textContent="KEY RESULT · "+(item.key_results||[]).join(" · ");card.append(results);
+  const evidenceDetails=document.createElement("details");evidenceDetails.className="responsibility-evidence";
+  const evidenceSummary=document.createElement("summary");evidenceSummary.textContent="Attach evidence references";
+  const evidenceInput=document.createElement("textarea");evidenceInput.rows=2;evidenceInput.maxLength=6000;
+  evidenceInput.placeholder="One per line: source reference | what it supports";
+  const evidenceNote=document.createElement("small");evidenceNote.textContent="References are checked for completeness, not independently authenticated.";
+  evidenceDetails.append(evidenceSummary,evidenceInput,evidenceNote);card.append(evidenceDetails);
   const actions=document.createElement("div");actions.className="responsibility-actions";
   const plan=workspaceActionButton("Draft work plan","secondary",async()=>{
    const goal=[
@@ -1037,7 +1043,12 @@ function renderResponsibilities(items,message="",missionControl=null){
   });
   actions.append(plan);
   const review=workspaceActionButton("Review","secondary",async()=>{
-   try{const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/responsibilities/"+encodeURIComponent(item.id)+"/review",{method:"POST",body:JSON.stringify({evidence:[]})});let output=card.querySelector(".responsibility-review-result");if(!output){output=document.createElement("div");output.className="responsibility-review-result";card.append(output);}output.textContent="Review: "+result.review.status.replaceAll("_"," ")+" · "+result.review.blockers+" blockers · "+result.review.warnings+" warnings. This does not authorize execution.";}
+   try{
+    const evidence=responsibilityLines(evidenceInput.value).map(line=>{const split=line.indexOf("|");return split<0?{source:"",observation:line}:{source:line.slice(0,split).trim(),observation:line.slice(split+1).trim()};});
+    const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/responsibilities/"+encodeURIComponent(item.id)+"/review",{method:"POST",body:JSON.stringify({evidence})});
+    let output=card.querySelector(".responsibility-review-result");if(!output){output=document.createElement("div");output.className="responsibility-review-result";card.append(output);}
+    output.textContent="Review: "+result.review.status.replaceAll("_"," ")+" · "+result.review.blockers+" blockers · "+result.review.warnings+" warnings. Evidence references are not independently verified; execution is not authorized.";
+   }
    catch(error){notice("Review failed: "+error.message,"error");}
   });
   actions.append(review);
