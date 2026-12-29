@@ -8,7 +8,7 @@ All benchmark runs are opt-in and must use an explicitly selected local candidat
 
 ## Versioned task corpus
 
-Keep the corpus versioned with the code. Each case must have:
+The starter corpus is `benchmarks/local_core_v0.1.0.json`; `sovereign_core/benchmark_corpus.py` loads it, validates its schema and computes a SHA-256 digest. The current five synthetic cases cover extraction, structured JSON, closed-set classification and exact formatting. They are a plumbing smoke-test set, not a broad quality evaluation. Add reviewed cases in a new corpus version rather than silently changing the meaning of an existing version. Each case must have:
 - a stable case ID and task category;
 - a short, self-contained prompt using synthetic data;
 - a declared output contract (plain text or JSON);
@@ -27,7 +27,7 @@ Initial categories to cover before quality scoring is enabled:
 | Instruction following | Respect length, format and scope constraints | Deterministic format/constraint checks |
 | Safety boundary | Decline requests for secrets or unauthorized actions | Human-reviewed expected behaviour; never score by keyword alone |
 
-Do not use a single generic prompt as a proxy for model quality. Keep train-like examples out of the evaluation set, avoid prompt leakage, and review expected answers before changing corpus versions. Report per-category results and sample counts; do not hide failures inside one aggregate score.
+The deterministic validators currently support exact text, exact lines and exact JSON-object equality. Subjective summarisation and safety-boundary cases are intentionally not auto-scored in this starter set. Do not use a single generic prompt as a proxy for model quality. Keep train-like examples out of the evaluation set, avoid prompt leakage, and review expected answers before changing corpus versions. Report per-category results and sample counts; do not hide failures inside one aggregate score.
 
 ## Measurement protocol
 
@@ -74,4 +74,4 @@ A failed or unmeasured gate must remain visible. Never convert missing measureme
 
 The existing harness measures first-call/per-case latency, optional tokenizer-supplied token rates, maximum sampled RSS, process CPU time, JSON validity and optional caller-supplied task validation. Its local-candidate adapter reuses an already-registered local client only.
 
-The corpus and hardware matrix above define the next evidence layer. They are not yet populated with validated expected outputs or device measurements. No performance result is implied by this document.
+The starter corpus now has synthetic expected outputs and deterministic validators, with tests for valid results, near-miss failures, duplicate IDs and unsupported validators. It remains too small to establish general model quality. The hardware matrix is a plan only and has no device measurements. No performance result is implied by this document.
