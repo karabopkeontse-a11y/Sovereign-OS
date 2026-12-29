@@ -27,7 +27,7 @@ $LauncherMutex = [System.Threading.Mutex]::new($false, 'Local\SovereignOS.Deskto
 $MutexAcquired = $false
 try {
     try {
-        $MutexAcquired = $LauncherMutex.WaitOne(15000)
+        $MutexAcquired = $LauncherMutex.WaitOne(40000)
     } catch [System.Threading.AbandonedMutexException] {
         # The previous launcher exited unexpectedly; ownership is granted here.
         $MutexAcquired = $true
