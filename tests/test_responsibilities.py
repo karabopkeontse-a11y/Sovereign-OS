@@ -1,0 +1,94 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from sovereign_core.responsibilities import ResponsibilityStore, review_responsibility
+
+
+def valid_payload():
+    return {
+        "owner": "Workspace owner",
+        "agent": "Researcher",
+        "responsibility": "Keep the opportunity pipeline current",
+        "operations_scope": "Read approved public sources, update this workspace tracker, and flag decisions.",
+        "cadence": "Every weekday morning",
+        "triggers": ["New qualified opportunity appears"],
+        "key_results": ["Every lead has a source, owner, status and next step"],
+        "engagement": "Escalate missing evidence, deadlines under 24 hours and all external actions.",
+        "term_start": "2026-12-28T00:00:00+00:00",
+        "term_end": "2027-03-31T23:59:00+00:00",
+        "allowed_sources": ["Approved public websites"],
+        "allowed_tools": ["workspace.search_files"],
+    }
+
+
+class ResponsibilityStoreTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.store = ResponsibilityStore(Path(self.temp.name) / "test.sqlite3")
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_create_and_list_are_workspace_scoped(self):
+        created = self.store.create("workspace-a", valid_payload())
+        self.assertTrue(created["id"].startswith("resp_"))
+        self.assertEqual(created["workspace_id"], "workspace-a")
+        self.assertEqual(len(self.store.list_for_workspace("workspace-a")), 1)
+        self.assertEqual(self.store.list_for_workspace("workspace-b"), [])
+        self.assertIsNone(self.store.get("workspace-b", created["id"]))
+
+    def test_status_changes_only_within_owning_workspace(self):
+        created = self.store.create("workspace-a", valid_payload())
+        with self.assertRaises(KeyError):
+            self.store.set_status("workspace-b", created["id"], "paused")
+        paused = self.store.set_status("workspace-a", created["id"], "paused")
+        self.assertEqual(paused["status"], "paused")
+
+    def test_requires_measurable_key_result_and_finite_term(self):
+        payload = valid_payload()
+        payload["key_results"] = []
+        with self.assertRaisesRegex(ValueError, "measurable key result"):
+            self.store.create("workspace-a", payload)
+        payload = valid_payload()
+        payload["term_end"] = "2026-12-01T00:00:00+00:00"
+        with self.assertRaisesRegex(ValueError, "Term dates"):
+            self.store.create("workspace-a", payload)
+
+    def test_defaults_external_and_high_impact_actions_to_human_approval(self):
+        created = self.store.create("workspace-a", valid_payload())
+        policy = created["approval_policy"]
+        for action in ("external_communication", "publishing", "purchases_or_paid_compute", "physical_actuation"):
+            self.assertEqual(policy[action], "human_approval")
+
+    def test_requested_policy_cannot_override_human_approval_boundary(self):
+        payload = valid_payload()
+        payload["approval_policy"] = {"publishing": "autonomous"}
+        created = self.store.create("workspace-a", payload)
+        self.assertEqual(created["approval_policy"]["publishing"], "human_approval")
+        self.assertEqual(created["approval_policy"]["requested"]["publishing"], "autonomous")
+
+    def test_review_blocks_incomplete_records_and_never_authorizes_execution(self):
+        result = review_responsibility({"responsibility": "Do work"})
+        self.assertEqual(result["status"], "blocked")
+        self.assertGreater(result["blockers"], 0)
+        self.assertFalse(result["execution_authorized"])
+
+    def test_complete_record_without_evidence_needs_evidence(self):
+        created = self.store.create("workspace-a", valid_payload())
+        result = review_responsibility(created)
+        self.assertEqual(result["status"], "needs_evidence")
+        self.assertEqual(result["warnings"], 1)
+        self.assertFalse(result["execution_authorized"])
+
+    def test_complete_record_with_cited_evidence_is_ready_only_for_human_review(self):
+        created = self.store.create("workspace-a", valid_payload())
+        result = review_responsibility(created, [
+            {"source": "workspace://pipeline/lead-42", "observation": "Lead record includes owner and next step."}
+        ])
+        self.assertEqual(result["status"], "ready_for_human_review")
+        self.assertFalse(result["execution_authorized"])
+
+
+if __name__ == "__main__":
+    unittest.main()
