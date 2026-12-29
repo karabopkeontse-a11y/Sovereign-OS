@@ -91,6 +91,29 @@ class ModelIntelligenceTests(unittest.TestCase):
         self.assertFalse(summary["connectivity"]["internet_tested"])
         self.assertEqual(summary["measurement_availability"]["internet"], "not_tested")
 
+    def test_live_dashboard_summary_preserves_measured_and_unavailable_values(self):
+        hardware = HardwareProfile(
+            8 * GIB, 6 * GIB, 4, "amd64", "windows", 10 * GIB,
+            cpu_usage_percent=37.5, memory_used_percent=25.0,
+            workspace_total_bytes=100 * GIB, workspace_used_bytes=60 * GIB,
+        )
+        summary = intelligence_summary(hardware)
+        self.assertEqual(summary["cpu_usage_percent"], 37.5)
+        self.assertEqual(summary["memory_used_percent"], 25.0)
+        self.assertEqual(summary["workspace_total_bytes"], 100 * GIB)
+        self.assertEqual(summary["workspace_used_bytes"], 60 * GIB)
+        self.assertEqual(summary["measurement_availability"]["cpu_load"], "measured")
+        self.assertEqual(summary["measurement_availability"]["memory_pressure"], "measured")
+
+    def test_live_dashboard_does_not_invent_missing_load_or_storage_values(self):
+        summary = intelligence_summary(profile())
+        self.assertIsNone(summary["cpu_usage_percent"])
+        self.assertIsNone(summary["memory_used_percent"])
+        self.assertIsNone(summary["workspace_total_bytes"])
+        self.assertIsNone(summary["workspace_used_bytes"])
+        self.assertEqual(summary["measurement_availability"]["cpu_load"], "unavailable")
+        self.assertEqual(summary["measurement_availability"]["memory_pressure"], "unavailable")
+
     def test_unknown_gpu_and_network_are_not_reported_as_detected_or_online(self):
         hardware = HardwareProfile(4 * GIB, 2500 * MIB, 2, "amd64", "windows", 2 * GIB)
         summary = intelligence_summary(hardware)
