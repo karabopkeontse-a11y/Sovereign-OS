@@ -77,5 +77,27 @@ class ModelIntelligenceTests(unittest.TestCase):
         self.assertEqual(summary["recommendations"]["bounded_planning"]["model_id"],
                          "qwen3.5-0.8b-q4_0")
 
+    def test_gpu_and_connectivity_measurements_are_explicit_and_non_speculative(self):
+        hardware = HardwareProfile(
+            4 * GIB, 2500 * MIB, 2, "amd64", "windows", 2 * GIB,
+            ({"name": "Intel Display Adapter", "attached": True},),
+            "measured", "connected", "not_tested",
+        )
+        summary = intelligence_summary(hardware)
+        self.assertEqual(summary["gpu"]["adapters"][0]["name"], "Intel Display Adapter")
+        self.assertEqual(summary["gpu"]["detection_status"], "measured")
+        self.assertEqual(summary["connectivity"]["network_link_status"], "connected")
+        self.assertEqual(summary["connectivity"]["internet_status"], "not_tested")
+        self.assertFalse(summary["connectivity"]["internet_tested"])
+        self.assertEqual(summary["measurement_availability"]["internet"], "not_tested")
+
+    def test_unknown_gpu_and_network_are_not_reported_as_detected_or_online(self):
+        hardware = HardwareProfile(4 * GIB, 2500 * MIB, 2, "amd64", "windows", 2 * GIB)
+        summary = intelligence_summary(hardware)
+        self.assertEqual(summary["gpu"]["detection_status"], "not_measured")
+        self.assertEqual(summary["gpu"]["adapters"], [])
+        self.assertEqual(summary["connectivity"]["network_link_status"], "unknown")
+        self.assertEqual(summary["connectivity"]["internet_status"], "not_tested")
+
 if __name__ == "__main__":
     unittest.main()
