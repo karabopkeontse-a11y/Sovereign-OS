@@ -81,7 +81,7 @@ class BenchmarkCorpusTests(unittest.TestCase):
             "extract-001": '{"invoice_id":"INV-2048","total":"125.50 BWP"}',
             "json-001": '{"status":"ready","count":3}',
             "classify-001": "technical",
-            "format-001": "- secure\\n- local\\n- ready",
+            "format-001": "- secure\n- local\n- ready",
             "extract-002": '{"name":"Kgalagadi Demo","region":"Southern"}',
         }
         result = run_benchmark_corpus(lambda prompt: expected[next(
