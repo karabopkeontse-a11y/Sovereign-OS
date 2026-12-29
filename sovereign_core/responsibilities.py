@@ -277,7 +277,7 @@ def _verify_workspace_evidence(item: dict, workspace_root: str | Path | None, al
     if workspace_root is None:
         return {"status": "unverified", "reason": "No workspace file resolver was supplied."}
     relative = source[len("workspace://"):]
-    if not relative or "\\" in relative or "\x00" in relative:
+    if not relative or "\\" in relative or "\x00" in relative or ":" in relative:
         return {"status": "unresolved", "reason": "Workspace evidence path is malformed."}
     from pathlib import PurePosixPath
     rel = PurePosixPath(relative)
@@ -300,7 +300,7 @@ def _verify_workspace_evidence(item: dict, workspace_root: str | Path | None, al
         content = resolved.read_text(encoding="utf-8")
     except (OSError, UnicodeError, ValueError):
         return {"status": "unresolved", "reason": "The workspace evidence file could not be safely resolved as UTF-8 text."}
-    matched = observation.casefold() in content.casefold()
+    matched = observation in content
     return {
         "status": "matched" if matched else "unverified",
         "reason": "The stated observation appears verbatim in the resolved workspace file." if matched else "The stated observation was not found verbatim in the resolved workspace file.",
