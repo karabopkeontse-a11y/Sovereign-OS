@@ -268,7 +268,7 @@ def _verify_workspace_evidence(item: dict, workspace_root: str | Path | None, al
     if workspace_root is None:
         return {"status": "unverified", "reason": "No workspace file resolver was supplied."}
     relative = source[len("workspace://"):]
-    if not relative or "\\\\" in relative or "\x00" in relative:
+    if not relative or "\\" in relative or "\x00" in relative:
         return {"status": "unresolved", "reason": "Workspace evidence path is malformed."}
     from pathlib import PurePosixPath
     rel = PurePosixPath(relative)
