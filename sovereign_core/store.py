@@ -2679,7 +2679,7 @@ class TaskStore:
         with self._connection() as db:
             cursor = db.execute(
                 f"UPDATE plan_steps SET status='running' "
-                f"WHERE id=? AND status IN ({placeholders})",
+                f"WHERE id=? AND status IN ({placeholders})",  # nosec B608: placeholder count is derived only from the validated status allowlist.
                 (step_id, *statuses),
             )
             return cursor.rowcount == 1
@@ -3226,7 +3226,7 @@ class TaskStore:
             columns = ", ".join(item.keys())
             placeholders = ", ".join("?" for _ in item)
             db.execute(
-                f"INSERT INTO plugin_approval_requests ({columns}) VALUES ({placeholders})",
+                f"INSERT INTO plugin_approval_requests ({columns}) VALUES ({placeholders})",  # nosec B608: columns come from the fixed server-built record schema; values are bound.
                 tuple(item.values()),
             )
         return item

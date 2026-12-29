@@ -11,12 +11,20 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 import json
 import os
+import ipaddress
 import re
 import time
 import urllib.request
 import random
 from urllib.parse import urlparse
 from email.utils import parsedate_to_datetime
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Never forward a local model API key to a redirect destination."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
 
 
 def local_endpoint_has_model(base_url: str, expected_model: str, api_key: str,
@@ -29,6 +37,21 @@ def local_endpoint_has_model(base_url: str, expected_model: str, api_key: str,
     """
     if not base_url or not expected_model or not api_key:
         return False
+    # This probe is only for a local model server. Do not let a misconfigured
+    # endpoint turn model discovery into a file read or a credentialed SSRF.
+    try:
+        parsed = urlparse(base_url)
+        host = parsed.hostname
+        if (
+            parsed.scheme.casefold() != "http" or not host
+            or parsed.username is not None or parsed.password is not None
+            or parsed.query or parsed.fragment
+        ):
+            return False
+        if host.casefold() != "localhost" and not ipaddress.ip_address(host).is_loopback:
+            return False
+    except (ValueError, UnicodeError):
+        return False
     endpoint = base_url.rstrip("/")
     if not endpoint.endswith("/v1"):
         endpoint += "/v1"
@@ -38,7 +61,10 @@ def local_endpoint_has_model(base_url: str, expected_model: str, api_key: str,
         method="GET",
     )
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        # nosec B310: URL scheme and host are restricted to HTTP loopback and
+        # this opener refuses redirects, so the local API key cannot leave the host.
+        opener = urllib.request.build_opener(_NoRedirect())
+        with opener.open(request, timeout=timeout) as response:
             if not 200 <= int(getattr(response, "status", 200)) < 300:
                 return False
             payload = json.loads(response.read().decode("utf-8"))

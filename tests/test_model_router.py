@@ -5,7 +5,7 @@ from types import ModuleType
 from unittest.mock import patch
 
 from sovereign_core.model_router import (
-    ModelCandidate, ModelInfo, ModelRouter, ModelRoutingError, is_capacity_error,
+    ModelCandidate, ModelInfo, ModelRouter, ModelRoutingError, is_capacity_error, local_endpoint_has_model,
 )
 
 
@@ -531,9 +531,9 @@ class ModelRouterTests(unittest.TestCase):
             "VLLM_MODEL": "mistral-small",
             "SOVEREIGN_MODEL_ORDER": "llamacpp,localai,vllm",
         })
-        with patch("sovereign_core.model_router.urllib.request.urlopen") as models, \
+        with patch("sovereign_core.model_router.urllib.request.build_opener") as models, \
              patch.object(router, "_openai_compatible", return_value=FakeClient("local")) as factory:
-            response = models.return_value.__enter__.return_value
+            response = models.return_value.open.return_value.__enter__.return_value
             response.status = 200
             response.read.return_value = json.dumps({"data": [{"id": "Qwen3.5-0.8B-Q4_0"}]}).encode()
             router.candidates = router._build_candidates()
@@ -560,9 +560,9 @@ class ModelRouterTests(unittest.TestCase):
             "LLAMACPP_API_KEY": "test-local-key",
             "SOVEREIGN_MODEL_ORDER": "llamacpp",
         })
-        with patch("sovereign_core.model_router.urllib.request.urlopen") as models, \
+        with patch("sovereign_core.model_router.urllib.request.build_opener") as models, \
              patch.object(router, "_openai_compatible") as factory:
-            response = models.return_value.__enter__.return_value
+            response = models.return_value.open.return_value.__enter__.return_value
             response.status = 200
             response.read.return_value = json.dumps({"data": [{"id": "unrelated-service"}]}).encode()
             router.candidates = router._build_candidates()
@@ -577,7 +577,7 @@ class ModelRouterTests(unittest.TestCase):
             "LLAMACPP_API_KEY": "test-local-key",
             "SOVEREIGN_MODEL_ORDER": "llamacpp",
         })
-        with patch("sovereign_core.model_router.urllib.request.urlopen",
+        with patch("sovereign_core.model_router.urllib.request.build_opener",
                    side_effect=OSError("connection refused")), \
              patch.object(router, "_openai_compatible") as factory:
             router.candidates = router._build_candidates()
@@ -610,6 +610,19 @@ class ModelRouterTests(unittest.TestCase):
                 "http://127.0.0.1:8080/v1", "local",
             )
         self.assertEqual(client["max_tokens"], 2048)
+
+    def test_local_model_probe_rejects_non_loopback_and_non_http_endpoints(self):
+        for endpoint in (
+            "file:///tmp/sovereign-model",
+            "https://127.0.0.1:8080/v1",
+            "http://models.example/v1",
+            "http://127.0.0.1:8080/v1?token=unexpected",
+        ):
+            with self.subTest(endpoint=endpoint), patch(
+                "sovereign_core.model_router.urllib.request.build_opener"
+            ) as opener:
+                self.assertFalse(local_endpoint_has_model(endpoint, "expected", "key"))
+                opener.assert_not_called()
 
     def test_remote_endpoint_is_never_mislabeled_as_local(self):
         router = ModelRouter(environ={
