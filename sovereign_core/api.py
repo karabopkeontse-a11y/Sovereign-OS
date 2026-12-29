@@ -221,6 +221,22 @@ class ResponsibilityReviewInput(BaseModel):
     evidence: list[dict] = Field(default_factory=list, max_length=50)
 
 
+class ResponsibilityScheduleInput(BaseModel):
+    recurrence_type: str = Field(default="daily", min_length=1, max_length=16)
+    local_time: str = Field(min_length=5, max_length=5)
+    timezone_name: str = Field(min_length=1, max_length=80)
+    start_date: str | None = Field(default=None, max_length=10)
+    end_date: str | None = Field(default=None, max_length=10)
+    weekdays: list[int] = Field(default_factory=list, max_length=7)
+    priority: int = Field(default=0, ge=-100, le=100)
+
+
+class ResponsibilityTriggerInput(BaseModel):
+    event_id: str = Field(min_length=1, max_length=160)
+    trigger: str = Field(min_length=1, max_length=240)
+    detail: str = Field(default="", max_length=1000)
+
+
 class WorkspaceMemoryVerifyInput(BaseModel):
     expected_revision: int | None = Field(default=None, ge=1)
 
@@ -1553,6 +1569,26 @@ def create_app(
         try:
             workspace = state.workspaces.get_workspace(workspace_id)
             item = _responsibility_store().set_status(workspace.id, responsibility_id, payload.status)
+            for schedule in state.workspaces.tasks.list_recurring_mission_schedules(
+                workspace.id, limit=200
+            ):
+                schedule_payload = schedule.get("payload") or {}
+                if (schedule_payload.get("kind") != "responsibility_due_review"
+                    or schedule_payload.get("responsibility_id") != responsibility_id):
+                    continue
+                current_status = schedule.get("status")
+                if item["status"] == "active" and current_status == "disabled":
+                    state.workspaces.tasks.set_recurring_mission_schedule_status(
+                        workspace.id, schedule["id"], "enabled"
+                    )
+                elif item["status"] == "paused" and current_status == "enabled":
+                    state.workspaces.tasks.set_recurring_mission_schedule_status(
+                        workspace.id, schedule["id"], "disabled"
+                    )
+                elif item["status"] in {"completed", "archived"} and current_status in {"enabled", "disabled"}:
+                    state.workspaces.tasks.set_recurring_mission_schedule_status(
+                        workspace.id, schedule["id"], "cancelled"
+                    )
             return {"responsibility": item}
         except ValueError as exc:
             raise HTTPException(404 if "Workspace" in str(exc) else 422, str(exc))
@@ -1575,6 +1611,148 @@ def create_app(
             return {"review": review_responsibility(item, payload.evidence)}
         except ValueError as exc:
             raise HTTPException(422, str(exc))
+
+    @app.get("/api/v1/workspaces/{workspace_id}/responsibilities/{responsibility_id}/schedules",
+              dependencies=[Depends(authorize)])
+    def list_responsibility_schedules(workspace_id: str, responsibility_id: str):
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        item = _responsibility_store().get(workspace.id, responsibility_id)
+        if item is None:
+            raise HTTPException(404, "Responsibility not found in this workspace")
+        schedules = state.workspaces.tasks.list_recurring_mission_schedules(
+            workspace.id, limit=200
+        )
+        return {"schedules": [
+            schedule for schedule in schedules
+            if (schedule.get("payload") or {}).get("responsibility_id") == responsibility_id
+            and (schedule.get("payload") or {}).get("kind") == "responsibility_due_review"
+        ]}
+
+    @app.post("/api/v1/workspaces/{workspace_id}/responsibilities/{responsibility_id}/schedules",
+              status_code=201, dependencies=[Depends(authorize)])
+    def create_responsibility_schedule(
+        workspace_id: str, responsibility_id: str, payload: ResponsibilityScheduleInput
+    ):
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        item = _responsibility_store().get(workspace.id, responsibility_id)
+        if item is None:
+            raise HTTPException(404, "Responsibility not found in this workspace")
+        if item.get("status") != "active":
+            raise HTTPException(409, "Only active responsibilities can be scheduled")
+        try:
+            term_start = datetime.fromisoformat(item["term_start"].replace("Z", "+00:00")).date()
+            term_end = datetime.fromisoformat(item["term_end"].replace("Z", "+00:00")).date()
+            start_date = payload.start_date or term_start.isoformat()
+            end_date = payload.end_date or term_end.isoformat()
+            if datetime.fromisoformat(start_date).date() < term_start:
+                raise ValueError("Schedule cannot start before the responsibility term.")
+            if datetime.fromisoformat(end_date).date() > term_end:
+                raise ValueError("Schedule cannot extend beyond the responsibility term.")
+            if datetime.fromisoformat(end_date).date() < datetime.fromisoformat(start_date).date():
+                raise ValueError("Schedule end date cannot precede its start date.")
+            if payload.recurrence_type not in {"daily", "weekly"}:
+                raise ValueError("recurrence_type must be daily or weekly.")
+            if payload.recurrence_type == "daily" and payload.weekdays:
+                raise ValueError("Daily schedules do not accept weekdays.")
+            if payload.recurrence_type == "weekly" and not payload.weekdays:
+                raise ValueError("Weekly schedules require one or more weekdays.")
+            schedule_config = {
+                "recurrence_type": payload.recurrence_type,
+                "local_time": payload.local_time,
+                "timezone_name": payload.timezone_name,
+                "start_date": start_date,
+                "end_date": end_date,
+                "weekdays": sorted(set(payload.weekdays)),
+            }
+            import hashlib
+            config_hash = hashlib.sha256(
+                json.dumps(schedule_config, sort_keys=True).encode("utf-8")
+            ).hexdigest()[:16]
+            schedule = state.workspaces.tasks.create_recurring_mission_schedule(
+                workspace.id,
+                ("Responsibility review: " + item["responsibility"])[:240],
+                {
+                    "kind": "responsibility_due_review",
+                    "responsibility_id": responsibility_id,
+                    "review_only": True,
+                },
+                recurrence_type=payload.recurrence_type,
+                local_time=payload.local_time,
+                timezone_name=payload.timezone_name,
+                start_date=start_date,
+                weekdays=payload.weekdays,
+                end_date=end_date,
+                priority=payload.priority,
+                max_attempts=1,
+                idempotency_key="responsibility-cadence:" + responsibility_id + ":" + config_hash,
+            )
+            schedule_id = schedule["id"]
+            # Replace older cadence definitions only after the new definition is durable.
+            for old in state.workspaces.tasks.list_recurring_mission_schedules(
+                workspace.id, limit=200
+            ):
+                old_payload = old.get("payload") or {}
+                if (old["id"] != schedule_id
+                    and old_payload.get("kind") == "responsibility_due_review"
+                    and old_payload.get("responsibility_id") == responsibility_id
+                    and old.get("status") == "enabled"):
+                    state.workspaces.tasks.set_recurring_mission_schedule_status(
+                        workspace.id, old["id"], "disabled"
+                    )
+            current = next(
+                entry for entry in state.workspaces.tasks.list_recurring_mission_schedules(
+                    workspace.id, limit=200
+                ) if entry["id"] == schedule_id
+            )
+            return {"schedule": current, "execution_authorized": False}
+        except (ValueError, StopIteration) as exc:
+            raise HTTPException(422, str(exc))
+
+    @app.post("/api/v1/workspaces/{workspace_id}/responsibilities/{responsibility_id}/triggers",
+              status_code=202, dependencies=[Depends(authorize)])
+    def trigger_responsibility_review(
+        workspace_id: str, responsibility_id: str, payload: ResponsibilityTriggerInput
+    ):
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        item = _responsibility_store().get(workspace.id, responsibility_id)
+        if item is None:
+            raise HTTPException(404, "Responsibility not found in this workspace")
+        if item.get("status") != "active":
+            raise HTTPException(409, "Only active responsibilities accept trigger events")
+        if payload.trigger not in item.get("triggers", []):
+            raise HTTPException(422, "Trigger does not match a trigger declared by this responsibility")
+        try:
+            job = state.workspaces.tasks.create_mission_job(
+                workspace.id,
+                ("Triggered responsibility review: " + item["responsibility"])[:240],
+                {
+                    "kind": "responsibility_due_review",
+                    "responsibility_id": responsibility_id,
+                    "trigger": payload.trigger,
+                    "event_id": payload.event_id,
+                    "detail": payload.detail,
+                    "review_only": True,
+                },
+                priority=0,
+                max_attempts=1,
+                idempotency_key="responsibility-trigger:" + responsibility_id + ":" + payload.event_id,
+            )
+            return {
+                "mission": job,
+                "deduplicated": job.get("created_at") != job.get("updated_at"),
+                "execution_authorized": False,
+            }
+        except ValueError as exc:
+            raise HTTPException(409, str(exc))
 
     @app.post("/api/v1/workspaces", status_code=201, dependencies=[Depends(authorize)])
     def create_workspace(payload: WorkspaceInput):
