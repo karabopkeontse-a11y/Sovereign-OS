@@ -222,16 +222,21 @@ class ResponsibilityStore:
         self, workspace_id: str, responsibility_id: str | None = None, limit: int = 100
     ) -> list[dict]:
         limit = max(1, min(int(limit), 200))
-        sql = "SELECT * FROM responsibility_review_decisions WHERE workspace_id=?"
-        params = [workspace_id]
-        if responsibility_id:
-            sql += " AND responsibility_id=?"
-            params.append(responsibility_id)
-        sql += " ORDER BY created_at DESC LIMIT ?"
-        params.append(limit)
         with closing(sqlite3.connect(self.db_path, timeout=15)) as db:
             db.row_factory = sqlite3.Row
-            return [dict(row) for row in db.execute(sql, params).fetchall()]
+            if responsibility_id:
+                rows = db.execute("""
+                    SELECT * FROM responsibility_review_decisions
+                    WHERE workspace_id=? AND responsibility_id=?
+                    ORDER BY created_at DESC LIMIT ?
+                """, (workspace_id, responsibility_id, limit)).fetchall()
+            else:
+                rows = db.execute("""
+                    SELECT * FROM responsibility_review_decisions
+                    WHERE workspace_id=?
+                    ORDER BY created_at DESC LIMIT ?
+                """, (workspace_id, limit)).fetchall()
+            return [dict(row) for row in rows]
 
     def set_status(self, workspace_id: str, responsibility_id: str, status: str) -> dict:
         status = str(status or "").strip().lower()
