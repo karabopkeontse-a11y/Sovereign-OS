@@ -36,6 +36,8 @@ test("workspace responsibility manager uses isolated APIs and exposes bounded re
  assert.match(html,/id="responsibility-form"/);
  assert.match(html,/id="responsibility-schedule-form"/);
  assert.match(html,/id="responsibility-list"/);
+ assert.match(html,/id="responsibility-sources"/);
+ assert.match(html,/id="responsibility-tools"/);
  assert.match(js,/\/responsibilities\?limit=100/);
  assert.match(js,/responsibility_due_review|triggers/);
  assert.match(js,/execution was authorized|execution was not authorized|No agent action was authorized/);
