@@ -990,6 +990,34 @@ function renderResponsibilities(items,message="",missionControl=null){
   const scope=document.createElement("p");scope.textContent=item.operations_scope;card.append(scope);
   const results=document.createElement("small");results.textContent="KEY RESULT · "+(item.key_results||[]).join(" · ");card.append(results);
   const actions=document.createElement("div");actions.className="responsibility-actions";
+  const plan=workspaceActionButton("Draft work plan","secondary",async()=>{
+   const goal=[
+    "Create a practical, bounded task plan for this ongoing workspace responsibility.",
+    "Responsibility: "+item.responsibility,
+    "Responsible agent role: "+item.agent,
+    "Operating scope and boundaries: "+item.operations_scope,
+    "Cadence: "+item.cadence,
+    "Key results: "+(item.key_results||[]).join("; "),
+    "Declared triggers: "+(item.triggers||[]).join("; "),
+    "Escalation and engagement: "+item.engagement,
+    "Term: "+item.term_start+" through "+item.term_end,
+    "Declared sources: "+(item.allowed_sources||[]).join("; "),
+    "Declared tools: "+(item.allowed_tools||[]).join("; "),
+    "Do not expand permissions beyond the existing workspace policy. Propose reviewable steps only."
+   ].join("\n").slice(0,3900);
+   try{
+    const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent/plan",{method:"POST",body:JSON.stringify({goal,allow_cloud_processing:false,intake_only:false})});
+    let output=card.querySelector(".responsibility-review-result");
+    if(!output){output=document.createElement("div");output.className="responsibility-review-result";card.append(output);}
+    if(result.status==="needs_clarification"){
+     output.textContent="Plan needs your input: "+(result.questions||[]).join(" · ")+" No task or tool steps were saved.";
+    }else{
+     output.textContent="Plan saved: "+(result.task?.title||result.title||"New task")+" · "+(result.steps||[]).length+" steps. No tools or external actions were executed.";
+     actions.append(workspaceActionButton("Open mission board","secondary",()=>view("agent")));
+    }
+   }catch(error){notice("Work plan could not be drafted: "+error.message,"error");}
+  });
+  actions.append(plan);
   const review=workspaceActionButton("Review","secondary",async()=>{
    try{const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/responsibilities/"+encodeURIComponent(item.id)+"/review",{method:"POST",body:JSON.stringify({evidence:[]})});let output=card.querySelector(".responsibility-review-result");if(!output){output=document.createElement("div");output.className="responsibility-review-result";card.append(output);}output.textContent="Review: "+result.review.status.replaceAll("_"," ")+" · "+result.review.blockers+" blockers · "+result.review.warnings+" warnings. This does not authorize execution.";}
    catch(error){notice("Review failed: "+error.message,"error");}
