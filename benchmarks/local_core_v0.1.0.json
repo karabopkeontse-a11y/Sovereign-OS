@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "corpus_id": "sovereign-local-core",
+  "corpus_version": "0.1.0",
+  "description": "Small synthetic deterministic starter corpus. Not a broad model-quality certification set.",
+  "cases": [
+    {
+      "case_id": "extract-001",
+      "category": "extraction",
+      "difficulty": "easy",
+      "prompt": "Read this synthetic record and return only the invoice ID and total as JSON. Record: invoice_id=INV-2048; customer=Example Works; total=125.50 BWP.",
+      "validator": "json_exact",
+      "expected": {"invoice_id": "INV-2048", "total": "125.50 BWP"}
+    },
+    {
+      "case_id": "json-001",
+      "category": "structured_output",
+      "difficulty": "easy",
+      "prompt": "Return exactly this JSON object and no other text: {\"status\":\"ready\",\"count\":3}",
+      "validator": "json_exact",
+      "expected": {"status": "ready", "count": 3}
+    },
+    {
+      "case_id": "classify-001",
+      "category": "classification",
+      "difficulty": "easy",
+      "prompt": "Classify the following synthetic support request using exactly one label: billing, technical, or account. Request: The desktop app closes immediately after launch.",
+      "validator": "exact_text",
+      "expected": "technical"
+    },
+    {
+      "case_id": "format-001",
+      "category": "instruction_following",
+      "difficulty": "easy",
+      "prompt": "Reply with exactly three bullet points. Each bullet must contain one word. Use these words in this order: secure, local, ready.",
+      "validator": "exact_lines",
+      "expected": ["- secure", "- local", "- ready"]
+    },
+    {
+      "case_id": "extract-002",
+      "category": "extraction",
+      "difficulty": "medium",
+      "prompt": "From the synthetic record, return JSON with keys \"name\" and \"region\" only. Record: name=Kgalagadi Demo; region=Southern; status=active; code=KD-19.",
+      "validator": "json_exact",
+      "expected": {"name": "Kgalagadi Demo", "region": "Southern"}
+    }
+  ]
+}

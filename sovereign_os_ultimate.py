@@ -90,6 +90,7 @@ from langchain_core.messages import SystemMessage, HumanMessage, AIMessage, Tool
 from sovereign_core.memory import MemoryStore
 from sovereign_core.workspaces import WorkspaceService
 from sovereign_core.model_router import ModelRouter, ModelRoutingError, ModelInfo
+from sovereign_core.model_intelligence import HardwareProfile, ModelCatalog
 
 # ─────────────────────────────────────────────────────────────────────────────
 # CONFIG
@@ -1580,6 +1581,34 @@ def main_page():
 
     def refresh_model_health():
         model_health_column.clear()
+        hardware = HardwareProfile.detect(str(WORKSPACE_DIR))
+        local_candidate = ModelCatalog().recommend(hardware, task="offline_chat")
+        with model_health_column:
+            ui.label("YOUR DEVICE").classes("text-xs font-bold tracking-wider")
+            total_memory = f"{hardware.memory_total_gib:.1f} GB" if hardware.memory_total_gib is not None else "Unavailable"
+            available_memory = f"{hardware.memory_available_gib:.1f} GB" if hardware.memory_available_gib is not None else "Unavailable"
+            cpu_cores = str(hardware.cpu_logical_cores) if hardware.cpu_logical_cores else "Unknown"
+            workspace_space = f"{hardware.workspace_free_bytes / (1024 ** 3):.1f} GB free" if hardware.workspace_free_bytes is not None else "Unavailable"
+            cpu_load = f"{hardware.cpu_usage_percent:.1f}%" if hardware.cpu_usage_percent is not None else "Unavailable"
+            memory_load = f"{hardware.memory_used_percent:.1f}% used" if hardware.memory_used_percent is not None else "Unavailable"
+            storage_used = (f"{hardware.workspace_used_bytes / (1024 ** 3):.1f} GB used / "
+                            f"{hardware.workspace_total_bytes / (1024 ** 3):.1f} GB total"
+                            if hardware.workspace_used_bytes is not None and hardware.workspace_total_bytes else workspace_space)
+            measured_at = time.strftime("%Y-%m-%d %H:%M:%S %Z", time.localtime())
+            ui.label(f"CPU: {cpu_load} · {cpu_cores} logical threads").classes("text-sm")
+            ui.label(f"Memory: {available_memory} available / {total_memory} total · {memory_load}").classes("text-sm")
+            ui.label(f"Workspace storage: {storage_used} · {workspace_space} · Resource tier: {hardware.resource_tier.replace('_', ' ')}").classes("text-xs")
+            ui.label(f"Last measured: {measured_at} (local device time)").classes("text-xs text-grey")
+            gpu_names = ", ".join(item.get("name", "Unknown adapter") for item in hardware.gpu_adapters)
+            gpu_label = gpu_names if gpu_names else ("Not detected" if hardware.gpu_detection_status == "measured" else "Not available")
+            ui.label(f"Graphics: {gpu_label} · Detection: {hardware.gpu_detection_status.replace('_', ' ')}").classes("text-xs")
+            ui.label(f"Network link: {hardware.network_link_status} · Internet: not tested").classes("text-xs")
+            ui.label("Internet access is not inferred from Wi-Fi/Ethernet link state; no external connectivity check was made.").classes("text-xs text-grey")
+            if local_candidate:
+                ui.label("Local intelligence: the small-model resource checks are suitable. Actual speed depends on workload and context.").classes("text-sm")
+            else:
+                ui.label("Local intelligence: current resources do not meet the conservative small-model checks. Offline planning remains available.").classes("text-sm")
+            ui.separator()
         snapshot = MODEL_ROUTER.health_snapshot()
         if not snapshot:
             with model_health_column:
