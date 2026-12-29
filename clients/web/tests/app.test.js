@@ -29,6 +29,20 @@ test("optional startup panels report the exact failing service and reason withou
  assert.match(js,/SovereignOS optional panel loading failures/);
  assert.match(js,/Your API connection remains active/);
 });
+test("workspace responsibility manager uses isolated APIs and exposes bounded review controls",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ const html=await readFile(new URL("index.html",root),"utf8");
+ const css=await readFile(new URL("src/style.css",root),"utf8");
+ assert.match(html,/id="responsibility-form"/);
+ assert.match(html,/id="responsibility-schedule-form"/);
+ assert.match(html,/id="responsibility-list"/);
+ assert.match(js,/\/responsibilities\?limit=100/);
+ assert.match(js,/responsibility_due_review|triggers/);
+ assert.match(js,/execution was authorized|execution was not authorized|No agent action was authorized/);
+ assert.match(js,/Queue trigger review/);
+ assert.match(js,/review_only|review:.*evidence/);
+ assert.match(css,/\.responsibility-card/);
+});
 test("chat path is workspace scoped",async()=>{const s=await readFile(new URL("src/main.js",root),"utf8");assert.match(s,/api\/v1\/workspaces/)});
 test("chat and voice send server-verifiable cloud consent",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
