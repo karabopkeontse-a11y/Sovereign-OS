@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from sovereign_core.responsibilities import ResponsibilityStore, review_responsibility
+from sovereign_core.responsibilities import (\n    ResponsibilityStore, review_responsibility, responsibility_review_executor,\n)
 
 
 def valid_payload():
@@ -79,6 +79,25 @@ class ResponsibilityStoreTests(unittest.TestCase):
         result = review_responsibility(created)
         self.assertEqual(result["status"], "needs_evidence")
         self.assertEqual(result["warnings"], 1)
+        self.assertFalse(result["execution_authorized"])
+
+    def test_due_review_executor_only_reviews_and_never_authorizes_execution(self):
+        created = self.store.create("workspace-a", valid_payload())
+
+        class Context:
+            workspace_id = "workspace-a"
+            def check_cancelled(self):
+                return None
+
+        executor = responsibility_review_executor(Path(self.temp.name) / "test.sqlite3")
+        result = executor({
+            "payload": {
+                "kind": "responsibility_due_review",
+                "responsibility_id": created["id"],
+            }
+        }, Context())
+        self.assertEqual(result["review_status"], "needs_evidence")
+        self.assertEqual(result["next_action"], "human_review")
         self.assertFalse(result["execution_authorized"])
 
     def test_complete_record_with_cited_evidence_is_ready_only_for_human_review(self):
