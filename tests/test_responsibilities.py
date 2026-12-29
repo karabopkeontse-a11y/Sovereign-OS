@@ -183,11 +183,28 @@ class ResponsibilityStoreTests(unittest.TestCase):
         created = self.store.create("workspace-a", {**valid_payload(), "allowed_sources": ["workspace://"]})
         root = Path(self.temp.name) / "workspace-root"
         root.mkdir()
-        result = review_responsibility(created, [
+        traversal = review_responsibility(created, [
             {"source": "workspace://../outside.txt", "observation": "secret"}
         ], root)
-        self.assertEqual(result["evidence_checks"][0]["status"], "unresolved")
-        self.assertFalse(result["execution_authorized"])
+        self.assertEqual(traversal["evidence_checks"][0]["status"], "unresolved")
+        self.assertFalse(traversal["execution_authorized"])
+
+        outside = Path(self.temp.name) / "outside.txt"
+        outside.write_text("Sensitive content.", encoding="utf-8")
+        link = root / "linked.txt"
+        try:
+            link.symlink_to(outside)
+        except (OSError, NotImplementedError):
+            self.skipTest("Symbolic links are unavailable in this test environment.")
+        symlink = review_responsibility(created, [
+            {"source": "workspace://linked.txt", "observation": "Sensitive content."}
+        ], root)
+        self.assertEqual(symlink["evidence_checks"][0]["status"], "unresolved")
+        self.assertIn("Symbolic-link", symlink["evidence_checks"][0]["reason"])
+        drive_path = review_responsibility(created, [
+            {"source": "workspace://C:/outside.txt", "observation": "secret"}
+        ], root)
+        self.assertEqual(drive_path["evidence_checks"][0]["status"], "unresolved")
 
 
 if __name__ == "__main__":
