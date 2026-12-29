@@ -85,3 +85,16 @@ The cadence worker is a review/check-in mechanism, not an autonomous employee
 runtime. A future agent-runner must create a normal persisted task plan, pass
 workspace capability checks, and use the existing approval and execution
 receipt machinery before tools or external actions can run.
+
+
+## Mission Control snapshot
+
+The authenticated workspace endpoint
+`GET /api/v1/workspaces/{workspace_id}/mission-control` returns a
+privacy-bounded operational snapshot for the selected workspace: ROCKETS
+lifecycle counts, enabled review schedules, pending review missions, the next
+scheduled reviews and recent review-job status. It intentionally returns
+metadata rather than copying mission payload details or evidence into a
+dashboard response. The endpoint is workspace-scoped and always reports
+`execution_authorized: false`. It is a read-only control-room data source;
+it does not promote schedules or execute work.
