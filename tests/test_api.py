@@ -1672,7 +1672,16 @@ class SovereignAPITests(unittest.TestCase):
                 "allow_cloud_processing": False,
             },
         )
-        self.assertEqual(not_granted.status_code, 403, not_granted.text)
+        self.assertEqual(not_granted.status_code, 200, not_granted.text)
+        self.assertEqual(not_granted.json()["planner"]["model"], "deterministic-local-v1")
+        self.assertFalse(not_granted.json()["execution_started"])
+        task_id = not_granted.json()["task"]["id"]
+        detail = restricted_client.get(
+            f"/api/v1/workspaces/{restricted_workspace['id']}/agent/tasks/{task_id}",
+            headers=self.headers,
+        )
+        self.assertEqual(detail.status_code, 200, detail.text)
+        self.assertTrue(all(not step.get("tool_specs") for step in detail.json()["steps"]))
 
     def test_agent_planner_creates_approved_paint_illustration_in_workspace(self):
         from sovereign_core.api import open_latest_paint_image
