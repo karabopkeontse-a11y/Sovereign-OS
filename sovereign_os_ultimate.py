@@ -90,6 +90,7 @@ from langchain_core.messages import SystemMessage, HumanMessage, AIMessage, Tool
 from sovereign_core.memory import MemoryStore
 from sovereign_core.workspaces import WorkspaceService
 from sovereign_core.model_router import ModelRouter, ModelRoutingError, ModelInfo
+from sovereign_core.model_intelligence import HardwareProfile, ModelCatalog
 
 # ─────────────────────────────────────────────────────────────────────────────
 # CONFIG
@@ -1580,6 +1581,21 @@ def main_page():
 
     def refresh_model_health():
         model_health_column.clear()
+        hardware = HardwareProfile.detect(str(WORKSPACE_DIR))
+        local_candidate = ModelCatalog().recommend(hardware, task="offline_chat")
+        with model_health_column:
+            ui.label("YOUR DEVICE").classes("text-xs font-bold tracking-wider")
+            total_memory = f"{hardware.memory_total_gib:.1f} GB" if hardware.memory_total_gib is not None else "Unavailable"
+            available_memory = f"{hardware.memory_available_gib:.1f} GB" if hardware.memory_available_gib is not None else "Unavailable"
+            cpu_cores = str(hardware.cpu_logical_cores) if hardware.cpu_logical_cores else "Unknown"
+            workspace_space = f"{hardware.workspace_free_bytes / (1024 ** 3):.1f} GB free" if hardware.workspace_free_bytes is not None else "Unavailable"
+            ui.label(f"Memory: {available_memory} available / {total_memory} total · CPU threads: {cpu_cores}").classes("text-sm")
+            ui.label(f"Workspace storage: {workspace_space} · Resource tier: {hardware.resource_tier.replace('_', ' ')}").classes("text-xs")
+            if local_candidate:
+                ui.label("Local intelligence: the small-model resource checks are suitable. Actual speed depends on workload and context.").classes("text-sm")
+            else:
+                ui.label("Local intelligence: current resources do not meet the conservative small-model checks. Offline planning remains available.").classes("text-sm")
+            ui.separator()
         snapshot = MODEL_ROUTER.health_snapshot()
         if not snapshot:
             with model_health_column:
