@@ -222,6 +222,20 @@ class ResponsibilityStatusInput(BaseModel):
 class ResponsibilityReviewInput(BaseModel):
     evidence: list[dict] = Field(default_factory=list, max_length=50)
 
+    @field_validator("evidence")
+    @classmethod
+    def validate_evidence_items(cls, value):
+        for index, item in enumerate(value):
+            if not isinstance(item, dict):
+                raise ValueError(f"Evidence item {index + 1} must be an object.")
+            source = item.get("source", "")
+            observation = item.get("observation", "")
+            if not isinstance(source, str) or len(source) > 1024:
+                raise ValueError(f"Evidence item {index + 1} source must be text up to 1024 characters.")
+            if not isinstance(observation, str) or len(observation) > 2000:
+                raise ValueError(f"Evidence item {index + 1} observation must be text up to 2000 characters.")
+        return value
+
 class ResponsibilityDecisionInput(BaseModel):
     decision: str = Field(min_length=1, max_length=24)
     note: str = Field(default="", max_length=1000)
@@ -3999,6 +4013,8 @@ def create_app(
         responsibility = store.get(workspace_id, responsibility_id)
         if responsibility is None:
             raise HTTPException(404, "Responsibility not found in this workspace")
+        if responsibility.get("status") != "active":
+            raise HTTPException(409, "Only active responsibilities can receive a re-review.")
         previous = state.workspaces.tasks.get_mission_job(workspace_id, mission_id)
         if previous is None:
             raise HTTPException(404, "Previous review mission not found in this workspace")
@@ -4015,11 +4031,9 @@ def create_app(
         decision = store.get_review_decision(workspace_id, mission_id)
         if not decision or decision.get("decision") != "needs_changes":
             raise HTTPException(409, "A recorded Request changes disposition is required before re-review.")
-        import hashlib
-        evidence_digest = hashlib.sha256(
-            json.dumps(payload.evidence, sort_keys=True, ensure_ascii=False).encode("utf-8")
-        ).hexdigest()
-        idempotency_key = "responsibility-re-review:" + mission_id + ":" + evidence_digest
+        # One follow-up slot per parent review, regardless of how many times
+        # the client retries. The first evidence snapshot is immutable.
+        idempotency_key = "responsibility-re-review:" + mission_id
         try:
             job = state.workspaces.tasks.create_mission_job(
                 workspace_id,
@@ -4036,6 +4050,8 @@ def create_app(
                 max_attempts=1,
                 idempotency_key=idempotency_key,
             )
+            if (job.get("payload") or {}).get("evidence") != payload.evidence:
+                raise HTTPException(409, "A re-review is already queued with a different immutable evidence snapshot.")
         except ValueError as exc:
             raise HTTPException(409, str(exc))
         return {
