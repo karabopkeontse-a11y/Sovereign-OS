@@ -1394,6 +1394,10 @@ class SovereignAPITests(unittest.TestCase):
         self.assertIn(data["hardware"]["resource_tier"],
                       {"constrained", "entry", "standard", "high_performance", "unknown"})
         self.assertIn("recommendations", data["intelligence"])
+        self.assertIn("cpu_usage_percent", data["hardware"])
+        self.assertIn("memory_used_percent", data["hardware"])
+        self.assertIn("workspace_total_bytes", data["hardware"])
+        self.assertIn(data["intelligence"]["measurement_availability"]["internet"], {"not_tested", "measured", "unavailable"})
         self.assertFalse(data["intelligence"]["automatic_downloads_enabled"])
         self.assertFalse(data["intelligence"]["paid_services_enabled"])
     def test_manual_model_selection_requires_configured_candidate(self):
