@@ -198,5 +198,47 @@ class ResponsibilityAPITests(unittest.TestCase):
         self.assertEqual(invalid.status_code, 422)
 
 
+    def test_mission_control_is_workspace_scoped_and_reports_governed_activity(self):
+        created = self.client.post(
+            f"/api/v1/workspaces/{self.workspace_id}/responsibilities",
+            headers=self.headers, json=self.payload())
+        self.assertEqual(created.status_code, 201, created.text)
+        item = created.json()["responsibility"]
+        schedule = self.client.post(
+            f"/api/v1/workspaces/{self.workspace_id}/responsibilities/{item['id']}/schedules",
+            headers=self.headers,
+            json={
+                "recurrence_type": "daily",
+                "local_time": "08:30",
+                "timezone_name": "Africa/Gaborone",
+                "start_date": "2026-12-28",
+                "end_date": "2027-03-31",
+            })
+        self.assertEqual(schedule.status_code, 201, schedule.text)
+        trigger = self.client.post(
+            f"/api/v1/workspaces/{self.workspace_id}/responsibilities/{item['id']}/triggers",
+            headers=self.headers,
+            json={"event_id": "mission-control-event", "trigger": "New opportunity is discovered"})
+        self.assertEqual(trigger.status_code, 202, trigger.text)
+
+        dashboard = self.client.get(
+            f"/api/v1/workspaces/{self.workspace_id}/mission-control",
+            headers=self.headers)
+        self.assertEqual(dashboard.status_code, 200, dashboard.text)
+        snapshot = dashboard.json()
+        self.assertEqual(snapshot["workspace_id"], self.workspace_id)
+        self.assertEqual(snapshot["responsibility_counts"]["active"], 1)
+        self.assertEqual(snapshot["scheduled_review_count"], 1)
+        self.assertEqual(snapshot["pending_review_count"], 1)
+        self.assertFalse(snapshot["execution_authorized"])
+        self.assertEqual(snapshot["recent_reviews"][0]["responsibility_id"], item["id"])
+        other = self.workspaces[-1]["id"]
+        other_snapshot = self.client.get(
+            f"/api/v1/workspaces/{other}/mission-control", headers=self.headers)
+        self.assertEqual(other_snapshot.status_code, 200)
+        self.assertEqual(other_snapshot.json()["responsibility_counts"]["active"], 0)
+        self.assertEqual(other_snapshot.json()["pending_review_count"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()
