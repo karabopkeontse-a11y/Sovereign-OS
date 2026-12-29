@@ -1026,7 +1026,7 @@ function renderResponsibilities(items,message="",missionControl=null){
    ].join("\n").slice(0,3900);
    setBusy(plan,true,"Planning…");
    try{
-    const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent/plan",{method:"POST",body:JSON.stringify({goal,allow_cloud_processing:false,intake_only:false})});
+    const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/agent/plan",{method:"POST",body:JSON.stringify({goal,allow_cloud_processing:false,intake_only:false,allowed_tools:item.allowed_tools||[]})});
     let output=card.querySelector(".responsibility-review-result");
     if(!output){output=document.createElement("div");output.className="responsibility-review-result";card.append(output);}
     if(result.status==="needs_clarification"){
