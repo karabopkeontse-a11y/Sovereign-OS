@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from sovereign_core.benchmark_corpus import load_benchmark_corpus
+from sovereign_core.benchmark_corpus import load_benchmark_corpus, run_benchmark_corpus
 
 
 class BenchmarkCorpusTests(unittest.TestCase):
@@ -73,6 +73,32 @@ class BenchmarkCorpusTests(unittest.TestCase):
             path.write_text(json.dumps(source), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "Unsupported"):
                 load_benchmark_corpus(path)
+
+
+    def test_runs_corpus_and_reports_version_digest_and_category_results(self):
+        corpus = load_benchmark_corpus()
+        expected = {
+            "extract-001": '{"invoice_id":"INV-2048","total":"125.50 BWP"}',
+            "json-001": '{"status":"ready","count":3}',
+            "classify-001": "technical",
+            "format-001": "- secure\\n- local\\n- ready",
+            "extract-002": '{"name":"Kgalagadi Demo","region":"Southern"}',
+        }
+        result = run_benchmark_corpus(lambda prompt: expected[next(
+            item.case.case_id for item in corpus.items if item.case.prompt == prompt
+        )], corpus)
+        self.assertEqual(result["corpus"]["id"], corpus.corpus_id)
+        self.assertEqual(result["corpus"]["version"], corpus.corpus_version)
+        self.assertEqual(result["corpus"]["sha256"], corpus.sha256)
+        self.assertEqual(result["task_success_rate"], 1.0)
+        self.assertEqual(result["category_results"]["extraction"]["passed"], 2)
+        self.assertEqual(result["category_results"]["structured_output"]["passed"], 1)
+
+    def test_corpus_runner_records_failed_cases_by_category(self):
+        corpus = load_benchmark_corpus()
+        result = run_benchmark_corpus(lambda prompt: "wrong", corpus)
+        self.assertEqual(result["task_success_rate"], 0.0)
+        self.assertEqual(sum(v["failed"] for v in result["category_results"].values()), 5)
 
 
 if __name__ == "__main__":
