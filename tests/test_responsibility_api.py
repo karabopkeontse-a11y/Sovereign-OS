@@ -122,6 +122,48 @@ class ResponsibilityAPITests(unittest.TestCase):
         self.assertEqual(repeated.status_code, 202, repeated.text)
         self.assertEqual(repeated.json()["mission"]["id"], job["id"])
 
+    def test_due_promoter_advances_only_the_selected_responsibility_schedule(self):
+        def create_responsibility():
+            response = self.client.post(
+                f"/api/v1/workspaces/{self.workspace_id}/responsibilities",
+                headers=self.headers, json=self.payload())
+            self.assertEqual(response.status_code, 201, response.text)
+            return response.json()["responsibility"]
+
+        first = create_responsibility()
+        second = create_responsibility()
+
+        def create_schedule(item):
+            response = self.client.post(
+                f"/api/v1/workspaces/{self.workspace_id}/responsibilities/{item['id']}/schedules",
+                headers=self.headers,
+                json={
+                    "recurrence_type": "daily",
+                    "local_time": "00:01",
+                    "timezone_name": "Africa/Gaborone",
+                    "start_date": "2026-12-28",
+                    "end_date": "2027-03-31",
+                })
+            self.assertEqual(response.status_code, 201, response.text)
+            return response.json()["schedule"]
+
+        first_schedule = create_schedule(first)
+        second_schedule = create_schedule(second)
+        tasks = self.client.app.state.sovereign.workspaces.tasks
+        promoted = tasks.promote_due_recurring_mission_schedules(
+            self.workspace_id, limit=20, now="2027-01-01T12:00:00+00:00",
+            schedule_id=first_schedule["id"])
+        self.assertGreater(len(promoted), 0)
+        self.assertTrue(all(
+            job["payload"]["responsibility_id"] == first["id"] for job in promoted
+        ))
+        current = tasks.list_recurring_mission_schedules(self.workspace_id, limit=200)
+        by_id = {entry["id"]: entry for entry in current}
+        self.assertGreater(by_id[first_schedule["id"]]["next_run_utc"],
+                           first_schedule["next_run_utc"])
+        self.assertEqual(by_id[second_schedule["id"]]["next_run_utc"],
+                         second_schedule["next_run_utc"])
+
     def test_weekly_schedule_requires_explicit_weekdays(self):
         created = self.client.post(
             f"/api/v1/workspaces/{self.workspace_id}/responsibilities",
