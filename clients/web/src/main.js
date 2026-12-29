@@ -970,6 +970,19 @@ function renderResponsibilities(items,message="",missionControl=null){
     panel.append(row);
    });
   }
+  const recent=(missionControl.recent_reviews||[]).slice(0,3);
+  if(recent.length){
+   const label=document.createElement("small");label.textContent="RECENT CHECK-INS";panel.append(label);
+   recent.forEach(entry=>{
+    const row=document.createElement("p");row.className="muted";
+    const responsibility=items.find(item=>item.id===entry.responsibility_id);
+    const reviewStatus=entry.review_status||entry.mission_status||"pending";
+    row.textContent=(responsibility?.responsibility||"Responsibility review")+" · "+
+     String(reviewStatus).replaceAll("_"," ")+" · "+
+     (entry.blockers??0)+" blockers / "+(entry.warnings??0)+" warnings";
+    panel.append(row);
+   });
+  }
   const note=document.createElement("small");note.className="muted";
   note.textContent="Review-only queue. No responsibility execution is authorized by these check-ins.";
   panel.append(note);host.append(panel);
