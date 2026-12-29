@@ -596,4 +596,7 @@ test("Approval Centre distinguishes responsibility review dispositions from exec
  assert.match(js,/No work was authorized or executed/);
  assert.match(js,/verified_evidence_count/);
  assert.match(js,/A text match does not prove truth/);
+ assert.match(js,/Queue one re-review/);
+ assert.match(js,/\/re-review/);
+ assert.match(js,/workspace:\/\/relative\/path\.txt/);
 });
