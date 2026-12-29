@@ -131,3 +131,17 @@ pass the ordinary workspace planner, approval and execution-receipt controls.
 Evidence references entered by a human are checked for required source and
 observation fields only. They are not fetched or independently authenticated
 by this deterministic reviewer.
+
+
+## Bounded workspace evidence check
+
+The deterministic reviewer now resolves only evidence explicitly declared as
+`workspace://` in the responsibility's allowed sources. It rejects traversal
+and symlink paths, accepts only regular UTF-8 files up to 1 MiB, and checks
+whether the stated observation appears verbatim. External URLs and manual
+claims are never fetched and remain **unverified**. A text match proves only
+that the text exists in the scoped file; it does not authenticate authorship,
+context or truth. The check is one deterministic pass (maximum two review
+cycles reserved for future human-requested re-review); it never loops
+autonomously, invokes a model, or executes a task. Unresolved evidence remains
+a warning and cannot be accepted as a clean review.
