@@ -115,3 +115,40 @@ def load_benchmark_corpus(path: str | Path | None = None) -> BenchmarkCorpus:
         sha256=hashlib.sha256(raw).hexdigest(),
         items=tuple(items),
     )
+
+
+def run_benchmark_corpus(
+    infer,
+    corpus: BenchmarkCorpus | None = None,
+    *,
+    token_counter=None,
+) -> dict:
+    """Run a supplied local inference callable against a versioned corpus.
+
+    This function does not select or start a model. The caller must explicitly
+    supply an already-authorized local inference callable.
+    """
+    from sovereign_core.model_benchmark import run_local_benchmark
+
+    selected = corpus if corpus is not None else load_benchmark_corpus()
+    result = run_local_benchmark(
+        infer,
+        selected.cases,
+        token_counter=token_counter,
+        task_validator=lambda case, output: selected.validate(case.case_id, output),
+    )
+    by_id = {item.case.case_id: item for item in selected.items}
+    categories = {}
+    for sample in result["samples"]:
+        category = by_id[sample["case_id"]].category
+        summary = categories.setdefault(category, {"passed": 0, "failed": 0, "cases": []})
+        passed = sample["task_success"] is True
+        summary["passed" if passed else "failed"] += 1
+        summary["cases"].append(sample["case_id"])
+    result["corpus"] = {
+        "id": selected.corpus_id,
+        "version": selected.corpus_version,
+        "sha256": selected.sha256,
+    }
+    result["category_results"] = categories
+    return result
