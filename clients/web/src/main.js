@@ -916,12 +916,123 @@ function renderWorkspaceProfile(workspace){
  host.append(controls);
 }
 async function loadWorkspaceManager(){
- if(!apiConnected){renderWorkspaceManager([],[],"Connect to the local engine to manage workspaces.");return;}
+ if(!apiConnected){renderWorkspaceManager([],[],"Connect to the local engine to manage workspaces.");renderResponsibilities([],"Connect to the local engine to load responsibilities.");return;}
  const [activeResult,recoveryResult]=await Promise.all([
   api("/api/v1/workspaces"),api("/api/v1/workspaces/recovery")
  ]);
  renderWorkspaceManager(activeResult.workspaces||[],recoveryResult.workspaces||[]);
+ await loadResponsibilities();
 }
+function responsibilityLines(value){
+ return String(value||"").split(/\r?\n/).map(item=>item.trim()).filter(Boolean).slice(0,30);
+}
+function initializeResponsibilityForm(){
+ const start=el("responsibility-start"),end=el("responsibility-end"),zone=el("responsibility-timezone");
+ if(start&&!start.value)start.value=new Date().toISOString().slice(0,10);
+ if(end&&!end.value){const date=new Date();date.setDate(date.getDate()+30);end.value=date.toISOString().slice(0,10);}
+ if(zone&&!zone.value)zone.value=Intl.DateTimeFormat().resolvedOptions().timeZone||"Africa/Gaborone";
+}
+async function loadResponsibilities(){
+ const host=el("responsibility-list"),target=el("responsibility-schedule-target");
+ if(!host||!target)return;
+ if(!apiConnected||!active){renderResponsibilities([],"Connect the local engine and choose a workspace.");return;}
+ const workspaceAtStart=active;
+ try{
+  const data=await api("/api/v1/workspaces/"+encodeURIComponent(workspaceAtStart)+"/responsibilities?limit=100");
+  if(active!==workspaceAtStart)return;
+  renderResponsibilities(data.responsibilities||[]);
+ }catch(error){renderResponsibilities([],"Responsibilities could not be loaded: "+error.message);}
+}
+function renderResponsibilities(items,message=""){
+ const host=el("responsibility-list"),target=el("responsibility-schedule-target");
+ if(!host||!target)return;
+ host.replaceChildren();target.replaceChildren();
+ const activeItems=items.filter(item=>item.status==="active");
+ el("responsibility-count").textContent=activeItems.length+" ACTIVE";
+ if(message){const p=document.createElement("p");p.className="muted";p.textContent=message;host.append(p);}
+ else if(!items.length){const p=document.createElement("p");p.className="muted";p.textContent="No ongoing responsibilities yet. Create one with a clear scope and measurable result.";host.append(p);}
+ const placeholder=document.createElement("option");placeholder.value="";placeholder.textContent=activeItems.length?"Choose a responsibility":"Create an active responsibility first";target.append(placeholder);
+ activeItems.forEach(item=>{const option=document.createElement("option");option.value=item.id;option.textContent=item.responsibility;target.append(option);});
+ items.forEach(item=>{
+  const card=document.createElement("article");card.className="responsibility-card";
+  const top=document.createElement("div");top.className="responsibility-card-top";
+  const name=document.createElement("strong");name.textContent=item.responsibility;
+  const status=document.createElement("span");status.className="status-tag "+(item.status==="active"?"status-safe":item.status==="paused"?"status-warn":"status-idle");status.textContent=String(item.status||"unknown").toUpperCase();
+  top.append(name,status);card.append(top);
+  const meta=document.createElement("small");meta.textContent=[item.agent,item.owner,"Review by "+new Date(item.term_end).toLocaleDateString()].filter(Boolean).join(" · ");card.append(meta);
+  const scope=document.createElement("p");scope.textContent=item.operations_scope;card.append(scope);
+  const results=document.createElement("small");results.textContent="KEY RESULT · "+(item.key_results||[]).join(" · ");card.append(results);
+  const actions=document.createElement("div");actions.className="responsibility-actions";
+  const review=workspaceActionButton("Review","secondary",async()=>{
+   try{const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/responsibilities/"+encodeURIComponent(item.id)+"/review",{method:"POST",body:JSON.stringify({evidence:[]})});let output=card.querySelector(".responsibility-review-result");if(!output){output=document.createElement("div");output.className="responsibility-review-result";card.append(output);}output.textContent="Review: "+result.review.status.replaceAll("_"," ")+" · "+result.review.blockers+" blockers · "+result.review.warnings+" warnings. This does not authorize execution.";}
+   catch(error){notice("Review failed: "+error.message,"error");}
+  });
+  actions.append(review);
+  if(item.status==="active"||item.status==="paused"){
+   const next=item.status==="active"?"paused":"active";
+   actions.append(workspaceActionButton(item.status==="active"?"Pause":"Resume","secondary",async()=>{
+    try{await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/responsibilities/"+encodeURIComponent(item.id),{method:"PATCH",body:JSON.stringify({status:next})});await loadResponsibilities();notice("Responsibility "+next+".");}
+    catch(error){notice("Could not update responsibility: "+error.message,"error");}
+   }));
+  }
+  if(item.status==="active"){
+   actions.append(workspaceActionButton("Complete","secondary",async()=>{
+    if(!await inAppConfirm({title:"Complete this responsibility?",message:"Its recurring check-in will be cancelled. The record and review history remain available.",confirmLabel:"Complete"}))return;
+    try{await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/responsibilities/"+encodeURIComponent(item.id),{method:"PATCH",body:JSON.stringify({status:"completed"})});await loadResponsibilities();notice("Responsibility completed.");}
+    catch(error){notice("Could not complete responsibility: "+error.message,"error");}
+   }));
+   (item.triggers||[]).forEach(trigger=>{
+    actions.append(workspaceActionButton("Queue trigger review","secondary",async()=>{
+     try{const eventId=globalThis.crypto?.randomUUID?.()||("event-"+Date.now()+"-"+Math.random().toString(16).slice(2));await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/responsibilities/"+encodeURIComponent(item.id)+"/triggers",{method:"POST",body:JSON.stringify({event_id:eventId,trigger,detail:""})});notice("Trigger check-in queued. No agent action was authorized.");}
+     catch(error){notice("Trigger check-in could not be queued: "+error.message,"error");}
+    }));
+   });
+  }
+  card.append(actions);host.append(card);
+ });
+ initializeResponsibilityForm();
+}
+el("responsibility-frequency")?.addEventListener("change",()=>{
+ const box=el("responsibility-weekdays");if(box)box.classList.toggle("hidden",el("responsibility-frequency").value!=="weekly");
+});
+el("responsibility-form")?.addEventListener("submit",async event=>{
+ event.preventDefault();
+ const button=el("responsibility-create"),start=el("responsibility-start").value,end=el("responsibility-end").value;
+ if(!start||!end||end<start){notice("Choose a valid responsibility term with an end date after its start date.","warning");return;}
+ const payload={
+  owner:el("responsibility-owner").value.trim(),
+  agent:el("responsibility-agent").value.trim(),
+  responsibility:el("responsibility-title").value.trim(),
+  operations_scope:el("responsibility-scope").value.trim(),
+  cadence:el("responsibility-cadence").value.trim(),
+  key_results:responsibilityLines(el("responsibility-results").value),
+  triggers:responsibilityLines(el("responsibility-triggers").value),
+  engagement:el("responsibility-engagement").value.trim(),
+  term_start:start+"T00:00:00+00:00",
+  term_end:end+"T23:59:59+00:00",
+  allowed_sources:[],allowed_tools:[],approval_policy:{},status:"active"
+ };
+ setBusy(button,true,"Creating…");
+ try{
+  await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/responsibilities",{method:"POST",body:JSON.stringify(payload)});
+  el("responsibility-form").reset();initializeResponsibilityForm();await loadResponsibilities();notice("Responsibility created in this workspace.");
+ }catch(error){el("responsibility-form-feedback").textContent=error.message;notice("Responsibility could not be created: "+error.message,"error");}
+ finally{setBusy(button,false);}
+});
+el("responsibility-schedule-form")?.addEventListener("submit",async event=>{
+ event.preventDefault();
+ const responsibilityId=el("responsibility-schedule-target").value;
+ if(!responsibilityId){notice("Choose an active responsibility first.","warning");return;}
+ const recurrenceType=el("responsibility-frequency").value;
+ const weekdays=Array.from(el("responsibility-weekdays").querySelectorAll("input:checked")).map(input=>Number(input.value));
+ if(recurrenceType==="weekly"&&!weekdays.length){notice("Choose at least one weekday for a weekly check-in.","warning");return;}
+ const button=el("responsibility-schedule-submit");setBusy(button,true,"Saving…");
+ try{
+  await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/responsibilities/"+encodeURIComponent(responsibilityId)+"/schedules",{method:"POST",body:JSON.stringify({recurrence_type:recurrenceType,local_time:el("responsibility-time").value,timezone_name:el("responsibility-timezone").value.trim(),weekdays})});
+  notice("Check-in schedule saved. It will create review-only mission items when due.");
+ }catch(error){notice("Check-in schedule could not be saved: "+error.message,"error");}
+ finally{setBusy(button,false);}
+});
 function workspaceActionButton(label,className,handler){
  const button=document.createElement("button");button.type="button";button.className=className;button.textContent=label;
  button.addEventListener("click",handler);return button;
