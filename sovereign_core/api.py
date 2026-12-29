@@ -1823,6 +1823,74 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(409, str(exc))
 
+    @app.get("/api/v1/workspaces/{workspace_id}/mission-control", dependencies=[Depends(authorize)])
+    def workspace_mission_control(workspace_id: str):
+        """Return a privacy-bounded operational snapshot for this workspace."""
+        try:
+            workspace = state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        responsibilities = _responsibility_store().list_for_workspace(
+            workspace.id, limit=200
+        )
+        schedules = state.workspaces.tasks.list_recurring_mission_schedules(
+            workspace.id, limit=200
+        )
+        jobs = state.workspaces.tasks.list_mission_jobs(workspace.id, limit=200)
+        owned_schedules = [
+            schedule for schedule in schedules
+            if (schedule.get("payload") or {}).get("kind") == "responsibility_due_review"
+            and (schedule.get("payload") or {}).get("responsibility_id")
+        ]
+        responsibility_ids = {item["id"] for item in responsibilities}
+        owned_schedules = [
+            schedule for schedule in owned_schedules
+            if (schedule.get("payload") or {}).get("responsibility_id") in responsibility_ids
+        ]
+        review_jobs = [
+            job for job in jobs
+            if (job.get("payload") or {}).get("kind") == "responsibility_due_review"
+            and (job.get("payload") or {}).get("responsibility_id") in responsibility_ids
+        ]
+        counts = {
+            status: sum(1 for item in responsibilities if item.get("status") == status)
+            for status in ("active", "paused", "completed", "archived")
+        }
+        pending_statuses = {"scheduled", "queued", "running", "retryable"}
+        pending = [job for job in review_jobs if job.get("status") in pending_statuses]
+        recent = sorted(
+            review_jobs,
+            key=lambda item: str(item.get("updated_at") or item.get("created_at") or ""),
+            reverse=True,
+        )[:10]
+        next_reviews = sorted(
+            [schedule for schedule in owned_schedules if schedule.get("status") == "enabled"],
+            key=lambda item: str(item.get("next_run_utc") or ""),
+        )[:10]
+        return {
+            "workspace_id": workspace.id,
+            "responsibility_counts": counts,
+            "scheduled_review_count": len([
+                item for item in owned_schedules if item.get("status") == "enabled"
+            ]),
+            "pending_review_count": len(pending),
+            "next_reviews": [{
+                "schedule_id": item.get("id"),
+                "responsibility_id": (item.get("payload") or {}).get("responsibility_id"),
+                "next_run_utc": item.get("next_run_utc"),
+                "timezone_name": item.get("timezone_name"),
+            } for item in next_reviews],
+            "recent_reviews": [{
+                "mission_id": item.get("id"),
+                "responsibility_id": (item.get("payload") or {}).get("responsibility_id"),
+                "status": item.get("status"),
+                "created_at": item.get("created_at"),
+                "updated_at": item.get("updated_at"),
+            } for item in recent],
+            "execution_authorized": False,
+            "note": "Workspace-scoped status only. Review jobs do not authorize or perform responsibility execution.",
+        }
+
     @app.post("/api/v1/workspaces", status_code=201, dependencies=[Depends(authorize)])
     def create_workspace(payload: WorkspaceInput):
         try:
