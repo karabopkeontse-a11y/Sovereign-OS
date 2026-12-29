@@ -1006,7 +1006,7 @@ function renderResponsibilities(items,message="",missionControl=null){
   const evidenceSummary=document.createElement("summary");evidenceSummary.textContent="Attach evidence references";
   const evidenceInput=document.createElement("textarea");evidenceInput.rows=2;evidenceInput.maxLength=6000;
   evidenceInput.placeholder="One per line: source reference | what it supports";
-  const evidenceNote=document.createElement("small");evidenceNote.textContent="References are checked for completeness, not independently authenticated.";
+  const evidenceNote=document.createElement("small");evidenceNote.textContent="Workspace files are safely resolved and checked for an exact text match. External sources are not fetched; a match does not prove truth or authorship.";
   evidenceDetails.append(evidenceSummary,evidenceInput,evidenceNote);card.append(evidenceDetails);
   const actions=document.createElement("div");actions.className="responsibility-actions";
   const plan=workspaceActionButton("Draft work plan","secondary",async()=>{
@@ -2280,7 +2280,7 @@ async function approvals(){
  el("approval-heading").textContent=count?count+" action"+(count===1?"":"s")+" need your review":"Your approval centre is clear.";
  el("approval-subtitle").textContent=count?"Review each proposed step or plugin capability. Approval records the decision but does not execute the action.":"No pending actions in this workspace.";
  const list=el("approval-list");list.replaceChildren();
- if(!count){const empty=document.createElement("div");empty.className="approval-empty";const symbol=document.createElement("div");symbol.className="empty-symbol";symbol.textContent="◇";const heading=document.createElement("strong");heading.textContent="All quiet for now";const copy=document.createElement("p");copy.textContent="Sensitive plan steps and plugin capability requests will appear here with their workspace, purpose, risk and exact requested details.";empty.append(symbol,heading,copy);list.append(empty);return;}
+ if(!count){const empty=document.createElement("div");empty.className="approval-empty";const symbol=document.createElement("div");symbol.className="empty-symbol";symbol.textContent="◇";const heading=document.createElement("strong");heading.textContent="All quiet for now";const copy=document.createElement("p");copy.textContent="Sensitive plan steps, plugin capability requests and completed responsibility reviews appear here with their workspace, purpose, risk and exact review details.";empty.append(symbol,heading,copy);list.append(empty);return;}
  d.approvals.forEach(a=>{
   const pluginRequest=a.approval_type==="plugin_runtime";
   const responsibilityReview=a.approval_type==="responsibility_review";
