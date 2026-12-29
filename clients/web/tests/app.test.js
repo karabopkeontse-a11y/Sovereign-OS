@@ -562,3 +562,14 @@ test("Local Brain controls are explicit, status-driven and memory guarded",async
  assert.match(js,/another local inference server is still responding and remains unmanaged/);
  assert.match(css,/\.local-brain-panel/);
 });
+
+
+test("responsibility manager renders workspace-scoped mission-control status", async () => {
+ const js=await readFile(new URL("../src/main.js",import.meta.url),"utf8");
+ assert.match(js,/\/api\/v1\/workspaces\/"\+encodeURIComponent\(workspaceAtStart\)\+"\/mission-control/);
+ assert.match(js,/function renderResponsibilities\(items,message="",missionControl=null\)/);
+ assert.match(js,/responsibility_counts/);
+ assert.match(js,/scheduled_review_count/);
+ assert.match(js,/pending_review_count/);
+ assert.match(js,/Review-only queue\. No responsibility execution is authorized/);
+});
