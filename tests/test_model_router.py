@@ -531,9 +531,9 @@ class ModelRouterTests(unittest.TestCase):
             "VLLM_MODEL": "mistral-small",
             "SOVEREIGN_MODEL_ORDER": "llamacpp,localai,vllm",
         })
-        with patch("sovereign_core.model_router.urllib.request.urlopen") as models, \
+        with patch("sovereign_core.model_router.urllib.request.build_opener") as models, \
              patch.object(router, "_openai_compatible", return_value=FakeClient("local")) as factory:
-            response = models.return_value.__enter__.return_value
+            response = models.return_value.open.return_value.__enter__.return_value
             response.status = 200
             response.read.return_value = json.dumps({"data": [{"id": "Qwen3.5-0.8B-Q4_0"}]}).encode()
             router.candidates = router._build_candidates()
@@ -560,9 +560,9 @@ class ModelRouterTests(unittest.TestCase):
             "LLAMACPP_API_KEY": "test-local-key",
             "SOVEREIGN_MODEL_ORDER": "llamacpp",
         })
-        with patch("sovereign_core.model_router.urllib.request.urlopen") as models, \
+        with patch("sovereign_core.model_router.urllib.request.build_opener") as models, \
              patch.object(router, "_openai_compatible") as factory:
-            response = models.return_value.__enter__.return_value
+            response = models.return_value.open.return_value.__enter__.return_value
             response.status = 200
             response.read.return_value = json.dumps({"data": [{"id": "unrelated-service"}]}).encode()
             router.candidates = router._build_candidates()
@@ -577,7 +577,7 @@ class ModelRouterTests(unittest.TestCase):
             "LLAMACPP_API_KEY": "test-local-key",
             "SOVEREIGN_MODEL_ORDER": "llamacpp",
         })
-        with patch("sovereign_core.model_router.urllib.request.urlopen",
+        with patch("sovereign_core.model_router.urllib.request.build_opener",
                    side_effect=OSError("connection refused")), \
              patch.object(router, "_openai_compatible") as factory:
             router.candidates = router._build_candidates()
