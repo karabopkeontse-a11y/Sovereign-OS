@@ -391,12 +391,39 @@ class ResponsibilityAPITests(unittest.TestCase):
             rereview_url, headers=self.headers,
             json={"evidence": [{"source": "workspace://different.txt", "observation": "Changed claim."}]})
         self.assertEqual(changed_evidence.status_code, 409)
+        final_result = {
+            "review": {
+                "status": "ready_for_human_review",
+                "blockers": 0,
+                "warnings": 0,
+                "findings": [],
+                "evidence_count": 1,
+                "verified_evidence_count": 1,
+                "execution_authorized": False,
+            },
+            "review_status": "ready_for_human_review",
+            "execution_authorized": False,
+        }
+        with sqlite3.connect(self.db_path) as db:
+            db.execute(
+                "UPDATE mission_jobs SET status='completed', result_json=?, completed_at=?, updated_at=? WHERE id=?",
+                (json.dumps(final_result), "2026-12-28T11:00:00+00:00",
+                 "2026-12-28T11:00:00+00:00", job["id"]),
+            )
+            db.commit()
         third = self.client.post(
             f"/api/v1/workspaces/{self.workspace_id}/responsibilities/{item['id']}"
             f"/reviews/{job['id']}/re-review",
             headers=self.headers, json={"evidence": evidence})
         self.assertEqual(third.status_code, 409)
         self.assertFalse(third.json().get("execution_authorized", False))
+        final_decision = self.client.post(
+            f"/api/v1/workspaces/{self.workspace_id}/responsibilities/{item['id']}"
+            f"/reviews/{job['id']}/decision",
+            headers=self.headers,
+            json={"decision": "needs_changes", "note": "One re-review was already used."},
+        )
+        self.assertEqual(final_decision.status_code, 409)
 
 
 if __name__ == "__main__":
