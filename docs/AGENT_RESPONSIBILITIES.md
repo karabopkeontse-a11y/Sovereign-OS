@@ -118,3 +118,16 @@ approve a plan step, create a mission, grant a capability, call an agent, or
 execute a tool. It records only the human's assessment of the review outcome.
 The original plugin and agent-step approval flows retain their existing
 semantics and remain separate.
+
+## Human disposition of completed reviews
+
+Completed deterministic review jobs can appear in Approval Centre as a separate
+review-only item. The human can accept the review, reject it, or request
+changes. These dispositions are recorded once per workspace/review mission in
+a separate audit table. They do not create a new mission, approve a task step,
+change tool permissions, or authorize execution. A later task plan must still
+pass the ordinary workspace planner, approval and execution-receipt controls.
+
+Evidence references entered by a human are checked for required source and
+observation fields only. They are not fetched or independently authenticated
+by this deterministic reviewer.
