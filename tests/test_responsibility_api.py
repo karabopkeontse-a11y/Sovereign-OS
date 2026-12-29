@@ -69,6 +69,77 @@ class ResponsibilityAPITests(unittest.TestCase):
         self.assertEqual(review.json()["review"]["status"], "needs_evidence")
         self.assertFalse(review.json()["review"]["execution_authorized"])
 
+    def test_daily_schedule_is_bounded_and_paused_with_responsibility(self):
+        created = self.client.post(
+            f"/api/v1/workspaces/{self.workspace_id}/responsibilities",
+            headers=self.headers, json=self.payload())
+        item = created.json()["responsibility"]
+        response = self.client.post(
+            f"/api/v1/workspaces/{self.workspace_id}/responsibilities/{item['id']}/schedules",
+            headers=self.headers,
+            json={
+                "recurrence_type": "daily",
+                "local_time": "08:30",
+                "timezone_name": "Africa/Gaborone",
+                "start_date": "2026-12-28",
+                "end_date": "2027-03-31",
+            })
+        self.assertEqual(response.status_code, 201, response.text)
+        schedule = response.json()["schedule"]
+        self.assertEqual(schedule["status"], "enabled")
+        self.assertEqual(schedule["payload"]["kind"], "responsibility_due_review")
+        self.assertEqual(schedule["payload"]["responsibility_id"], item["id"])
+        paused = self.client.patch(
+            f"/api/v1/workspaces/{self.workspace_id}/responsibilities/{item['id']}",
+            headers=self.headers, json={"status": "paused"})
+        self.assertEqual(paused.status_code, 200, paused.text)
+        schedules = self.client.get(
+            f"/api/v1/workspaces/{self.workspace_id}/responsibilities/{item['id']}/schedules",
+            headers=self.headers)
+        self.assertEqual(schedules.status_code, 200)
+        self.assertEqual(schedules.json()["schedules"][0]["status"], "disabled")
+
+    def test_trigger_requires_declared_label_and_deduplicates_event_id(self):
+        created = self.client.post(
+            f"/api/v1/workspaces/{self.workspace_id}/responsibilities",
+            headers=self.headers, json=self.payload())
+        item = created.json()["responsibility"]
+        url = f"/api/v1/workspaces/{self.workspace_id}/responsibilities/{item['id']}/triggers"
+        rejected = self.client.post(
+            url, headers=self.headers,
+            json={"event_id": "evt-1", "trigger": "unlisted event"})
+        self.assertEqual(rejected.status_code, 422)
+        accepted = self.client.post(
+            url, headers=self.headers,
+            json={"event_id": "evt-1", "trigger": "New qualified opportunity appears"})
+        self.assertEqual(accepted.status_code, 202, accepted.text)
+        job = accepted.json()["mission"]
+        self.assertEqual(job["payload"]["kind"], "responsibility_due_review")
+        self.assertEqual(job["payload"]["responsibility_id"], item["id"])
+        repeated = self.client.post(
+            url, headers=self.headers,
+            json={"event_id": "evt-1", "trigger": "New qualified opportunity appears"})
+        self.assertEqual(repeated.status_code, 202, repeated.text)
+        self.assertEqual(repeated.json()["mission"]["id"], job["id"])
+
+    def test_weekly_schedule_requires_explicit_weekdays(self):
+        created = self.client.post(
+            f"/api/v1/workspaces/{self.workspace_id}/responsibilities",
+            headers=self.headers, json=self.payload())
+        item = created.json()["responsibility"]
+        response = self.client.post(
+            f"/api/v1/workspaces/{self.workspace_id}/responsibilities/{item['id']}/schedules",
+            headers=self.headers,
+            json={
+                "recurrence_type": "weekly",
+                "local_time": "08:30",
+                "timezone_name": "Africa/Gaborone",
+                "start_date": "2026-12-28",
+                "end_date": "2027-03-31",
+                "weekdays": [],
+            })
+        self.assertEqual(response.status_code, 422)
+
     def test_status_lifecycle_is_validated(self):
         created = self.client.post(
             f"/api/v1/workspaces/{self.workspace_id}/responsibilities",
