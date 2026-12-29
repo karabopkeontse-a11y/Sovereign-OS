@@ -234,6 +234,10 @@ def responsibility_review_executor(db_path):
                 "Unsupported responsibility mission payload.", retryable=False
             )
         responsibility_id = payload.get("responsibility_id")
+        if payload.get("review_only") is not True:
+            raise MissionExecutionError(
+                "Responsibility mission is not marked as review-only.", retryable=False
+            )
         if not isinstance(responsibility_id, str) or not responsibility_id.strip():
             raise MissionExecutionError(
                 "Responsibility mission is missing its responsibility ID.", retryable=False
@@ -256,16 +260,29 @@ def responsibility_review_executor(db_path):
             }
         current = datetime.now(timezone.utc)
         try:
+            term_start = datetime.fromisoformat(
+                item["term_start"].replace("Z", "+00:00")
+            )
             term_end = datetime.fromisoformat(
                 item["term_end"].replace("Z", "+00:00")
             )
         except (KeyError, TypeError, ValueError):
             raise MissionExecutionError(
-                "Responsibility has an invalid term end; human correction required.",
+                "Responsibility has invalid term dates; human correction required.",
                 retryable=False,
             )
+        if term_start.tzinfo is None:
+            term_start = term_start.replace(tzinfo=timezone.utc)
         if term_end.tzinfo is None:
             term_end = term_end.replace(tzinfo=timezone.utc)
+        if current < term_start.astimezone(timezone.utc):
+            return {
+                "kind": "responsibility_due_review",
+                "responsibility_id": responsibility_id,
+                "review_status": "skipped",
+                "reason": "Responsibility term has not started.",
+                "execution_authorized": False,
+            }
         if current > term_end.astimezone(timezone.utc):
             return {
                 "kind": "responsibility_due_review",
@@ -279,6 +296,8 @@ def responsibility_review_executor(db_path):
         return {
             "kind": "responsibility_due_review",
             "responsibility_id": responsibility_id,
+            "trigger": payload.get("trigger"),
+            "event_id": payload.get("event_id"),
             "review": review,
             "review_status": review["status"],
             "next_action": "human_review",
