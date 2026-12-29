@@ -5,7 +5,7 @@ from types import ModuleType
 from unittest.mock import patch
 
 from sovereign_core.model_router import (
-    ModelCandidate, ModelInfo, ModelRouter, ModelRoutingError, is_capacity_error,
+    ModelCandidate, ModelInfo, ModelRouter, ModelRoutingError, is_capacity_error, local_endpoint_has_model,
 )
 
 
@@ -610,6 +610,19 @@ class ModelRouterTests(unittest.TestCase):
                 "http://127.0.0.1:8080/v1", "local",
             )
         self.assertEqual(client["max_tokens"], 2048)
+
+    def test_local_model_probe_rejects_non_loopback_and_non_http_endpoints(self):
+        for endpoint in (
+            "file:///tmp/sovereign-model",
+            "https://127.0.0.1:8080/v1",
+            "http://models.example/v1",
+            "http://127.0.0.1:8080/v1?token=unexpected",
+        ):
+            with self.subTest(endpoint=endpoint), patch(
+                "sovereign_core.model_router.urllib.request.build_opener"
+            ) as opener:
+                self.assertFalse(local_endpoint_has_model(endpoint, "expected", "key"))
+                opener.assert_not_called()
 
     def test_remote_endpoint_is_never_mislabeled_as_local(self):
         router = ModelRouter(environ={
