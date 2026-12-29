@@ -1701,7 +1701,7 @@ def create_app(
         if item is None:
             raise HTTPException(404, "Responsibility not found in this workspace")
         try:
-            return {"review": review_responsibility(item, payload.evidence)}
+            return {"review": review_responsibility(\n                item, payload.evidence, workspace_root(state.db_path, workspace.id)\n            )}
         except ValueError as exc:
             raise HTTPException(422, str(exc))
 
