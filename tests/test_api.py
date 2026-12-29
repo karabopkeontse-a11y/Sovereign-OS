@@ -1392,9 +1392,14 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(run.call_count,1)
         self.assertTrue(runtime_exe.is_file())
 
-    def test_model_health_comes_from_router(self):
+    def test_model_health_comes_from_router_and_reports_hardware_aware_intelligence(self):
         data=self.client.get("/api/v1/models/health",headers=self.headers).json()
         self.assertEqual(data["providers"][0]["provider"],"Test")
+        self.assertIn(data["hardware"]["resource_tier"],
+                      {"constrained", "entry", "standard", "high_performance", "unknown"})
+        self.assertIn("recommendations", data["intelligence"])
+        self.assertFalse(data["intelligence"]["automatic_downloads_enabled"])
+        self.assertFalse(data["intelligence"]["paid_services_enabled"])
     def test_manual_model_selection_requires_configured_candidate(self):
         ok=self.client.post("/api/v1/models/select",headers=self.headers,json={"provider":"Test","model":"fake"})
         self.assertEqual(ok.status_code,200)
