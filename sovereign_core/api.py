@@ -25,6 +25,7 @@ from .local_tool_discovery import discover_local_tools
 from .local_tool_requests import LocalToolIntegrationRequests
 from .mailbox_security import MailboxConnectionManager, MailboxSecurityError, register_builtin_mailbox_plugin
 from .model_router import local_endpoint_has_model
+from .model_intelligence import HardwareProfile, intelligence_summary
 from .local_planner import build_deterministic_plan
 
 # Load local provider credentials from the project root without overriding
@@ -2474,11 +2475,22 @@ def create_app(
     @app.get("/api/v1/models/health", dependencies=[Depends(authorize)])
     def model_health():
         router_instance = state.get_router()
+        hardware = HardwareProfile.detect(str(state.db_path.parent.resolve()))
         return {"providers": router_instance.health_snapshot(),
                 "warnings": router_instance.configuration_warnings,
                 "active_model": next(({"provider": p["provider"], "model": p["model"]}
                     for p in router_instance.health_snapshot() if p.get("active")), None),
-                "configuration_mode": "backend-environment"}
+                "configuration_mode": "backend-environment",
+                "hardware": {
+                    "resource_tier": hardware.resource_tier,
+                    "memory_total_gib": hardware.memory_total_gib,
+                    "memory_available_gib": hardware.memory_available_gib,
+                    "cpu_logical_cores": hardware.cpu_logical_cores,
+                    "architecture": hardware.architecture,
+                    "operating_system": hardware.operating_system,
+                    "workspace_free_bytes": hardware.workspace_free_bytes,
+                },
+                "intelligence": intelligence_summary(hardware)}
     @app.post("/api/v1/models/select", dependencies=[Depends(authorize)])
     def select_model(payload: ModelSelectInput):
         router_instance = state.get_router()
