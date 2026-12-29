@@ -141,3 +141,35 @@ def run_local_benchmark(
             "Task success requires an explicit task_validator and a reviewed benchmark dataset.",
         ],
     }
+
+def local_candidate_inference_adapter(candidate: object) -> Callable[[str], str]:
+    """Build a benchmark callable from one explicitly selected local router candidate.
+
+    The adapter reuses an already-registered client. It never constructs a
+    router, probes an endpoint, starts a runtime, selects a fallback, binds
+    tools, or changes provider configuration. Invocations are made only through
+    the caller-supplied candidate's existing local client.
+    """
+    info = getattr(candidate, "info", None)
+    client = getattr(candidate, "client", None)
+    provider = str(getattr(info, "provider", "")).casefold()
+    runtime = str(getattr(info, "runtime", "")).casefold()
+    if runtime != "local" or provider not in {"llama.cpp", "ollama", "localai", "vllm"}:
+        raise ValueError("Benchmark adapter requires an explicitly selected local model candidate")
+    invoke = getattr(client, "invoke", None)
+    if not callable(invoke):
+        raise TypeError("Local model candidate does not expose a callable invoke method")
+
+    def infer(prompt: str) -> str:
+        if not isinstance(prompt, str) or not prompt.strip():
+            raise ValueError("Benchmark prompts must be non-empty text")
+        response = invoke(prompt)
+        content = getattr(response, "content", None)
+        if isinstance(content, str):
+            return content
+        if isinstance(response, str):
+            return response
+        raise TypeError("Local model client returned a non-text response")
+
+    return infer
+
