@@ -1478,3 +1478,28 @@ video.workspace-media-full{width:100%;height:100%}
 .local-brain-copy small{display:block;line-height:1.5}
 .local-brain-actions{display:flex;align-items:center;justify-content:flex-end;gap:9px;flex-wrap:wrap}
 @media(max-width:720px){.local-brain-panel{align-items:flex-start;flex-direction:column}.local-brain-actions{justify-content:flex-start;width:100%}.local-brain-actions button{flex:1}}
+
+/* Workspace-scoped agent responsibilities */
+.responsibility-manager-panel{margin:18px 0}
+.responsibility-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,.9fr);gap:20px;align-items:start}
+.responsibility-form,.responsibility-schedule-form{display:grid;gap:8px;min-width:0}
+.responsibility-form h4,.responsibility-schedule-form h4,.responsibility-list-panel h4{margin:0 0 4px}
+.responsibility-form label,.responsibility-schedule-form label{font-size:.78rem;color:var(--muted,#98a2b3);font-weight:600}
+.responsibility-form label span{font-weight:400;margin-left:6px}
+.responsibility-form input,.responsibility-form textarea,.responsibility-schedule-form input,.responsibility-schedule-form select{width:100%;min-width:0}
+.responsibility-date-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.responsibility-date-grid>div{min-width:0}
+.responsibility-side{display:grid;gap:16px;min-width:0}
+.responsibility-schedule-form{padding:14px;border:1px solid var(--line,rgba(255,255,255,.1));border-radius:14px;background:rgba(255,255,255,.02)}
+.responsibility-weekdays{display:flex;flex-wrap:wrap;gap:8px}
+.responsibility-weekdays label{display:flex;align-items:center;gap:4px}
+.responsibility-weekdays input{width:auto}
+.responsibility-list{display:grid;gap:10px}
+.responsibility-card{padding:12px;border:1px solid var(--line,rgba(255,255,255,.1));border-radius:12px;background:rgba(255,255,255,.025)}
+.responsibility-card-top,.responsibility-actions{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.responsibility-card p{margin:7px 0;font-size:.84rem;line-height:1.45}
+.responsibility-card small{display:block;color:var(--muted,#98a2b3);font-size:.75rem;margin-top:5px}
+.responsibility-actions{justify-content:flex-start;margin-top:10px}
+.responsibility-actions button{font-size:.76rem;padding:6px 10px}
+.responsibility-review-result{margin-top:8px;padding:8px;border-radius:8px;background:rgba(255,255,255,.04);font-size:.78rem}
+@media(max-width:900px){.responsibility-layout{grid-template-columns:1fr}}
