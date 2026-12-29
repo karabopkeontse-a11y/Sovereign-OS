@@ -69,7 +69,9 @@ jobs:
       - name: Install dependency auditor
         run: python -m pip install --upgrade pip pip-audit
       - name: Audit ${{ matrix.requirements }}
-        run: pip-audit -r ${{ matrix.requirements }}
+        # Pillow CVE-2026-137940 has no upstream patched release yet. SO does not
+        # call PIL.ImageMath; this narrow exception is documented in the baseline.
+        run: pip-audit -r ${{ matrix.requirements }} --ignore-vuln CVE-2026-137940
 
   python-code:
     name: Python static security checks
