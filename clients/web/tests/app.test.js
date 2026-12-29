@@ -474,7 +474,7 @@ test("elevated approval alert is emitted before navigation and is not delayed by
 test("Approval Centre visibly labels plugin requests as elevated actions",async()=>{
  const js=await readFile(new URL("src/main.js",root),"utf8");
  const html=await readFile(new URL("index.html",root),"utf8");
- assert.ok(js.includes('heading.textContent=responsibilityReview?"Responsibility review · "+a.task_title:pluginRequest?"Elevated action approval · "+a.plugin_name:a.task_title;'));
+ assert.ok(js.includes('heading.textContent=isResponsibilityReview?(responsibilityReReview?"Follow-up evidence review · ":"Responsibility review · ")+a.task_title:pluginRequest?"Elevated action approval · "+a.plugin_name:a.task_title;'));
  assert.ok(js.includes('notice("Elevated action approval required. No local application action has run.'));
  assert.match(html,/<div id="notification-stack" class="notification-stack" role="status" aria-live="polite"/);
 });
