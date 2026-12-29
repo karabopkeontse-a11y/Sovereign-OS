@@ -222,6 +222,23 @@ class ResponsibilityStatusInput(BaseModel):
 class ResponsibilityReviewInput(BaseModel):
     evidence: list[dict] = Field(default_factory=list, max_length=50)
 
+class ResponsibilityDecisionInput(BaseModel):
+    decision: str = Field(min_length=1, max_length=24)
+    note: str = Field(default="", max_length=1000)
+
+    @field_validator("decision")
+    @classmethod
+    def validate_decision(cls, value):
+        normalized = (value or "").strip().lower()
+        if normalized not in {"accepted", "rejected", "needs_changes"}:
+            raise ValueError("Decision must be accepted, rejected or needs_changes.")
+        return normalized
+
+    @field_validator("note")
+    @classmethod
+    def validate_decision_note(cls, value):
+        return (value or "").strip()
+
 
 class ResponsibilityScheduleInput(BaseModel):
     recurrence_type: str = Field(default="daily", min_length=1, max_length=16)
@@ -3786,9 +3803,58 @@ def create_app(
                     "expires_at": request["expires_at"],
                     "requested_details": details,
                 })
+            # Completed responsibility reviews appear as human decisions, not
+            # executable approvals. A disposition is recorded separately.
+            review_rows = db.execute(
+                "SELECT m.id AS mission_id, m.workspace_id, m.title, m.status, "
+                "m.payload_json, m.result_json, m.created_at, w.name AS workspace_name "
+                "FROM mission_jobs m JOIN workspaces w ON w.id=m.workspace_id "
+                "WHERE m.status='completed' "
+                "AND json_extract(m.payload_json, '$.kind')='responsibility_due_review' "
+                + ("AND m.workspace_id=? " if workspace_id else "")
+                + "ORDER BY m.created_at DESC LIMIT 200",
+                ([workspace_id] if workspace_id else []),
+            ).fetchall()
+            for row in review_rows:
+                try:
+                    mission_payload = json.loads(row["payload_json"] or "{}")
+                    result = json.loads(row["result_json"] or "{}")
+                except (TypeError, ValueError):
+                    continue
+                review = result.get("review") if isinstance(result, dict) else None
+                responsibility_id = mission_payload.get("responsibility_id")
+                if not isinstance(review, dict) or not responsibility_id:
+                    continue
+                decisions = _responsibility_store().list_review_decisions(
+                    row["workspace_id"], responsibility_id, limit=200
+                )
+                if any(item["mission_id"] == row["mission_id"] for item in decisions):
+                    continue
+                responsibility = _responsibility_store().get(
+                    row["workspace_id"], responsibility_id
+                )
+                if not responsibility:
+                    continue
+                items.append({
+                    "approval_type": "responsibility_review",
+                    "approval_id": row["mission_id"],
+                    "mission_id": row["mission_id"],
+                    "workspace_id": row["workspace_id"],
+                    "workspace_name": row["workspace_name"],
+                    "responsibility_id": responsibility_id,
+                    "task_title": responsibility["responsibility"],
+                    "task_description": responsibility["operations_scope"],
+                    "action": "Human disposition of a completed review",
+                    "permission_level": "review_only",
+                    "step_number": "Review",
+                    "created_at": row["created_at"],
+                    "review": review,
+                    "next_action": result.get("next_action", "human_review"),
+                    "execution_authorized": False,
+                })
             items.sort(key=lambda item: item.get("created_at", ""))
             return {"approvals": items,
-                    "note": "Approval decisions are persisted. Approval does not itself execute an action."}
+                    "note": "Approval decisions are persisted. Responsibility review decisions never authorize execution; plugin and agent-step approval semantics remain unchanged."}
         finally:
             db.close()
 
@@ -3851,6 +3917,50 @@ def create_app(
             message = str(exc)
             status = 404 if "not found" in message.lower() else 409
             raise HTTPException(status, message) from exc
+
+    @app.post(
+        "/api/v1/workspaces/{workspace_id}/responsibilities/{responsibility_id}/reviews/{mission_id}/decision",
+        dependencies=[Depends(authorize)],
+    )
+    def decide_responsibility_review(
+        workspace_id: str, responsibility_id: str, mission_id: str,
+        payload: ResponsibilityDecisionInput,
+    ):
+        try:
+            state.workspaces.get_workspace(workspace_id)
+        except ValueError:
+            raise HTTPException(404, "Workspace not found")
+        responsibility = _responsibility_store().get(workspace_id, responsibility_id)
+        if responsibility is None:
+            raise HTTPException(404, "Responsibility not found in this workspace")
+        mission = state.workspaces.tasks.get_mission_job(workspace_id, mission_id)
+        if mission is None:
+            raise HTTPException(404, "Review mission not found in this workspace")
+        if mission.get("status") != "completed":
+            raise HTTPException(409, "Only completed responsibility reviews can receive a human decision.")
+        result = mission.get("result") or {}
+        review = result.get("review") if isinstance(result, dict) else None
+        if (
+            (mission.get("payload") or {}).get("kind") != "responsibility_due_review"
+            or (mission.get("payload") or {}).get("responsibility_id") != responsibility_id
+            or not isinstance(review, dict)
+        ):
+            raise HTTPException(409, "Mission is not a completed review for this responsibility.")
+        try:
+            decision = _responsibility_store().record_review_decision(
+                workspace_id, responsibility_id, mission_id,
+                payload.decision, payload.note,
+            )
+        except KeyError as exc:
+            raise HTTPException(404, str(exc))
+        except ValueError as exc:
+            raise HTTPException(409, str(exc))
+        return {
+            "decision": decision,
+            "execution_authorized": False,
+            "mission_created": False,
+            "note": "Human review disposition recorded. No task, tool or external action was approved or executed.",
+        }
 
     @app.get("/api/v1/plugins", dependencies=[Depends(authorize)])
     def list_plugin_registry():
