@@ -32,6 +32,11 @@ class ModelIntelligenceTests(unittest.TestCase):
         self.assertTrue(result.eligible)
         self.assertEqual(result.status, "eligible_to_install")
 
+    def test_four_gib_laptop_reported_as_3_91_gib_is_not_rejected_by_total_ram_gate(self):
+        hardware = profile(total=3_910_000_000, available=2500 * MIB)
+        result = self.catalog.evaluate("qwen3.5-0.8b-q4_0", hardware)
+        self.assertTrue(result.eligible)
+
     def test_installed_model_does_not_require_download_space(self):
         result = self.catalog.evaluate("qwen3.5-0.8b-q4_0", profile(free=0),
                                        task="general", installed=True)
