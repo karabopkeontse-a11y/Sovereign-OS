@@ -15,15 +15,17 @@ Legacy batch entry points remain available for developer diagnostics only; they 
 
 The launcher performs read-only preflight checks, selects .venv\Scripts\python.exe, sets SOVEREIGN_NATIVE_WINDOW=1, and runs sovereign_os_ultimate.py from the repository root. The application remains responsible for its existing Vite production build, loopback preview, embedded API startup and WebView2 window.
 
-No GPU-disabling flags or CSS changes are applied. The 3D orb, orbital animation, lighting and brand styling remain unchanged.
+For legacy Intel graphics drivers matching the launcher's compatibility check, `--disable-gpu` is added only to that SovereignOS WebView2 process. No driver, Windows policy, persistent WebView2 setting, CSS, or visual-design changes are made. The 3D orb, orbital animation, lighting and brand styling remain unchanged.
 
 ## Diagnostics
 
 Logs are written to sovereign_workspace/logs/:
 
 - desktop-launcher.log — launcher preflight and exit status.
-- desktop-runtime.stdout.log — application standard output.
-- desktop-runtime.stderr.log — application errors.
+- desktop-runtime.<run-id>.stdout.log — application standard output for that launch attempt.
+- desktop-runtime.<run-id>.stderr.log — application errors for that launch attempt.
+
+Each launch attempt receives a fresh GUID-based pair of runtime log files. The launcher no longer deletes or reuses fixed runtime log paths, so a stale file handle cannot block a subsequent launch. The exact paths are recorded in `desktop-launcher.log` and included in startup failure details.
 - desktop-install.log — first-time dependency setup transcript.
 - web-build.log and vite-preview.log — existing frontend build and preview logs.
 
@@ -31,7 +33,7 @@ If startup fails, the launcher shows a Windows error dialog pointing to these lo
 
 ## Graphics safety
 
-The launcher does not change Intel graphics drivers, WebView2 runtime settings, Windows policies, or the SovereignOS visual design. Because this device previously experienced whole-display flickering while SovereignOS was open, do not use the launcher to retest until a deliberate, supervised graphics-compatibility test has been prepared. A launcher standardizes the runtime; it does not itself prove that the GPU issue is resolved.
+The launcher does not change Intel graphics drivers, persistent WebView2 runtime settings, Windows policies, or the SovereignOS visual design. On matching legacy Intel adapters, it requests the per-process WebView2 GPU compatibility flag described above. Because this device previously experienced whole-display flickering while SovereignOS was open, do not use the launcher to retest until a deliberate, supervised graphics-compatibility test has been prepared. A launcher standardizes the runtime; it does not itself prove that the GPU issue is resolved.
 
 
 ## Offline installation package
