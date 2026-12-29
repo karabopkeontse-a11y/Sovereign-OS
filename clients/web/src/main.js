@@ -2323,11 +2323,13 @@ async function approvals(){
    accept.onclick=()=>decideResponsibilityReview(a,"accepted",accept);
    changes.onclick=()=>decideResponsibilityReview(a,"needs_changes",changes);
    reject.onclick=()=>decideResponsibilityReview(a,"rejected",reject);
-   if(Number(a.review_cycle||0)<1)actions.append(accept,changes,reject);
+   if(a.review?.status==="ready_for_human_review")actions.append(accept);
+   if(Number(a.review_cycle||0)<1)actions.append(changes);
    else{
-    const finalNote=document.createElement("small");finalNote.textContent="This is the final review cycle. Accept or reject; no further re-review can be requested.";
-    actions.append(accept,reject,finalNote);
+    const finalNote=document.createElement("small");finalNote.textContent="This is the final review cycle. No further re-review can be requested.";
+    actions.append(finalNote);
    }
+   actions.append(reject);
   }else if(responsibilityReReview){
    renderResponsibilityReReviewForm(actions,a);
   }else{
