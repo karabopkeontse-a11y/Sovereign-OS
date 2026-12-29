@@ -1145,7 +1145,8 @@ def _workspace_agent_tool_granted(plugin_store, workspace_id: str, tool_name: st
 
 def create_app(
     db_path=None, router=None, token=None, *,
-    enable_mission_worker=False, mission_worker_poll_seconds=1.0,
+    enable_mission_worker=False, enable_responsibility_worker=True,
+    mission_worker_poll_seconds=1.0,
 ):
     state = SovereignAPI(db_path or os.getenv("SOVEREIGN_DB_PATH",
                           "sovereign_workspace/sovereign_tasks.sqlite3"), router)
@@ -1186,13 +1187,54 @@ def create_app(
     async def lifespan(app):
         app.state.sovereign = state
         app.state.mission_worker = None
+        app.state.plugin_mission_worker = None
         app.state.responsibility_worker = None
+        stop_event = (
+            threading.Event()
+            if enable_mission_worker or enable_responsibility_worker else None
+        )
+        if stop_event is not None:
+            mission_runtime["stop_event"] = stop_event
+
+        if enable_responsibility_worker:
+            from .worker import MissionWorkerSupervisor
+
+            responsibility_supervisor = MissionWorkerSupervisor(
+                state.workspaces.tasks,
+                responsibility_review_executor(state.db_path),
+                worker_id="api-responsibility-review-" + uuid4().hex[:12],
+                poll_interval_seconds=max(5.0, float(mission_worker_poll_seconds)),
+                stop_event=stop_event,
+                payload_kind="responsibility_due_review",
+                retry_base_seconds=0,
+                retry_max_seconds=0,
+                batch_limit=10,
+            )
+            responsibility_thread = threading.Thread(
+                target=responsibility_supervisor.run_forever,
+                name="SovereignOS-Responsibility-Review-Worker",
+                daemon=True,
+            )
+            promoter_thread = threading.Thread(
+                target=promote_responsibility_schedules,
+                args=(stop_event,),
+                name="SovereignOS-Responsibility-Schedule-Promoter",
+                daemon=True,
+            )
+            mission_runtime.update(
+                responsibility_worker=responsibility_supervisor,
+                responsibility_thread=responsibility_thread,
+                responsibility_promoter_thread=promoter_thread,
+            )
+            app.state.responsibility_worker = responsibility_supervisor
+            responsibility_thread.start()
+            promoter_thread.start()
+
         if enable_mission_worker:
             from .agent_execution import registered_agent_step_executor
             from .plugin_runtime import plugin_runtime_invocation_executor
             from .worker import MissionWorkerSupervisor
 
-            stop_event = threading.Event()
             executor = registered_agent_step_executor(
                 state.workspaces.tasks, state.db_path, state.plugin_runtime
             )
@@ -1215,16 +1257,6 @@ def create_app(
                 retry_base_seconds=0,
                 retry_max_seconds=0,
             )
-            responsibility_supervisor = MissionWorkerSupervisor(
-                state.workspaces.tasks,
-                responsibility_review_executor(state.db_path),
-                worker_id="api-responsibility-review-" + uuid4().hex[:12],
-                poll_interval_seconds=mission_worker_poll_seconds,
-                stop_event=stop_event,
-                payload_kind="responsibility_due_review",
-                retry_base_seconds=0,
-                retry_max_seconds=0,
-            )
             thread = threading.Thread(
                 target=supervisor.run_forever,
                 name="SovereignOS-Mission-Worker",
@@ -1235,49 +1267,26 @@ def create_app(
                 name="SovereignOS-Plugin-Worker",
                 daemon=True,
             )
-            responsibility_thread = threading.Thread(
-                target=responsibility_supervisor.run_forever,
-                name="SovereignOS-Responsibility-Review-Worker",
-                daemon=True,
-            )
-            promoter_thread = threading.Thread(
-                target=promote_responsibility_schedules,
-                args=(stop_event,),
-                name="SovereignOS-Responsibility-Schedule-Promoter",
-                daemon=True,
-            )
             mission_runtime.update(
-                worker=supervisor, thread=thread, stop_event=stop_event,
+                worker=supervisor, thread=thread,
                 plugin_worker=plugin_supervisor, plugin_thread=plugin_thread,
-                responsibility_worker=responsibility_supervisor,
-                responsibility_thread=responsibility_thread,
-                responsibility_promoter_thread=promoter_thread,
             )
             app.state.mission_worker = supervisor
             app.state.plugin_mission_worker = plugin_supervisor
-            app.state.responsibility_worker = responsibility_supervisor
             thread.start()
             plugin_thread.start()
-            responsibility_thread.start()
-            promoter_thread.start()
         try:
             yield
         finally:
-            stop_event = mission_runtime.get("stop_event")
-            thread = mission_runtime.get("thread")
             if stop_event is not None:
                 stop_event.set()
-            if thread is not None:
-                thread.join(timeout=15)
-            plugin_thread = mission_runtime.get("plugin_thread")
-            if plugin_thread is not None:
-                plugin_thread.join(timeout=15)
-            responsibility_thread = mission_runtime.get("responsibility_thread")
-            if responsibility_thread is not None:
-                responsibility_thread.join(timeout=15)
-            promoter_thread = mission_runtime.get("responsibility_promoter_thread")
-            if promoter_thread is not None:
-                promoter_thread.join(timeout=15)
+            for thread_key in (
+                "thread", "plugin_thread", "responsibility_thread",
+                "responsibility_promoter_thread",
+            ):
+                thread = mission_runtime.get(thread_key)
+                if thread is not None:
+                    thread.join(timeout=15)
             mission_runtime.update(
                 worker=None, thread=None, stop_event=None,
                 plugin_worker=None, plugin_thread=None,
