@@ -1246,7 +1246,7 @@ def create_app(db_path=None, router=None, token=None):
                     "note": "Approval decisions are persisted. Approval does not itself execute an action."}
         finally:
             db.close()
-    @app.post("/api/v1/iot/commands", dependencies=[Depends(authorize)])
+    from .film_library_routes import attach_film_library_routes\n    attach_film_library_routes(app, state, authorize)\n\n    @app.post("/api/v1/iot/commands", dependencies=[Depends(authorize)])
     def iot_command(payload: CommandInput):
         raise HTTPException(403, "Physical commands disabled until a trusted gateway, device identity and human approval are configured.")
     return app
