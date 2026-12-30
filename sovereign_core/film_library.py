@@ -102,7 +102,7 @@ class FilmLibrary:
                     seen.add(relative)
                     with self._connect() as db:
                         old = db.execute("SELECT id,size_bytes,mtime_ns,state FROM film_assets WHERE root_id=? AND relative_path=?",(root_id,relative)).fetchone()
-                        if old and old["state"] == "indexed" and old["size_bytes"] == st.st_size and old["mtime_ns"] == st.st_mtime_ns:
+                        if (old and old["state"] == "indexed" and old["size_bytes"] == st.st_size\n                            and old["mtime_ns"] == st.st_mtime_ns\n                            and (not hash_files or old["sha256"])):
                             continue
                         digest = self._digest(resolved) if hash_files else None
                         asset_id = old["id"] if old else str(uuid4())
