@@ -2,7 +2,7 @@
 
 Programme: NCS × Yard Truths  
 Flagship: Mmutla Matshwara Tsela!  
-Status: Foundation specification — NOT a deployed secure archive  
+Status: Foundation specification + encrypted object-storage primitive; NOT a deployed secure archive  
 Default classification: PRIVATE / RESTRICTED
 
 ## Mission
@@ -78,12 +78,10 @@ Do not infer exclusive ownership of an oral tradition from one person's recollec
 
 ## Security requirements before accepting real contributions
 
-### Encryption and key management
-- Authenticated encryption for source files, transcripts, metadata and backups (e.g. AES-256-GCM or an equivalently reviewed AEAD).
-- Correct unique nonce handling, strong password-based key derivation where appropriate, and a key hierarchy.
-- Keys held outside the repository and outside ordinary application logs; prefer OS credential storage or a managed key service.
-- TLS for remote transfer. Never expose the archive directory through a public web server.
-- Protect temporary plaintext, thumbnails, caches, crash dumps and export staging areas.
+### Encrypted object-storage primitive
+The initial Python vault primitive is in heritage_library/vault.py. It uses scrypt key derivation, AES-256-GCM authenticated encryption, a fresh nonce per object, opaque UUID object names, immutable create-only writes, authenticated decryption, tamper detection and restrictive local directory permissions (POSIX mode restrictions or Windows icacls ACL setup). The passphrase is not stored. Cryptography is an explicit project dependency.
+
+This primitive protects object bytes at rest. It does not by itself provide application authentication, role-based authorisation, consent enforcement, audit trails, encrypted backups, key recovery, safe cloud sync, or complete Windows endpoint protection. The current tests exercise the local cryptographic primitive, not the full application or Windows ACL behaviour.
 
 ### Identity and authorisation
 - Authentication at the service boundary; never trust caller-supplied role labels.
@@ -123,15 +121,15 @@ This is a logical layout for a protected data volume, NOT a directory to commit 
 ## Release gate for every asset
 No story, excerpt, character treatment, recording, script, image, voice track or episode leaves the private archive until provenance is reviewed; intended use is explicitly permitted; contributor and third-party rights are cleared; attribution/anonymity requirements are satisfied; personal/child data are minimised; and export is logged and approved by the rights reviewer and publisher.
 
-## Build sequence
-1. Establish private storage boundary and key-management model.
-2. Implement encrypted object storage and encrypted metadata catalogue.
-3. Implement authenticated identity and server-enforced permissions.
-4. Implement immutable originals, versioned derivatives and tamper-evident audit.
-5. Gate every export on granular consent and rights clearance.
-6. Implement encrypted backups and test restore/key recovery.
-7. Complete security tests, threat model and privacy/legal review.
+## Remaining build sequence
+1. Integrate vault creation/opening into SovereignOS with a private, user-controlled storage location.
+2. Implement authenticated identity and server-enforced collection/record permissions.
+3. Implement encrypted metadata catalogue, contributor identity separation and granular consent records.
+4. Implement versioned derivatives and tamper-evident audit.
+5. Gate every export on consent and rights clearance.
+6. Implement encrypted backups, recovery-key process and tested restore.
+7. Complete Windows ACL validation, application security tests, threat model and privacy/legal review.
 8. Only then invite family/community contributions into the live archive.
 
 ## Current implementation status
-This foundation document and blank templates may be kept in source control. The repository is public, so it must never contain real archive content. No live encrypted vault, access-control enforcement, backup system or production security test is established by adding these documents. Do not describe the library as fully secured until those controls are implemented and verified.
+The repository is public and must never contain real archive content. The encrypted object-storage primitive and seven local unit tests have been added on a separate draft branch. This is meaningful cryptographic groundwork, not a fully secured or production-deployed library. Application authentication, role enforcement, consent/release gates, audit, backups, key recovery, Windows acceptance testing and legal review remain open. Do not place real family/community material into this repository or a live vault until those controls are implemented and verified.
