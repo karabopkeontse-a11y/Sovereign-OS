@@ -7,6 +7,7 @@ boundary. Do not accept real contributions until those controls are integrated.
 from __future__ import annotations
 
 import base64
+import csv
 import json
 import os
 import secrets
@@ -138,20 +139,33 @@ class EncryptedVault:
                     os.chmod(child, stat.S_IRUSR | stat.S_IWUSR)
             return
         if os.name == "nt":
-            who = subprocess.run(["whoami"], check=True, capture_output=True, text=True, timeout=10)
-            principal = who.stdout.strip()
-            if not principal:
-                raise VaultError("Unable to identify the current Windows account for vault ACLs")
+            # Use the account SID rather than a localized/display account name;
+            # icacls accepts SID principals and avoids ambiguous name resolution.
+            who = subprocess.run(
+                ["whoami", "/user", "/fo", "csv", "/nh"],
+                check=True, capture_output=True, text=True, timeout=10,
+            )
+            try:
+                identity = next(csv.reader([who.stdout.strip()]))
+                sid = identity[1].strip()
+            except (StopIteration, IndexError, csv.Error) as exc:
+                raise VaultError("Unable to identify the current Windows account SID") from exc
+            if not sid.startswith("S-1-"):
+                raise VaultError("Windows account SID was not returned by whoami")
             command = [
                 "icacls", str(path), "/inheritance:r", "/grant:r",
-                f"{principal}:(OI)(CI)F",
-                "SYSTEM:(OI)(CI)F",
-                "BUILTIN\\Administrators:(OI)(CI)F",
-                "/T", "/C",
+                f"*{sid}:(OI)(CI)F",
+                "*S-1-5-18:(OI)(CI)F",
+                "*S-1-5-32-544:(OI)(CI)F",
+                "/T",
             ]
             result = subprocess.run(command, capture_output=True, text=True, timeout=30)
             if result.returncode != 0:
-                raise VaultError("Could not apply restrictive Windows ACLs to the vault")
+                detail = (result.stderr or result.stdout).strip()
+                raise VaultError(
+                    "Could not apply restrictive Windows ACLs to the vault"
+                    + (f": {detail[:300]}" if detail else "")
+                )
             return
         raise VaultError("Unsupported OS: cannot establish private vault permissions")
 
