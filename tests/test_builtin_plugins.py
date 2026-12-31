@@ -185,7 +185,7 @@ class BuiltinLocalToolDiscoveryPluginTests(unittest.TestCase):
         self.assertEqual(metadata["source_type"], "builtin")
         self.assertEqual(metadata["capabilities"][0]["capability_id"],
                          "local_tools.inventory")
-        self.assertTrue(metadata["capabilities"][0]["contract"]["read_only"])
+        self.assertEqual(metadata["capabilities"][0]["risk_level"], "low")
         self.assertTrue(self.runtime.has_adapter(
             self.plugin_id, "local_tools.inventory"
         ))
@@ -210,6 +210,10 @@ class BuiltinLocalToolDiscoveryPluginTests(unittest.TestCase):
 
     def test_inventory_permission_does_not_cross_workspace_boundaries(self):
         self.enable_inventory(self.workspace.id)
+        # Installation in another workspace is independent; without its own
+        # capability grant, invocation must still be denied.
+        self.lifecycle.install(self.other_workspace.id, self.plugin_id)
+        self.lifecycle.set_enabled(self.other_workspace.id, self.plugin_id, True)
         with self.assertRaises(PermissionError):
             self.runtime.invoke(
                 self.other_workspace.id, self.plugin_id, "local_tools.inventory", {}
