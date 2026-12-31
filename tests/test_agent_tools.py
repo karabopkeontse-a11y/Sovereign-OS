@@ -191,6 +191,48 @@ class AgentWorkspaceToolTests(unittest.TestCase):
             "workspace.update_note", args, result, self.root
         )[0])
 
+    def test_update_note_removes_partial_recovery_backup_when_backup_write_fails(self):
+        from unittest.mock import patch
+
+        target = self.root / "backup-failure.md"
+        original = "preserve this original"
+        target.write_text(original, encoding="utf-8")
+        expected = capture_file_version(self.root, "backup-failure.md")
+        real_open = Path.open
+
+        class PartialWriter:
+            def __init__(self, handle):
+                self.handle = handle
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                self.handle.close()
+
+            def write(self, value):
+                self.handle.write(value[:5])
+                self.handle.flush()
+                raise OSError("simulated backup disk full")
+
+        def failing_open(path, *args, **kwargs):
+            handle = real_open(path, *args, **kwargs)
+            if path.parent.name == ".history" and path.name.endswith(".bak"):
+                return PartialWriter(handle)
+            return handle
+
+        with patch("pathlib.Path.open", autospec=True, side_effect=failing_open):
+            with self.assertRaisesRegex(OSError, "simulated backup disk full"):
+                execute_workspace_tool(
+                    "workspace.update_note",
+                    {"path": "backup-failure.md", "content": "replacement",
+                     "expected_sha256": expected},
+                    self.root,
+                )
+        self.assertEqual(target.read_text(encoding="utf-8"), original)
+        history = self.root / ".history"
+        self.assertEqual(list(history.iterdir()), [])
+
     def test_update_note_refuses_to_overwrite_a_changed_file(self):
         target = self.root / "brief.md"
         target.write_text("original content", encoding="utf-8")
