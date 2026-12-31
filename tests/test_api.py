@@ -2427,6 +2427,14 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(after_revoke.status_code, 404, after_revoke.text)
 
 
+    def test_external_film_registration_route_is_absent_without_desktop_bridge(self):
+        response = self.client.post(
+            "/api/v1/workspaces/not-a-real-workspace/film-library/projects/approved-external",
+            headers=self.headers,
+            json={"selected_path": str(Path(self.temp.name).resolve())},
+        )
+        self.assertEqual(response.status_code, 404, response.text)
+
     def test_external_film_root_requires_private_native_picker_capability(self):
         from sovereign_core.api import create_app
         from fastapi.testclient import TestClient
