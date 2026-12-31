@@ -60,6 +60,21 @@ class FilmLibraryTests(unittest.TestCase):
         with patch.object(Path, "lstat", return_value=metadata):
             self.assertFalse(FilmLibrary._is_reparse_point(Path("ordinary")))
 
+
+    def test_revoke_root_removes_catalogue_only_and_prevents_future_scan(self):
+        project = self.base / "Film"
+        project.mkdir()
+        source = project / "scene.py"
+        source.write_text("original", encoding="utf-8")
+        lib = FilmLibrary(self.base / "index.db")
+        root = lib.add_root(project)
+        lib.scan(root["id"])
+        self.assertTrue(lib.remove_root(root["id"]))
+        self.assertEqual(lib.roots(), [])
+        self.assertEqual(source.read_text(encoding="utf-8"), "original")
+        with self.assertRaises(FilmLibraryError):
+            lib.scan(root["id"])
+
     def test_rejects_missing_root(self):
         lib = FilmLibrary(self.base / "index.db")
         with self.assertRaises((FilmLibraryError, FileNotFoundError)):
