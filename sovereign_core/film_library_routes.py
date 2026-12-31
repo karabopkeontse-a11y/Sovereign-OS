@@ -92,7 +92,7 @@ def attach_film_library_routes(app, state, authorize, desktop_bridge_token=None)
             except (FilmLibraryError, OSError) as exc:
                 raise HTTPException(400, str(exc))
     
-        @app.post("/api/v1/workspaces/{workspace_id}/film-library/projects/{project_id}/scan", dependencies=[Depends(authorize)])
+    @app.post("/api/v1/workspaces/{workspace_id}/film-library/projects/{project_id}/scan", dependencies=[Depends(authorize)])
     def scan_film_project(workspace_id: str, project_id: str, hash_files: bool = True):
         _, _, library = library_for(workspace_id)
         if not any(item["id"] == project_id for item in library.roots()):
