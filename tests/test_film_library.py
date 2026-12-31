@@ -1,0 +1,81 @@
+import tempfile
+import unittest
+import stat
+from types import SimpleNamespace
+from unittest.mock import patch
+from pathlib import Path
+
+from sovereign_core.film_library import FilmLibrary, FilmLibraryError
+
+
+class FilmLibraryTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.base = Path(self.temp.name)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_indexes_in_place_and_skips_unchanged_assets(self):
+        project = self.base / "Mmutla"
+        project.mkdir()
+        (project / "scene01.py").write_text("print('scene')", encoding="utf-8")
+        (project / "voice.wav").write_bytes(b"audio")
+        lib = FilmLibrary(self.base / "workspace" / "film-library.sqlite3")
+        root = lib.add_root(project, "Mmutla Matshwara Tsela!")
+        self.assertEqual(lib.scan(root["id"])["indexed_or_updated"], 2)
+        self.assertEqual(lib.scan(root["id"])["indexed_or_updated"], 0)
+        self.assertEqual(lib.summary(root["id"])["assets"], 2)
+        self.assertTrue((project / "scene01.py").exists())
+
+    def test_search_and_duplicate_detection(self):
+        project = self.base / "Film"
+        project.mkdir()
+        (project / "audio-a.wav").write_bytes(b"same")
+        (project / "audio-b.wav").write_bytes(b"same")
+        lib = FilmLibrary(self.base / "index.db")
+        root = lib.add_root(project)
+        lib.scan(root["id"])
+        self.assertEqual(len(lib.list_assets(root["id"], "audio")), 2)
+        self.assertEqual(lib.duplicate_groups(root["id"])[0]["copies"], 2)
+
+    def test_skips_cache_directories(self):
+        project = self.base / "Film"
+        project.mkdir()
+        cache = project / "__pycache__"
+        cache.mkdir()
+        (cache / "junk.py").write_text("ignored", encoding="utf-8")
+        lib = FilmLibrary(self.base / "index.db")
+        root = lib.add_root(project)
+        lib.scan(root["id"])
+        self.assertEqual(lib.list_assets(root["id"]), [])
+
+    def test_detects_windows_reparse_points(self):
+        metadata = SimpleNamespace(st_mode=stat.S_IFDIR, st_file_attributes=0x400)
+        with patch.object(Path, "lstat", return_value=metadata):
+            self.assertTrue(FilmLibrary._is_reparse_point(Path("junction")))
+
+    def test_regular_directory_is_not_a_reparse_point(self):
+        metadata = SimpleNamespace(st_mode=stat.S_IFDIR, st_file_attributes=0)
+        with patch.object(Path, "lstat", return_value=metadata):
+            self.assertFalse(FilmLibrary._is_reparse_point(Path("ordinary")))
+
+    def test_rejects_missing_root(self):
+        lib = FilmLibrary(self.base / "index.db")
+        with self.assertRaises((FilmLibraryError, FileNotFoundError)):
+            lib.add_root(self.base / "missing")
+
+    def test_later_checksum_scan_hashes_unchanged_metadata(self):
+        project = self.base / "Film"
+        project.mkdir()
+        (project / "scene.py").write_text("scene", encoding="utf-8")
+        lib = FilmLibrary(self.base / "index.db")
+        root = lib.add_root(project)
+        lib.scan(root["id"], hash_files=False)
+        lib.scan(root["id"], hash_files=True)
+        assets = lib.list_assets(root["id"])
+        self.assertTrue(assets[0]["sha256"])
+
+
+if __name__ == "__main__":
+    unittest.main()
