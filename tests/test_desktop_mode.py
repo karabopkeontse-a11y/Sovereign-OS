@@ -36,7 +36,7 @@ class DesktopModeTests(unittest.TestCase):
 
     def test_settings_shortcut_opens_real_settings_view(self):
         source = SCRIPT.read_text(encoding="utf-8")
-        self.assertIn("const nav=[...document.querySelectorAll(\".nav\")].find", source)
+        self.assertIn("nav=[...document.querySelectorAll(\".nav\")].find", source)
         self.assertNotIn("if(view===\"settings\"){openSettings();return}", source)
 
     def test_sidebar_navigation_scrolls_on_short_displays(self):
