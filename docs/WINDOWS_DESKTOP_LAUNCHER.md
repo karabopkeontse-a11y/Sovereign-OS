@@ -49,3 +49,9 @@ The Windows acceptance bundle carries an offline Python wheelhouse and npm cache
 The offline caches do not replace operating-system prerequisites. A machine still needs 64-bit Windows, Python 3.11, Node.js 20 or later with npm, and FFmpeg. The acceptance package carries offline Python and npm dependency caches, but it does not redistribute FFmpeg or the Python/Node.js Windows installers. Verify Python 3.11 and Node.js/npm before the connection expires, and install FFmpeg while internet access is still available (the one-click bootstrap uses winget when FFmpeg is missing).
 
 The acceptance workflow checks that the Python wheelhouse is populated and copies the npm package cache into the clean source/installer staging directory. The installer then carries those assets in its normal application payload.
+
+## Window placement and mission continuity
+
+The native window reads the current Windows display dimensions and opens centred within the available screen area. Its width, height and minimum size are bounded by the detected display, including laptop panels smaller than the former fixed 1440x900 default.
+
+Local-tool discovery runs asynchronously and cannot hold up desktop/API startup. Agent-step and plugin-invocation queues remain persisted in the workspace task database across normal desktop restarts. A restart is a shell/runtime lifecycle event, not a request to cancel missions. Individual tool/plugin failures remain isolated from unrelated work; permission and approval checks are still enforced.
