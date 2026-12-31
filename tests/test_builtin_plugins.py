@@ -1031,6 +1031,71 @@ class BuiltinImageEditorPluginTests(unittest.TestCase):
             ["launch-failure.bmp"],
         )
 
+    def test_image_editor_missing_executable_does_not_create_editable_copy(self):
+        from unittest.mock import patch
+        from sovereign_core.builtin_plugins import WorkspaceImageEditorAdapter
+        from sovereign_core.plugin_runtime import PluginExecutionContext
+        from sovereign_core.agent_tools import workspace_root
+        import struct
+        context = PluginExecutionContext(
+            workspace_id=self.workspace.id, plugin_id="sovereign.gimp",
+            capability_id="gimp.open_workspace_image", actor="test",
+            request_id="missing-editor-test", version="1", execution_target="local",
+            risk_level="medium", contract={},
+        )
+        root = workspace_root(self.db_path, self.workspace.id)
+        folder = root / "paint"
+        folder.mkdir(parents=True, exist_ok=True)
+        original = folder / "missing-editor.bmp"
+        original_bytes = (
+            struct.pack("<2sIHHI", b"BM", 58, 0, 0, 54)
+            + struct.pack("<IiiHHIIiiII", 40, 1, 1, 1, 24, 0, 4, 2835, 2835, 0, 0)
+            + bytes(4)
+        )
+        original.write_bytes(original_bytes)
+        adapter = WorkspaceImageEditorAdapter(self.db_path, "gimp")
+        with patch.object(adapter, "_executable", side_effect=FileNotFoundError("GIMP unavailable")):
+            with self.assertRaisesRegex(FileNotFoundError, "GIMP unavailable"):
+                adapter.execute(context, {"path": "paint/missing-editor.bmp"})
+        self.assertEqual(original.read_bytes(), original_bytes)
+        self.assertEqual([item.name for item in folder.iterdir()], ["missing-editor.bmp"])
+
+    def test_image_editor_cancellation_after_copy_cleans_editable_copy(self):
+        from unittest.mock import patch
+        from sovereign_core.builtin_plugins import WorkspaceImageEditorAdapter
+        from sovereign_core.plugin_runtime import PluginExecutionContext
+        from sovereign_core.agent_tools import workspace_root
+        import struct
+        checks = {"count": 0}
+        def cancel_after_copy():
+            checks["count"] += 1
+            if checks["count"] == 2:
+                raise RuntimeError("mission cancelled")
+        context = PluginExecutionContext(
+            workspace_id=self.workspace.id, plugin_id="sovereign.gimp",
+            capability_id="gimp.open_workspace_image", actor="test",
+            request_id="cancel-editor-test", version="1", execution_target="local",
+            risk_level="medium", contract={}, cancellation_check=cancel_after_copy,
+        )
+        root = workspace_root(self.db_path, self.workspace.id)
+        folder = root / "paint"
+        folder.mkdir(parents=True, exist_ok=True)
+        original = folder / "cancel-editor.bmp"
+        original_bytes = (
+            struct.pack("<2sIHHI", b"BM", 58, 0, 0, 54)
+            + struct.pack("<IiiHHIIiiII", 40, 1, 1, 1, 24, 0, 4, 2835, 2835, 0, 0)
+            + bytes(4)
+        )
+        original.write_bytes(original_bytes)
+        adapter = WorkspaceImageEditorAdapter(self.db_path, "gimp")
+        with patch.object(adapter, "_executable", return_value="gimp.exe"):
+            with patch("subprocess.Popen") as launch:
+                with self.assertRaisesRegex(RuntimeError, "mission cancelled"):
+                    adapter.execute(context, {"path": "paint/cancel-editor.bmp"})
+        launch.assert_not_called()
+        self.assertEqual(original.read_bytes(), original_bytes)
+        self.assertEqual([item.name for item in folder.iterdir()], ["cancel-editor.bmp"])
+
     def test_image_editor_rejects_mismatched_extension_and_oversized_dimensions(self):
         from sovereign_core.builtin_plugins import _verified_workspace_editor_image
         from sovereign_core.agent_tools import workspace_root
