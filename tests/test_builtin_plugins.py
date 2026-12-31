@@ -213,7 +213,13 @@ class BuiltinLocalToolDiscoveryPluginTests(unittest.TestCase):
         # Installation in another workspace is independent; without its own
         # capability grant, invocation must still be denied.
         self.lifecycle.install(self.other_workspace.id, self.plugin_id)
-        self.lifecycle.set_enabled(self.other_workspace.id, self.plugin_id, True)
+        other_installation = self.lifecycle.get_workspace_plugin(
+            self.other_workspace.id, self.plugin_id
+        )
+        self.assertEqual(other_installation["status"], "disabled")
+        self.assertFalse(
+            other_installation["permissions"].get("local_tools.inventory", False)
+        )
         with self.assertRaises(PermissionError):
             self.runtime.invoke(
                 self.other_workspace.id, self.plugin_id, "local_tools.inventory", {}
