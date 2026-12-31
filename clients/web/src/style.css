@@ -1395,3 +1395,9 @@ body.so-desktop-active{overflow:hidden}
 #so-enter-desktop{position:fixed;right:18px;bottom:18px;z-index:5000;padding:11px 15px;border:1px solid #6d8bb8;border-radius:12px;background:#122541;color:#fff;box-shadow:0 8px 28px #0006;cursor:pointer;font:600 12px system-ui}
 @media(max-width:640px){.so-desktop-workspace{inset:58px 10px 88px;gap:7px}.so-desktop-shortcut{width:82px;min-height:82px;font-size:11px}.so-desktop-settings{top:50px;right:8px;bottom:84px}.so-desktop-topbar{padding:0 9px}.so-desktop-topbar span{display:none}}
 @media(prefers-reduced-motion:reduce){#so-desktop-mode *{scroll-behavior:auto!important;animation:none!important;transition:none!important}}
+
+#so-desktop-mode[data-theme="light"]{color:#182337;background:#e8eef7}
+#so-desktop-mode[data-theme="light"] .so-desktop-topbar,#so-desktop-mode[data-theme="light"] .so-desktop-dock,#so-desktop-mode[data-theme="light"] .so-desktop-settings{background:#f5f8fceF;color:#182337;border-color:#9eacc0}
+#so-desktop-mode[data-theme="light"] .so-desktop-actions button,#so-desktop-mode[data-theme="light"] .so-desktop-settings button,#so-desktop-mode[data-theme="light"] .so-desktop-shortcut,#so-desktop-mode[data-theme="light"] .so-desktop-dock button{background:#dce6f3;color:#182337;border-color:#a9b8cc}
+#so-desktop-mode[data-density="compact"] .so-desktop-shortcut{min-height:76px;width:90px;gap:5px}
+#so-desktop-mode[data-density="spacious"] .so-desktop-shortcut{min-height:112px;width:120px;gap:12px}
