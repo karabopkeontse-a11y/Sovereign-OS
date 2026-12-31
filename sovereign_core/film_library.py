@@ -176,3 +176,9 @@ class FilmLibrary:
     def roots(self):
         with self._connect() as db:
             return [dict(r) for r in db.execute("SELECT id,path,label,created_at FROM film_roots ORDER BY label").fetchall()]
+
+    def remove_root(self, root_id):
+        """Revoke one registered project and delete only its catalogue metadata."""
+        with self._connect() as db:
+            cursor = db.execute("DELETE FROM film_roots WHERE id=?", (root_id,))
+            return cursor.rowcount > 0
