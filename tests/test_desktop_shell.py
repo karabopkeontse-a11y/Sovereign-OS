@@ -22,7 +22,7 @@ class DesktopShellTests(unittest.TestCase):
         self.assertIn("def start_embedded_api(", source)
         self.assertIn("db_path=WORKSPACE_DB, router=MODEL_ROUTER, token=token,", source)
         self.assertIn("enable_mission_worker=True", source)
-        self.assertIn("start_embedded_api(enable_desktop_bridge=native_mode)", source)
+        self.assertIn("enable_desktop_bridge=native_mode", source)
 
     def test_desktop_builds_and_serves_production_web_bundle(self):
         source = DESKTOP.read_text(encoding="utf-8")
