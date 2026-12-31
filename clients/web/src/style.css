@@ -1409,3 +1409,10 @@ body.so-desktop-active{overflow:hidden}
  line-height:1.45;
  overflow-wrap:anywhere;
 }
+
+/* Keep long navigation usable on short laptop displays without moving the content pane. */
+.sidebar{min-height:0}
+.sidebar nav{min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+@media(max-width:850px){.sidebar nav{overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}}
+.so-desktop-launch-status{min-width:0;max-width:min(34vw,420px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#c6d2e8;font-size:11px}
+@media(max-width:640px){.so-desktop-launch-status{display:none}}
