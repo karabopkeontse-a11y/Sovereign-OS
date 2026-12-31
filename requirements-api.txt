@@ -11,3 +11,4 @@ keyring>=25,<26
 Pillow>=10,<13
 pillow-heif>=0.18,<1
 pillow-avif-plugin>=1.4,<2
+cryptography
