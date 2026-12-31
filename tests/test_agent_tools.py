@@ -105,6 +105,10 @@ class AgentWorkspaceToolTests(unittest.TestCase):
         self.assertEqual((self.root / "approved-draft.md").read_text(encoding="utf-8"), args["content"])
         with self.assertRaises(FileExistsError):
             execute_workspace_tool("workspace.create_note", args, self.root)
+        self.assertEqual(
+            (self.root / "approved-draft.md").read_text(encoding="utf-8"),
+            args["content"],
+        )
 
     def test_create_note_removes_partial_file_when_write_fails(self):
         from unittest.mock import patch
@@ -155,8 +159,10 @@ class AgentWorkspaceToolTests(unittest.TestCase):
         self.assertTrue(target.is_file())
         listing = execute_workspace_tool("workspace.list_files", {}, self.root)
         self.assertIn("documents/business-launch-kit.odt", listing["files"])
+        original_package = target.read_bytes()
         with self.assertRaises(FileExistsError):
             execute_workspace_tool("workspace.create_document", args, self.root)
+        self.assertEqual(target.read_bytes(), original_package)
 
     def test_create_document_removes_partial_odt_when_archive_write_fails(self):
         from unittest.mock import patch
