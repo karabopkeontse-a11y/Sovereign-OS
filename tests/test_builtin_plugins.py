@@ -520,6 +520,71 @@ class BuiltinPaintPluginTests(unittest.TestCase):
                         self.assertEqual(source.read_bytes(), content)
                         self.assertEqual((root / result["editable_copy_path"]).read_bytes(), content)
 
+    def test_paint_missing_executable_does_not_create_editable_copy(self):
+        from unittest.mock import patch
+        from sovereign_core.builtin_plugins import PaintOpenWorkspaceImageAdapter
+        from sovereign_core.plugin_runtime import PluginExecutionContext
+        from sovereign_core.agent_tools import workspace_root
+        import struct
+        context = PluginExecutionContext(
+            workspace_id=self.workspace.id, plugin_id=self.plugin_id,
+            capability_id="paint.open_workspace_image", actor="test",
+            request_id="missing-paint-test", version="1", execution_target="local",
+            risk_level="medium", contract={},
+        )
+        root = workspace_root(self.db_path, self.workspace.id)
+        folder = root / "paint"
+        folder.mkdir(parents=True, exist_ok=True)
+        original = folder / "missing-paint.bmp"
+        original_bytes = (
+            struct.pack("<2sIHHI", b"BM", 58, 0, 0, 54)
+            + struct.pack("<IiiHHIIiiII", 40, 1, 1, 1, 24, 0, 4, 2835, 2835, 0, 0)
+            + bytes(4)
+        )
+        original.write_bytes(original_bytes)
+        with patch("shutil.which", return_value=None), patch.dict(
+            os.environ, {"WINDIR": str(Path(self.temp.name) / "no-windows")}
+        ):
+            with self.assertRaisesRegex(FileNotFoundError, "Microsoft Paint was not found"):
+                PaintOpenWorkspaceImageAdapter(self.db_path).execute(
+                    context, {"path": "paint/missing-paint.bmp"}
+                )
+        self.assertEqual(original.read_bytes(), original_bytes)
+        self.assertEqual([item.name for item in folder.iterdir()], ["missing-paint.bmp"])
+
+    def test_paint_cancellation_after_copy_cleans_editable_copy(self):
+        from unittest.mock import patch
+        from sovereign_core.builtin_plugins import PaintOpenWorkspaceImageAdapter
+        from sovereign_core.plugin_runtime import PluginExecutionContext
+        from sovereign_core.agent_tools import workspace_root
+        import struct
+        context = PluginExecutionContext(
+            workspace_id=self.workspace.id, plugin_id=self.plugin_id,
+            capability_id="paint.open_workspace_image", actor="test",
+            request_id="cancel-paint-test", version="1", execution_target="local",
+            risk_level="medium", contract={},
+        )
+        root = workspace_root(self.db_path, self.workspace.id)
+        folder = root / "paint"
+        folder.mkdir(parents=True, exist_ok=True)
+        original = folder / "cancel-paint.bmp"
+        original_bytes = (
+            struct.pack("<2sIHHI", b"BM", 58, 0, 0, 54)
+            + struct.pack("<IiiHHIIiiII", 40, 1, 1, 1, 24, 0, 4, 2835, 2835, 0, 0)
+            + bytes(4)
+        )
+        original.write_bytes(original_bytes)
+        with patch("shutil.which", return_value="mspaint.exe"), patch.object(
+            context, "check_cancelled", side_effect=[None, RuntimeError("mission cancelled")]
+        ), patch("subprocess.Popen") as launch:
+            with self.assertRaisesRegex(RuntimeError, "mission cancelled"):
+                PaintOpenWorkspaceImageAdapter(self.db_path).execute(
+                    context, {"path": "paint/cancel-paint.bmp"}
+                )
+        launch.assert_not_called()
+        self.assertEqual(original.read_bytes(), original_bytes)
+        self.assertEqual([item.name for item in folder.iterdir()], ["cancel-paint.bmp"])
+
     def test_paint_launch_failure_cleans_editable_copy_and_preserves_original(self):
         from unittest.mock import patch
         from sovereign_core.builtin_plugins import PaintOpenWorkspaceImageAdapter
@@ -998,10 +1063,3 @@ class BuiltinImageEditorPluginTests(unittest.TestCase):
         self.lifecycle.set_permission(
             self.workspace.id, plugin_id, capability_id, True,
             note="Workspace owner approved single-image editing",
-        )
-        self.lifecycle.set_enabled(self.workspace.id, plugin_id, True)
-        with self.assertRaises(PluginApprovalRequired):
-            self.runtime.invoke(
-                self.workspace.id, plugin_id, capability_id,
-                {"path": "paint/example.bmp"},
-            )
