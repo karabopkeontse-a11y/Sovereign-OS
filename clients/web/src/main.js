@@ -1534,14 +1534,26 @@ async function pluginMutation(button,action,success){
  catch(error){notice("Plugin change failed: "+error.message,"error");}
  finally{setBusy(button,false);}
 }
-function renderPluginCapabilities(container,plugin,installed,allowRun=true){
+function renderPluginCapabilities(container,plugin,installed,allowRun=true,missions=[]){
  const list=pluginElement("div","plugin-capability-list");
  (plugin.capabilities||[]).forEach(cap=>{
   const row=pluginElement("div","plugin-capability-row");
   const copy=pluginElement("div","plugin-capability-copy");
   const name=pluginElement("strong","",cap.capability_id);
   const detail=pluginElement("small","",cap.risk_level.toUpperCase()+" · "+cap.execution_target.toUpperCase()+(cap.enabled===false?" · DISABLED IN REGISTRY":"")+(cap.runtime_available?" · TRUSTED ADAPTER REGISTERED · LIVE TEST UNVERIFIED":" · NO TRUSTED ADAPTER"));
-  copy.append(name,detail);row.append(copy);
+  copy.append(name,detail);
+  const capabilityMissions=missions.filter(job=>job.payload?.kind==="plugin_runtime_invocation"&&job.payload?.plugin_id===plugin.plugin_id&&job.payload?.capability_id===cap.capability_id);
+  const latestMission=capabilityMissions[capabilityMissions.length-1];
+  const evidence=latestMission
+   ? "Latest operation: "+String(latestMission.status||"unknown").replaceAll("_"," ").toUpperCase()+" · "+String(latestMission.title||"Plugin mission")+" · "+String(latestMission.id||"").slice(0,8)
+   : "No operation recorded for this capability in the visible workspace mission history.";
+  copy.append(pluginElement("small","plugin-meta plugin-capability-evidence",evidence));
+  if(latestMission?.status==="completed"&&latestMission.result?.kind==="plugin_runtime_invocation"&&latestMission.result?.capability_id===cap.capability_id){
+   copy.append(pluginElement("small","plugin-meta","Completed result recorded."));
+  }else if(latestMission?.last_error){
+   copy.append(pluginElement("small","plugin-meta", "Recorded failure: "+safeMissionError(latestMission.last_error)));
+  }
+  row.append(copy);
   if(installed){
    const granted=installed.permissions?.[cap.capability_id]===true;
    row.append(pluginAction(granted?"Revoke":"Grant",button=>pluginMutation(
@@ -1761,7 +1773,7 @@ function renderInstalledPlugins(installed,missions=[]){
   card.append(pluginElement("small","plugin-meta",plugin.plugin_id+" · installed v"+plugin.installed_version+" · current v"+plugin.version));
   card.append(pluginElement("span","status-tag "+(plugin.status==="enabled"?"status-safe":"status-warn"),plugin.status.toUpperCase()));
   card.append(pluginElement("small","plugin-meta",plugin.runtime_available?"A trusted in-process adapter is registered for at least one declared capability.":"No trusted adapter is registered. Permissions can be staged, but this plugin cannot execute yet."));
-  renderPluginCapabilities(card,plugin,plugin);
+  renderPluginCapabilities(card,plugin,plugin,true,missions);
   const recentMissions=missions.filter(job=>job.payload?.kind==="plugin_runtime_invocation"&&job.payload?.plugin_id===plugin.plugin_id).slice(-5).reverse();
   if(recentMissions.length){
    const history=pluginElement("div","plugin-mission-history");
