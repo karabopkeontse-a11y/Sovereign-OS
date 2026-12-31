@@ -1741,7 +1741,7 @@ function renderPluginRegistry(registry,installed){
   card.append(pluginElement("h4","",plugin.name));
   card.append(pluginElement("small","plugin-meta",plugin.plugin_id+" · v"+plugin.version+" · "+plugin.source_type));
   card.append(pluginElement("span","status-tag "+(current?(current.status==="enabled"?"status-safe":"status-warn"):"status-idle"),current?"INSTALLED · "+current.status.toUpperCase():plugin.status.toUpperCase()));
-  card.append(pluginElement("span","status-tag "+(plugin.runtime_available?"status-safe":"status-idle"),plugin.runtime_available?"TRUSTED ADAPTER READY":"METADATA ONLY · NO ADAPTER"));
+  card.append(pluginElement("span","status-tag "+(plugin.runtime_available?"status-safe":"status-idle"),plugin.runtime_available?"ADAPTER REGISTERED · LIVE TEST UNVERIFIED":"METADATA ONLY · NO ADAPTER"));
   renderPluginCapabilities(card,plugin,current,false);
   if(!current)card.append(pluginAction("Install in active workspace",button=>pluginMutation(
    button,
