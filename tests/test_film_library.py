@@ -75,6 +75,19 @@ class FilmLibraryTests(unittest.TestCase):
         with self.assertRaises(FilmLibraryError):
             lib.scan(root["id"])
 
+    def test_rejects_reparse_point_in_ancestor_of_root(self):
+        blocked = self.base / "junction-parent"
+        project = blocked / "Film"
+        project.mkdir(parents=True)
+        original = FilmLibrary._is_reparse_point
+        with patch.object(
+            FilmLibrary,
+            "_is_reparse_point",
+            side_effect=lambda path: Path(path).name == "junction-parent" or original(path),
+        ):
+            with self.assertRaises(FilmLibraryError):
+                FilmLibrary._valid_root(project)
+
     def test_rejects_missing_root(self):
         lib = FilmLibrary(self.base / "index.db")
         with self.assertRaises((FilmLibraryError, FileNotFoundError)):
