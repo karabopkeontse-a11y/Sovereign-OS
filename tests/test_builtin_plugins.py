@@ -722,6 +722,27 @@ class BuiltinDocumentsPluginTests(unittest.TestCase):
                             context, payload
                         )
 
+    def test_document_adapter_propagates_missing_host_application_without_false_success(self):
+        from unittest.mock import patch
+        from sovereign_core.builtin_plugins import OpenWorkspaceOdtAdapter
+        from sovereign_core.plugin_runtime import PluginExecutionContext
+        context = PluginExecutionContext(
+            workspace_id=self.workspace.id, plugin_id=self.plugin_id,
+            capability_id="documents.open_workspace_odt", actor="test",
+            request_id="missing-host-test", version="1", execution_target="local",
+            risk_level="medium", contract={},
+        )
+        with patch(
+            "sovereign_core.api.open_workspace_document",
+            side_effect=FileNotFoundError("LibreOffice was not found"),
+        ) as opener:
+            with self.assertRaisesRegex(FileNotFoundError, "LibreOffice was not found"):
+                OpenWorkspaceOdtAdapter(self.db_path).execute(
+                    context, {"path": "documents/brief.odt"}
+                )
+        opener.assert_called_once()
+        self.assertEqual(opener.call_args.kwargs, {"launch": True})
+
     def test_document_open_requires_workspace_grant_and_durable_approval(self):
         from sovereign_core.plugin_runtime import PluginApprovalRequired
         with self.assertRaisesRegex(ValueError, "not installed"):
