@@ -152,20 +152,47 @@ class EncryptedVault:
                 raise VaultError("Unable to identify the current Windows account SID") from exc
             if not sid.startswith("S-1-"):
                 raise VaultError("Windows account SID was not returned by whoami")
-            command = [
-                "icacls", str(path), "/inheritance:r", "/grant:r",
-                f"*{sid}:(OI)(CI)F",
-                "*S-1-5-18:(OI)(CI)F",
-                "*S-1-5-32-544:(OI)(CI)F",
-                "/T",
-            ]
-            result = subprocess.run(command, capture_output=True, text=True, timeout=30)
-            if result.returncode != 0:
-                detail = (result.stderr or result.stdout).strip()
-                raise VaultError(
-                    "Could not apply restrictive Windows ACLs to the vault"
-                    + (f": {detail[:300]}" if detail else "")
-                )
+            # Apply explicit ACLs to each existing node. icacls /T combined
+            # with directory inheritance flags can leave files with an ACE
+            # that is not usable as an explicit file permission on Windows.
+            # Directories receive inheritable rights; files receive plain F.
+            # This also makes already-created files readable by the current
+            # account, while future objects inherit from the protected folder.
+            nodes = [path]
+            for current, dirnames, filenames in os.walk(path, topdown=True, followlinks=False):
+                current_path = Path(current)
+                safe_dirs = []
+                for name in dirnames:
+                    child = current_path / name
+                    info = child.lstat()
+                    if stat.S_ISLNK(info.st_mode) or (getattr(info, "st_file_attributes", 0) & 0x400):
+                        raise VaultError("Vault tree contains an unsafe reparse-point directory")
+                    safe_dirs.append(name)
+                    nodes.append(child)
+                dirnames[:] = safe_dirs
+                for name in filenames:
+                    child = current_path / name
+                    info = child.lstat()
+                    if stat.S_ISLNK(info.st_mode) or (getattr(info, "st_file_attributes", 0) & 0x400):
+                        raise VaultError("Vault tree contains an unsafe reparse-point file")
+                    nodes.append(child)
+
+            for target in nodes:
+                is_directory = target.is_dir()
+                inheritance = "(OI)(CI)" if is_directory else ""
+                grants = [
+                    f"*{sid}:{inheritance}F",
+                    f"*S-1-5-18:{inheritance}F",
+                    f"*S-1-5-32-544:{inheritance}F",
+                ]
+                command = ["icacls", str(target), "/inheritance:r", "/grant:r", *grants]
+                result = subprocess.run(command, capture_output=True, text=True, timeout=30)
+                if result.returncode != 0:
+                    detail = (result.stderr or result.stdout).strip()
+                    raise VaultError(
+                        "Could not apply restrictive Windows ACLs to the vault"
+                        + (f": {detail[:300]}" if detail else "")
+                    )
             return
         raise VaultError("Unsupported OS: cannot establish private vault permissions")
 
