@@ -465,5 +465,76 @@ class AgentWorkspaceToolTests(unittest.TestCase):
                 self.root,
             )
 
+    def test_illustration_temp_collision_preserves_preexisting_file(self):
+        from unittest.mock import patch
+        from uuid import UUID
+
+        token = UUID("12345678-1234-5678-1234-567812345678")
+        folder = self.root / "paint"
+        folder.mkdir()
+        temporary = folder / (".collision.bmp." + token.hex + ".tmp")
+        temporary.write_bytes(b"not ours")
+        spec = {
+            "filename": "collision.bmp", "width": 320, "height": 240,
+            "background": "#FFFFFF",
+            "shapes": [{"type": "line", "x1": 1, "y1": 1, "x2": 20,
+                        "y2": 20, "color": "#000000"}],
+        }
+        with patch("sovereign_core.paint_canvas.uuid4", return_value=token):
+            with self.assertRaises(FileExistsError):
+                execute_workspace_tool("workspace.draw_illustration", spec, self.root)
+        self.assertEqual(temporary.read_bytes(), b"not ours")
+        self.assertFalse((folder / "collision.bmp").exists())
+
+    def test_illustration_publish_never_overwrites_destination_created_during_write(self):
+        from unittest.mock import patch
+        import os
+
+        folder = self.root / "paint"
+        folder.mkdir()
+        target = folder / "race.bmp"
+        real_link = os.link
+
+        def competing_writer(source, destination):
+            Path(destination).write_bytes(b"pre-existing competing file")
+            return real_link(source, destination)
+
+        spec = {
+            "filename": "race.bmp", "width": 320, "height": 240,
+            "background": "#FFFFFF",
+            "shapes": [{"type": "line", "x1": 1, "y1": 1, "x2": 20,
+                        "y2": 20, "color": "#000000"}],
+        }
+        with patch("sovereign_core.paint_canvas.os.link", side_effect=competing_writer):
+            with self.assertRaises(FileExistsError):
+                execute_workspace_tool("workspace.draw_illustration", spec, self.root)
+        self.assertEqual(target.read_bytes(), b"pre-existing competing file")
+        self.assertEqual(list(folder.glob(".race.bmp.*.tmp")), [])
+
+    def test_pencil_sketch_temp_collision_preserves_preexisting_file(self):
+        from unittest.mock import patch
+        from uuid import UUID
+
+        source_spec = {
+            "filename": "sketch-source.bmp", "width": 320, "height": 240,
+            "background": "#FFFFFF",
+            "shapes": [{"type": "line", "x1": 1, "y1": 1, "x2": 20,
+                        "y2": 20, "color": "#000000"}],
+        }
+        created = execute_workspace_tool("workspace.draw_illustration", source_spec, self.root)
+        token = UUID("87654321-4321-8765-4321-876543218765")
+        folder = self.root / "paint"
+        temporary = folder / (".sketch-output.bmp." + token.hex + ".tmp")
+        temporary.write_bytes(b"not ours")
+        with patch("sovereign_core.paint_canvas.uuid4", return_value=token):
+            with self.assertRaises(FileExistsError):
+                execute_workspace_tool(
+                    "workspace.pencil_sketch",
+                    {"path": created["path"], "filename": "sketch-output.bmp"},
+                    self.root,
+                )
+        self.assertEqual(temporary.read_bytes(), b"not ours")
+        self.assertFalse((folder / "sketch-output.bmp").exists())
+
 if __name__ == "__main__":
     unittest.main()
