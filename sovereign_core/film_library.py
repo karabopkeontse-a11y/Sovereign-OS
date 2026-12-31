@@ -101,7 +101,7 @@ class FilmLibrary:
                     relative = resolved.relative_to(root).as_posix()
                     seen.add(relative)
                     with self._connect() as db:
-                        old = db.execute("SELECT id,size_bytes,mtime_ns,state FROM film_assets WHERE root_id=? AND relative_path=?",(root_id,relative)).fetchone()
+                        old = db.execute("SELECT id,size_bytes,mtime_ns,state,sha256 FROM film_assets WHERE root_id=? AND relative_path=?",(root_id,relative)).fetchone()
                         if (
                             old
                             and old["state"] == "indexed"
@@ -137,9 +137,9 @@ class FilmLibrary:
         args = [root_id]
         if query.strip():
             sql += " AND (filename LIKE ? OR relative_path LIKE ?)"
-            term = "%" + query.strip().replace("%", "\\%").replace("_", "\\_") + "%"
+            term = "%" + query.strip().replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%"
             args.extend([term,term])
-            sql += " ESCAPE '\\'"
+            sql += " ESCAPE '!'"
         sql += " ORDER BY relative_path LIMIT ?"
         args.append(limit)
         with self._connect() as db:
