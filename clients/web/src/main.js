@@ -761,8 +761,7 @@ async function approveFilmFolder(){
  if(!bridge||typeof bridge.select_film_folder!=="function"){notice("External folder approval is available only in the installed SovereignOS Windows desktop, where the trusted native folder picker is present.","warning");return;}
  const button=el("pick-film-folder");setBusy(button,true,"Opening native picker…");
  try{
-  const workspace=workspaces.find(w=>w.id===active);
-  const result=await bridge.select_film_folder(active,workspace?.name||"selected");
+  const result=await bridge.select_film_folder(active);
   if(result?.cancelled)return;
   await loadFilmLibrary();
   notice("The selected folder is approved for this workspace. Run Scan metadata when ready.");
