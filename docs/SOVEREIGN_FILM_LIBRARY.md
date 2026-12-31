@@ -21,26 +21,52 @@ scenes and storyboards; voice/dialogue/music/sound; animation/renders/edit
 timelines; subtitles and language versions; final masters/trailers/delivery;
 rights and release clearances.
 
-## Safety boundaries
-The first version is an index, not a media editor or cloud drive. It never
-moves, renames, deletes, uploads or modifies source assets. Symlinks are
-skipped. The authenticated SovereignOS API must derive workspace scope from
-the signed-in session and validate roots against that workspace. Real stories,
-recordings, identities, consent records and media must never enter the public
-Git repository or be sent to external AI without purpose-specific permission.
+## Current implementation
+- SQLite metadata catalogue with incremental scanning, search, SHA-256 checksums,
+  duplicate reporting and project summaries.
+- Authenticated FastAPI routes for project registration, scanning, asset search,
+  summaries and duplicate reports.
+- Workspace-scoped catalogue database and project-ID checks.
+- Read-only index-in-place design; symlinks are rejected and no media mutation
+  or cloud processing is performed.
+- Unit tests cover indexing, unchanged-file skips, search, duplicate detection,
+  ignored caches and checksum upgrades.
 
-## Current status
-The catalogue engine is implemented in sovereign_core/film_library.py with
-incremental scanning, search, checksums, duplicate reporting and summaries.
-It is not yet wired into the FastAPI API or web UI and has not been tested on
-the user's Windows laptop. It is not yet available in the installed app.
+## Known integration limitation
+The current API accepts project folders only when they are inside the selected
+SovereignOS workspace root. The existing Matshwaratsela source folder
+(`C:\film`) is outside that root, so the present implementation cannot yet
+index it in place. Do not copy the source merely to work around this restriction.
+
+Issue #146 tracks an explicit, user-approved external-root registration design:
+trusted folder selection, persisted workspace allowlisting, canonical-path and
+reparse-point checks, revocation and Windows acceptance tests.
+
+## Not yet available
+- A compact Film Library UI in the installed SovereignOS desktop app.
+- Native folder picker and safe open/reveal actions.
+- Approved external project-root registration.
+- Backup/export and restore verification.
+- Windows laptop acceptance using the actual Matshwaratsela folder.
+
+The catalogue engine and API are a development foundation, not a delivered
+production feature.
+
+## Safety boundaries
+The first version is an index, not a media editor or cloud drive. It must never
+move, rename, delete, upload or modify source assets. Symlinks and Windows
+reparse-point escapes must be rejected. Workspace scope must be derived and
+enforced server-side; caller-supplied workspace or role labels are not
+authorisation. Real stories, recordings, identities, consent records and media
+must never enter the public Git repository or be sent to external AI without
+purpose-specific permission.
 
 ## Integration gates
-1. Add authenticated API routes, deriving workspace scope server-side.
+1. Complete trusted external-root registration and revocation (issue #146).
 2. Add a compact Film Library UI with project switcher, categories, search,
    scan progress, duplicate review and storage summary.
 3. Add safe open/reveal actions; no delete/move actions in the first UI.
 4. Add backup/export and restore verification.
-5. Acceptance-test using the actual MPV folder on Windows, confirming source
-   files are never copied, moved or overwritten and unchanged assets are not
-   repeatedly hashed.
+5. Acceptance-test using the actual Matshwaratsela folder on Windows, confirming
+   source files are never copied, moved or overwritten and unchanged assets are
+   not repeatedly hashed.
