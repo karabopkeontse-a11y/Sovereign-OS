@@ -29,8 +29,8 @@ def attach_film_library_routes(app, state, authorize):
         current = workspace_root_path
         for part in candidate.parts:
             current = current / part
-            if current.is_symlink():
-                raise HTTPException(400, "Symbolic links are not allowed in Film Library project paths.")
+            if FilmLibrary._is_reparse_point(current):
+                raise HTTPException(400, "Symbolic links, junctions and Windows reparse points are not allowed in Film Library project paths.")
         try:
             resolved = current.resolve(strict=True)
             resolved.relative_to(workspace_root_path)
@@ -86,3 +86,12 @@ def attach_film_library_routes(app, state, authorize):
         if not any(item["id"] == project_id for item in library.roots()):
             raise HTTPException(404, "Film project not found in this workspace.")
         return {"duplicate_groups": library.duplicate_groups(project_id)}
+
+    @app.delete("/api/v1/workspaces/{workspace_id}/film-library/projects/{project_id}", dependencies=[Depends(authorize)])
+    def revoke_film_project(workspace_id: str, project_id: str):
+        _, _, library = library_for(workspace_id)
+        if not any(item["id"] == project_id for item in library.roots()):
+            raise HTTPException(404, "Film project not found in this workspace.")
+        if not library.remove_root(project_id):
+            raise HTTPException(404, "Film project not found in this workspace.")
+        return {"revoked": True, "project_id": project_id, "source_files_changed": False}
