@@ -4,7 +4,7 @@ Indexes files in place. It does not copy, move, upload, encrypt or delete media.
 Hashing is streamed in bounded chunks and SQLite stores metadata only.
 """
 from __future__ import annotations
-import hashlib, mimetypes, os, sqlite3
+import hashlib, mimetypes, os, sqlite3, stat
 from pathlib import Path
 from uuid import uuid4
 
@@ -50,10 +50,22 @@ class FilmLibrary:
             """)
 
     @staticmethod
+    def _is_reparse_point(path):
+        """Fail closed for symlinks and Windows reparse points (including junctions)."""
+        try:
+            metadata = Path(path).lstat()
+        except OSError:
+            return True
+        reparse_flag = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+        return stat.S_ISLNK(metadata.st_mode) or bool(
+            getattr(metadata, "st_file_attributes", 0) & reparse_flag
+        )
+
+    @staticmethod
     def _valid_root(path):
         candidate = Path(path).expanduser()
-        if candidate.is_symlink():
-            raise FilmLibraryError("Library root cannot be a symbolic link.")
+        if FilmLibrary._is_reparse_point(candidate):
+            raise FilmLibraryError("Library root cannot be a symbolic link or Windows reparse point.")
         resolved = candidate.resolve(strict=True)
         if not resolved.is_dir():
             raise FilmLibraryError("Library root must be an existing folder.")
@@ -88,10 +100,10 @@ class FilmLibrary:
         seen, indexed, skipped, errors = set(), 0, 0, 0
         for current, dirs, names in os.walk(root, followlinks=False):
             current_path = Path(current)
-            dirs[:] = [n for n in dirs if n not in IGNORED_DIRS and not (current_path/n).is_symlink() and not n.startswith(".")]
+            dirs[:] = [n for n in dirs if n not in IGNORED_DIRS and not FilmLibrary._is_reparse_point(current_path/n) and not n.startswith(".")]
             for name in names:
                 path = current_path / name
-                if path.is_symlink() or path.suffix.lower() not in MEDIA_EXTENSIONS:
+                if FilmLibrary._is_reparse_point(path) or path.suffix.lower() not in MEDIA_EXTENSIONS:
                     skipped += 1
                     continue
                 try:
