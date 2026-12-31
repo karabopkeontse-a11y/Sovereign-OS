@@ -2415,6 +2415,17 @@ class SovereignAPITests(unittest.TestCase):
         )
         self.assertEqual(foreign.status_code, 404, foreign.text)
 
+        revoked = self.client.delete(
+            f"{endpoint}/{project_id}", headers=self.headers
+        )
+        self.assertEqual(revoked.status_code, 200, revoked.text)
+        self.assertTrue(revoked.json()["revoked"])
+        self.assertEqual(source.read_text(encoding="utf-8"), "print('preserved')")
+        after_revoke = self.client.post(
+            f"{endpoint}/{project_id}/scan", headers=self.headers
+        )
+        self.assertEqual(after_revoke.status_code, 404, after_revoke.text)
+
 
 if __name__ == "__main__":
     unittest.main()
