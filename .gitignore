@@ -10,6 +10,14 @@ sovereignOS.env
 # Private data
 sovereign_chat_history.json
 
+# Mmutla Heritage Library — never commit real archive content
+Mmutla-Heritage-Library/
+heritage_library/data/
+heritage_library/vault/
+heritage_library/backups/
+heritage_library/private/
+heritage_library/exports/
+
 # Python
 __pycache__/
 *.py[cod]

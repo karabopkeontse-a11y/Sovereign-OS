@@ -17,6 +17,8 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Install cryptography dependency for heritage vault tests
+        run: python -m pip install cryptography
       - name: Compile Python source
         run: python -m compileall -q sovereign_os_ultimate.py sovereign_core tests
       - name: Run offline engine tests
