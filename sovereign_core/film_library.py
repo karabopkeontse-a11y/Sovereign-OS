@@ -108,7 +108,7 @@ class FilmLibrary:
                             and old["size_bytes"] == st.st_size
                             and old["mtime_ns"] == st.st_mtime_ns
                             and (not hash_files or old["sha256"])
-                        )
+                        ):
                             continue
                         digest = self._digest(resolved) if hash_files else None
                         asset_id = old["id"] if old else str(uuid4())
