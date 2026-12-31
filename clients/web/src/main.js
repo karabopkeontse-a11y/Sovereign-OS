@@ -4,7 +4,7 @@ function inAppConfirm({title="Approval required",message,confirmLabel="Continue"
   const overlay=document.createElement("div");overlay.className="so-approval-overlay";overlay.setAttribute("role","presentation");
   const panel=document.createElement("section");panel.className="so-approval-dialog";panel.setAttribute("role","dialog");panel.setAttribute("aria-modal","true");panel.setAttribute("aria-labelledby","so-approval-title");
   const heading=document.createElement("h3");heading.id="so-approval-title";heading.textContent=title;
-  const copy=document.createElement("p");copy.textContent=message;
+  const copy=document.createElement("p");copy.textContent=String(message??"").replace(/\\n/g,"\n");copy.style.whiteSpace="pre-line";
   const actions=document.createElement("div");actions.className="so-approval-actions";
   const cancel=document.createElement("button");cancel.type="button";cancel.textContent="Cancel";
   const approve=document.createElement("button");approve.type="button";approve.className="primary";approve.textContent=confirmLabel;
