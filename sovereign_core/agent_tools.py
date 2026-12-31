@@ -329,8 +329,16 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
     if tool_name == "workspace.create_note":
         target = _inside_root(root, args["filename"])
         target.parent.mkdir(parents=True, exist_ok=True)
-        with target.open("x", encoding="utf-8", newline="\n") as handle:
-            handle.write(args["content"])
+        try:
+            with target.open("x", encoding="utf-8", newline="\n") as handle:
+                handle.write(args["content"])
+        except BaseException:
+            # A failed or interrupted write must not leave a misleading partial note.
+            try:
+                target.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
         return {"tool": tool_name, "path": args["filename"],
                 "bytes": target.stat().st_size, "created": True}
     if tool_name == "workspace.create_document":
@@ -367,13 +375,21 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
             '<manifest:file-entry manifest:full-path="content.xml" '
             'manifest:media-type="text/xml"/></manifest:manifest>'
         )
-        with zipfile.ZipFile(target, "x") as archive:
-            archive.writestr(
-                "mimetype", "application/vnd.oasis.opendocument.text",
-                compress_type=zipfile.ZIP_STORED,
-            )
-            archive.writestr("content.xml", document_xml, compress_type=zipfile.ZIP_DEFLATED)
-            archive.writestr("META-INF/manifest.xml", manifest_xml, compress_type=zipfile.ZIP_DEFLATED)
+        try:
+            with zipfile.ZipFile(target, "x") as archive:
+                archive.writestr(
+                    "mimetype", "application/vnd.oasis.opendocument.text",
+                    compress_type=zipfile.ZIP_STORED,
+                )
+                archive.writestr("content.xml", document_xml, compress_type=zipfile.ZIP_DEFLATED)
+                archive.writestr("META-INF/manifest.xml", manifest_xml, compress_type=zipfile.ZIP_DEFLATED)
+        except BaseException:
+            # Remove incomplete ODT packages when creation or compression fails.
+            try:
+                target.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
         data = target.read_bytes()
         return {
             "tool": tool_name, "path": "documents/" + target.name,
