@@ -1401,3 +1401,11 @@ body.so-desktop-active{overflow:hidden}
 #so-desktop-mode[data-theme="light"] .so-desktop-actions button,#so-desktop-mode[data-theme="light"] .so-desktop-settings button,#so-desktop-mode[data-theme="light"] .so-desktop-shortcut,#so-desktop-mode[data-theme="light"] .so-desktop-dock button{background:#dce6f3;color:#182337;border-color:#a9b8cc}
 #so-desktop-mode[data-density="compact"] .so-desktop-shortcut{min-height:76px;width:90px;gap:5px}
 #so-desktop-mode[data-density="spacious"] .so-desktop-shortcut{min-height:112px;width:120px;gap:12px}
+
+.plugin-capability-evidence{
+ display:block;
+ margin-top:5px;
+ color:var(--muted,#8993a8);
+ line-height:1.45;
+ overflow-wrap:anywhere;
+}
