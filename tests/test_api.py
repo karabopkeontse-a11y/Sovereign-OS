@@ -9,6 +9,7 @@ try:
     import httpx  # noqa: F401
     from fastapi.testclient import TestClient
     from sovereign_core.api import create_app, open_workspace_document, open_latest_paint_image
+    from sovereign_core.agent_tools import workspace_root
 except ImportError:
     TestClient = None
     create_app = None
@@ -2363,6 +2364,56 @@ class SovereignAPITests(unittest.TestCase):
             "/api/v1/workspaces/not-a-workspace/archive", headers=self.headers
         )
         self.assertEqual(missing.status_code, 404)
+
+
+    def test_film_library_api_authentication_registration_scan_and_isolation(self):
+        created = self.client.post(
+            "/api/v1/workspaces", headers=self.headers,
+            json={"name": "Film Library API Test", "purpose": "Exercise local film indexing"},
+        )
+        self.assertEqual(created.status_code, 201, created.text)
+        workspace_id = created.json()["workspace"]["id"]
+        root = workspace_root(Path(self.temp.name) / "api.sqlite3", workspace_id)
+        project = root / "FilmLibraryAcceptance"
+        project.mkdir(parents=True)
+        source = project / "scene01.py"
+        source.write_text("print('preserved')", encoding="utf-8")
+        endpoint = f"/api/v1/workspaces/{workspace_id}/film-library/projects"
+
+        self.assertEqual(self.client.get(endpoint).status_code, 401)
+        traversal = self.client.post(
+            endpoint, headers=self.headers, json={"relative_path": "../outside"}
+        )
+        self.assertEqual(traversal.status_code, 400, traversal.text)
+
+        registered = self.client.post(
+            endpoint, headers=self.headers,
+            json={"relative_path": "FilmLibraryAcceptance", "label": "Acceptance fixture"},
+        )
+        self.assertEqual(registered.status_code, 200, registered.text)
+        project_id = registered.json()["project"]["id"]
+        scanned = self.client.post(
+            f"{endpoint}/{project_id}/scan", headers=self.headers
+        )
+        self.assertEqual(scanned.status_code, 200, scanned.text)
+        assets = self.client.get(
+            f"{endpoint}/{project_id}/assets", headers=self.headers
+        )
+        self.assertEqual(assets.status_code, 200, assets.text)
+        self.assertEqual([item["filename"] for item in assets.json()["assets"]], ["scene01.py"])
+        self.assertEqual(source.read_text(encoding="utf-8"), "print('preserved')")
+
+        other = self.client.post(
+            "/api/v1/workspaces", headers=self.headers,
+            json={"name": "Other Workspace Film Test", "purpose": "Isolation check"},
+        )
+        self.assertEqual(other.status_code, 201, other.text)
+        other_id = other.json()["workspace"]["id"]
+        foreign = self.client.get(
+            f"/api/v1/workspaces/{other_id}/film-library/projects/{project_id}/assets",
+            headers=self.headers,
+        )
+        self.assertEqual(foreign.status_code, 404, foreign.text)
 
 
 if __name__ == "__main__":
