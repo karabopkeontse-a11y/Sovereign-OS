@@ -2110,9 +2110,10 @@ def start_embedded_api():
         raise RuntimeError("No free local API port found between the configured port and the next 19 ports.")
     os.environ["SOVEREIGN_API_PORT"] = str(port)
     token = os.getenv("SOVEREIGN_API_TOKEN", "").strip() or secrets.token_urlsafe(32)
+    desktop_bridge_token = secrets.token_urlsafe(32)
     api_app = create_app(
         db_path=WORKSPACE_DB, router=MODEL_ROUTER, token=token,
-        enable_mission_worker=True,
+        enable_mission_worker=True, desktop_bridge_token=desktop_bridge_token,
     )
     config = uvicorn.Config(api_app, host=host, port=port, log_level="warning",
                             access_log=False, loop="asyncio")
@@ -2134,16 +2135,76 @@ def start_embedded_api():
     while time.monotonic() < deadline:
         if server.started:
             print(f"SovereignOS API ready at http://{host}:{port} (shared desktop model router).")
-            return server
+            return server, token, port, desktop_bridge_token
         if not thread.is_alive():
             raise RuntimeError(f"SovereignOS API could not start on {host}:{port}. Check whether another service is using this port.")
         time.sleep(0.15)
     raise RuntimeError(f"SovereignOS API startup timed out on {host}:{port}.")
 
 
+class SovereignDesktopBridge:
+    """Native-only capabilities exposed to the PyWebView frontend.
+
+    The browser can request a folder selection, but cannot submit an arbitrary
+    path. The path is obtained from the OS folder picker and confirmed in a
+    native dialog before the private bridge capability registers it.
+    """
+
+    def __init__(self, api_token: str, bridge_token: str, api_port: int):
+        self._api_token = api_token
+        self._bridge_token = bridge_token
+        self._api_port = int(api_port)
+
+    def select_film_folder(self, workspace_id: str, workspace_name: str = "selected workspace"):
+        import webview
+
+        windows = list(webview.windows)
+        if not windows:
+            raise RuntimeError("The SovereignOS native window is not ready.")
+        window = windows[0]
+        selected = window.create_file_dialog(webview.FOLDER_DIALOG, allow_multiple=False)
+        if not selected:
+            return {"cancelled": True}
+        folder = str(selected[0] if isinstance(selected, (list, tuple)) else selected)
+        approved = window.create_confirmation_dialog(
+            "Approve Film Library folder",
+            "Register this existing folder for the " + str(workspace_name) +
+            " workspace?\\n\\n" + folder +
+            "\\n\\nSovereignOS will index file metadata only. It will not move, "
+            "rename, overwrite, delete, upload or modify your source files.",
+        )
+        if not approved:
+            return {"cancelled": True}
+
+        endpoint = (
+            "http://127.0.0.1:" + str(self._api_port) +
+            "/api/v1/workspaces/" + urllib.parse.quote(str(workspace_id), safe="") +
+            "/film-library/projects/approved-external"
+        )
+        body = json.dumps({"selected_path": folder}).encode("utf-8")
+        request = urllib.request.Request(
+            endpoint,
+            data=body,
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": "Bearer " + self._api_token,
+                "X-Sovereign-Desktop-Bridge": self._bridge_token,
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=20) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")
+            raise RuntimeError("Film Library folder registration failed: " + detail[:500]) from exc
+
+
+
+
 if __name__ == "__main__":
     web_client_process = start_web_client()
-    embedded_api = start_embedded_api()
+    embedded_api, api_token, api_port, desktop_bridge_token = start_embedded_api()
     if not MODEL_ROUTER.candidates:
         print("WARNING: No model configured. Add GROQ_API_KEY, OPENROUTER_API_KEY, or configure OLLAMA_MODEL.")
     # Prefer a real native desktop window when PyWebView is installed. Keep a
@@ -2166,12 +2227,14 @@ if __name__ == "__main__":
         # actual SovereignOS client. Open the Vite client directly instead.
         import webview
         print("Launching SovereignOS native desktop shell directly on the Vite client.")
+        desktop_bridge = SovereignDesktopBridge(api_token, desktop_bridge_token, api_port)
         webview.create_window(
             "SovereignOS",
             "http://127.0.0.1:5173/",
             width=1440,
             height=900,
             min_size=(1024, 700),
+            js_api=desktop_bridge,
         )
         # Use a stable, app-specific WebView2 profile instead of pywebview's
         # disposable temporary profile. Windows can keep WebView2 child-process
