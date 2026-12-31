@@ -135,6 +135,31 @@ class FilmLibraryTests(unittest.TestCase):
         # rather than opening and committing a new connection for every file.
         self.assertEqual(len(calls), 2)
 
+    def test_scan_reads_existing_catalogue_once_not_once_per_asset(self):
+        project = self.base / "Film"
+        project.mkdir()
+        for index in range(40):
+            (project / f"scene-{index:02d}.py").write_text("scene", encoding="utf-8")
+        lib = FilmLibrary(self.base / "index.db")
+        root = lib.add_root(project)
+        original_connect = sqlite3.connect
+        statements = []
+
+        def traced_connect(*args, **kwargs):
+            connection = original_connect(*args, **kwargs)
+            connection.set_trace_callback(statements.append)
+            return connection
+
+        with patch("sovereign_core.film_library.sqlite3.connect", side_effect=traced_connect):
+            result = lib.scan(root["id"], hash_files=False)
+
+        catalogue_lookups = [
+            statement for statement in statements
+            if statement.startswith("SELECT id,size_bytes,mtime_ns,state,sha256,relative_path FROM film_assets")
+        ]
+        self.assertEqual(result["indexed_or_updated"], 40)
+        self.assertEqual(len(catalogue_lookups), 1)
+
     def test_later_checksum_scan_hashes_unchanged_metadata(self):
         project = self.base / "Film"
         project.mkdir()
