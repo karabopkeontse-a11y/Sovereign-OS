@@ -19,7 +19,7 @@ class DesktopShellTests(unittest.TestCase):
 
     def test_desktop_starts_local_api_with_shared_router(self):
         source = DESKTOP.read_text(encoding="utf-8")
-        self.assertIn("def start_embedded_api()", source)
+        self.assertIn("def start_embedded_api(", source)
         self.assertIn("db_path=WORKSPACE_DB, router=MODEL_ROUTER, token=token,", source)
         self.assertIn("enable_mission_worker=True", source)
         self.assertIn("start_embedded_api(enable_desktop_bridge=native_mode)", source)
@@ -27,7 +27,7 @@ class DesktopShellTests(unittest.TestCase):
     def test_desktop_builds_and_serves_production_web_bundle(self):
         source = DESKTOP.read_text(encoding="utf-8")
         launcher = source.split("def start_web_client():", 1)[1].split(
-            "def start_embedded_api():", 1
+            "def start_embedded_api(", 1
         )[0]
         self.assertIn('"run", "build"', launcher)
         self.assertIn('str(vite_entry), "preview"', launcher)
