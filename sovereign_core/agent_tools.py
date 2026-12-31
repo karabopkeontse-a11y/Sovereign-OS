@@ -428,14 +428,18 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
             raise
         temporary = target.with_name("." + target.name + "." + uuid4().hex + ".tmp")
         new_data = args["content"].encode("utf-8")
+        temporary_created = False
         try:
-            with temporary.open("xb") as handle:
+            handle = temporary.open("xb")
+            temporary_created = True
+            with handle:
                 handle.write(new_data)
                 handle.flush()
                 os.fsync(handle.fileno())
             os.replace(temporary, target)
         finally:
-            temporary.unlink(missing_ok=True)
+            if temporary_created:
+                temporary.unlink(missing_ok=True)
         return {"tool": tool_name, "path": args["path"], "bytes": len(new_data),
                 "sha256": hashlib.sha256(new_data).hexdigest(),
                 "backup_path": backup.relative_to(root).as_posix(), "updated": True}
