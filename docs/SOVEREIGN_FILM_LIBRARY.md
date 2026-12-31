@@ -42,10 +42,17 @@ Issue #146 tracks an explicit, user-approved external-root registration design:
 trusted folder selection, persisted workspace allowlisting, canonical-path and
 reparse-point checks, revocation and Windows acceptance tests.
 
+## Native desktop approval flow
+
+The installed PyWebView desktop now exposes a native-only folder selection method. It opens the operating-system folder picker, asks the user to confirm the selected folder and target workspace, then registers the canonical path through a process-private bridge capability. The bridge token is generated for that desktop process, is not sent to the web client, and the external-registration API route is not mounted unless the desktop runtime supplies that capability. The ordinary workspace API continues to reject absolute paths.
+
+The desktop Film Library view lists workspace-approved roots, supports explicit metadata scans, displays indexed asset metadata, and supports revocation. The native folder picker is unavailable in ordinary browser/PWA mode. The server revalidates the selected canonical path and rejects symbolic links and Windows reparse points in its ancestors. Revocation removes catalogue records only; it never deletes the source folder.
+
+This is a trusted desktop selection and approval boundary, not a claim that the picker itself has been tested against the user's physical Windows machine. Windows acceptance must still verify the PyWebView dialog, process bridge, ACL/path behaviour and source timestamps on the target device.
+
 ## Not yet available
-- A compact Film Library UI in the installed SovereignOS desktop app.
-- Native folder picker and safe open/reveal actions.
-- Approved external project-root registration.
+- Safe open/reveal actions remain future work.
+- Native folder picker and approved external-root registration are implemented in the desktop branch but still require installed Windows acceptance.
 - Backup/export and restore verification.
 - Windows laptop acceptance using the actual Matshwaratsela folder.
 
