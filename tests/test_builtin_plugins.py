@@ -1063,3 +1063,10 @@ class BuiltinImageEditorPluginTests(unittest.TestCase):
         self.lifecycle.set_permission(
             self.workspace.id, plugin_id, capability_id, True,
             note="Workspace owner approved single-image editing",
+        )
+        self.lifecycle.set_enabled(self.workspace.id, plugin_id, True)
+        with self.assertRaises(PluginApprovalRequired):
+            self.runtime.invoke(
+                self.workspace.id, plugin_id, capability_id,
+                {"path": "paint/example.bmp"},
+            )
