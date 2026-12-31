@@ -5,6 +5,7 @@ Hashing is streamed in bounded chunks and SQLite stores metadata only.
 """
 from __future__ import annotations
 import hashlib, mimetypes, os, sqlite3, stat
+from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
 
@@ -22,12 +23,26 @@ class FilmLibrary:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_db()
 
+    @contextmanager
     def _connect(self):
+        """Yield a transaction-scoped connection and always release its OS handle.
+
+        sqlite3.Connection's context manager commits/rolls back but does not close
+        the connection. Explicit closure is essential on Windows, where open
+        handles prevent workspace upgrades and temporary-directory cleanup.
+        """
         db = sqlite3.connect(self.db_path, timeout=15)
         db.row_factory = sqlite3.Row
-        db.execute("PRAGMA foreign_keys=ON")
-        db.execute("PRAGMA busy_timeout=15000")
-        return db
+        try:
+            db.execute("PRAGMA foreign_keys=ON")
+            db.execute("PRAGMA busy_timeout=15000")
+            yield db
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+        finally:
+            db.close()
 
     def _init_db(self):
         with self._connect() as db:
