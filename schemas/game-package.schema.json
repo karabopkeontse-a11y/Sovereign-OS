@@ -378,5 +378,121 @@
         }
       }
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "network": {
+            "properties": {
+              "mode": {
+                "const": "offline_only"
+              }
+            },
+            "required": [
+              "mode"
+            ]
+          }
+        },
+        "required": [
+          "network"
+        ]
+      },
+      "then": {
+        "properties": {
+          "network": {
+            "properties": {
+              "hosts": {
+                "maxItems": 0
+              }
+            }
+          }
+        },
+        "not": {
+          "properties": {
+            "permissions": {
+              "contains": {
+                "const": "network_optional"
+              }
+            }
+          },
+          "required": [
+            "permissions"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "network": {
+            "properties": {
+              "mode": {
+                "const": "optional_online"
+              }
+            },
+            "required": [
+              "mode"
+            ]
+          }
+        },
+        "required": [
+          "network"
+        ]
+      },
+      "then": {
+        "properties": {
+          "network": {
+            "properties": {
+              "hosts": {
+                "minItems": 1
+              }
+            }
+          },
+          "permissions": {
+            "contains": {
+              "const": "network_optional"
+            }
+          }
+        },
+        "required": [
+          "permissions"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "package": {
+            "properties": {
+              "signature_status": {
+                "const": "signed"
+              }
+            },
+            "required": [
+              "signature_status"
+            ]
+          }
+        },
+        "required": [
+          "package"
+        ]
+      },
+      "then": {
+        "properties": {
+          "package": {
+            "required": [
+              "signer"
+            ],
+            "properties": {
+              "signer": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
 }
