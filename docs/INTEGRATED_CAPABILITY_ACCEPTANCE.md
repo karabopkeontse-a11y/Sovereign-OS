@@ -110,3 +110,34 @@ This checklist groups the mission scheduler, authenticated inbox, Security Centr
 - Before release, retain the workflow run links, test summaries, target-machine smoke results and provider sign-in results alongside the commit SHA.
 - Do not mark MAIL-001/MAIL-002, TOOL-001/TOOL-002 or SEC-001 as released until their documented real-world acceptance gates pass.
 - Do not claim that a detected application is integrated merely because it appears in inventory.
+
+
+## 8. Tool and plugin operational readiness
+
+SovereignOS must distinguish the following states in every tool/plugin surface; a single green "connected" indicator is not sufficient:
+
+- **Discovered**: the host application or provider candidate was detected. This does not mean it is integrated.
+- **Adapter available**: a trusted, shipped adapter is registered in the runtime. This does not install or grant it.
+- **Installed**: the plugin is installed for this workspace.
+- **Granted**: the specific capability permission is enabled for this workspace.
+- **Approval required**: the exact elevated action is waiting for the user's decision.
+- **Ready**: prerequisites are satisfied and a supported health or harmless operation has succeeded recently.
+- **Unavailable / needs setup**: a dependency, provider account, credential-vault capability, application binary or permission is missing.
+- **Failed**: the most recent attempted operation failed. The result must include a safe, actionable reason and must not mark the integration ready.
+
+The local application inventory is a background, inventory-only service. API construction, native window opening, mission-worker startup and unrelated plugin dispatch must not wait for discovery. The Local Tool Discovery plugin must return the shared inventory snapshot rather than launch a second scan in the mission worker. Inventory readers use synchronized snapshots; a scan failure is isolated and visible.
+
+### Cross-plugin acceptance matrix
+
+For every registered first-party plugin and every capability, verify:
+1. Registry metadata matches the shipped adapter contract and the runtime adapter is present.
+2. Workspace installation and each capability grant are independent and survive restart.
+3. An ungranted workspace cannot invoke the capability; another workspace cannot inherit the grant.
+4. Risk level and exact-action approval are enforced immediately before dispatch.
+5. A missing host application, offline provider, expired authorization, unavailable vault, timeout or adapter exception returns a clear bounded failure and does not crash the desktop/API or unrelated mission workers.
+6. Durable queued work remains inspectable and follows its retry/lease policy after restart.
+7. Successful live operations have evidence and timestamps; inventory detection or adapter registration alone must never be displayed as operational readiness.
+
+### External service reality checks
+
+Gmail, Microsoft 365 and other provider integrations require real account registration, sign-in, consent and provider-side availability. Paint, LibreOffice, GIMP and Krita require the relevant application to be installed and accessible. Browser launch and public-page reading are distinct capabilities. These cannot be declared live-ready from static tests or a local inventory result alone.
