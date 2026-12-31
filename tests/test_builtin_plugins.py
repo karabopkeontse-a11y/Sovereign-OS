@@ -895,6 +895,39 @@ class BuiltinImageEditorPluginTests(unittest.TestCase):
                             payload_bytes,
                         )
 
+    def test_image_editor_launch_failure_cleans_editable_copy_and_preserves_original(self):
+        from unittest.mock import patch
+        from sovereign_core.builtin_plugins import WorkspaceImageEditorAdapter
+        from sovereign_core.plugin_runtime import PluginExecutionContext
+        from sovereign_core.agent_tools import workspace_root
+        import struct
+        context = PluginExecutionContext(
+            workspace_id=self.workspace.id, plugin_id="sovereign.gimp",
+            capability_id="gimp.open_workspace_image", actor="test",
+            request_id="launch-failure-test", version="1", execution_target="local",
+            risk_level="medium", contract={},
+        )
+        root = workspace_root(self.db_path, self.workspace.id)
+        folder = root / "paint"
+        folder.mkdir(parents=True, exist_ok=True)
+        original = folder / "launch-failure.bmp"
+        original_bytes = (
+            struct.pack("<2sIHHI", b"BM", 58, 0, 0, 54)
+            + struct.pack("<IiiHHIIiiII", 40, 1, 1, 1, 24, 0, 4, 2835, 2835, 0, 0)
+            + bytes(4)
+        )
+        original.write_bytes(original_bytes)
+        adapter = WorkspaceImageEditorAdapter(self.db_path, "gimp")
+        with patch.object(adapter, "_executable", return_value="gimp.exe"):
+            with patch("subprocess.Popen", side_effect=OSError("editor launch denied")):
+                with self.assertRaisesRegex(OSError, "editor launch denied"):
+                    adapter.execute(context, {"path": "paint/launch-failure.bmp"})
+        self.assertEqual(original.read_bytes(), original_bytes)
+        self.assertEqual(
+            [item.name for item in folder.iterdir()],
+            ["launch-failure.bmp"],
+        )
+
     def test_image_editor_rejects_mismatched_extension_and_oversized_dimensions(self):
         from sovereign_core.builtin_plugins import _verified_workspace_editor_image
         from sovereign_core.agent_tools import workspace_root
