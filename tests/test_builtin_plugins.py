@@ -138,6 +138,84 @@ if __name__ == "__main__":
     unittest.main()
 
 
+
+class BuiltinLocalToolDiscoveryPluginTests(unittest.TestCase):
+    def setUp(self):
+        from sovereign_core.builtin_plugins import (
+            LOCAL_TOOLS_PLUGIN_ID, register_builtin_local_tool_plugin,
+        )
+        self.temp = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.temp.name) / "local-tools.sqlite3"
+        self.workspaces = WorkspaceService(self.db_path)
+        self.workspaces.ensure_default_workspaces()
+        self.tasks = TaskStore(self.db_path)
+        self.lifecycle = PluginLifecycleStore(self.db_path)
+        self.runtime = PluginRuntime(self.lifecycle, approval_store=self.tasks)
+        self.workspace = next(
+            item for item in self.workspaces.list_workspaces()
+            if item.name == "Nikolai Creative Studio"
+        )
+        self.other_workspace = next(
+            item for item in self.workspaces.list_workspaces()
+            if item.name == "SmartFlow BW"
+        )
+        self.plugin_id = LOCAL_TOOLS_PLUGIN_ID
+        self.inventory_calls = []
+        self.inventory = {"tools": [{"name": "Editor", "available": True}],
+                          "scan_state": "complete"}
+        def inventory_provider():
+            self.inventory_calls.append("read")
+            return self.inventory
+        self.assertTrue(register_builtin_local_tool_plugin(
+            self.lifecycle, self.runtime, inventory_provider=inventory_provider
+        ))
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def enable_inventory(self, workspace_id):
+        self.lifecycle.install(workspace_id, self.plugin_id)
+        self.lifecycle.set_permission(
+            workspace_id, self.plugin_id, "local_tools.inventory", True
+        )
+        self.lifecycle.set_enabled(workspace_id, self.plugin_id, True)
+
+    def test_inventory_adapter_is_registered_but_not_auto_installed(self):
+        metadata = self.lifecycle.get_registry_plugin(self.plugin_id)
+        self.assertEqual(metadata["source_type"], "builtin")
+        self.assertEqual(metadata["capabilities"][0]["capability_id"],
+                         "local_tools.inventory")
+        self.assertTrue(metadata["capabilities"][0]["contract"]["read_only"])
+        self.assertTrue(self.runtime.has_adapter(
+            self.plugin_id, "local_tools.inventory"
+        ))
+        self.assertIsNone(self.lifecycle.get_workspace_plugin(
+            self.workspace.id, self.plugin_id
+        ))
+        self.assertEqual(self.inventory_calls, [])
+
+    def test_inventory_uses_shared_snapshot_and_rejects_extra_payload(self):
+        self.enable_inventory(self.workspace.id)
+        result = self.runtime.invoke(
+            self.workspace.id, self.plugin_id, "local_tools.inventory", {}
+        )
+        self.assertEqual(result, self.inventory)
+        self.assertEqual(self.inventory_calls, ["read"])
+        with self.assertRaisesRegex(ValueError, "empty object only"):
+            self.runtime.invoke(
+                self.workspace.id, self.plugin_id, "local_tools.inventory",
+                {"launch": "Editor"},
+            )
+        self.assertEqual(self.inventory_calls, ["read"])
+
+    def test_inventory_permission_does_not_cross_workspace_boundaries(self):
+        self.enable_inventory(self.workspace.id)
+        with self.assertRaises(PermissionError):
+            self.runtime.invoke(
+                self.other_workspace.id, self.plugin_id, "local_tools.inventory", {}
+            )
+        self.assertEqual(self.inventory_calls, [])
+
 class BuiltinBrowserPluginTests(unittest.TestCase):
     def setUp(self):
         from sovereign_core.builtin_plugins import (
