@@ -421,10 +421,11 @@ class PaintOpenWorkspaceImageAdapter(PluginAdapter):
             raise FileNotFoundError("Microsoft Paint was not found on this Windows installation.")
 
         # Exclusive creation prevents overwriting an existing file or following
-        # a pre-existing symlink. The validated source is never opened for write.
-        with editable_path.open("xb") as output:
-            output.write(source["data"])
+        # a pre-existing symlink. Include the copy write in the cleanup boundary:
+        # disk-full or interrupted writes must not leave a partial editable file.
         try:
+            with editable_path.open("xb") as output:
+                output.write(source["data"])
             context.check_cancelled()
             process = subprocess.Popen(
                 [executable, str(editable_path)],
