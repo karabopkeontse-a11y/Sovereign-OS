@@ -1,4 +1,5 @@
 import tempfile
+import sqlite3
 import unittest
 import stat
 from types import SimpleNamespace
@@ -92,6 +93,27 @@ class FilmLibraryTests(unittest.TestCase):
         lib = FilmLibrary(self.base / "index.db")
         with self.assertRaises((FilmLibraryError, FileNotFoundError)):
             lib.add_root(self.base / "missing")
+
+    def test_scan_uses_one_catalogue_connection_for_all_assets(self):
+        project = self.base / "Film"
+        project.mkdir()
+        for index in range(30):
+            (project / f"scene-{index:02d}.py").write_text("scene", encoding="utf-8")
+        lib = FilmLibrary(self.base / "index.db")
+        root = lib.add_root(project)
+        original_connect = sqlite3.connect
+        calls = []
+
+        def counted_connect(*args, **kwargs):
+            calls.append(args[0])
+            return original_connect(*args, **kwargs)
+
+        with patch("sovereign_core.film_library.sqlite3.connect", side_effect=counted_connect):
+            result = lib.scan(root["id"], hash_files=False)
+        self.assertEqual(result["indexed_or_updated"], 30)
+        # One connection reads the root record and one handles the complete scan,
+        # rather than opening and committing a new connection for every file.
+        self.assertEqual(len(calls), 2)
 
     def test_later_checksum_scan_hashes_unchanged_metadata(self):
         project = self.base / "Film"
