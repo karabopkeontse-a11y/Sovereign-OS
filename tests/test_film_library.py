@@ -94,6 +94,26 @@ class FilmLibraryTests(unittest.TestCase):
         with self.assertRaises((FilmLibraryError, FileNotFoundError)):
             lib.add_root(self.base / "missing")
 
+    def test_partial_scan_error_does_not_mark_unvisited_assets_missing(self):
+        project = self.base / "Film"
+        project.mkdir()
+        asset = project / "scene.py"
+        asset.write_text("scene", encoding="utf-8")
+        lib = FilmLibrary(self.base / "index.db")
+        root = lib.add_root(project)
+        lib.scan(root["id"], hash_files=False)
+
+        def incomplete_walk(_root, followlinks=False, onerror=None):
+            if onerror:
+                onerror(PermissionError("simulated inaccessible folder"))
+            yield str(project), [], []
+
+        with patch("sovereign_core.film_library.os.walk", side_effect=incomplete_walk):
+            result = lib.scan(root["id"], hash_files=False)
+        self.assertEqual(result["errors"], 1)
+        self.assertEqual(result["missing"], 0)
+        self.assertEqual(lib.summary(root["id"])["missing"], 0)
+
     def test_scan_uses_one_catalogue_connection_for_all_assets(self):
         project = self.base / "Film"
         project.mkdir()
