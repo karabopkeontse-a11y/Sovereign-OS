@@ -27,6 +27,23 @@ class DesktopModeTests(unittest.TestCase):
         self.assertIn("prefers-reduced-motion:reduce", source)
 
 
+
+    def test_shortcuts_verify_destination_before_closing_desktop(self):
+        source = SCRIPT.read_text(encoding="utf-8")
+        self.assertIn("document.getElementById(\"view-\"+view)", source)
+        self.assertIn("target.classList.contains(\"hidden\")", source)
+        self.assertIn("so-desktop-launch-status", source)
+
+    def test_settings_shortcut_opens_real_settings_view(self):
+        source = SCRIPT.read_text(encoding="utf-8")
+        self.assertIn("const nav=[...document.querySelectorAll(\".nav\")].find", source)
+        self.assertNotIn("if(view===\"settings\"){openSettings();return}", source)
+
+    def test_sidebar_navigation_scrolls_on_short_displays(self):
+        source = STYLE.read_text(encoding="utf-8")
+        self.assertIn(".sidebar nav{min-height:0;overflow-y:auto", source)
+        self.assertIn(".sidebar nav{overflow-x:auto;overflow-y:hidden", source)
+
     def test_desktop_exposes_all_existing_workspace_views(self):
         source = SCRIPT.read_text(encoding="utf-8")
         for view in ("approvals", "image-studio", "call", "models", "iot", "settings"):
