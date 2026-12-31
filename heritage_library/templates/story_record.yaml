@@ -1,0 +1,64 @@
+# Blank template only. Never put real contributor names or story text in source control.
+record_id: ""                 # Random UUID; never encode a person's name
+version_id: ""
+working_title: ""
+setswana_title: ""
+original_language: "Setswana"
+locale_or_dialect: ""          # Optional; contributor-controlled
+record_type: "oral_recollection" # oral_recollection | family_variant | community_variant | published_reference | production_derivative
+classification: "restricted"  # restricted | private | production_confidential | cleared_for_release
+story_status: "unreviewed"     # unreviewed | transcribed | translated | variant_linked | reviewed
+recollection:
+  storyteller_private_id: ""   # Identity mapping belongs in a separate encrypted record
+  relationship_or_source_chain: ""
+  source_chain_confidence: "recalled" # recalled | documented | uncertain | disputed
+  community_or_place: ""       # Optional; do not collect if risky
+  recollection_date: ""
+  recording_date: ""
+  recording_method: ""
+  recorder_private_id: ""
+  verbatim_source_object_id: ""
+  source_sha256: ""
+  notes_on_uncertainty: ""
+variants:
+  related_record_ids: []
+  differences_summary: ""
+editorial_history:
+  - version_id: ""
+    action: ""
+    editor_private_id: ""
+    date: ""
+    change_summary: ""
+rights:
+  source_category: "oral_tradition" # oral_tradition | contributor_original | third_party_published | commissioned | mixed | unknown
+  third_party_reference: ""
+  rights_status: "pending"    # pending | cleared_limited | cleared_commercial | restricted | disputed | unknown
+  attribution_required: true
+  attribution_text: ""
+  anonymity_requested: false
+permissions:
+  archive_preservation: "pending"
+  transcription_translation: "pending"
+  internal_review: "pending"
+  script_storyboard_adaptation: "pending"
+  animation_audio_production: "pending"
+  public_exhibition: "pending"
+  commercial_distribution: "pending"
+  licensing_merchandising: "pending"
+  promotional_use: "pending"
+  external_ai_processing: "no"
+  model_training: "no"
+  consent_record_id: ""
+  conditions_or_expiry: ""
+safeguarding:
+  contains_personal_data: false
+  contains_minor_data: false
+  guardian_authorisation_record_id: ""
+  minimisation_review: "pending"
+release:
+  approved: false
+  approved_asset_version: ""
+  rights_reviewer_private_id: ""
+  publisher_private_id: ""
+  approval_date: ""
+  export_audit_event_id: ""
