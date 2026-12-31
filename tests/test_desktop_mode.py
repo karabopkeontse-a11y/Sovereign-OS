@@ -27,5 +27,11 @@ class DesktopModeTests(unittest.TestCase):
         self.assertIn("prefers-reduced-motion:reduce", source)
 
 
+    def test_desktop_exposes_all_existing_workspace_views(self):
+        source = SCRIPT.read_text(encoding="utf-8")
+        for view in ("approvals", "image-studio", "call", "models", "iot", "settings"):
+            self.assertIn(f'["{view}",', source)
+
+
 if __name__ == "__main__":
     unittest.main()
