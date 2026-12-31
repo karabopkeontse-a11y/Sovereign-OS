@@ -106,6 +106,40 @@ class AgentWorkspaceToolTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             execute_workspace_tool("workspace.create_note", args, self.root)
 
+    def test_create_note_removes_partial_file_when_write_fails(self):
+        from unittest.mock import patch
+
+        target = self.root / "interrupted.md"
+        real_open = Path.open
+
+        class PartialWriter:
+            def __init__(self, handle):
+                self.handle = handle
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                self.handle.close()
+
+            def write(self, value):
+                self.handle.write(value[:4])
+                self.handle.flush()
+                raise OSError("simulated disk full")
+
+        def failing_open(path, *args, **kwargs):
+            handle = real_open(path, *args, **kwargs)
+            return PartialWriter(handle) if path == target else handle
+
+        with patch("pathlib.Path.open", autospec=True, side_effect=failing_open):
+            with self.assertRaisesRegex(OSError, "simulated disk full"):
+                execute_workspace_tool(
+                    "workspace.create_note",
+                    {"filename": "interrupted.md", "content": "a complete note"},
+                    self.root,
+                )
+        self.assertFalse(target.exists())
+
     def test_create_document_builds_verified_odt_inside_workspace(self):
         args = {
             "filename": "business-launch-kit.odt",
@@ -123,6 +157,20 @@ class AgentWorkspaceToolTests(unittest.TestCase):
         self.assertIn("documents/business-launch-kit.odt", listing["files"])
         with self.assertRaises(FileExistsError):
             execute_workspace_tool("workspace.create_document", args, self.root)
+
+    def test_create_document_removes_partial_odt_when_archive_write_fails(self):
+        from unittest.mock import patch
+        import zipfile
+
+        target = self.root / "documents" / "interrupted.odt"
+        with patch.object(zipfile.ZipFile, "writestr", side_effect=OSError("simulated disk full")):
+            with self.assertRaisesRegex(OSError, "simulated disk full"):
+                execute_workspace_tool(
+                    "workspace.create_document",
+                    {"filename": "interrupted.odt", "content": "A document"},
+                    self.root,
+                )
+        self.assertFalse(target.exists())
 
     def test_update_note_is_version_checked_and_preserves_a_recovery_copy(self):
         target = self.root / "brief.md"
