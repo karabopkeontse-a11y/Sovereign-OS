@@ -2242,12 +2242,30 @@ if __name__ == "__main__":
         import webview
         print("Launching SovereignOS native desktop shell directly on the Vite client.")
         desktop_bridge = SovereignDesktopBridge(api_token, desktop_bridge_token, api_port)
+
+        # Fit the native shell to the actual display instead of assuming a
+        # 1440x900 monitor. Small laptop panels must never open the window
+        # partly off-screen or enforce a minimum larger than the display.
+        try:
+            import ctypes
+            screen_width = int(ctypes.windll.user32.GetSystemMetrics(0))
+            screen_height = int(ctypes.windll.user32.GetSystemMetrics(1))
+        except (AttributeError, OSError, ImportError):
+            screen_width, screen_height = 1280, 800
+        window_width = min(1440, max(960, screen_width - 32))
+        window_height = min(900, max(600, screen_height - 96))
+        window_width = min(window_width, screen_width)
+        window_height = min(window_height, screen_height)
+        window_x = max(0, (screen_width - window_width) // 2)
+        window_y = max(0, (screen_height - window_height) // 2)
         webview.create_window(
             "SovereignOS",
             "http://127.0.0.1:5173/",
-            width=1440,
-            height=900,
-            min_size=(1024, 700),
+            x=window_x,
+            y=window_y,
+            width=window_width,
+            height=window_height,
+            min_size=(min(960, window_width), min(600, window_height)),
             js_api=desktop_bridge,
         )
         # Use a stable, app-specific WebView2 profile instead of pywebview's
