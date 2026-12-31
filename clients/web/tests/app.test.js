@@ -347,3 +347,10 @@ test("plugin capability evidence selects the newest mission from newest-first AP
  assert.match(js,/const latestMission=capabilityMissions\[0\]/);
  assert.match(js,/\.sort\(newestMissionFirst\)\.slice\(0,5\)/);
 });
+
+test("confirmation dialogs render escaped and actual line breaks as readable paragraphs",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ const css=await readFile(new URL("src/style.css",root),"utf8");
+ assert.match(js,/String\(message\?\?""\)\.replace\(\/\\\\n\/g,"\\n"\)/);
+ assert.match(css,/\.so-approval-dialog p\{white-space:pre-line\}/);
+});
