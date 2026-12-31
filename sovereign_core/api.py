@@ -3,7 +3,7 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 import asyncio, io, json
-import os, secrets, sqlite3, shutil, subprocess, zipfile, struct, math
+import os, secrets, sqlite3, shutil, subprocess, zipfile, struct, math, sys
 import time
 import logging
 import threading
