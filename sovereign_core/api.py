@@ -272,12 +272,12 @@ class SovereignAPI:
         self.workspaces.ensure_default_workspaces()
         self.plugins = PluginLifecycleStore(self.db_path)
         self.plugin_runtime = PluginRuntime(self.plugins, approval_store=self.workspaces.tasks)
-        # Inventory-only local discovery runs when the API starts; no application is launched.
-        self.local_tool_inventory = discover_local_tools()
         self.local_tool_requests = LocalToolIntegrationRequests(self.db_path)
         self.mailbox_manager = MailboxConnectionManager()
         register_builtin_workspace_plugin(self.plugins, self.plugin_runtime, self.db_path)
-        register_builtin_local_tool_plugin(self.plugins, self.plugin_runtime)
+        register_builtin_local_tool_plugin(
+            self.plugins, self.plugin_runtime, inventory_provider=self.get_local_tool_inventory
+        )
         register_builtin_browser_plugin(self.plugins, self.plugin_runtime)
         register_builtin_browser_reader_plugin(self.plugins, self.plugin_runtime)
         register_builtin_paint_plugin(self.plugins, self.plugin_runtime, self.db_path)
@@ -318,6 +318,10 @@ class SovereignAPI:
             daemon=True,
         )
         self.local_tool_discovery_thread.start()
+
+    def get_local_tool_inventory(self):
+        with self._local_tool_inventory_lock:
+            return dict(self.local_tool_inventory)
 
     def refresh_local_tool_inventory(self):
         try:
@@ -3279,7 +3283,7 @@ def create_app(
             state.workspaces.get_workspace(workspace_id)
         except ValueError:
             raise HTTPException(404, "Workspace not found")
-        inventory = state.local_tool_inventory.get("tools", [])
+        inventory = state.get_local_tool_inventory().get("tools", [])
         definitions = (
             {
                 "plugin_id": "sovereign.paint",
