@@ -128,8 +128,14 @@ class FilmLibrary:
             raise FilmLibraryError("Registered film project was not found.")
         root = self._valid_root(root_row["path"])
         seen, indexed, skipped, errors = set(), 0, 0, 0
+        def record_walk_error(_error):
+            nonlocal errors
+            errors += 1
+
         with self._connect() as db:
-            for current, dirs, names in os.walk(root, followlinks=False):
+            for current, dirs, names in os.walk(
+                root, followlinks=False, onerror=record_walk_error
+            ):
                 current_path = Path(current)
                 dirs[:] = [
                     n for n in dirs
@@ -184,16 +190,23 @@ class FilmLibrary:
                         indexed += 1
                     except (OSError, ValueError):
                         errors += 1
-            rows = db.execute(
-                "SELECT id,relative_path FROM film_assets WHERE root_id=? AND state='indexed'",
-                (root_id,),
-            ).fetchall()
-            missing = [row["id"] for row in rows if row["relative_path"] not in seen]
-            if missing:
-                db.executemany(
-                    "UPDATE film_assets SET state='missing' WHERE id=?",
-                    [(asset_id,) for asset_id in missing],
-                )
+            # A partial traversal must never mark unvisited assets as missing.
+            # Permission errors, transient I/O failures or files disappearing
+            # during the scan make the observed tree incomplete.
+            missing = []
+            if errors == 0:
+                rows = db.execute(
+                    "SELECT id,relative_path FROM film_assets WHERE root_id=? AND state='indexed'",
+                    (root_id,),
+                ).fetchall()
+                missing = [
+                    row["id"] for row in rows if row["relative_path"] not in seen
+                ]
+                if missing:
+                    db.executemany(
+                        "UPDATE film_assets SET state='missing' WHERE id=?",
+                        [(asset_id,) for asset_id in missing],
+                    )
         return {
             "root_id": root_id,
             "indexed_or_updated": indexed,
