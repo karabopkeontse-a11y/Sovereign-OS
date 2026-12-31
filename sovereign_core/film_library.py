@@ -78,9 +78,18 @@ class FilmLibrary:
 
     @staticmethod
     def _valid_root(path):
-        candidate = Path(path).expanduser()
-        if FilmLibrary._is_reparse_point(candidate):
-            raise FilmLibraryError("Library root cannot be a symbolic link or Windows reparse point.")
+        candidate = Path(path).expanduser().absolute()
+        # Check every existing component before resolving. Checking only the
+        # final path misses a junction/symlink in an ancestor directory.
+        current = Path(candidate.anchor)
+        if FilmLibrary._is_reparse_point(current):
+            raise FilmLibraryError("Library root has an unsafe filesystem anchor.")
+        for part in candidate.parts[1:]:
+            current = current / part
+            if FilmLibrary._is_reparse_point(current):
+                raise FilmLibraryError(
+                    "Library root cannot contain symbolic links or Windows reparse points."
+                )
         resolved = candidate.resolve(strict=True)
         if not resolved.is_dir():
             raise FilmLibraryError("Library root must be an existing folder.")
