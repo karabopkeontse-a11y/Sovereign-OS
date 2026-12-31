@@ -1,5 +1,8 @@
 import tempfile
 import unittest
+import stat
+from types import SimpleNamespace
+from unittest.mock import patch
 from pathlib import Path
 
 from sovereign_core.film_library import FilmLibrary, FilmLibraryError
@@ -46,6 +49,16 @@ class FilmLibraryTests(unittest.TestCase):
         root = lib.add_root(project)
         lib.scan(root["id"])
         self.assertEqual(lib.list_assets(root["id"]), [])
+
+    def test_detects_windows_reparse_points(self):
+        metadata = SimpleNamespace(st_mode=stat.S_IFDIR, st_file_attributes=0x400)
+        with patch.object(Path, "lstat", return_value=metadata):
+            self.assertTrue(FilmLibrary._is_reparse_point(Path("junction")))
+
+    def test_regular_directory_is_not_a_reparse_point(self):
+        metadata = SimpleNamespace(st_mode=stat.S_IFDIR, st_file_attributes=0)
+        with patch.object(Path, "lstat", return_value=metadata):
+            self.assertFalse(FilmLibrary._is_reparse_point(Path("ordinary")))
 
     def test_rejects_missing_root(self):
         lib = FilmLibrary(self.base / "index.db")
