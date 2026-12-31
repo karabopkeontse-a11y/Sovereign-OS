@@ -328,3 +328,14 @@ test("Local Tools reads the shared background inventory and rescans only on expl
  assert.match(js,/a live operation is still unverified/);
  assert.doesNotMatch(js,/Connected to trusted workspace adapter/);
 });
+
+test("plugin capabilities show workspace-scoped operation evidence instead of inferring readiness",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(js,/function renderPluginCapabilities\(container,plugin,installed,allowRun=true,missions=\[\]\)/);
+ assert.match(js,/job\.payload\?\.capability_id===cap\.capability_id/);
+ assert.match(js,/No operation recorded for this capability in the visible workspace mission history/);
+ assert.match(js,/Latest operation:/);
+ assert.match(js,/latestMission\?\.status==="completed"&&latestMission\.result\?\.kind==="plugin_runtime_invocation"/);
+ assert.match(js,/Recorded failure:/);
+ assert.match(js,/renderPluginCapabilities\(card,plugin,plugin,true,missions\)/);
+});
