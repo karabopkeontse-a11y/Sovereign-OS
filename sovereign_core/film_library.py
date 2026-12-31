@@ -133,6 +133,15 @@ class FilmLibrary:
             errors += 1
 
         with self._connect() as db:
+            # Read the existing catalogue once. A SELECT for every media file
+            # made metadata-only scans unnecessarily expensive on large trees.
+            existing = {
+                row["relative_path"]: row
+                for row in db.execute(
+                    "SELECT id,size_bytes,mtime_ns,state,sha256,relative_path FROM film_assets WHERE root_id=?",
+                    (root_id,),
+                ).fetchall()
+            }
             for current, dirs, names in os.walk(
                 root, followlinks=False, onerror=record_walk_error
             ):
@@ -154,10 +163,7 @@ class FilmLibrary:
                         st = resolved.stat()
                         relative = resolved.relative_to(root).as_posix()
                         seen.add(relative)
-                        old = db.execute(
-                            "SELECT id,size_bytes,mtime_ns,state,sha256 FROM film_assets WHERE root_id=? AND relative_path=?",
-                            (root_id, relative),
-                        ).fetchone()
+                        old = existing.get(relative)
                         if (
                             old
                             and old["state"] == "indexed"
