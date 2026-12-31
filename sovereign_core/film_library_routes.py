@@ -60,38 +60,39 @@ def attach_film_library_routes(app, state, authorize, desktop_bridge_token=None)
         except (FilmLibraryError, OSError) as exc:
             raise HTTPException(400, str(exc))
 
-    @app.post(
-        "/api/v1/workspaces/{workspace_id}/film-library/projects/approved-external",
-        dependencies=[Depends(authorize)],
-    )
-    def register_approved_external_film_project(
-        workspace_id: str,
-        payload: RegisterExternalFilmProject,
-        x_sovereign_desktop_bridge: str | None = Header(default=None),
-    ):
-        # This route is deliberately unavailable in ordinary API deployments.
-        # Only the in-process native desktop bridge receives this short-lived
-        # process capability; browser callers never receive it.
-        if not desktop_bridge_token or not x_sovereign_desktop_bridge or not secrets.compare_digest(
-            x_sovereign_desktop_bridge, desktop_bridge_token
+    if desktop_bridge_token:
+        @app.post(
+            "/api/v1/workspaces/{workspace_id}/film-library/projects/approved-external",
+            dependencies=[Depends(authorize)],
+        )
+        def register_approved_external_film_project(
+            workspace_id: str,
+            payload: RegisterExternalFilmProject,
+            x_sovereign_desktop_bridge: str | None = Header(default=None),
         ):
-            raise HTTPException(403, "External folders can only be approved through the native desktop picker.")
-        _, _, library = library_for(workspace_id)
-        try:
-            # Canonicalise and reject reparse points in every ancestor before
-            # recording the root. The normal API never accepts absolute paths.
-            selected = FilmLibrary._valid_root(payload.selected_path)
-            project = library.add_root(selected, payload.label)
-            return {
-                "project": project,
-                "summary": library.summary(project["id"]),
-                "approval": "native_desktop_picker",
-                "source_files_changed": False,
-            }
-        except (FilmLibraryError, OSError) as exc:
-            raise HTTPException(400, str(exc))
-
-    @app.post("/api/v1/workspaces/{workspace_id}/film-library/projects/{project_id}/scan", dependencies=[Depends(authorize)])
+            # This route is deliberately unavailable in ordinary API deployments.
+            # Only the in-process native desktop bridge receives this short-lived
+            # process capability; browser callers never receive it.
+            if not desktop_bridge_token or not x_sovereign_desktop_bridge or not secrets.compare_digest(
+                x_sovereign_desktop_bridge, desktop_bridge_token
+            ):
+                raise HTTPException(403, "External folders can only be approved through the native desktop picker.")
+            _, _, library = library_for(workspace_id)
+            try:
+                # Canonicalise and reject reparse points in every ancestor before
+                # recording the root. The normal API never accepts absolute paths.
+                selected = FilmLibrary._valid_root(payload.selected_path)
+                project = library.add_root(selected, payload.label)
+                return {
+                    "project": project,
+                    "summary": library.summary(project["id"]),
+                    "approval": "native_desktop_picker",
+                    "source_files_changed": False,
+                }
+            except (FilmLibraryError, OSError) as exc:
+                raise HTTPException(400, str(exc))
+    
+        @app.post("/api/v1/workspaces/{workspace_id}/film-library/projects/{project_id}/scan", dependencies=[Depends(authorize)])
     def scan_film_project(workspace_id: str, project_id: str, hash_files: bool = True):
         _, _, library = library_for(workspace_id)
         if not any(item["id"] == project_id for item in library.roots()):
