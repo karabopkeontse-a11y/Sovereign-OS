@@ -39,6 +39,18 @@ class DesktopShellTests(unittest.TestCase):
         self.assertNotIn('"run", "dev"', launcher)
         self.assertIn('"/@vite/client" not in page', launcher)
 
+    def test_external_film_folder_approval_uses_native_picker_bridge(self):
+        source = DESKTOP.read_text(encoding="utf-8")
+        self.assertIn("class SovereignDesktopBridge", source)
+        self.assertIn("def select_film_folder(", source)
+        self.assertIn("create_file_dialog(webview.FOLDER_DIALOG", source)
+        self.assertIn("create_confirmation_dialog(", source)
+        self.assertIn('"X-Sovereign-Desktop-Bridge": self._bridge_token', source)
+        self.assertIn("js_api=desktop_bridge", source)
+        routes = (ROOT / "sovereign_core" / "film_library_routes.py").read_text(encoding="utf-8")
+        self.assertIn("desktop_bridge_token", routes)
+        self.assertIn("FilmLibrary._valid_root(payload.selected_path)", routes)
+
     def test_desktop_has_os_command_surface(self):
         source = DESKTOP.read_text(encoding="utf-8")
         self.assertIn("sovereign-desktop-dock", source)
