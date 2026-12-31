@@ -2396,6 +2396,7 @@ class SovereignAPITests(unittest.TestCase):
             f"{endpoint}/{project_id}/scan", headers=self.headers
         )
         self.assertEqual(scanned.status_code, 200, scanned.text)
+        self.assertFalse(scanned.json()["scan"]["hashing"], "The first metadata scan must not hash source files.")
         assets = self.client.get(
             f"{endpoint}/{project_id}/assets", headers=self.headers
         )
