@@ -3388,7 +3388,8 @@ def create_app(
             state.workspaces.get_workspace(workspace_id)
         except ValueError:
             raise HTTPException(404, "Workspace not found")
-        candidate = next((item for item in state.local_tool_inventory.get("tools", [])
+        inventory = state.get_local_tool_inventory()
+        candidate = next((item for item in inventory.get("tools", [])
                           if item.get("id") == payload.candidate_id), None)
         if candidate is None:
             raise HTTPException(404, "Application candidate is not in the current local inventory; rescan first.")
