@@ -339,3 +339,11 @@ test("plugin capabilities show workspace-scoped operation evidence instead of in
  assert.match(js,/Recorded failure:/);
  assert.match(js,/renderPluginCapabilities\(card,plugin,plugin,true,missions\)/);
 });
+
+test("plugin capability evidence selects the newest mission from newest-first API history",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(js,/function newestMissionFirst\(a,b\)/);
+ assert.match(js,/\.sort\(newestMissionFirst\)/);
+ assert.match(js,/const latestMission=capabilityMissions\[0\]/);
+ assert.match(js,/\.sort\(newestMissionFirst\)\.slice\(0,5\)/);
+});
