@@ -2181,8 +2181,8 @@ class SovereignDesktopBridge:
         approved = window.create_confirmation_dialog(
             "Approve Film Library folder",
             "Register this existing folder for the " + str(workspace.get("name") or "selected") +
-            " workspace?\\n\\n" + folder +
-            "\\n\\nSovereignOS will index file metadata only. It will not move, "
+            " workspace?\n\n" + folder +
+            "\n\nSovereignOS will index file metadata only. It will not move, "
             "rename, overwrite, delete, upload or modify your source files.",
         )
         if not approved:
