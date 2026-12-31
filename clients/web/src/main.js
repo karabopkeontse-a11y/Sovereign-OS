@@ -663,16 +663,18 @@ async function loadTrustedLocalAdapters(){
   if(!result.adapters?.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="No trusted local adapters are currently registered.";host.append(empty);}
  }catch(error){const note=document.createElement("p");note.className="muted";note.textContent="Trusted adapter catalogue unavailable: "+error.message;host.append(note);}
 }
-async function loadLocalTools(){
+async function loadLocalTools({rescan=false}={}){
  const host=el("local-tool-list"),summary=el("local-tool-summary");if(!host||!summary)return;
- host.replaceChildren();summary.textContent="Scanning local application inventory…";
+ host.replaceChildren();summary.textContent=rescan?"Refreshing the bounded application inventory…":"Loading the latest application inventory…";
  try{
   const [inventory,workspacePlugins]=await Promise.all([
-   api("/api/v1/local-tools/scan",{method:"POST",body:JSON.stringify({})}),
+   api(rescan?"/api/v1/local-tools/scan":"/api/v1/local-tools",rescan?{method:"POST",body:JSON.stringify({})}:{}),
    api("/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins").catch(()=>({plugins:[]}))
   ]);
   const installedPlugins=workspacePlugins.plugins||[];
-  summary.textContent=(inventory.count||0)+" application candidates detected · "+String(inventory.platform||"platform")+" · matched against this workspace's trusted adapters";
+  const scanState=inventory.scan_state||"unknown";
+  const scanLabel=scanState==="discovering"?"Background discovery is still running":scanState==="failed"?"Last discovery attempt failed":scanState==="complete"?"Inventory snapshot complete":"Inventory state unavailable";
+  summary.textContent=(inventory.count||0)+" application candidates · "+String(inventory.platform||"platform")+" · "+scanLabel+" · inventory only; no app launched and no permissions granted";
   const tools=inventory.tools||[];
   if(!tools.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="No supported local applications were detected. You can still request a trusted integration.";host.append(empty);}
   tools.forEach(item=>{
@@ -691,7 +693,7 @@ async function loadLocalTools(){
    const capability=installed?.capabilities?.find(value=>value.capability_id===integration.cap);
    const ready=!!installed&&installed.status==="enabled"&&capability?.runtime_available===true&&installed.permissions?.[integration.cap]===true;
    const footer=document.createElement("small");footer.className="muted";
-   footer.textContent=!integration?"Inventory only · no trusted adapter is mapped":!installed?"Detected · install the matching trusted plugin in this workspace":installed.status!=="enabled"?"Plugin installed but disabled":!capability?.runtime_available?"No trusted runtime adapter available":!ready?"Plugin enabled · capability permission not granted":"Connected to trusted workspace adapter · individual approval still applies";
+   footer.textContent=!integration?"Inventory only · no trusted adapter is mapped":!installed?"Detected · install the matching trusted plugin in this workspace":installed.status!=="enabled"?"Plugin installed but disabled":!capability?.runtime_available?"No trusted runtime adapter available":!ready?"Plugin enabled · capability permission not granted":"Trusted adapter registered and workspace grant enabled · a live operation is still unverified; action approval still applies";
    card.append(heading,status,category,path,caps,footer);
    if(ready){
     const workflowButton=document.createElement("button");workflowButton.type="button";workflowButton.className="secondary";
@@ -720,7 +722,7 @@ async function loadLocalTools(){
  await loadLocalToolRequests();
  await loadTrustedLocalAdapters();
 }
-el("refresh-local-tools")?.addEventListener("click",()=>loadLocalTools());
+el("refresh-local-tools")?.addEventListener("click",()=>loadLocalTools({rescan:true}));
 
 async function loadFilmLibrary(){
  const projectsHost=el("film-library-projects"),assetsHost=el("film-library-assets");
