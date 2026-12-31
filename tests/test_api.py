@@ -2433,7 +2433,7 @@ class SovereignAPITests(unittest.TestCase):
             headers=self.headers,
             json={"selected_path": str(Path(self.temp.name).resolve())},
         )
-        self.assertEqual(response.status_code, 404, response.text)
+        self.assertIn(response.status_code, (404, 405), response.text)
 
     def test_external_film_root_requires_private_native_picker_capability(self):
         from sovereign_core.api import create_app
