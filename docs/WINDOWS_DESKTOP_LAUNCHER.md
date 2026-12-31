@@ -17,6 +17,12 @@ The launcher performs read-only preflight checks, selects .venv\\Scripts\\python
 
 For legacy Intel graphics drivers matching the launcher's compatibility check, `--disable-gpu` is added only to that SovereignOS WebView2 process. No driver, Windows policy, persistent WebView2 setting, CSS, or visual-design changes are made. The 3D orb, orbital animation, lighting and brand styling remain unchanged.
 
+## Native desktop folder approval
+
+The native PyWebView window exposes a limited desktop bridge for the Film Library. Its folder-selection method opens the Windows folder picker itself; the web page cannot pass an arbitrary filesystem path to that method. The user then confirms the selected folder and target workspace in a native confirmation dialog. The Python bridge registers the selected canonical folder through a process-private capability that is not exposed to JavaScript. Ordinary API clients cannot register absolute paths, and the capability route is only mounted when the desktop runtime supplies its per-process secret.
+
+The Film Library view is also present in the web client, but external-folder approval is intentionally unavailable in browser/PWA mode. Project scans are metadata-only; revocation removes the workspace catalogue entry, not the source folder. This is an implementation description, not proof of acceptance on a physical Windows device. Verify the picker, confirmation, registration, scan, revocation and source timestamp preservation on the installed application before release.
+
 ## Diagnostics
 
 Logs are written to sovereign_workspace/logs/:
