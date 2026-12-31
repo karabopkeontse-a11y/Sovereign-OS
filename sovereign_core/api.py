@@ -3898,6 +3898,9 @@ def create_app(
         except (TypeError, ValueError) as exc:
             raise HTTPException(422, "Could not build workspace briefing: " + str(exc)) from exc
 
+    from .film_library_routes import attach_film_library_routes
+    attach_film_library_routes(app, state, authorize)
+
     return app
 
 app = create_app()
