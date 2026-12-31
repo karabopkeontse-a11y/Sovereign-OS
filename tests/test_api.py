@@ -2427,6 +2427,66 @@ class SovereignAPITests(unittest.TestCase):
         self.assertEqual(after_revoke.status_code, 404, after_revoke.text)
 
 
+    def test_external_film_root_requires_private_native_picker_capability(self):
+        from sovereign_core.api import create_app
+        from fastapi.testclient import TestClient
+
+        external = Path(self.temp.name) / "existing-external-film"
+        external.mkdir()
+        source = external / "scene01.py"
+        source.write_text("original-source", encoding="utf-8")
+        original_stat = source.stat()
+
+        client = TestClient(create_app(
+            Path(self.temp.name) / "desktop-bridge.sqlite3",
+            router=FakeRouter(),
+            token="desktop-api-secret",
+            desktop_bridge_token="native-only-secret",
+        ))
+        with client:
+            created = client.post(
+                "/api/v1/workspaces",
+                headers={"Authorization": "Bearer desktop-api-secret"},
+                json={"name": "Approved Film Workspace", "purpose": "External folder approval test"},
+            )
+            self.assertEqual(created.status_code, 201, created.text)
+            workspace_id = created.json()["workspace"]["id"]
+            endpoint = (
+                f"/api/v1/workspaces/{workspace_id}/film-library/projects/approved-external"
+            )
+            payload = {"selected_path": str(external), "label": "Approved external fixture"}
+            headers = {"Authorization": "Bearer desktop-api-secret"}
+
+            no_bridge = client.post(endpoint, headers=headers, json=payload)
+            self.assertEqual(no_bridge.status_code, 403, no_bridge.text)
+            wrong_bridge = client.post(
+                endpoint,
+                headers={**headers, "X-Sovereign-Desktop-Bridge": "browser-supplied"},
+                json=payload,
+            )
+            self.assertEqual(wrong_bridge.status_code, 403, wrong_bridge.text)
+
+            approved = client.post(
+                endpoint,
+                headers={**headers, "X-Sovereign-Desktop-Bridge": "native-only-secret"},
+                json=payload,
+            )
+            self.assertEqual(approved.status_code, 200, approved.text)
+            project_id = approved.json()["project"]["id"]
+            self.assertEqual(approved.json()["approval"], "native_desktop_picker")
+
+            scan = client.post(
+                f"/api/v1/workspaces/{workspace_id}/film-library/projects/{project_id}/scan",
+                headers=headers,
+            )
+            self.assertEqual(scan.status_code, 200, scan.text)
+            self.assertEqual(source.read_text(encoding="utf-8"), "original-source")
+            after_stat = source.stat()
+            self.assertEqual(after_stat.st_size, original_stat.st_size)
+            self.assertEqual(after_stat.st_mtime_ns, original_stat.st_mtime_ns)
+
+
+
 if __name__ == "__main__":
     unittest.main()
 
