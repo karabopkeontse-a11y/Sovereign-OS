@@ -739,7 +739,7 @@ async function loadFilmLibrary(){
    const actions=document.createElement("div");actions.className="plugin-toolbar";
    const scan=document.createElement("button");scan.type="button";scan.className="primary";scan.textContent="Scan metadata";
    scan.onclick=async()=>{setBusy(scan,true,"Scanning…");try{
-    const scanned=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/film-library/projects/"+encodeURIComponent(project.id)+"/scan",{method:"POST"});
+    const scanned=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/film-library/projects/"+encodeURIComponent(project.id)+"/scan?hash_files=false",{method:"POST",timeoutMs:180000});
     const listed=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/film-library/projects/"+encodeURIComponent(project.id)+"/assets");
     renderFilmAssets(listed.assets||[]);notice("Indexed "+(scanned.scan?.indexed_or_updated||0)+" changed/new asset(s). Source files were not modified.");
    }catch(error){notice("Film Library scan failed: "+error.message,"error");}finally{setBusy(scan,false);}};
