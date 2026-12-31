@@ -4,7 +4,7 @@ function inAppConfirm({title="Approval required",message,confirmLabel="Continue"
   const overlay=document.createElement("div");overlay.className="so-approval-overlay";overlay.setAttribute("role","presentation");
   const panel=document.createElement("section");panel.className="so-approval-dialog";panel.setAttribute("role","dialog");panel.setAttribute("aria-modal","true");panel.setAttribute("aria-labelledby","so-approval-title");
   const heading=document.createElement("h3");heading.id="so-approval-title";heading.textContent=title;
-  const copy=document.createElement("p");copy.textContent=message;
+  const copy=document.createElement("p");copy.textContent=String(message??"").replace(/\\n/g,"\n");copy.style.whiteSpace="pre-line";
   const actions=document.createElement("div");actions.className="so-approval-actions";
   const cancel=document.createElement("button");cancel.type="button";cancel.textContent="Cancel";
   const approve=document.createElement("button");approve.type="button";approve.className="primary";approve.textContent=confirmLabel;
@@ -663,16 +663,18 @@ async function loadTrustedLocalAdapters(){
   if(!result.adapters?.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="No trusted local adapters are currently registered.";host.append(empty);}
  }catch(error){const note=document.createElement("p");note.className="muted";note.textContent="Trusted adapter catalogue unavailable: "+error.message;host.append(note);}
 }
-async function loadLocalTools(){
+async function loadLocalTools({rescan=false}={}){
  const host=el("local-tool-list"),summary=el("local-tool-summary");if(!host||!summary)return;
- host.replaceChildren();summary.textContent="Scanning local application inventory…";
+ host.replaceChildren();summary.textContent=rescan?"Refreshing the bounded application inventory…":"Loading the latest application inventory…";
  try{
   const [inventory,workspacePlugins]=await Promise.all([
-   api("/api/v1/local-tools/scan",{method:"POST",body:JSON.stringify({})}),
+   api(rescan?"/api/v1/local-tools/scan":"/api/v1/local-tools",rescan?{method:"POST",body:JSON.stringify({})}:{}),
    api("/api/v1/workspaces/"+encodeURIComponent(active)+"/plugins").catch(()=>({plugins:[]}))
   ]);
   const installedPlugins=workspacePlugins.plugins||[];
-  summary.textContent=(inventory.count||0)+" application candidates detected · "+String(inventory.platform||"platform")+" · matched against this workspace's trusted adapters";
+  const scanState=inventory.scan_state||"unknown";
+  const scanLabel=scanState==="discovering"?"Background discovery is still running":scanState==="failed"?"Last discovery attempt failed":scanState==="complete"?"Inventory snapshot complete":"Inventory state unavailable";
+  summary.textContent=(inventory.count||0)+" application candidates · "+String(inventory.platform||"platform")+" · "+scanLabel+" · inventory only; no app launched and no permissions granted";
   const tools=inventory.tools||[];
   if(!tools.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="No supported local applications were detected. You can still request a trusted integration.";host.append(empty);}
   tools.forEach(item=>{
@@ -691,7 +693,7 @@ async function loadLocalTools(){
    const capability=installed?.capabilities?.find(value=>value.capability_id===integration.cap);
    const ready=!!installed&&installed.status==="enabled"&&capability?.runtime_available===true&&installed.permissions?.[integration.cap]===true;
    const footer=document.createElement("small");footer.className="muted";
-   footer.textContent=!integration?"Inventory only · no trusted adapter is mapped":!installed?"Detected · install the matching trusted plugin in this workspace":installed.status!=="enabled"?"Plugin installed but disabled":!capability?.runtime_available?"No trusted runtime adapter available":!ready?"Plugin enabled · capability permission not granted":"Connected to trusted workspace adapter · individual approval still applies";
+   footer.textContent=!integration?"Inventory only · no trusted adapter is mapped":!installed?"Detected · install the matching trusted plugin in this workspace":installed.status!=="enabled"?"Plugin installed but disabled":!capability?.runtime_available?"No trusted runtime adapter available":!ready?"Plugin enabled · capability permission not granted":"Trusted adapter registered and workspace grant enabled · a live operation is still unverified; action approval still applies";
    card.append(heading,status,category,path,caps,footer);
    if(ready){
     const workflowButton=document.createElement("button");workflowButton.type="button";workflowButton.className="secondary";
@@ -720,7 +722,7 @@ async function loadLocalTools(){
  await loadLocalToolRequests();
  await loadTrustedLocalAdapters();
 }
-el("refresh-local-tools")?.addEventListener("click",()=>loadLocalTools());
+el("refresh-local-tools")?.addEventListener("click",()=>loadLocalTools({rescan:true}));
 
 async function loadFilmLibrary(){
  const projectsHost=el("film-library-projects"),assetsHost=el("film-library-assets");
@@ -1532,14 +1534,31 @@ async function pluginMutation(button,action,success){
  catch(error){notice("Plugin change failed: "+error.message,"error");}
  finally{setBusy(button,false);}
 }
-function renderPluginCapabilities(container,plugin,installed,allowRun=true){
+function newestMissionFirst(a,b){
+ const aTime=Date.parse(a?.created_at||"");
+ const bTime=Date.parse(b?.created_at||"");
+ return (Number.isFinite(bTime)?bTime:0)-(Number.isFinite(aTime)?aTime:0);
+}
+function renderPluginCapabilities(container,plugin,installed,allowRun=true,missions=[]){
  const list=pluginElement("div","plugin-capability-list");
  (plugin.capabilities||[]).forEach(cap=>{
   const row=pluginElement("div","plugin-capability-row");
   const copy=pluginElement("div","plugin-capability-copy");
   const name=pluginElement("strong","",cap.capability_id);
-  const detail=pluginElement("small","",cap.risk_level.toUpperCase()+" · "+cap.execution_target.toUpperCase()+(cap.enabled===false?" · DISABLED IN REGISTRY":"")+(cap.runtime_available?" · TRUSTED ADAPTER READY":" · NO TRUSTED ADAPTER"));
-  copy.append(name,detail);row.append(copy);
+  const detail=pluginElement("small","",cap.risk_level.toUpperCase()+" · "+cap.execution_target.toUpperCase()+(cap.enabled===false?" · DISABLED IN REGISTRY":"")+(cap.runtime_available?" · TRUSTED ADAPTER REGISTERED · LIVE TEST UNVERIFIED":" · NO TRUSTED ADAPTER"));
+  copy.append(name,detail);
+  const capabilityMissions=missions.filter(job=>job.payload?.kind==="plugin_runtime_invocation"&&job.payload?.plugin_id===plugin.plugin_id&&job.payload?.capability_id===cap.capability_id).sort(newestMissionFirst);
+  const latestMission=capabilityMissions[0];
+  const evidence=latestMission
+   ? "Latest operation: "+String(latestMission.status||"unknown").replaceAll("_"," ").toUpperCase()+" · "+String(latestMission.title||"Plugin mission")+" · "+String(latestMission.id||"").slice(0,8)
+   : "No operation recorded for this capability in the visible workspace mission history.";
+  copy.append(pluginElement("small","plugin-meta plugin-capability-evidence",evidence));
+  if(latestMission?.status==="completed"&&latestMission.result?.kind==="plugin_runtime_invocation"&&latestMission.result?.capability_id===cap.capability_id){
+   copy.append(pluginElement("small","plugin-meta","Completed result recorded."));
+  }else if(latestMission?.last_error){
+   copy.append(pluginElement("small","plugin-meta", "Recorded failure: "+safeMissionError(latestMission.last_error)));
+  }
+  row.append(copy);
   if(installed){
    const granted=installed.permissions?.[cap.capability_id]===true;
    row.append(pluginAction(granted?"Revoke":"Grant",button=>pluginMutation(
@@ -1739,7 +1758,7 @@ function renderPluginRegistry(registry,installed){
   card.append(pluginElement("h4","",plugin.name));
   card.append(pluginElement("small","plugin-meta",plugin.plugin_id+" · v"+plugin.version+" · "+plugin.source_type));
   card.append(pluginElement("span","status-tag "+(current?(current.status==="enabled"?"status-safe":"status-warn"):"status-idle"),current?"INSTALLED · "+current.status.toUpperCase():plugin.status.toUpperCase()));
-  card.append(pluginElement("span","status-tag "+(plugin.runtime_available?"status-safe":"status-idle"),plugin.runtime_available?"TRUSTED ADAPTER READY":"METADATA ONLY · NO ADAPTER"));
+  card.append(pluginElement("span","status-tag "+(plugin.runtime_available?"status-safe":"status-idle"),plugin.runtime_available?"ADAPTER REGISTERED · LIVE TEST UNVERIFIED":"METADATA ONLY · NO ADAPTER"));
   renderPluginCapabilities(card,plugin,current,false);
   if(!current)card.append(pluginAction("Install in active workspace",button=>pluginMutation(
    button,
@@ -1759,8 +1778,8 @@ function renderInstalledPlugins(installed,missions=[]){
   card.append(pluginElement("small","plugin-meta",plugin.plugin_id+" · installed v"+plugin.installed_version+" · current v"+plugin.version));
   card.append(pluginElement("span","status-tag "+(plugin.status==="enabled"?"status-safe":"status-warn"),plugin.status.toUpperCase()));
   card.append(pluginElement("small","plugin-meta",plugin.runtime_available?"A trusted in-process adapter is registered for at least one declared capability.":"No trusted adapter is registered. Permissions can be staged, but this plugin cannot execute yet."));
-  renderPluginCapabilities(card,plugin,plugin);
-  const recentMissions=missions.filter(job=>job.payload?.kind==="plugin_runtime_invocation"&&job.payload?.plugin_id===plugin.plugin_id).slice(-5).reverse();
+  renderPluginCapabilities(card,plugin,plugin,true,missions);
+  const recentMissions=missions.filter(job=>job.payload?.kind==="plugin_runtime_invocation"&&job.payload?.plugin_id===plugin.plugin_id).sort(newestMissionFirst).slice(0,5);
   if(recentMissions.length){
    const history=pluginElement("div","plugin-mission-history");
    history.append(pluginElement("strong","","Recent plugin missions"));

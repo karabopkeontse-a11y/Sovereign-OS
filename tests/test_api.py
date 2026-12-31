@@ -594,6 +594,12 @@ class SovereignAPITests(unittest.TestCase):
         workspace_id = workspaces[0]["id"]
         denied = self.client.get(f"/api/v1/workspaces/{workspace_id}/local-tool-adapters")
         self.assertEqual(denied.status_code, 401)
+        # The API starts inventory discovery on a daemon thread. Wait for that
+        # production scan to finish before injecting this deterministic fixture,
+        # otherwise the background result can race and overwrite the test data.
+        discovery = self.client.app.state.sovereign.local_tool_discovery_thread
+        discovery.join(timeout=10)
+        self.assertFalse(discovery.is_alive(), "local tool discovery did not finish within the test bound")
         self.client.app.state.sovereign.local_tool_inventory = {
             "tools": [
                 {"id": "local.paint.1", "name": "Microsoft Paint"},

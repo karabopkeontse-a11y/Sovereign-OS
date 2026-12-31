@@ -105,6 +105,44 @@ class AgentWorkspaceToolTests(unittest.TestCase):
         self.assertEqual((self.root / "approved-draft.md").read_text(encoding="utf-8"), args["content"])
         with self.assertRaises(FileExistsError):
             execute_workspace_tool("workspace.create_note", args, self.root)
+        self.assertEqual(
+            (self.root / "approved-draft.md").read_text(encoding="utf-8"),
+            args["content"],
+        )
+
+    def test_create_note_removes_partial_file_when_write_fails(self):
+        from unittest.mock import patch
+
+        target = self.root / "interrupted.md"
+        real_open = Path.open
+
+        class PartialWriter:
+            def __init__(self, handle):
+                self.handle = handle
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                self.handle.close()
+
+            def write(self, value):
+                self.handle.write(value[:4])
+                self.handle.flush()
+                raise OSError("simulated disk full")
+
+        def failing_open(path, *args, **kwargs):
+            handle = real_open(path, *args, **kwargs)
+            return PartialWriter(handle) if path == target else handle
+
+        with patch("pathlib.Path.open", autospec=True, side_effect=failing_open):
+            with self.assertRaisesRegex(OSError, "simulated disk full"):
+                execute_workspace_tool(
+                    "workspace.create_note",
+                    {"filename": "interrupted.md", "content": "a complete note"},
+                    self.root,
+                )
+        self.assertFalse(target.exists())
 
     def test_create_document_builds_verified_odt_inside_workspace(self):
         args = {
@@ -121,8 +159,24 @@ class AgentWorkspaceToolTests(unittest.TestCase):
         self.assertTrue(target.is_file())
         listing = execute_workspace_tool("workspace.list_files", {}, self.root)
         self.assertIn("documents/business-launch-kit.odt", listing["files"])
+        original_package = target.read_bytes()
         with self.assertRaises(FileExistsError):
             execute_workspace_tool("workspace.create_document", args, self.root)
+        self.assertEqual(target.read_bytes(), original_package)
+
+    def test_create_document_removes_partial_odt_when_archive_write_fails(self):
+        from unittest.mock import patch
+        import zipfile
+
+        target = self.root / "documents" / "interrupted.odt"
+        with patch.object(zipfile.ZipFile, "writestr", side_effect=OSError("simulated disk full")):
+            with self.assertRaisesRegex(OSError, "simulated disk full"):
+                execute_workspace_tool(
+                    "workspace.create_document",
+                    {"filename": "interrupted.odt", "content": "A document"},
+                    self.root,
+                )
+        self.assertFalse(target.exists())
 
     def test_update_note_is_version_checked_and_preserves_a_recovery_copy(self):
         target = self.root / "brief.md"
@@ -142,6 +196,71 @@ class AgentWorkspaceToolTests(unittest.TestCase):
         self.assertTrue(verify_workspace_tool(
             "workspace.update_note", args, result, self.root
         )[0])
+
+    def test_update_note_removes_partial_recovery_backup_when_backup_write_fails(self):
+        from unittest.mock import patch
+
+        target = self.root / "backup-failure.md"
+        original = "preserve this original"
+        target.write_text(original, encoding="utf-8")
+        expected = capture_file_version(self.root, "backup-failure.md")
+        real_open = Path.open
+
+        class PartialWriter:
+            def __init__(self, handle):
+                self.handle = handle
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                self.handle.close()
+
+            def write(self, value):
+                self.handle.write(value[:5])
+                self.handle.flush()
+                raise OSError("simulated backup disk full")
+
+        def failing_open(path, *args, **kwargs):
+            handle = real_open(path, *args, **kwargs)
+            if path.parent.name == ".history" and path.name.endswith(".bak"):
+                return PartialWriter(handle)
+            return handle
+
+        with patch("pathlib.Path.open", autospec=True, side_effect=failing_open):
+            with self.assertRaisesRegex(OSError, "simulated backup disk full"):
+                execute_workspace_tool(
+                    "workspace.update_note",
+                    {"path": "backup-failure.md", "content": "replacement",
+                     "expected_sha256": expected},
+                    self.root,
+                )
+        self.assertEqual(target.read_text(encoding="utf-8"), original)
+        history = self.root / ".history"
+        self.assertEqual(list(history.iterdir()), [])
+
+    def test_update_note_does_not_remove_preexisting_temporary_file(self):
+        from unittest.mock import patch
+        from uuid import UUID
+
+        target = self.root / "temp-collision.md"
+        original = "original remains"
+        target.write_text(original, encoding="utf-8")
+        expected = capture_file_version(self.root, "temp-collision.md")
+        temp_token = UUID("12345678-1234-5678-1234-567812345678")
+        preexisting_temp = self.root / (".temp-collision.md." + temp_token.hex + ".tmp")
+        preexisting_temp.write_text("not ours", encoding="utf-8")
+        backup_token = UUID("87654321-4321-8765-4321-876543218765")
+        with patch("sovereign_core.agent_tools.uuid4", side_effect=[backup_token, temp_token]):
+            with self.assertRaises(FileExistsError):
+                execute_workspace_tool(
+                    "workspace.update_note",
+                    {"path": "temp-collision.md", "content": "replacement",
+                     "expected_sha256": expected},
+                    self.root,
+                )
+        self.assertEqual(target.read_text(encoding="utf-8"), original)
+        self.assertEqual(preexisting_temp.read_text(encoding="utf-8"), "not ours")
 
     def test_update_note_refuses_to_overwrite_a_changed_file(self):
         target = self.root / "brief.md"
@@ -345,6 +464,77 @@ class AgentWorkspaceToolTests(unittest.TestCase):
                 {"url": "https://example.com"},
                 self.root,
             )
+
+    def test_illustration_temp_collision_preserves_preexisting_file(self):
+        from unittest.mock import patch
+        from uuid import UUID
+
+        token = UUID("12345678-1234-5678-1234-567812345678")
+        folder = self.root / "paint"
+        folder.mkdir()
+        temporary = folder / (".collision.bmp." + token.hex + ".tmp")
+        temporary.write_bytes(b"not ours")
+        spec = {
+            "filename": "collision.bmp", "width": 320, "height": 240,
+            "background": "#FFFFFF",
+            "shapes": [{"type": "line", "x1": 1, "y1": 1, "x2": 20,
+                        "y2": 20, "color": "#000000"}],
+        }
+        with patch("sovereign_core.paint_canvas.uuid4", return_value=token):
+            with self.assertRaises(FileExistsError):
+                execute_workspace_tool("workspace.draw_illustration", spec, self.root)
+        self.assertEqual(temporary.read_bytes(), b"not ours")
+        self.assertFalse((folder / "collision.bmp").exists())
+
+    def test_illustration_publish_never_overwrites_destination_created_during_write(self):
+        from unittest.mock import patch
+        import os
+
+        folder = self.root / "paint"
+        folder.mkdir()
+        target = folder / "race.bmp"
+        real_link = os.link
+
+        def competing_writer(source, destination):
+            Path(destination).write_bytes(b"pre-existing competing file")
+            return real_link(source, destination)
+
+        spec = {
+            "filename": "race.bmp", "width": 320, "height": 240,
+            "background": "#FFFFFF",
+            "shapes": [{"type": "line", "x1": 1, "y1": 1, "x2": 20,
+                        "y2": 20, "color": "#000000"}],
+        }
+        with patch("sovereign_core.paint_canvas.os.link", side_effect=competing_writer):
+            with self.assertRaises(FileExistsError):
+                execute_workspace_tool("workspace.draw_illustration", spec, self.root)
+        self.assertEqual(target.read_bytes(), b"pre-existing competing file")
+        self.assertEqual(list(folder.glob(".race.bmp.*.tmp")), [])
+
+    def test_pencil_sketch_temp_collision_preserves_preexisting_file(self):
+        from unittest.mock import patch
+        from uuid import UUID
+
+        source_spec = {
+            "filename": "sketch-source.bmp", "width": 320, "height": 240,
+            "background": "#FFFFFF",
+            "shapes": [{"type": "line", "x1": 1, "y1": 1, "x2": 20,
+                        "y2": 20, "color": "#000000"}],
+        }
+        created = execute_workspace_tool("workspace.draw_illustration", source_spec, self.root)
+        token = UUID("87654321-4321-8765-4321-876543218765")
+        folder = self.root / "paint"
+        temporary = folder / (".sketch-output.bmp." + token.hex + ".tmp")
+        temporary.write_bytes(b"not ours")
+        with patch("sovereign_core.paint_canvas.uuid4", return_value=token):
+            with self.assertRaises(FileExistsError):
+                execute_workspace_tool(
+                    "workspace.pencil_sketch",
+                    {"path": created["path"], "filename": "sketch-output.bmp"},
+                    self.root,
+                )
+        self.assertEqual(temporary.read_bytes(), b"not ours")
+        self.assertFalse((folder / "sketch-output.bmp").exists())
 
 if __name__ == "__main__":
     unittest.main()

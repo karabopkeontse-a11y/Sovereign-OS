@@ -318,3 +318,39 @@ test("agent planner connects saved plans to explicit Agent Council execution and
  assert.match(js,/No available model completed this stage/);
  assert.match(html,/id="agent-plan-actions"/);
 });
+
+test("Local Tools reads the shared background inventory and rescans only on explicit request",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(js,/async function loadLocalTools\(\{rescan=false\}=\{\}\)/);
+ assert.match(js,/rescan\?"\/api\/v1\/local-tools\/scan":"\/api\/v1\/local-tools"/);
+ assert.match(js,/rescan\?\{method:"POST",body:JSON\.stringify\(\{\}\)\}:\{\}/);
+ assert.match(js,/loadLocalTools\(\{rescan:true\}\)/);
+ assert.match(js,/a live operation is still unverified/);
+ assert.doesNotMatch(js,/Connected to trusted workspace adapter/);
+});
+
+test("plugin capabilities show workspace-scoped operation evidence instead of inferring readiness",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(js,/function renderPluginCapabilities\(container,plugin,installed,allowRun=true,missions=\[\]\)/);
+ assert.match(js,/job\.payload\?\.capability_id===cap\.capability_id/);
+ assert.match(js,/No operation recorded for this capability in the visible workspace mission history/);
+ assert.match(js,/Latest operation:/);
+ assert.match(js,/latestMission\?\.status==="completed"&&latestMission\.result\?\.kind==="plugin_runtime_invocation"/);
+ assert.match(js,/Recorded failure:/);
+ assert.match(js,/renderPluginCapabilities\(card,plugin,plugin,true,missions\)/);
+});
+
+test("plugin capability evidence selects the newest mission from newest-first API history",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ assert.match(js,/function newestMissionFirst\(a,b\)/);
+ assert.match(js,/\.sort\(newestMissionFirst\)/);
+ assert.match(js,/const latestMission=capabilityMissions\[0\]/);
+ assert.match(js,/\.sort\(newestMissionFirst\)\.slice\(0,5\)/);
+});
+
+test("confirmation dialogs render escaped and actual line breaks as readable paragraphs",async()=>{
+ const js=await readFile(new URL("src/main.js",root),"utf8");
+ const css=await readFile(new URL("src/style.css",root),"utf8");
+ assert.match(js,/String\(message\?\?""\)\.replace\(\/\\\\n\/g,"\\n"\)/);
+ assert.match(css,/\.so-approval-dialog p\{white-space:pre-line\}/);
+});

@@ -402,11 +402,6 @@ class PaintOpenWorkspaceImageAdapter(PluginAdapter):
             source_path.stem + "-paint-edit-" + uuid4().hex[:10] + source_path.suffix
         )
         editable_path = source_path.with_name(editable_name)
-        # Exclusive creation prevents overwriting an existing file or following
-        # a pre-existing symlink. The validated source is never opened for write.
-        with editable_path.open("xb") as output:
-            output.write(source["data"])
-        context.check_cancelled()
         executable = shutil.which("mspaint.exe") or shutil.which("mspaint")
         if not executable and __import__("os").name == "nt":
             # Microsoft Store Paint commonly exposes its execution alias here,
@@ -424,14 +419,28 @@ class PaintOpenWorkspaceImageAdapter(PluginAdapter):
                 executable = str(candidate)
         if not executable:
             raise FileNotFoundError("Microsoft Paint was not found on this Windows installation.")
-        process = subprocess.Popen(
-            [executable, str(editable_path)],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            shell=False,
-            close_fds=False,
-        )
+
+        # Exclusive creation prevents overwriting an existing file or following
+        # a pre-existing symlink. Include the copy write in the cleanup boundary:
+        # disk-full or interrupted writes must not leave a partial editable file.
+        try:
+            with editable_path.open("xb") as output:
+                output.write(source["data"])
+            context.check_cancelled()
+            process = subprocess.Popen(
+                [executable, str(editable_path)],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                shell=False,
+                close_fds=False,
+            )
+        except BaseException:
+            try:
+                editable_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
         return {
             "status": "opened",
             "application": "Microsoft Paint",
@@ -847,18 +856,28 @@ class WorkspaceImageEditorAdapter(PluginAdapter):
         editable_path = source_path.with_name(
             source_path.stem + "-" + self.editor_id + "-edit-" + uuid4().hex[:10] + source_path.suffix
         )
-        with editable_path.open("xb") as output:
-            output.write(source["data"])
-        context.check_cancelled()
         import subprocess
-        process = subprocess.Popen(
-            [executable, str(editable_path)],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            shell=False,
-            close_fds=False,
-        )
+        try:
+            with editable_path.open("xb") as output:
+                output.write(source["data"])
+            # Cancellation can arrive after the copy is created; keep it inside
+            # the cleanup boundary so a cancelled mission leaves no orphan file.
+            context.check_cancelled()
+            process = subprocess.Popen(
+                [executable, str(editable_path)],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                shell=False,
+                close_fds=False,
+            )
+        except BaseException:
+            # Preserve the original failure even if best-effort cleanup also fails.
+            try:
+                editable_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
         return {
             "status": "opened",
             "application": self.spec["application"],

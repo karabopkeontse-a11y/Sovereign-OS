@@ -138,6 +138,94 @@ if __name__ == "__main__":
     unittest.main()
 
 
+
+class BuiltinLocalToolDiscoveryPluginTests(unittest.TestCase):
+    def setUp(self):
+        from sovereign_core.builtin_plugins import (
+            LOCAL_TOOLS_PLUGIN_ID, register_builtin_local_tool_plugin,
+        )
+        self.temp = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.temp.name) / "local-tools.sqlite3"
+        self.workspaces = WorkspaceService(self.db_path)
+        self.workspaces.ensure_default_workspaces()
+        self.tasks = TaskStore(self.db_path)
+        self.lifecycle = PluginLifecycleStore(self.db_path)
+        self.runtime = PluginRuntime(self.lifecycle, approval_store=self.tasks)
+        self.workspace = next(
+            item for item in self.workspaces.list_workspaces()
+            if item.name == "Nikolai Creative Studio"
+        )
+        self.other_workspace = next(
+            item for item in self.workspaces.list_workspaces()
+            if item.name == "SmartFlow BW"
+        )
+        self.plugin_id = LOCAL_TOOLS_PLUGIN_ID
+        self.inventory_calls = []
+        self.inventory = {"tools": [{"name": "Editor", "available": True}],
+                          "scan_state": "complete"}
+        def inventory_provider():
+            self.inventory_calls.append("read")
+            return self.inventory
+        self.assertTrue(register_builtin_local_tool_plugin(
+            self.lifecycle, self.runtime, inventory_provider=inventory_provider
+        ))
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def enable_inventory(self, workspace_id):
+        self.lifecycle.install(workspace_id, self.plugin_id)
+        self.lifecycle.set_permission(
+            workspace_id, self.plugin_id, "local_tools.inventory", True
+        )
+        self.lifecycle.set_enabled(workspace_id, self.plugin_id, True)
+
+    def test_inventory_adapter_is_registered_but_not_auto_installed(self):
+        metadata = self.lifecycle.get_registry_plugin(self.plugin_id)
+        self.assertEqual(metadata["source_type"], "builtin")
+        self.assertEqual(metadata["capabilities"][0]["capability_id"],
+                         "local_tools.inventory")
+        self.assertEqual(metadata["capabilities"][0]["risk_level"], "low")
+        self.assertTrue(self.runtime.has_adapter(
+            self.plugin_id, "local_tools.inventory"
+        ))
+        self.assertIsNone(self.lifecycle.get_workspace_plugin(
+            self.workspace.id, self.plugin_id
+        ))
+        self.assertEqual(self.inventory_calls, [])
+
+    def test_inventory_uses_shared_snapshot_and_rejects_extra_payload(self):
+        self.enable_inventory(self.workspace.id)
+        result = self.runtime.invoke(
+            self.workspace.id, self.plugin_id, "local_tools.inventory", {}
+        )
+        self.assertEqual(result, self.inventory)
+        self.assertEqual(self.inventory_calls, ["read"])
+        with self.assertRaisesRegex(ValueError, "empty object only"):
+            self.runtime.invoke(
+                self.workspace.id, self.plugin_id, "local_tools.inventory",
+                {"launch": "Editor"},
+            )
+        self.assertEqual(self.inventory_calls, ["read"])
+
+    def test_inventory_permission_does_not_cross_workspace_boundaries(self):
+        self.enable_inventory(self.workspace.id)
+        # Installation in another workspace is independent; without its own
+        # capability grant, invocation must still be denied.
+        self.lifecycle.install(self.other_workspace.id, self.plugin_id)
+        other_installation = self.lifecycle.get_workspace_plugin(
+            self.other_workspace.id, self.plugin_id
+        )
+        self.assertEqual(other_installation["status"], "disabled")
+        self.assertFalse(
+            other_installation["permissions"].get("local_tools.inventory", False)
+        )
+        with self.assertRaises(PermissionError):
+            self.runtime.invoke(
+                self.other_workspace.id, self.plugin_id, "local_tools.inventory", {}
+            )
+        self.assertEqual(self.inventory_calls, [])
+
 class BuiltinBrowserPluginTests(unittest.TestCase):
     def setUp(self):
         from sovereign_core.builtin_plugins import (
@@ -264,6 +352,32 @@ class BuiltinBrowserPluginTests(unittest.TestCase):
                 {"url": "https://example.com"},
             )
         self.assertTrue(raised.exception.approval_id)
+
+    def test_browser_adapter_reports_host_and_reader_failures_without_false_success(self):
+        from unittest.mock import patch
+        from sovereign_core.builtin_plugins import BrowserOpenUrlAdapter
+        from sovereign_core.plugin_runtime import PluginExecutionContext
+        context = PluginExecutionContext(
+            workspace_id=self.workspace.id, plugin_id=self.plugin_id,
+            capability_id="browser.open_url", actor="test", request_id="failure-test",
+            version="1", execution_target="local", risk_level="medium", contract={},
+        )
+        adapter = BrowserOpenUrlAdapter()
+        with patch("webbrowser.open_new_tab", return_value=False) as opened:
+            with self.assertRaisesRegex(RuntimeError, "did not confirm"):
+                adapter.execute(context, {"url": "https://example.com"})
+        opened.assert_called_once_with("https://example.com")
+
+        with patch(
+            "sovereign_core.safe_web_reader.fetch_public_page_text",
+            side_effect=TimeoutError("reader timed out"),
+        ) as reader, patch("webbrowser.open_new_tab") as browser:
+            with self.assertRaisesRegex(TimeoutError, "reader timed out"):
+                adapter.execute(
+                    context, {"url": "https://example.com", "mode": "read_only"}
+                )
+        reader.assert_called_once_with("https://example.com")
+        browser.assert_not_called()
 
 
 
@@ -405,6 +519,109 @@ class BuiltinPaintPluginTests(unittest.TestCase):
                         self.assertEqual(result["image_format"], image_format)
                         self.assertEqual(source.read_bytes(), content)
                         self.assertEqual((root / result["editable_copy_path"]).read_bytes(), content)
+
+    def test_paint_missing_executable_does_not_create_editable_copy(self):
+        from unittest.mock import patch
+        from sovereign_core.builtin_plugins import PaintOpenWorkspaceImageAdapter
+        from sovereign_core.plugin_runtime import PluginExecutionContext
+        from sovereign_core.agent_tools import workspace_root
+        import struct
+        context = PluginExecutionContext(
+            workspace_id=self.workspace.id, plugin_id=self.plugin_id,
+            capability_id="paint.open_workspace_image", actor="test",
+            request_id="missing-paint-test", version="1", execution_target="local",
+            risk_level="medium", contract={},
+        )
+        root = workspace_root(self.db_path, self.workspace.id)
+        folder = root / "paint"
+        folder.mkdir(parents=True, exist_ok=True)
+        original = folder / "missing-paint.bmp"
+        original_bytes = (
+            struct.pack("<2sIHHI", b"BM", 58, 0, 0, 54)
+            + struct.pack("<IiiHHIIiiII", 40, 1, 1, 1, 24, 0, 4, 2835, 2835, 0, 0)
+            + bytes(4)
+        )
+        original.write_bytes(original_bytes)
+        with patch("shutil.which", return_value=None), patch.dict(
+            os.environ, {"WINDIR": str(Path(self.temp.name) / "no-windows")}
+        ):
+            with self.assertRaisesRegex(FileNotFoundError, "Microsoft Paint was not found"):
+                PaintOpenWorkspaceImageAdapter(self.db_path).execute(
+                    context, {"path": "paint/missing-paint.bmp"}
+                )
+        self.assertEqual(original.read_bytes(), original_bytes)
+        self.assertEqual([item.name for item in folder.iterdir()], ["missing-paint.bmp"])
+
+    def test_paint_cancellation_after_copy_cleans_editable_copy(self):
+        from unittest.mock import patch
+        from sovereign_core.builtin_plugins import PaintOpenWorkspaceImageAdapter
+        from sovereign_core.plugin_runtime import PluginExecutionContext
+        from sovereign_core.agent_tools import workspace_root
+        import struct
+        cancellation_checks = {"count": 0}
+        def cancel_after_copy():
+            cancellation_checks["count"] += 1
+            if cancellation_checks["count"] == 2:
+                raise RuntimeError("mission cancelled")
+        context = PluginExecutionContext(
+            workspace_id=self.workspace.id, plugin_id=self.plugin_id,
+            capability_id="paint.open_workspace_image", actor="test",
+            request_id="cancel-paint-test", version="1", execution_target="local",
+            risk_level="medium", contract={}, cancellation_check=cancel_after_copy,
+        )
+        root = workspace_root(self.db_path, self.workspace.id)
+        folder = root / "paint"
+        folder.mkdir(parents=True, exist_ok=True)
+        original = folder / "cancel-paint.bmp"
+        original_bytes = (
+            struct.pack("<2sIHHI", b"BM", 58, 0, 0, 54)
+            + struct.pack("<IiiHHIIiiII", 40, 1, 1, 1, 24, 0, 4, 2835, 2835, 0, 0)
+            + bytes(4)
+        )
+        original.write_bytes(original_bytes)
+        with patch("shutil.which", return_value="mspaint.exe"), patch(
+            "subprocess.Popen"
+        ) as launch:
+            with self.assertRaisesRegex(RuntimeError, "mission cancelled"):
+                PaintOpenWorkspaceImageAdapter(self.db_path).execute(
+                    context, {"path": "paint/cancel-paint.bmp"}
+                )
+        launch.assert_not_called()
+        self.assertEqual(original.read_bytes(), original_bytes)
+        self.assertEqual([item.name for item in folder.iterdir()], ["cancel-paint.bmp"])
+
+    def test_paint_launch_failure_cleans_editable_copy_and_preserves_original(self):
+        from unittest.mock import patch
+        from sovereign_core.builtin_plugins import PaintOpenWorkspaceImageAdapter
+        from sovereign_core.plugin_runtime import PluginExecutionContext
+        from sovereign_core.agent_tools import workspace_root
+        import struct
+        context = PluginExecutionContext(
+            workspace_id=self.workspace.id, plugin_id=self.plugin_id,
+            capability_id="paint.open_workspace_image", actor="test",
+            request_id="launch-failure-test", version="1", execution_target="local",
+            risk_level="medium", contract={},
+        )
+        root = workspace_root(self.db_path, self.workspace.id)
+        folder = root / "paint"
+        folder.mkdir(parents=True, exist_ok=True)
+        original = folder / "launch-failure.bmp"
+        original_bytes = (
+            struct.pack("<2sIHHI", b"BM", 58, 0, 0, 54)
+            + struct.pack("<IiiHHIIiiII", 40, 1, 1, 1, 24, 0, 4, 2835, 2835, 0, 0)
+            + bytes(4)
+        )
+        original.write_bytes(original_bytes)
+        alias = Path(self.temp.name) / "mspaint.exe"
+        alias.write_bytes(b"test executable")
+        with patch("shutil.which", return_value=str(alias)):
+            with patch("subprocess.Popen", side_effect=OSError("Paint launch denied")):
+                with self.assertRaisesRegex(OSError, "Paint launch denied"):
+                    PaintOpenWorkspaceImageAdapter(self.db_path).execute(
+                        context, {"path": "paint/launch-failure.bmp"}
+                    )
+        self.assertEqual(original.read_bytes(), original_bytes)
+        self.assertEqual([item.name for item in folder.iterdir()], ["launch-failure.bmp"])
 
     def test_paint_open_requires_workspace_grant_and_durable_approval(self):
         from sovereign_core.plugin_runtime import PluginApprovalRequired
@@ -608,6 +825,27 @@ class BuiltinDocumentsPluginTests(unittest.TestCase):
                             context, payload
                         )
 
+    def test_document_adapter_propagates_missing_host_application_without_false_success(self):
+        from unittest.mock import patch
+        from sovereign_core.builtin_plugins import OpenWorkspaceOdtAdapter
+        from sovereign_core.plugin_runtime import PluginExecutionContext
+        context = PluginExecutionContext(
+            workspace_id=self.workspace.id, plugin_id=self.plugin_id,
+            capability_id="documents.open_workspace_odt", actor="test",
+            request_id="missing-host-test", version="1", execution_target="local",
+            risk_level="medium", contract={},
+        )
+        with patch(
+            "sovereign_core.api.open_workspace_document",
+            side_effect=FileNotFoundError("LibreOffice was not found"),
+        ) as opener:
+            with self.assertRaisesRegex(FileNotFoundError, "LibreOffice was not found"):
+                OpenWorkspaceOdtAdapter(self.db_path).execute(
+                    context, {"path": "documents/brief.odt"}
+                )
+        opener.assert_called_once()
+        self.assertEqual(opener.call_args.kwargs, {"launch": True})
+
     def test_document_open_requires_workspace_grant_and_durable_approval(self):
         from sovereign_core.plugin_runtime import PluginApprovalRequired
         with self.assertRaisesRegex(ValueError, "not installed"):
@@ -759,6 +997,104 @@ class BuiltinImageEditorPluginTests(unittest.TestCase):
                             (root / result["editable_copy_path"]).read_bytes(),
                             payload_bytes,
                         )
+
+    def test_image_editor_launch_failure_cleans_editable_copy_and_preserves_original(self):
+        from unittest.mock import patch
+        from sovereign_core.builtin_plugins import WorkspaceImageEditorAdapter
+        from sovereign_core.plugin_runtime import PluginExecutionContext
+        from sovereign_core.agent_tools import workspace_root
+        import struct
+        context = PluginExecutionContext(
+            workspace_id=self.workspace.id, plugin_id="sovereign.gimp",
+            capability_id="gimp.open_workspace_image", actor="test",
+            request_id="launch-failure-test", version="1", execution_target="local",
+            risk_level="medium", contract={},
+        )
+        root = workspace_root(self.db_path, self.workspace.id)
+        folder = root / "paint"
+        folder.mkdir(parents=True, exist_ok=True)
+        original = folder / "launch-failure.bmp"
+        original_bytes = (
+            struct.pack("<2sIHHI", b"BM", 58, 0, 0, 54)
+            + struct.pack("<IiiHHIIiiII", 40, 1, 1, 1, 24, 0, 4, 2835, 2835, 0, 0)
+            + bytes(4)
+        )
+        original.write_bytes(original_bytes)
+        adapter = WorkspaceImageEditorAdapter(self.db_path, "gimp")
+        with patch.object(adapter, "_executable", return_value="gimp.exe"):
+            with patch("subprocess.Popen", side_effect=OSError("editor launch denied")):
+                with self.assertRaisesRegex(OSError, "editor launch denied"):
+                    adapter.execute(context, {"path": "paint/launch-failure.bmp"})
+        self.assertEqual(original.read_bytes(), original_bytes)
+        self.assertEqual(
+            [item.name for item in folder.iterdir()],
+            ["launch-failure.bmp"],
+        )
+
+    def test_image_editor_missing_executable_does_not_create_editable_copy(self):
+        from unittest.mock import patch
+        from sovereign_core.builtin_plugins import WorkspaceImageEditorAdapter
+        from sovereign_core.plugin_runtime import PluginExecutionContext
+        from sovereign_core.agent_tools import workspace_root
+        import struct
+        context = PluginExecutionContext(
+            workspace_id=self.workspace.id, plugin_id="sovereign.gimp",
+            capability_id="gimp.open_workspace_image", actor="test",
+            request_id="missing-editor-test", version="1", execution_target="local",
+            risk_level="medium", contract={},
+        )
+        root = workspace_root(self.db_path, self.workspace.id)
+        folder = root / "paint"
+        folder.mkdir(parents=True, exist_ok=True)
+        original = folder / "missing-editor.bmp"
+        original_bytes = (
+            struct.pack("<2sIHHI", b"BM", 58, 0, 0, 54)
+            + struct.pack("<IiiHHIIiiII", 40, 1, 1, 1, 24, 0, 4, 2835, 2835, 0, 0)
+            + bytes(4)
+        )
+        original.write_bytes(original_bytes)
+        adapter = WorkspaceImageEditorAdapter(self.db_path, "gimp")
+        with patch.object(adapter, "_executable", side_effect=FileNotFoundError("GIMP unavailable")):
+            with self.assertRaisesRegex(FileNotFoundError, "GIMP unavailable"):
+                adapter.execute(context, {"path": "paint/missing-editor.bmp"})
+        self.assertEqual(original.read_bytes(), original_bytes)
+        self.assertEqual([item.name for item in folder.iterdir()], ["missing-editor.bmp"])
+
+    def test_image_editor_cancellation_after_copy_cleans_editable_copy(self):
+        from unittest.mock import patch
+        from sovereign_core.builtin_plugins import WorkspaceImageEditorAdapter
+        from sovereign_core.plugin_runtime import PluginExecutionContext
+        from sovereign_core.agent_tools import workspace_root
+        import struct
+        checks = {"count": 0}
+        def cancel_after_copy():
+            checks["count"] += 1
+            if checks["count"] == 2:
+                raise RuntimeError("mission cancelled")
+        context = PluginExecutionContext(
+            workspace_id=self.workspace.id, plugin_id="sovereign.gimp",
+            capability_id="gimp.open_workspace_image", actor="test",
+            request_id="cancel-editor-test", version="1", execution_target="local",
+            risk_level="medium", contract={}, cancellation_check=cancel_after_copy,
+        )
+        root = workspace_root(self.db_path, self.workspace.id)
+        folder = root / "paint"
+        folder.mkdir(parents=True, exist_ok=True)
+        original = folder / "cancel-editor.bmp"
+        original_bytes = (
+            struct.pack("<2sIHHI", b"BM", 58, 0, 0, 54)
+            + struct.pack("<IiiHHIIiiII", 40, 1, 1, 1, 24, 0, 4, 2835, 2835, 0, 0)
+            + bytes(4)
+        )
+        original.write_bytes(original_bytes)
+        adapter = WorkspaceImageEditorAdapter(self.db_path, "gimp")
+        with patch.object(adapter, "_executable", return_value="gimp.exe"):
+            with patch("subprocess.Popen") as launch:
+                with self.assertRaisesRegex(RuntimeError, "mission cancelled"):
+                    adapter.execute(context, {"path": "paint/cancel-editor.bmp"})
+        launch.assert_not_called()
+        self.assertEqual(original.read_bytes(), original_bytes)
+        self.assertEqual([item.name for item in folder.iterdir()], ["cancel-editor.bmp"])
 
     def test_image_editor_rejects_mismatched_extension_and_oversized_dimensions(self):
         from sovereign_core.builtin_plugins import _verified_workspace_editor_image

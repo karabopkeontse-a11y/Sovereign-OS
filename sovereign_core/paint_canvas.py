@@ -200,17 +200,24 @@ def create_pencil_sketch(root: Path, arguments: dict) -> dict:
     if target.exists() or target.is_symlink():
         raise FileExistsError("Sketch output already exists; choose a new filename.")
     temporary = folder / ("." + filename + "." + uuid4().hex + ".tmp")
+    temporary_created = False
     try:
         with temporary.open("xb") as handle:
+            temporary_created = True
             handle.write(result_data)
             handle.flush()
             os.fsync(handle.fileno())
-        # Re-check the destination immediately before the atomic no-overwrite link.
+        # A hard link publishes the completed file atomically without replacing
+        # a destination created by another process after the initial check.
         if target.exists() or target.is_symlink():
             raise FileExistsError("Sketch output already exists; choose a new filename.")
         os.link(temporary, target)
     finally:
-        temporary.unlink(missing_ok=True)
+        if temporary_created:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
     return {
         "tool": "workspace.pencil_sketch",
         "source_path": relative,
@@ -344,14 +351,22 @@ def render_workspace_illustration(root: Path, arguments: dict) -> dict:
     if target.exists():
         raise FileExistsError("That illustration already exists; choose a new filename to avoid overwriting.")
     temporary = target.with_name("." + target.name + "." + uuid4().hex + ".tmp")
+    temporary_created = False
     try:
         with temporary.open("xb") as handle:
+            temporary_created = True
             handle.write(data)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temporary, target)
+        # os.link is an atomic no-overwrite publish; os.replace could silently
+        # destroy a file created by another process after the existence check.
+        os.link(temporary, target)
     finally:
-        temporary.unlink(missing_ok=True)
+        if temporary_created:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
     return {
         "tool": "workspace.draw_illustration",
         "path": target.relative_to(root).as_posix(),

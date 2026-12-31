@@ -3,7 +3,7 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 import asyncio, io, json
-import os, secrets, sqlite3, shutil, subprocess, zipfile, struct, math
+import os, secrets, sqlite3, shutil, subprocess, zipfile, struct, math, sys
 import time
 import logging
 import threading
@@ -21,7 +21,7 @@ from .capability_tool_registry import capability_tool_availability, available_to
 from .plugin_lifecycle import PluginLifecycleStore, _reject_secret_fields
 from .plugin_runtime import PluginRuntime, PluginApprovalRequired
 from .builtin_plugins import register_builtin_workspace_plugin, register_builtin_local_tool_plugin, register_builtin_browser_plugin, register_builtin_browser_reader_plugin, register_builtin_paint_plugin, register_builtin_documents_plugin, register_builtin_gimp_plugin, register_builtin_krita_plugin, register_builtin_email_plugin, _verified_workspace_editor_image
-from .local_tool_discovery import discover_local_tools
+from .local_tool_discovery import DISPLAY_NAME_ALIASES, discover_local_tools
 from .local_tool_requests import LocalToolIntegrationRequests
 from .mailbox_security import MailboxConnectionManager, MailboxSecurityError, register_builtin_mailbox_plugin
 
@@ -289,7 +289,7 @@ class SovereignAPI:
         self.router = router
         self._local_tool_inventory_lock = threading.Lock()
         self.local_tool_inventory = {
-            "status": "discovering", "platform": sys.platform, "count": 0,
+            "status": "inventory_only", "scan_state": "discovering", "platform": sys.platform, "count": 0,
             "tools": [], "policy": {
                 "launched_anything": False, "granted_permissions": False,
                 "loaded_plugin_code": False, "unknown_tools_enabled": False,
@@ -336,6 +336,8 @@ class SovereignAPI:
                     "loaded_plugin_code": False, "unknown_tools_enabled": False,
                 },
             }
+        inventory = dict(inventory)
+        inventory["scan_state"] = "failed" if inventory.get("status") == "unavailable" else "complete"
         with self._local_tool_inventory_lock:
             self.local_tool_inventory = inventory
         return inventory
@@ -3352,7 +3354,10 @@ def create_app(
                 {"candidate_id": item.get("id"), "name": item.get("name")}
                 for item in inventory
                 if definition["supported_app_names"]
-                and str(item.get("name", "")).strip().casefold() in definition["supported_app_names"]
+                and DISPLAY_NAME_ALIASES.get(
+                    str(item.get("name", "")).strip().casefold(),
+                    str(item.get("name", "")).strip().casefold(),
+                ) in definition["supported_app_names"]
             ]
             available = state.plugin_runtime.has_adapter(
                 definition["plugin_id"], definition["capability_id"]
