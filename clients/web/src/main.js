@@ -721,7 +721,55 @@ async function loadLocalTools(){
  await loadTrustedLocalAdapters();
 }
 el("refresh-local-tools")?.addEventListener("click",()=>loadLocalTools());
-function view(name){document.querySelectorAll(".view").forEach(x=>x.classList.add("hidden"));el("view-"+name).classList.remove("hidden");document.querySelectorAll(".nav").forEach(x=>x.classList.toggle("active",x.dataset.view===name));el("title").textContent=titles[name][0];el("header-sub").textContent=titles[name][1];if(name==="call")updateCallSupport();if(name==="workspaces")loadWorkspaceManager().catch(error=>notice("Workspace manager could not load: "+error.message,"error"));if(name==="files"){const focusPath=requestedWorkspaceFile,launch=launchRequestedWorkspaceFile;requestedWorkspaceFile=null;launchRequestedWorkspaceFile=false;loadWorkspaceFiles(focusPath,launch);}if(name==="agent"){loadAgentTasks();loadCollaborationHistory();loadAgentCouncil();if(!el("specialist-list").querySelector("input"))loadSpecialists();}if(name==="briefing")loadWorkspaceBriefing();if(name==="plugins")loadPlugins().catch(error=>notice("Plugin catalogue unavailable: "+error.message,"error"));if(name==="security"){loadMailboxConnections();loadSecurityOverview();}if(name==="tools")loadLocalTools();if(name==="image-studio"){refreshSavedWorkspaceImages().catch(error=>notice(error.message,"error"));refreshWorkspaceImageEditors().catch(error=>notice(error.message,"error"));}if(name==="approvals")approvals().catch(error=>notice(error.message,"error"));if(name==="settings")bindPreferences();}
+
+async function loadFilmLibrary(){
+ const projectsHost=el("film-library-projects"),assetsHost=el("film-library-assets");
+ if(!projectsHost||!assetsHost)return;
+ projectsHost.replaceChildren();assetsHost.replaceChildren();
+ if(!active){projectsHost.textContent="Select a workspace first.";return;}
+ try{
+  const result=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/film-library/projects");
+  const projects=result.projects||[];
+  el("film-library-count").textContent=projects.length+" PROJECTS";
+  if(!projects.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="No production folders approved in this workspace yet.";projectsHost.append(empty);}
+  projects.forEach(project=>{
+   const card=document.createElement("article");card.className="panel";
+   const heading=document.createElement("h3");heading.textContent=project.label||"Film project";
+   const path=document.createElement("p");path.className="muted";path.textContent=project.path;
+   const actions=document.createElement("div");actions.className="plugin-toolbar";
+   const scan=document.createElement("button");scan.type="button";scan.className="primary";scan.textContent="Scan metadata";
+   scan.onclick=async()=>{setBusy(scan,true,"Scanning…");try{
+    const scanned=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/film-library/projects/"+encodeURIComponent(project.id)+"/scan",{method:"POST"});
+    const listed=await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/film-library/projects/"+encodeURIComponent(project.id)+"/assets");
+    renderFilmAssets(listed.assets||[]);notice("Indexed "+(scanned.scan?.indexed_or_updated||0)+" changed/new asset(s). Source files were not modified.");
+   }catch(error){notice("Film Library scan failed: "+error.message,"error");}finally{setBusy(scan,false);}};
+   const revoke=document.createElement("button");revoke.type="button";revoke.className="secondary";revoke.textContent="Revoke access";
+   revoke.onclick=async()=>{if(!await inAppConfirm({title:"Revoke production folder?",message:"Remove this folder from the "+(workspaces.find(w=>w.id===active)?.name||"active")+" workspace catalogue? Original files will remain untouched.",confirmLabel:"Revoke access"}))return;setBusy(revoke,true,"Revoking…");try{await api("/api/v1/workspaces/"+encodeURIComponent(active)+"/film-library/projects/"+encodeURIComponent(project.id),{method:"DELETE"});await loadFilmLibrary();notice("Folder access revoked. Source files were not changed.");}catch(error){notice("Could not revoke folder: "+error.message,"error");}finally{setBusy(revoke,false);}};
+   actions.append(scan,revoke);card.append(heading,path,actions);projectsHost.append(card);
+  });
+  if(!projects.length)el("film-library-status").textContent="Approve an existing production folder using the installed Windows desktop picker.";
+ }catch(error){projectsHost.textContent="Film Library could not load: "+error.message;notice("Film Library could not load: "+error.message,"error");}
+}
+function renderFilmAssets(assets){
+ const host=el("film-library-assets");host.replaceChildren();el("film-library-assets-count").textContent=assets.length+" ASSETS";
+ if(!assets.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="No supported media assets were found in the selected folder.";host.append(empty);return;}
+ assets.forEach(asset=>{const row=document.createElement("div");row.className="workspace-file-row";const name=document.createElement("strong");name.textContent=asset.relative_path;const meta=document.createElement("small");meta.className="muted";meta.textContent=(asset.media_type||"file")+" · "+Number(asset.size_bytes||0).toLocaleString()+" bytes"+(asset.sha256?" · SHA-256 verified":"");row.append(name,meta);host.append(row);});
+}
+async function approveFilmFolder(){
+ if(!active){notice("Select a workspace before approving a production folder.","warning");return;}
+ const bridge=window.pywebview&&window.pywebview.api;
+ if(!bridge||typeof bridge.select_film_folder!=="function"){notice("External folder approval is available only in the installed SovereignOS Windows desktop, where the trusted native folder picker is present.","warning");return;}
+ const button=el("pick-film-folder");setBusy(button,true,"Opening native picker…");
+ try{
+  const workspace=workspaces.find(w=>w.id===active);
+  const result=await bridge.select_film_folder(active,workspace?.name||"selected");
+  if(result?.cancelled)return;
+  await loadFilmLibrary();
+  notice("The selected folder is approved for this workspace. Run Scan metadata when ready.");
+ }catch(error){notice("Folder approval failed: "+error.message,"error");}
+ finally{setBusy(button,false);}
+}
+function view(name){document.querySelectorAll(".view").forEach(x=>x.classList.add("hidden"));el("view-"+name).classList.remove("hidden");document.querySelectorAll(".nav").forEach(x=>x.classList.toggle("active",x.dataset.view===name));el("title").textContent=titles[name][0];el("header-sub").textContent=titles[name][1];if(name==="call")updateCallSupport();if(name==="workspaces")loadWorkspaceManager().catch(error=>notice("Workspace manager could not load: "+error.message,"error"));if(name==="files"){const focusPath=requestedWorkspaceFile,launch=launchRequestedWorkspaceFile;requestedWorkspaceFile=null;launchRequestedWorkspaceFile=false;loadWorkspaceFiles(focusPath,launch);}if(name==="film-library")loadFilmLibrary();if(name==="agent"){loadAgentTasks();loadCollaborationHistory();loadAgentCouncil();if(!el("specialist-list").querySelector("input"))loadSpecialists();}if(name==="briefing")loadWorkspaceBriefing();if(name==="plugins")loadPlugins().catch(error=>notice("Plugin catalogue unavailable: "+error.message,"error"));if(name==="security"){loadMailboxConnections();loadSecurityOverview();}if(name==="tools")loadLocalTools();if(name==="image-studio"){refreshSavedWorkspaceImages().catch(error=>notice(error.message,"error"));refreshWorkspaceImageEditors().catch(error=>notice(error.message,"error"));}if(name==="approvals")approvals().catch(error=>notice(error.message,"error"));if(name==="settings")bindPreferences();}
 document.querySelectorAll(".nav").forEach(b=>b.onclick=()=>view(b.dataset.view));
 document.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>view(b.dataset.go));
 const workspaceProfiles={
@@ -2753,6 +2801,7 @@ async function sendMessage(msg,{voice=false,voiceSession=callSession,images=[],o
   setCoreState("error");throw error;
  }finally{if(voice&&voiceStreamController===streamController)voiceStreamController=null;}
 }
+el("pick-film-folder")?.addEventListener("click",approveFilmFolder);el("refresh-film-library")?.addEventListener("click",loadFilmLibrary);
 el("workspace").onchange=async e=>{active=e.target.value;clearWorkspaceImagePreview();clearWorkspaceImageEditor();restoreConversationContexts();renderWorkspaces();updateCallSupport();try{await Promise.all([el("view-workspaces").classList.contains("hidden")?Promise.resolve():loadWorkspaceManager(),loadWorkspaceCapabilityContext(),conversations(),approvals(),loadAgentTasks(),loadCollaborationHistory(),loadAgentCouncil(),loadSpecialists(),el("view-plugins").classList.contains("hidden")?Promise.resolve():loadPlugins(),el("view-briefing").classList.contains("hidden")?Promise.resolve():loadWorkspaceBriefing(),el("view-files").classList.contains("hidden")?Promise.resolve():loadWorkspaceFiles()]);}catch(err){notice(err.message,"error");}};
 el("connect").onclick=()=>{if(base&&token)connect();else view("settings");};
 el("save").onclick=autoConnectLocal;
