@@ -239,6 +239,29 @@ class AgentWorkspaceToolTests(unittest.TestCase):
         history = self.root / ".history"
         self.assertEqual(list(history.iterdir()), [])
 
+    def test_update_note_does_not_remove_preexisting_temporary_file(self):
+        from unittest.mock import patch
+        from uuid import UUID
+
+        target = self.root / "temp-collision.md"
+        original = "original remains"
+        target.write_text(original, encoding="utf-8")
+        expected = capture_file_version(self.root, "temp-collision.md")
+        temp_token = UUID("12345678-1234-5678-1234-567812345678")
+        preexisting_temp = self.root / (".temp-collision.md." + temp_token.hex + ".tmp")
+        preexisting_temp.write_text("not ours", encoding="utf-8")
+        backup_token = UUID("87654321-4321-8765-4321-876543218765")
+        with patch("sovereign_core.agent_tools.uuid4", side_effect=[backup_token, temp_token]):
+            with self.assertRaises(FileExistsError):
+                execute_workspace_tool(
+                    "workspace.update_note",
+                    {"path": "temp-collision.md", "content": "replacement",
+                     "expected_sha256": expected},
+                    self.root,
+                )
+        self.assertEqual(target.read_text(encoding="utf-8"), original)
+        self.assertEqual(preexisting_temp.read_text(encoding="utf-8"), "not ours")
+
     def test_update_note_refuses_to_overwrite_a_changed_file(self):
         target = self.root / "brief.md"
         target.write_text("original content", encoding="utf-8")
