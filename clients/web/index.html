@@ -14,6 +14,7 @@
 <button class="nav" data-view="agent">◇ Agent Collaboration</button>
 <button class="nav" data-view="approvals">✓ Approvals <span class="nav-count" id="approval-count">0</span></button>
 <button class="nav" data-view="files">▧ Workspace files</button>
+<button class="nav" data-view="film-library">▤ Film Library</button>
 <button class="nav" data-view="image-studio">▣ Image Studio</button>
 <button class="nav" data-view="tools">⌘ Local tools</button>
 <button class="nav" data-view="plugins">⧉ Plugins</button>
@@ -104,6 +105,11 @@
 <article class="panel workspace-file-list-panel"><div class="panelhead"><h3>Saved in this workspace</h3><span class="status-tag status-safe" id="workspace-file-count">0 FILES</span></div><div id="workspace-files-list" class="workspace-files-list"><p class="muted">Select a workspace to browse its files.</p></div></article>
 <article class="panel workspace-file-preview-panel"><div class="panelhead"><h3 id="workspace-file-title">File preview</h3><button id="download-workspace-file" class="secondary" type="button" disabled>Save to computer ↓</button><button id="open-workspace-file-libreoffice" class="secondary" type="button" disabled>Open in LibreOffice</button><button id="open-workspace-file-paint" class="secondary" type="button" disabled>Open in Paint</button></div><p id="workspace-file-meta" class="muted">Choose a text document to preview it here.</p><img id="workspace-image-file-preview" class="workspace-image-file-preview" alt="Selected workspace image preview" hidden><video id="workspace-video-file-preview" class="workspace-video-file-preview" controls playsinline hidden></video><pre id="workspace-file-preview" class="workspace-file-preview">Workspace files are private to the selected workspace.</pre></article>
 </div>
+</section>
+<section id="view-film-library" class="view hidden">
+<div class="section-intro"><div><h2>Film Library</h2><p>Index existing production folders in place. SovereignOS records file metadata and optional checksums; it does not alter, move, upload or delete your source media.</p></div><div class="workspace-file-toolbar"><button id="pick-film-folder" class="primary" type="button">＋ Approve existing folder</button><button id="refresh-film-library" class="secondary" type="button">Refresh ↻</button></div></div>
+<article class="panel"><div class="panelhead"><h3>Approved production folders</h3><span class="status-tag status-safe" id="film-library-count">0 PROJECTS</span></div><p class="muted" id="film-library-status">Select a workspace and approve an existing folder from the installed SovereignOS Windows desktop.</p><div id="film-library-projects" class="workspace-files-list"><p class="muted">No production folders registered in this workspace.</p></div></article>
+<article class="panel"><div class="panelhead"><h3>Indexed assets</h3><span class="status-tag status-safe" id="film-library-assets-count">0 ASSETS</span></div><div id="film-library-assets" class="workspace-files-list"><p class="muted">Select Scan on an approved project to list its indexed media metadata.</p></div></article>
 </section>
 <section id="view-image-studio" class="view hidden">
 <div class="section-intro"><div><h2>Workspace Image Studio</h2><p>Bring an image into this workspace, preview it safely, then open an editable copy in a trusted local editor.</p></div><span class="status-tag status-safe">WORKSPACE SCOPED</span></div>
