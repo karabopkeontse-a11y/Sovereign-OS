@@ -1373,7 +1373,7 @@ video.workspace-media-full{width:100%;height:100%}
 .workspace-manager-intro h2{font-size:clamp(21px,2vw,27px);line-height:1.2;letter-spacing:-.025em;margin:0}
 .workspace-manager-intro p{max-width:760px;font-size:12px;line-height:1.55}
 .workspace-form-panel .panelhead h3,.workspace-manager-list-panel .panelhead h3,.workspace-recovery-panel .panelhead h3{font-size:15px;letter-spacing:-.01em}
-\n
+
 /* SovereignOS Desktop Mode — lightweight responsive OS-like shell */
 :root{--so-ui-scale:1}
 body.so-desktop-active{overflow:hidden}
