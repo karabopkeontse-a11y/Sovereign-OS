@@ -329,15 +329,20 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
     if tool_name == "workspace.create_note":
         target = _inside_root(root, args["filename"])
         target.parent.mkdir(parents=True, exist_ok=True)
+        created = False
         try:
-            with target.open("x", encoding="utf-8", newline="\n") as handle:
+            handle = target.open("x", encoding="utf-8", newline="\n")
+            created = True
+            with handle:
                 handle.write(args["content"])
         except BaseException:
-            # A failed or interrupted write must not leave a misleading partial note.
-            try:
-                target.unlink(missing_ok=True)
-            except OSError:
-                pass
+            # Only remove a file this invocation successfully created; never
+            # delete a pre-existing file when exclusive creation is rejected.
+            if created:
+                try:
+                    target.unlink(missing_ok=True)
+                except OSError:
+                    pass
             raise
         return {"tool": tool_name, "path": args["filename"],
                 "bytes": target.stat().st_size, "created": True}
@@ -375,8 +380,10 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
             '<manifest:file-entry manifest:full-path="content.xml" '
             'manifest:media-type="text/xml"/></manifest:manifest>'
         )
+        created = False
         try:
             with zipfile.ZipFile(target, "x") as archive:
+                created = True
                 archive.writestr(
                     "mimetype", "application/vnd.oasis.opendocument.text",
                     compress_type=zipfile.ZIP_STORED,
@@ -384,11 +391,12 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
                 archive.writestr("content.xml", document_xml, compress_type=zipfile.ZIP_DEFLATED)
                 archive.writestr("META-INF/manifest.xml", manifest_xml, compress_type=zipfile.ZIP_DEFLATED)
         except BaseException:
-            # Remove incomplete ODT packages when creation or compression fails.
-            try:
-                target.unlink(missing_ok=True)
-            except OSError:
-                pass
+            # Only remove an archive created by this call, never a pre-existing file.
+            if created:
+                try:
+                    target.unlink(missing_ok=True)
+                except OSError:
+                    pass
             raise
         data = target.read_bytes()
         return {
@@ -404,15 +412,19 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
             raise ValueError("The note changed after approval was prepared; no changes were made. Read it again and create a new approval.")
         history = _managed_folder(root, ".history")
         backup = history / (str(time.time_ns()) + "-" + uuid4().hex[:8] + "-" + target.name + ".bak")
+        backup_created = False
         try:
-            with backup.open("xb") as handle:
+            handle = backup.open("xb")
+            backup_created = True
+            with handle:
                 handle.write(current)
         except BaseException:
-            # A failed backup write must not leave a truncated recovery artifact.
-            try:
-                backup.unlink(missing_ok=True)
-            except OSError:
-                pass
+            # Only remove a backup created by this call.
+            if backup_created:
+                try:
+                    backup.unlink(missing_ok=True)
+                except OSError:
+                    pass
             raise
         temporary = target.with_name("." + target.name + "." + uuid4().hex + ".tmp")
         new_data = args["content"].encode("utf-8")
