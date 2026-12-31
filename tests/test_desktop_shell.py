@@ -17,6 +17,14 @@ class DesktopShellTests(unittest.TestCase):
         self.assertIn('"/sovereign-assets"', source)
         self.assertIn('src="/sovereign-assets/sovereign-os-mark.svg"', source)
 
+    def test_native_window_geometry_is_bounded_by_current_display(self):
+        source = DESKTOP.read_text(encoding="utf-8")
+        self.assertIn("GetSystemMetrics(0)", source)
+        self.assertIn("GetSystemMetrics(1)", source)
+        self.assertIn("window_x = max(0, (screen_width - window_width) // 2)", source)
+        self.assertIn("window_y = max(0, (screen_height - window_height) // 2)", source)
+        self.assertIn("min_size=(min(960, window_width), min(600, window_height))", source)
+
     def test_desktop_starts_local_api_with_shared_router(self):
         source = DESKTOP.read_text(encoding="utf-8")
         self.assertIn("def start_embedded_api(", source)
