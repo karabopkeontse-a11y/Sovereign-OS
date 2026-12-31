@@ -1083,6 +1083,7 @@ def _workspace_agent_tool_granted(plugin_store, workspace_id: str, tool_name: st
 def create_app(
     db_path=None, router=None, token=None, *,
     enable_mission_worker=False, mission_worker_poll_seconds=1.0,
+    desktop_bridge_token=None,
 ):
     state = SovereignAPI(db_path or os.getenv("SOVEREIGN_DB_PATH",
                           "sovereign_workspace/sovereign_tasks.sqlite3"), router)
@@ -3899,7 +3900,7 @@ def create_app(
             raise HTTPException(422, "Could not build workspace briefing: " + str(exc)) from exc
 
     from .film_library_routes import attach_film_library_routes
-    attach_film_library_routes(app, state, authorize)
+    attach_film_library_routes(app, state, authorize, desktop_bridge_token=desktop_bridge_token)
 
     return app
 
