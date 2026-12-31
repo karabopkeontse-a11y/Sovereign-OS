@@ -851,14 +851,19 @@ class WorkspaceImageEditorAdapter(PluginAdapter):
             output.write(source["data"])
         context.check_cancelled()
         import subprocess
-        process = subprocess.Popen(
-            [executable, str(editable_path)],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            shell=False,
-            close_fds=False,
-        )
+        try:
+            process = subprocess.Popen(
+                [executable, str(editable_path)],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                shell=False,
+                close_fds=False,
+            )
+        except Exception:
+            # Do not leave an orphaned editable copy when the host rejects launch.
+            editable_path.unlink(missing_ok=True)
+            raise
         return {
             "status": "opened",
             "application": self.spec["application"],
