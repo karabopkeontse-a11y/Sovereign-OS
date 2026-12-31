@@ -2155,8 +2155,20 @@ class SovereignDesktopBridge:
         self._bridge_token = bridge_token
         self._api_port = int(api_port)
 
-    def select_film_folder(self, workspace_id: str, workspace_name: str = "selected workspace"):
+    def select_film_folder(self, workspace_id: str):
         import webview
+
+        # Resolve the actual workspace name from the authenticated API; never
+        # trust a label supplied by JavaScript for the native approval prompt.
+        workspace_request = urllib.request.Request(
+            "http://127.0.0.1:" + str(self._api_port) + "/api/v1/workspaces",
+            headers={"Authorization": "Bearer " + self._api_token},
+        )
+        with urllib.request.urlopen(workspace_request, timeout=10) as response:
+            workspace_items = json.loads(response.read().decode("utf-8")).get("workspaces", [])
+        workspace = next((item for item in workspace_items if item.get("id") == workspace_id), None)
+        if workspace is None:
+            raise RuntimeError("The selected workspace no longer exists.")
 
         windows = list(webview.windows)
         if not windows:
@@ -2168,7 +2180,7 @@ class SovereignDesktopBridge:
         folder = str(selected[0] if isinstance(selected, (list, tuple)) else selected)
         approved = window.create_confirmation_dialog(
             "Approve Film Library folder",
-            "Register this existing folder for the " + str(workspace_name) +
+            "Register this existing folder for the " + str(workspace.get("name") or "selected") +
             " workspace?\\n\\n" + folder +
             "\\n\\nSovereignOS will index file metadata only. It will not move, "
             "rename, overwrite, delete, upload or modify your source files.",
