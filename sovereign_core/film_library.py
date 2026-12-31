@@ -115,29 +115,43 @@ class FilmLibrary:
         return digest.hexdigest()
 
     def scan(self, root_id, hash_files=True):
-        """Index one explicitly registered root; never follows symlinks."""
+        """Index one explicitly registered root; never follows symlinks.
+
+        Keep a single SQLite connection for the traversal. The previous
+        per-file connection/commit pattern made large libraries pay connection,
+        journal and transaction setup costs for every asset, causing desktop
+        scans to exceed the UI request deadline even when hashing was disabled.
+        """
         with self._connect() as db:
             root_row = db.execute("SELECT path FROM film_roots WHERE id=?", (root_id,)).fetchone()
         if not root_row:
             raise FilmLibraryError("Registered film project was not found.")
         root = self._valid_root(root_row["path"])
         seen, indexed, skipped, errors = set(), 0, 0, 0
-        for current, dirs, names in os.walk(root, followlinks=False):
-            current_path = Path(current)
-            dirs[:] = [n for n in dirs if n not in IGNORED_DIRS and not FilmLibrary._is_reparse_point(current_path/n) and not n.startswith(".")]
-            for name in names:
-                path = current_path / name
-                if FilmLibrary._is_reparse_point(path) or path.suffix.lower() not in MEDIA_EXTENSIONS:
-                    skipped += 1
-                    continue
-                try:
-                    resolved = path.resolve(strict=True)
-                    resolved.relative_to(root)
-                    st = resolved.stat()
-                    relative = resolved.relative_to(root).as_posix()
-                    seen.add(relative)
-                    with self._connect() as db:
-                        old = db.execute("SELECT id,size_bytes,mtime_ns,state,sha256 FROM film_assets WHERE root_id=? AND relative_path=?",(root_id,relative)).fetchone()
+        with self._connect() as db:
+            for current, dirs, names in os.walk(root, followlinks=False):
+                current_path = Path(current)
+                dirs[:] = [
+                    n for n in dirs
+                    if n not in IGNORED_DIRS
+                    and not FilmLibrary._is_reparse_point(current_path / n)
+                    and not n.startswith(".")
+                ]
+                for name in names:
+                    path = current_path / name
+                    if FilmLibrary._is_reparse_point(path) or path.suffix.lower() not in MEDIA_EXTENSIONS:
+                        skipped += 1
+                        continue
+                    try:
+                        resolved = path.resolve(strict=True)
+                        resolved.relative_to(root)
+                        st = resolved.stat()
+                        relative = resolved.relative_to(root).as_posix()
+                        seen.add(relative)
+                        old = db.execute(
+                            "SELECT id,size_bytes,mtime_ns,state,sha256 FROM film_assets WHERE root_id=? AND relative_path=?",
+                            (root_id, relative),
+                        ).fetchone()
                         if (
                             old
                             and old["state"] == "indexed"
@@ -149,23 +163,45 @@ class FilmLibrary:
                         digest = self._digest(resolved) if hash_files else None
                         asset_id = old["id"] if old else str(uuid4())
                         media_type = mimetypes.guess_type(name)[0] or "application/octet-stream"
-                        db.execute("""
-                          INSERT INTO film_assets(id,root_id,relative_path,filename,extension,media_type,size_bytes,mtime_ns,sha256,state,indexed_at)
-                          VALUES(?,?,?,?,?,?,?,?,?,'indexed',CURRENT_TIMESTAMP)
-                          ON CONFLICT(root_id,relative_path) DO UPDATE SET
-                          filename=excluded.filename,extension=excluded.extension,media_type=excluded.media_type,
-                          size_bytes=excluded.size_bytes,mtime_ns=excluded.mtime_ns,sha256=excluded.sha256,
-                          state='indexed',indexed_at=CURRENT_TIMESTAMP
-                        """,(asset_id,root_id,relative,name,path.suffix.lower(),media_type,st.st_size,st.st_mtime_ns,digest))
+                        db.execute(
+                            """
+                            INSERT INTO film_assets(
+                                id,root_id,relative_path,filename,extension,media_type,
+                                size_bytes,mtime_ns,sha256,state,indexed_at
+                            )
+                            VALUES(?,?,?,?,?,?,?,?,?,'indexed',CURRENT_TIMESTAMP)
+                            ON CONFLICT(root_id,relative_path) DO UPDATE SET
+                                filename=excluded.filename,extension=excluded.extension,
+                                media_type=excluded.media_type,size_bytes=excluded.size_bytes,
+                                mtime_ns=excluded.mtime_ns,sha256=excluded.sha256,
+                                state='indexed',indexed_at=CURRENT_TIMESTAMP
+                            """,
+                            (
+                                asset_id, root_id, relative, name, path.suffix.lower(),
+                                media_type, st.st_size, st.st_mtime_ns, digest,
+                            ),
+                        )
                         indexed += 1
-                except (OSError, ValueError):
-                    errors += 1
-        with self._connect() as db:
-            rows = db.execute("SELECT id,relative_path FROM film_assets WHERE root_id=? AND state='indexed'",(root_id,)).fetchall()
-            missing = [r["id"] for r in rows if r["relative_path"] not in seen]
+                    except (OSError, ValueError):
+                        errors += 1
+            rows = db.execute(
+                "SELECT id,relative_path FROM film_assets WHERE root_id=? AND state='indexed'",
+                (root_id,),
+            ).fetchall()
+            missing = [row["id"] for row in rows if row["relative_path"] not in seen]
             if missing:
-                db.executemany("UPDATE film_assets SET state='missing' WHERE id=?",[(i,) for i in missing])
-        return {"root_id":root_id,"indexed_or_updated":indexed,"skipped":skipped,"errors":errors,"missing":len(missing),"hashing":hash_files}
+                db.executemany(
+                    "UPDATE film_assets SET state='missing' WHERE id=?",
+                    [(asset_id,) for asset_id in missing],
+                )
+        return {
+            "root_id": root_id,
+            "indexed_or_updated": indexed,
+            "skipped": skipped,
+            "errors": errors,
+            "missing": len(missing),
+            "hashing": hash_files,
+        }
 
     def list_assets(self, root_id, query="", limit=200):
         limit = max(1,min(int(limit),500))
