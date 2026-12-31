@@ -136,10 +136,10 @@ class FilmLibrary:
         sql = "SELECT id,relative_path,filename,extension,media_type,size_bytes,sha256,state FROM film_assets WHERE root_id=? AND state='indexed'"
         args = [root_id]
         if query.strip():
-            sql += " AND (filename LIKE ? OR relative_path LIKE ?)"
+            sql += " AND (filename LIKE ? ESCAPE '!' OR relative_path LIKE ? ESCAPE '!')"
             term = "%" + query.strip().replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%"
             args.extend([term,term])
-            sql += " ESCAPE '!'"
+
         sql += " ORDER BY relative_path LIMIT ?"
         args.append(limit)
         with self._connect() as db:
