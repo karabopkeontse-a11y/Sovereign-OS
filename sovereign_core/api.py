@@ -287,6 +287,14 @@ class SovereignAPI:
         register_builtin_email_plugin(self.plugins, self.plugin_runtime)
         register_builtin_mailbox_plugin(self.plugins, self.plugin_runtime, self.mailbox_manager)
         self.router = router
+        self._local_tool_inventory_lock = threading.Lock()
+        self.local_tool_inventory = {
+            "status": "discovering", "platform": sys.platform, "count": 0,
+            "tools": [], "policy": {
+                "launched_anything": False, "granted_permissions": False,
+                "loaded_plugin_code": False, "unknown_tools_enabled": False,
+            },
+        }
         with sqlite3.connect(self.db_path) as db:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS api_conversations (
@@ -301,6 +309,32 @@ class SovereignAPI:
                     FOREIGN KEY(conversation_id) REFERENCES api_conversations(id)
                 );
             """)
+        # Local application discovery can touch PATH and Windows uninstall
+        # registry entries. It is inventory-only, but must never delay API,
+        # desktop or mission startup. Run it independently after core init.
+        self.local_tool_discovery_thread = threading.Thread(
+            target=self.refresh_local_tool_inventory,
+            name="SovereignOS-Local-Tool-Discovery",
+            daemon=True,
+        )
+        self.local_tool_discovery_thread.start()
+
+    def refresh_local_tool_inventory(self):
+        try:
+            inventory = discover_local_tools()
+        except Exception as exc:
+            inventory = {
+                "status": "unavailable", "platform": sys.platform,
+                "count": 0, "tools": [],
+                "error": type(exc).__name__,
+                "policy": {
+                    "launched_anything": False, "granted_permissions": False,
+                    "loaded_plugin_code": False, "unknown_tools_enabled": False,
+                },
+            }
+        with self._local_tool_inventory_lock:
+            self.local_tool_inventory = inventory
+        return inventory
 
     def connection(self):
         db = sqlite3.connect(self.db_path, timeout=15)
@@ -3229,14 +3263,14 @@ def create_app(
 
     @app.get("/api/v1/local-tools", dependencies=[Depends(authorize)])
     def local_tool_inventory():
-        """Return the startup inventory; discovery never executes or trusts tools."""
-        return state.local_tool_inventory
+        """Return the latest inventory without waiting for background discovery."""
+        with state._local_tool_inventory_lock:
+            return dict(state.local_tool_inventory)
 
     @app.post("/api/v1/local-tools/scan", dependencies=[Depends(authorize)])
     def rescan_local_tools():
-        """Refresh the bounded inventory without launching or enabling applications."""
-        state.local_tool_inventory = discover_local_tools()
-        return state.local_tool_inventory
+        """Refresh the bounded inventory; a scan failure never stops the API."""
+        return state.refresh_local_tool_inventory()
 
     @app.get("/api/v1/workspaces/{workspace_id}/local-tool-adapters", dependencies=[Depends(authorize)])
     def list_trusted_local_tool_adapters(workspace_id: str):
