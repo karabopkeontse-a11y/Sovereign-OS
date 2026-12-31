@@ -402,11 +402,6 @@ class PaintOpenWorkspaceImageAdapter(PluginAdapter):
             source_path.stem + "-paint-edit-" + uuid4().hex[:10] + source_path.suffix
         )
         editable_path = source_path.with_name(editable_name)
-        # Exclusive creation prevents overwriting an existing file or following
-        # a pre-existing symlink. The validated source is never opened for write.
-        with editable_path.open("xb") as output:
-            output.write(source["data"])
-        context.check_cancelled()
         executable = shutil.which("mspaint.exe") or shutil.which("mspaint")
         if not executable and __import__("os").name == "nt":
             # Microsoft Store Paint commonly exposes its execution alias here,
@@ -424,7 +419,13 @@ class PaintOpenWorkspaceImageAdapter(PluginAdapter):
                 executable = str(candidate)
         if not executable:
             raise FileNotFoundError("Microsoft Paint was not found on this Windows installation.")
+
+        # Exclusive creation prevents overwriting an existing file or following
+        # a pre-existing symlink. The validated source is never opened for write.
+        with editable_path.open("xb") as output:
+            output.write(source["data"])
         try:
+            context.check_cancelled()
             process = subprocess.Popen(
                 [executable, str(editable_path)],
                 stdin=subprocess.DEVNULL,
@@ -433,8 +434,11 @@ class PaintOpenWorkspaceImageAdapter(PluginAdapter):
                 shell=False,
                 close_fds=False,
             )
-        except Exception:
-            editable_path.unlink(missing_ok=True)
+        except BaseException:
+            try:
+                editable_path.unlink(missing_ok=True)
+            except OSError:
+                pass
             raise
         return {
             "status": "opened",
