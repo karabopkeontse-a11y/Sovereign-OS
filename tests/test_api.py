@@ -4,6 +4,8 @@ import tempfile
 import json
 import sqlite3
 import unittest
+import threading
+from unittest.mock import patch
 from pathlib import Path
 try:
     import httpx  # noqa: F401
@@ -335,6 +337,25 @@ class FakeMixedChatRouter(FakeRouter):
 
 @unittest.skipIf(TestClient is None, "Install requirements-api.txt to run REST API tests")
 class SovereignAPITests(unittest.TestCase):
+    def test_local_tool_discovery_does_not_block_api_construction(self):
+        entered = threading.Event()
+        release = threading.Event()
+
+        def slow_discovery():
+            entered.set()
+            release.wait(timeout=3)
+            return {"status": "ready", "platform": "test", "count": 0, "tools": []}
+
+        with tempfile.TemporaryDirectory() as folder:
+            with patch("sovereign_core.api.discover_local_tools", side_effect=slow_discovery):
+                app = create_app(Path(folder) / "api.sqlite3", router=FakeRouter(), token="test-secret")
+                try:
+                    self.assertTrue(entered.wait(timeout=1), "Background discovery should start.")
+                    self.assertIsNotNone(app, "API construction must complete while discovery is still running.")
+                finally:
+                    release.set()
+                    state_thread = None
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self._extra_clients = []
