@@ -1416,3 +1416,6 @@ body.so-desktop-active{overflow:hidden}
 @media(max-width:850px){.sidebar nav{overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}}
 .so-desktop-launch-status{min-width:0;max-width:min(34vw,420px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#c6d2e8;font-size:11px}
 @media(max-width:640px){.so-desktop-launch-status{display:none}}
+
+/* Preserve intentional line breaks in confirmation and approval explanations. */
+.so-approval-dialog p{white-space:pre-line}
