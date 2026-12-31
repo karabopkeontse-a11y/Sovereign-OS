@@ -2083,7 +2083,7 @@ def start_web_client():
             raise RuntimeError("Vite preview stopped during startup. Check " + str(preview_log_path))
         time.sleep(0.25)
     raise RuntimeError("SovereignOS production web interface did not become ready on port 5173. Check " + str(preview_log_path))
-def start_embedded_api():
+def start_embedded_api(enable_desktop_bridge=False):
     """Start the authenticated REST API beside the desktop, sharing its live model router."""
     try:
         import uvicorn
@@ -2110,7 +2110,7 @@ def start_embedded_api():
         raise RuntimeError("No free local API port found between the configured port and the next 19 ports.")
     os.environ["SOVEREIGN_API_PORT"] = str(port)
     token = os.getenv("SOVEREIGN_API_TOKEN", "").strip() or secrets.token_urlsafe(32)
-    desktop_bridge_token = secrets.token_urlsafe(32)
+    desktop_bridge_token = secrets.token_urlsafe(32) if enable_desktop_bridge else None
     api_app = create_app(
         db_path=WORKSPACE_DB, router=MODEL_ROUTER, token=token,
         enable_mission_worker=True, desktop_bridge_token=desktop_bridge_token,
@@ -2216,11 +2216,8 @@ class SovereignDesktopBridge:
 
 if __name__ == "__main__":
     web_client_process = start_web_client()
-    embedded_api, api_token, api_port, desktop_bridge_token = start_embedded_api()
-    if not MODEL_ROUTER.candidates:
-        print("WARNING: No model configured. Add GROQ_API_KEY, OPENROUTER_API_KEY, or configure OLLAMA_MODEL.")
-    # Prefer a real native desktop window when PyWebView is installed. Keep a
-    # deterministic browser fallback so existing installations never stop launching.
+    # Resolve shell mode before API creation so the native-only picker route is
+    # never mounted in browser/PWA mode.
     native_setting = os.getenv("SOVEREIGN_NATIVE_WINDOW", "auto").strip().casefold()
     webview_available = importlib.util.find_spec("webview") is not None
     valid_native_settings = {"auto", "1", "true", "yes", "on", "0", "false", "no", "off"}
@@ -2231,6 +2228,11 @@ if __name__ == "__main__":
     if native_mode and not webview_available:
         print("Native window requested but PyWebView is missing. Install requirements-desktop-native.txt; opening browser mode instead.")
         native_mode = False
+    embedded_api, api_token, api_port, desktop_bridge_token = start_embedded_api(
+        enable_desktop_bridge=native_mode
+    )
+    if not MODEL_ROUTER.candidates:
+        print("WARNING: No model configured. Add GROQ_API_KEY, OPENROUTER_API_KEY, or configure OLLAMA_MODEL.")
 
     if native_mode:
         # The NiceGUI page is only a redirect to the real Vite client. Starting
