@@ -424,14 +424,18 @@ class PaintOpenWorkspaceImageAdapter(PluginAdapter):
                 executable = str(candidate)
         if not executable:
             raise FileNotFoundError("Microsoft Paint was not found on this Windows installation.")
-        process = subprocess.Popen(
-            [executable, str(editable_path)],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            shell=False,
-            close_fds=False,
-        )
+        try:
+            process = subprocess.Popen(
+                [executable, str(editable_path)],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                shell=False,
+                close_fds=False,
+            )
+        except Exception:
+            editable_path.unlink(missing_ok=True)
+            raise
         return {
             "status": "opened",
             "application": "Microsoft Paint",
