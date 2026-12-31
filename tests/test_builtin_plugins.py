@@ -558,11 +558,16 @@ class BuiltinPaintPluginTests(unittest.TestCase):
         from sovereign_core.plugin_runtime import PluginExecutionContext
         from sovereign_core.agent_tools import workspace_root
         import struct
+        cancellation_checks = {"count": 0}
+        def cancel_after_copy():
+            cancellation_checks["count"] += 1
+            if cancellation_checks["count"] == 2:
+                raise RuntimeError("mission cancelled")
         context = PluginExecutionContext(
             workspace_id=self.workspace.id, plugin_id=self.plugin_id,
             capability_id="paint.open_workspace_image", actor="test",
             request_id="cancel-paint-test", version="1", execution_target="local",
-            risk_level="medium", contract={},
+            risk_level="medium", contract={}, cancellation_check=cancel_after_copy,
         )
         root = workspace_root(self.db_path, self.workspace.id)
         folder = root / "paint"
@@ -574,9 +579,9 @@ class BuiltinPaintPluginTests(unittest.TestCase):
             + bytes(4)
         )
         original.write_bytes(original_bytes)
-        with patch("shutil.which", return_value="mspaint.exe"), patch.object(
-            context, "check_cancelled", side_effect=[None, RuntimeError("mission cancelled")]
-        ), patch("subprocess.Popen") as launch:
+        with patch("shutil.which", return_value="mspaint.exe"), patch(
+            "subprocess.Popen"
+        ) as launch:
             with self.assertRaisesRegex(RuntimeError, "mission cancelled"):
                 PaintOpenWorkspaceImageAdapter(self.db_path).execute(
                     context, {"path": "paint/cancel-paint.bmp"}
