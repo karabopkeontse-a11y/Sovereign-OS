@@ -855,11 +855,13 @@ class WorkspaceImageEditorAdapter(PluginAdapter):
         editable_path = source_path.with_name(
             source_path.stem + "-" + self.editor_id + "-edit-" + uuid4().hex[:10] + source_path.suffix
         )
-        with editable_path.open("xb") as output:
-            output.write(source["data"])
-        context.check_cancelled()
         import subprocess
         try:
+            with editable_path.open("xb") as output:
+                output.write(source["data"])
+            # Cancellation can arrive after the copy is created; keep it inside
+            # the cleanup boundary so a cancelled mission leaves no orphan file.
+            context.check_cancelled()
             process = subprocess.Popen(
                 [executable, str(editable_path)],
                 stdin=subprocess.DEVNULL,
@@ -868,9 +870,12 @@ class WorkspaceImageEditorAdapter(PluginAdapter):
                 shell=False,
                 close_fds=False,
             )
-        except Exception:
-            # Do not leave an orphaned editable copy when the host rejects launch.
-            editable_path.unlink(missing_ok=True)
+        except BaseException:
+            # Preserve the original failure even if best-effort cleanup also fails.
+            try:
+                editable_path.unlink(missing_ok=True)
+            except OSError:
+                pass
             raise
         return {
             "status": "opened",
