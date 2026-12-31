@@ -404,8 +404,16 @@ def execute_workspace_tool(tool_name: str, arguments: dict, root: Path) -> dict:
             raise ValueError("The note changed after approval was prepared; no changes were made. Read it again and create a new approval.")
         history = _managed_folder(root, ".history")
         backup = history / (str(time.time_ns()) + "-" + uuid4().hex[:8] + "-" + target.name + ".bak")
-        with backup.open("xb") as handle:
-            handle.write(current)
+        try:
+            with backup.open("xb") as handle:
+                handle.write(current)
+        except BaseException:
+            # A failed backup write must not leave a truncated recovery artifact.
+            try:
+                backup.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
         temporary = target.with_name("." + target.name + "." + uuid4().hex + ".tmp")
         new_data = args["content"].encode("utf-8")
         try:
