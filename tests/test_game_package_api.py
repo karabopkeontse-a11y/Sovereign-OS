@@ -100,7 +100,7 @@ class GamePackageInspectionApiTests(unittest.TestCase):
         receipt = receipt or self.receipt
         return self.client.post(
             "/api/v1/games/inspect",
-            headers=headers or self.headers,
+            headers=self.headers if headers is None else headers,
             files={
                 "package": ("game.zip", package.read_bytes(), "application/zip"),
                 "receipt": ("package.receipt.json", receipt.read_bytes(), "application/json"),
