@@ -73,9 +73,11 @@ def model_install_preflight(
     validate_manifest(manifest)
     directory = Path(model_dir).expanduser()
     try:
-        directory.mkdir(parents=True, exist_ok=True) if False else None
         resolved = directory.resolve(strict=False)
-        usage = shutil.disk_usage(resolved if resolved.exists() else resolved.parent)
+        probe = resolved
+        while not probe.exists() and probe != probe.parent:
+            probe = probe.parent
+        usage = shutil.disk_usage(probe)
     except (OSError, RuntimeError):
         return {"ready": False, "reasons": ["Model storage location is unavailable."]}
     reasons: list[str] = []
