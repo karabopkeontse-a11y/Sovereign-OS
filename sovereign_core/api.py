@@ -1087,6 +1087,7 @@ def create_app(
 ):
     state = SovereignAPI(db_path or os.getenv("SOVEREIGN_DB_PATH",
                           "sovereign_workspace/sovereign_tasks.sqlite3"), router)
+    state.local_inference_test = None
     expected_token = token if token is not None else os.getenv("SOVEREIGN_API_TOKEN", "")
     mission_runtime = {
         "worker": None, "thread": None, "stop_event": None,
@@ -1389,7 +1390,17 @@ def create_app(
     def local_intelligence_status():
         """Return bounded, read-only local hardware and inference readiness evidence."""
         try:
-            return local_intelligence_snapshot(PROJECT_ROOT)
+            snapshot = local_intelligence_snapshot(PROJECT_ROOT)
+            last_test = state.local_inference_test
+            if last_test:
+                snapshot["summary"]["local_inference_operational"] = True
+                snapshot["summary"]["operational_status"] = "inference_tested_offline_unverified"
+                snapshot["summary"]["offline_verified"] = False
+                snapshot["last_self_test"] = last_test
+            else:
+                snapshot["summary"]["offline_verified"] = False
+                snapshot["last_self_test"] = None
+            return snapshot
         except Exception as exc:
             logging.getLogger("sovereignos.local_intelligence").exception(
                 "Local intelligence discovery failed"
@@ -1431,7 +1442,7 @@ def create_app(
                 raise RuntimeError("Router returned a non-local inference candidate.")
             if not str(answer).strip():
                 raise RuntimeError("Local model returned an empty response.")
-            return {
+            result = {
                 "status": "inference_test_passed",
                 "runtime": info.runtime,
                 "provider": info.provider,
@@ -1439,7 +1450,11 @@ def create_app(
                 "answer": str(answer)[:1000],
                 "prompt_tokens_limit": 16,
                 "cloud_candidates_allowed": False,
+                "offline_verified": False,
+                "tested_at": datetime.now(timezone.utc).isoformat(),
             }
+            state.local_inference_test = result
+            return result
         except HTTPException:
             raise
         except Exception as exc:
