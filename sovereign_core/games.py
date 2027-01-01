@@ -311,6 +311,8 @@ class GamesService:
                                 "A verified game asset could not be extracted: " + relative.as_posix()
                             ) from exc
 
+                    if not hmac.compare_digest(_sha256_file(archive_path), inspection["archive_sha256"]):
+                        raise GamesServiceError("The game archive changed during installation.", 409)
                     receipt_destination = staging / "package.receipt.json"
                     receipt_destination.write_bytes(receipt_bytes)
                     if target.exists() or target.is_symlink():
