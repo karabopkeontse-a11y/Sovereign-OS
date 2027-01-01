@@ -164,6 +164,7 @@ class GamesCentreRuntimeApiTests(unittest.TestCase):
             self.root,
             version="1.1.0",
             network={"mode": "optional_online", "hosts": ["example.com"]},
+            permissions=["network_optional"],
         )
         response = self.install(archive=archive, receipt=receipt)
         self.assertEqual(response.status_code, 403, response.text)
