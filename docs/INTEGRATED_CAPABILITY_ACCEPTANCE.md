@@ -85,7 +85,25 @@ This checklist groups the mission scheduler, authenticated inbox, Security Centr
 - Confirm no personal folders are scanned or modified.
 - Confirm browser launch requires its per-action approval. Confirm agent page reading is unavailable until the public reader is installed and explicitly granted in that workspace; another workspace must not inherit the grant. Test private-IP rejection, unsafe schemes, mixed public/private DNS answers, redirect revalidation and HTTPS downgrade rejection.
 
-## 5. Regression and release evidence
+## 6. Role-driven workspace capability provisioning
+
+**Implemented**
+- Creating a workspace automatically infers its operating role from the name, purpose and role prompt, or accepts an explicit supported role.
+- A persisted, workspace-scoped capability profile is provisioned with outcome workflows, success metrics and safeguards.
+- General capabilities are included alongside role-specific capabilities so the role prompt is a starting point, not a ceiling.
+- Capabilities distinguish native workflows from plugin-required integrations and approval-gated actions; a blueprint never pretends an uninstalled plugin or unapproved external action is already enabled.
+- Authenticated API responses expose the generated profile, and a dedicated endpoint retrieves it for the selected workspace.
+- Profiles survive restart and remain attached to their owning workspace.
+
+**Release checks**
+- Create Sales, Marketing, Engineering, Creative, Research, Finance, Operations, Support and Security workspaces; verify each receives the matching role pack plus core capabilities.
+- Create a generic workspace with a detailed role prompt; verify role inference uses the prompt rather than only the workspace name.
+- Verify plugin-required and approval-gated capabilities are clearly distinguished from native capabilities.
+- Verify profile retrieval requires authentication and an unknown workspace is rejected.
+- Restart the app and confirm each profile persists; archive and restore a workspace and confirm its profile remains attached.
+- Confirm capability provisioning does not grant plugin permissions, send messages, publish campaigns, spend money, or deploy to production.
+
+## 7. Regression and release evidence
 
 - Platform validation and Windows desktop validation are separate required CI workflows.
 - Automated green status proves the checked-in test/build paths passed; it does not prove live OAuth registration, physical-device UX, local application availability or user acceptance.

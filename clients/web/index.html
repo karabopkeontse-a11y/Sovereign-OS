@@ -48,6 +48,8 @@
     <input id="workspace-name" name="name" type="text" maxlength="80" autocomplete="off" placeholder="e.g. My next project" required>
     <label for="workspace-purpose">Purpose <span>Optional</span></label>
     <textarea id="workspace-purpose" name="purpose" rows="3" maxlength="500" placeholder="What work belongs here? Keep it short and specific."></textarea>
+    <label for="workspace-role-prompt">Role / operating brief <span>Optional · describe the outcome</span></label>
+    <textarea id="workspace-role-prompt" name="role_prompt" rows="4" maxlength="2000" placeholder="e.g. Operate as a complete sales team: discover prospects, qualify leads, prepare proposals, follow up, onboard clients and track collected revenue. SovereignOS will provision the useful workflows and safeguards."></textarea>
     <div class="workspace-form-actions"><button id="workspace-submit" class="primary" type="submit">Create workspace</button><button id="workspace-cancel" class="secondary hidden" type="button">Cancel edit</button></div>
     <p id="workspace-form-feedback" class="form-feedback" aria-live="polite">New workspaces are private and start with their own isolated context.</p>
    </form>
