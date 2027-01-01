@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sovereignos.local/schemas/game-package-receipt.schema.json",
+  "title": "SovereignOS Game Package Receipt",
+  "description": "Detached integrity and publisher-signature receipt for a complete game archive. The receipt is outside the archive, so archive_sha256 can cover every byte including game.manifest.json without a self-referential hash.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "receipt_version",
+    "game_id",
+    "version",
+    "manifest_sha256",
+    "archive_sha256",
+    "package_size_bytes",
+    "signature_status"
+  ],
+  "properties": {
+    "receipt_version": {
+      "const": 1
+    },
+    "game_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9.-]{2,79}$"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\\\.(0|[1-9][0-9]*)\\\\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z.-]+)?$"
+    },
+    "manifest_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "archive_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "package_size_bytes": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483648
+    },
+    "signature_status": {
+      "enum": [
+        "signed",
+        "unsigned-review-required"
+      ]
+    },
+    "signer": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "signature_file": {
+      "type": "string",
+      "pattern": "^(?!/)(?!.*(?:^|/)\\\\.\\\\.(?:/|$))[A-Za-z0-9._/-]+$"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "signature_status": {
+            "const": "signed"
+          }
+        },
+        "required": [
+          "signature_status"
+        ]
+      },
+      "then": {
+        "required": [
+          "signer",
+          "signature_file"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "signature_status": {
+            "const": "unsigned-review-required"
+          }
+        },
+        "required": [
+          "signature_status"
+        ]
+      },
+      "then": {
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "signer"
+              ]
+            },
+            {
+              "required": [
+                "signature_file"
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
