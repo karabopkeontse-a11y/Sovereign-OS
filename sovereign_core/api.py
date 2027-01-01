@@ -25,6 +25,7 @@ from .builtin_plugins import register_builtin_workspace_plugin, register_builtin
 from .local_tool_discovery import discover_local_tools
 from .local_tool_requests import LocalToolIntegrationRequests
 from .mailbox_security import MailboxConnectionManager, MailboxSecurityError, register_builtin_mailbox_plugin
+from .games import GamesService, GamePackageError, MAX_PACKAGE_BYTES
 
 # Load local provider credentials from the project root without overriding
 # environment variables explicitly supplied by the launching process.
@@ -1127,6 +1128,7 @@ def create_app(
     state = SovereignAPI(db_path or os.getenv("SOVEREIGN_DB_PATH",
                           "sovereign_workspace/sovereign_tasks.sqlite3"), router)
     expected_token = token if token is not None else os.getenv("SOVEREIGN_API_TOKEN", "")
+    games = GamesService(Path(state.db_path).resolve().parent / "games")
     mission_runtime = {
         "worker": None, "thread": None, "stop_event": None,
         "plugin_worker": None, "plugin_thread": None,
@@ -1185,6 +1187,7 @@ def create_app(
         try:
             yield
         finally:
+            games.shutdown()
             stop_event = mission_runtime.get("stop_event")
             thread = mission_runtime.get("thread")
             if stop_event is not None:
@@ -1202,6 +1205,7 @@ def create_app(
             app.state.plugin_mission_worker = None
 
     app = FastAPI(title="SovereignOS API", version="1.0.0", lifespan=lifespan)
+    app.state.games = games
     origins = [x.strip() for x in os.getenv("SOVEREIGN_API_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080,http://127.0.0.1:8080").split(",") if x.strip()]
     if origins:
         app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=False,
@@ -1213,6 +1217,43 @@ def create_app(
         if not secrets.compare_digest(supplied, expected_token):
             raise HTTPException(401, "Invalid or missing bearer token")
         return True
+
+    @app.get("/api/v1/games", dependencies=[Depends(authorize)])
+    def list_installed_games():
+        return {"games": games.list_games()}
+
+    @app.post("/api/v1/games/install", status_code=201, dependencies=[Depends(authorize)])
+    async def install_game_package(
+        request: Request,
+        x_file_name: str = Header(default="", alias="X-File-Name"),
+    ):
+        content_length = request.headers.get("content-length", "")
+        try:
+            if content_length and int(content_length) > MAX_PACKAGE_BYTES:
+                raise HTTPException(413, "The game package exceeds the 256 MB installation limit.")
+        except ValueError:
+            raise HTTPException(400, "Invalid Content-Length header.")
+        payload = await request.body()
+        try:
+            game = games.install_package(x_file_name, payload)
+        except GamePackageError as exc:
+            raise HTTPException(exc.status_code, str(exc))
+        return {"game": game}
+
+    @app.post("/api/v1/games/{game_id}/launch", dependencies=[Depends(authorize)])
+    def launch_installed_game(game_id: str):
+        try:
+            return games.launch(game_id)
+        except GamePackageError as exc:
+            raise HTTPException(exc.status_code, str(exc))
+
+    @app.post("/api/v1/games/{game_id}/stop", dependencies=[Depends(authorize)])
+    def stop_installed_game(game_id: str):
+        try:
+            return games.stop(game_id)
+        except GamePackageError as exc:
+            raise HTTPException(exc.status_code, str(exc))
+
     @app.get("/api/v1/bootstrap")
     def local_bootstrap(request: Request):
         # Only the local SovereignOS web clients may obtain the ephemeral session token.
