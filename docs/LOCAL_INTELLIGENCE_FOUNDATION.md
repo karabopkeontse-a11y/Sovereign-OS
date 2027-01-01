@@ -33,9 +33,24 @@ model files and the fact that inference remains unverified.
 The endpoint does not require a selected workspace, because hardware and local
 runtime readiness belong to the device rather than an individual workspace.
 
+## Local inference self-test
+
+The authenticated `POST /api/v1/intelligence/local/self-test` endpoint and
+Model Health action run a tiny fixed diagnostic prompt through configured
+local candidates only. It limits the response to 16 tokens and rejects the
+request when no local candidate is configured. Cloud candidates are excluded
+at the router call boundary; no fallback to a cloud model is possible.
+
+A passing result proves that the configured local endpoint returned text for
+this diagnostic prompt. It does not yet prove offline operation with the
+network physically disconnected, long-context capability, sustained speed or
+safe memory use under larger workloads.
+
 ## Next vertical slice
 
-Add a user-approved, bounded inference self-test for a detected local runtime.
+Implement an approved local runtime/model lifecycle with a hardware-aware
+profile, measured resource limits, cancellation and process cleanup. Then
+perform the offline question/answer acceptance test.
 The test must cap memory/context/output, support cancellation and process
 cleanup, and report measured latency and resource use. Only after that test
 passes should SO expose an offline question/answer acceptance test. A discovered
