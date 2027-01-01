@@ -47,8 +47,13 @@ def _safe_archive_path(name: str) -> PurePosixPath:
     if not isinstance(name, str) or not name or "\\" in name or "\x00" in name:
         raise GamePackageError("The game package contains an unsafe file path.")
     raw_parts = name.split("/")
-    if any(part in {"", ".", ".."} for part in raw_parts):
-        raise GamePackageError("The game package contains an unsafe file path.")
+    reserved = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
+    if len(name) > 240 or any(
+        part in {"", ".", ".."} or part.endswith((" ", "."))
+        or part.split(".", 1)[0].upper() in reserved
+        for part in raw_parts
+    ):
+        raise GamePackageError("The game package contains an unsafe or Windows-incompatible file path.")
     path = PurePosixPath(name)
     if path.is_absolute() or ":" in raw_parts[0]:
         raise GamePackageError("The game package contains an absolute or drive-qualified path.")
@@ -218,10 +223,12 @@ class GamesService:
 
             if "game.manifest.json" not in file_infos:
                 raise GamePackageError("The game package is missing game.manifest.json.")
+            if file_infos["game.manifest.json"].file_size > 2 * 1024 * 1024:
+                raise GamePackageError("The game package manifest exceeds the 2 MB limit.")
             try:
                 manifest_bytes = archive.read(file_infos["game.manifest.json"])
                 manifest = json.loads(manifest_bytes.decode("utf-8"))
-            except (OSError, UnicodeError, ValueError, TypeError):
+            except (OSError, UnicodeError, ValueError, TypeError, zipfile.BadZipFile, RuntimeError):
                 raise GamePackageError("The game package manifest is not valid UTF-8 JSON.")
 
             if not isinstance(manifest, dict) or manifest.get("manifest_version") != 1:
@@ -260,7 +267,10 @@ class GamesService:
                 if asset_path in expected_asset_paths or not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
                     raise GamePackageError("The game package contains an invalid or duplicate asset hash.")
                 expected_asset_paths.add(asset_path)
-                data = archive.read(file_infos[asset_path])
+                try:
+                    data = archive.read(file_infos[asset_path])
+                except (OSError, zipfile.BadZipFile, RuntimeError):
+                    raise GamePackageError("A game package asset could not be read: " + asset_path)
                 if not hmac.compare_digest(_sha256(data), digest):
                     raise GamePackageError("A game package asset failed SHA-256 verification: " + asset_path)
             actual_asset_paths = set(file_infos) - {"game.manifest.json"}
@@ -287,7 +297,10 @@ class GamesService:
                         path = _safe_archive_path(path_text)
                         destination = staging.joinpath(*path.parts)
                         destination.parent.mkdir(parents=True, exist_ok=True)
-                        destination.write_bytes(archive.read(info))
+                        try:
+                            destination.write_bytes(archive.read(info))
+                        except (OSError, zipfile.BadZipFile, RuntimeError):
+                            raise GamePackageError("A game package asset could not be extracted: " + path_text)
                     target.parent.mkdir(parents=True, exist_ok=True)
                     staging.rename(target)
                     previous = self._registry.get(game_id)
@@ -327,6 +340,8 @@ class GamesService:
         return 18000 + (int(digest[:8], 16) % 10000)
 
     def launch(self, game_id: str) -> dict[str, Any]:
+        if not isinstance(game_id, str) or not _GAME_ID.fullmatch(game_id):
+            raise GamePackageError("Invalid game identifier.")
         with self._lock:
             record = self._registry.get(game_id)
             if not isinstance(record, dict):
@@ -353,7 +368,12 @@ class GamesService:
                 existing["server"].server_close()
                 self._servers.pop(game_id, None)
 
-            preferred = int(record.get("port") or self._preferred_port(game_id))
+            try:
+                preferred = int(record.get("port") or self._preferred_port(game_id))
+            except (TypeError, ValueError):
+                preferred = self._preferred_port(game_id)
+            if not 18000 <= preferred < 28000:
+                preferred = self._preferred_port(game_id)
             server = None
             port = preferred
             for offset in range(100):
