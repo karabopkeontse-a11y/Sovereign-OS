@@ -28,7 +28,7 @@ A title must be playable end-to-end before its card appears in the installed lib
 ## Runtime and rendering
 
 - Keep the centre and launcher lightweight. Load the selected game only when launched; unload its assets and release its graphics/audio resources on exit.
-- Use Phaser for 2D experiences. Use Babylon.js or Three.js for 3D only where the game needs it. Prefer WebGL 2 as the broad compatibility baseline; use WebGPU only with a tested WebGL 2 fallback.
+- Use Phaser for 2D experiences. Use Babylon.js or Three.js for 3D only where the game needs it. Prefer WebGL 2 as the broad compatibility baseline; use WebGPU only with a tested WebGL 2 fallback. SDL2/C games may target the isolated `emscripten-sdl2` WebAssembly runtime with WebGL 2; native executables are not accepted by this web-game package contract.
 - No mandatory CDN, remote asset dependency, account sign-in, telemetry or network connection for core play.
 - The game host supplies a narrow versioned bridge for lifecycle events, safe-area/viewport changes, input hints, save requests and optional permission prompts. It does not expose arbitrary filesystem, shell, process, credential, workspace, plugin or mission APIs.
 - Treat every game archive, manifest, asset and runtime response as untrusted input. Reject path traversal, symlinks, duplicate paths, decompression bombs, oversized assets and undeclared executable files. Verify each declared asset hash and the archive hash before installation.
@@ -65,7 +65,9 @@ Every distributable archive contains:
 - a build/readme file with reproducible commands and supported platforms
 - automated test results and a performance report for each claimed graphics profile
 
-The manifest has an immutable `game_id`, semantic version, category, entrypoint, engine/runtime versions, platform targets, minimum hardware, graphics profiles, hashed assets, save schema/migration policy, supported inputs, requested permissions, network policy, licence and package integrity metadata.
+The release envelope also carries `package.receipt.json` beside the archive, plus a detached signature file when signed. The receipt records the complete archive SHA-256 (including `game.manifest.json`), the manifest SHA-256, archive byte size, game ID/version and signature status. The receipt is deliberately outside the archive: putting an archive's own SHA-256 inside that archive would create a self-referential hash that cannot be computed reliably. Unsigned receipts remain review-required; a hash alone is not publisher authentication.
+
+The manifest has an immutable `game_id`, semantic version, category, entrypoint, engine/runtime versions, platform targets, minimum hardware, graphics profiles, hashed assets, save schema/migration policy, supported inputs, requested permissions, network policy and licence metadata. The detached receipt carries archive-level integrity and signature metadata.
 
 ## Acceptance gate for each game
 
