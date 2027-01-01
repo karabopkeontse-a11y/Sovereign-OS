@@ -1,0 +1,107 @@
+name: SovereignOS llama.cpp SSE4.2 no-AVX runtime
+
+on:
+  push:
+    branches:
+      - build/local-llama-sse42-noavx
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows-sse42:
+    name: Build Windows x64 SSE4.2 (AVX disabled)
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - name: Prepare MSVC x64 environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Checkout pinned llama.cpp source
+        uses: actions/checkout@v4
+        with:
+          repository: ggml-org/llama.cpp
+          ref: b13880
+          path: llama.cpp
+          fetch-depth: 1
+
+      - name: Configure CPU-only SSE4.2 build
+        shell: pwsh
+        run: |
+          cmake -S llama.cpp -B build -G "Visual Studio 17 2022" -A x64 `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DGGML_NATIVE=OFF `
+            -DGGML_SSE42=ON `
+            -DGGML_AVX=OFF `
+            -DGGML_AVX_VNNI=OFF `
+            -DGGML_AVX2=OFF `
+            -DGGML_BMI2=OFF `
+            -DGGML_AVX512=OFF `
+            -DGGML_AVX512_VBMI=OFF `
+            -DGGML_AVX512_VNNI=OFF `
+            -DGGML_AVX512_BF16=OFF `
+            -DGGML_CUDA=OFF `
+            -DGGML_VULKAN=OFF `
+            -DGGML_HIP=OFF `
+            -DGGML_METAL=OFF `
+            -DLLAMA_BUILD_TESTS=OFF
+          if ($LASTEXITCODE -ne 0) { throw "CMake configure failed: $LASTEXITCODE" }
+
+      - name: Build server and CLI
+        shell: pwsh
+        run: |
+          cmake --build build --config Release --target llama-server llama-cli --parallel 2
+          if ($LASTEXITCODE -ne 0) { throw "llama.cpp build failed: $LASTEXITCODE" }
+
+      - name: Package binaries and build evidence
+        shell: pwsh
+        run: |
+          $server = Get-ChildItem -Path build -Recurse -File -Filter "llama-server.exe" | Select-Object -First 1
+          $cli = Get-ChildItem -Path build -Recurse -File -Filter "llama-cli.exe" | Select-Object -First 1
+          if (-not $server -or -not $cli) { throw "Expected llama-server.exe and llama-cli.exe were not produced." }
+
+          $package = Join-Path $PWD "runtime-package"
+          New-Item -ItemType Directory -Force -Path $package | Out-Null
+          Get-ChildItem -Path $server.DirectoryName -File | Copy-Item -Destination $package -Force
+          if (-not (Test-Path (Join-Path $package "llama-server.exe")) -or -not (Test-Path (Join-Path $package "llama-cli.exe"))) {
+            throw "Runtime package is missing required executables."
+          }
+
+          $cache = Get-Content build/CMakeCache.txt
+          $required = @("GGML_NATIVE:BOOL=OFF","GGML_SSE42:BOOL=ON","GGML_AVX:BOOL=OFF","GGML_AVX2:BOOL=OFF","GGML_BMI2:BOOL=OFF")
+          foreach ($entry in $required) {
+            if (-not ($cache -contains $entry)) { throw "Required CPU build flag missing: $entry" }
+          }
+
+          $lines = @(
+            "SovereignOS llama.cpp runtime build",
+            "Source repository: https://github.com/ggml-org/llama.cpp",
+            "Pinned source tag: b13880",
+            "Target: Windows x64",
+            "CPU baseline: SSE4.2",
+            "GGML_NATIVE=OFF",
+            "GGML_SSE42=ON",
+            "GGML_AVX=OFF",
+            "GGML_AVX2=OFF",
+            "GGML_BMI2=OFF",
+            "GPU backends: disabled",
+            "This artifact is a runtime build only; no model is included.",
+            "",
+            "SHA-256:"
+          )
+          $lines += Get-ChildItem $package -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  $((Split-Path $_.Path -Leaf))" }
+          $lines | Set-Content (Join-Path $package "BUILD-MANIFEST.txt") -Encoding utf8
+
+          Compress-Archive -Path (Join-Path $package "*") -DestinationPath "llama-b13880-win-x64-sse42-noavx.zip" -Force
+          Get-FileHash "llama-b13880-win-x64-sse42-noavx.zip" -Algorithm SHA256 | Format-List
+
+      - name: Upload short-lived runtime artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: llama-b13880-win-x64-sse42-noavx
+          path: llama-b13880-win-x64-sse42-noavx.zip
+          if-no-files-found: error
+          retention-days: 3
