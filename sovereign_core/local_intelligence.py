@@ -122,8 +122,9 @@ def _configured_local_endpoints(env: dict[str, str]) -> list[dict[str, str]]:
                 parsed = urlparse(url)
                 host = parsed.hostname
             except ValueError:
+                parsed = None
                 host = None
-            if parsed.scheme not in {"http", "https"} or host not in {
+            if parsed is None or parsed.scheme not in {"http", "https"} or host not in {
                 "localhost", "127.0.0.1", "::1"
             }:
                 continue
