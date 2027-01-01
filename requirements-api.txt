@@ -12,3 +12,4 @@ Pillow>=10,<13
 pillow-heif>=0.18,<1
 pillow-avif-plugin>=1.4,<2
 cryptography
+python-multipart>=0.0.9,<1
