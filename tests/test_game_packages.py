@@ -157,6 +157,13 @@ class GamePackageInspectorTests(unittest.TestCase):
         with self.assertRaisesRegex(GamePackageError, "duplicate paths"):
             inspect_game_package(self.archive, self.receipt)
 
+    def test_excessive_compression_ratio_is_rejected(self):
+        payloads = base_payloads()
+        payloads["repetitive-data.bin"] = b"Z" * 500_000
+        self.build_package(payloads=payloads)
+        with self.assertRaisesRegex(GamePackageError, "compression ratio"):
+            inspect_game_package(self.archive, self.receipt)
+
     def test_offline_manifest_cannot_declare_network_hosts(self):
         self.build_package(mutate_manifest=lambda manifest:
                            manifest["network"].update(hosts=["example.com"]))
