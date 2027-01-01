@@ -429,40 +429,6 @@
           "permissions"
         ]
       }
-    },
-    {
-      "if": {
-        "properties": {
-          "package": {
-            "properties": {
-              "signature_status": {
-                "const": "signed"
-              }
-            },
-            "required": [
-              "signature_status"
-            ]
-          }
-        },
-        "required": [
-          "package"
-        ]
-      },
-      "then": {
-        "properties": {
-          "package": {
-            "required": [
-              "signer"
-            ],
-            "properties": {
-              "signer": {
-                "type": "string",
-                "minLength": 1
-              }
-            }
-          }
-        }
-      }
     }
   ]
 }
