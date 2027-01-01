@@ -260,6 +260,8 @@ def _safe_archive_info(info: zipfile.ZipInfo) -> tuple[str, bool]:
         _fail("Archive contains a special filesystem entry.")
     if info.flag_bits & 0x1:
         _fail("Encrypted ZIP entries are not supported.")
+    if info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+        _fail("Only stored and deflated ZIP entries are supported.")
     if info.file_size < 0 or info.file_size > MAX_FILE_BYTES:
         _fail("Archive contains an oversized file.")
     if info.compress_size < 0:
@@ -307,7 +309,7 @@ def inspect_game_package(archive_path: str | Path,
 
     try:
         receipt = json.loads(receipt_file.read_text(encoding="utf-8"), object_pairs_hook=_unique_object, parse_constant=_reject_constant)
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
         raise GamePackageError("Detached package receipt is not valid UTF-8 JSON.") from exc
     receipt = _object(
         receipt, "receipt",
@@ -382,7 +384,7 @@ def inspect_game_package(archive_path: str | Path,
                 _fail("Manifest SHA-256 does not match the detached receipt.")
             try:
                 manifest = json.loads(manifest_bytes.decode("utf-8"), object_pairs_hook=_unique_object, parse_constant=_reject_constant)
-            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
                 raise GamePackageError("Game manifest is not valid UTF-8 JSON.") from exc
             manifest = _validate_manifest(manifest)
             if manifest["game_id"] != receipt["game_id"] or manifest["version"] != receipt["version"]:
