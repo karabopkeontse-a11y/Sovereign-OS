@@ -256,8 +256,25 @@ class GamesService:
             version = manifest["version"]
             if not isinstance(game_id, str) or not GAME_ID_RE.fullmatch(game_id):
                 raise GamesServiceError("The inspected package has an invalid game identifier.")
-            target = self.root / game_id / version
             with self._lock:
+                game_root = self.root / game_id
+                if game_root.exists() or game_root.is_symlink():
+                    try:
+                        game_root_info = game_root.lstat()
+                    except OSError as exc:
+                        raise GamesServiceError("The game install directory cannot be inspected.", 409) from exc
+                    reparse = bool(getattr(game_root_info, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400))
+                    if not stat.S_ISDIR(game_root_info.st_mode) or stat.S_ISLNK(game_root_info.st_mode) or reparse:
+                        raise GamesServiceError("The game install directory must be a real folder.", 409)
+                    if not game_root.resolve().is_relative_to(self.root):
+                        raise GamesServiceError("The game install directory escapes the application game library.", 409)
+                else:
+                    try:
+                        game_root.mkdir(parents=True, exist_ok=False)
+                    except FileExistsError:
+                        if game_root.is_symlink() or not game_root.is_dir() or not game_root.resolve().is_relative_to(self.root):
+                            raise GamesServiceError("The game install directory is unsafe.", 409)
+                target = game_root / version
                 previous = self._registry.get(game_id)
                 if isinstance(previous, dict) and previous.get("version") == version:
                     raise GamesServiceError("This game version is already installed.", 409)
