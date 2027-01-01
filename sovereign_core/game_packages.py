@@ -32,7 +32,7 @@ CATEGORIES = {
     "simulation", "creative",
 }
 ENGINES = {"phaser", "babylonjs", "threejs", "godot-web", "custom-web", "emscripten-sdl2"}
-RENDERING = {"2d-canvas", "webgl2", "webgpu-with-webgl2-fallback", "native"}
+RENDERING = {"2d-canvas", "webgl1-compat", "webgl2", "webgpu-with-webgl2-fallback", "native"}
 PLATFORMS = {"windows", "web", "android"}
 GRAPHICS = {"low", "balanced", "high", "ultra"}
 PERMISSIONS = {
@@ -171,7 +171,7 @@ def _validate_manifest(manifest: dict) -> dict:
     _enum(hardware["cpu_class"], "minimum_hardware.cpu_class",
           {"entry", "mainstream", "performance"})
     _enum(hardware["graphics"], "minimum_hardware.graphics",
-          {"software-2d", "webgl2-basic", "webgl2-capable", "modern-gpu"})
+          {"software-2d", "webgl1-basic", "webgl2-basic", "webgl2-capable", "modern-gpu"})
     if "storage_mb" in hardware:
         _integer(hardware["storage_mb"], "minimum_hardware.storage_mb", 1, 512000)
 
