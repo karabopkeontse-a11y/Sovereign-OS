@@ -41,7 +41,7 @@ def validate_manifest(manifest: LocalModelManifest) -> None:
         raise ValueError("Invalid model identifier.")
     if (not manifest.filename or manifest.filename in {".", ".."}
             or Path(manifest.filename).name != manifest.filename
-            or "/" in manifest.filename or "\\\\" in manifest.filename):
+            or "/" in manifest.filename or "\\" in manifest.filename):
         raise ValueError("Model filename must be a plain filename.")
     parsed = urlparse(manifest.source_url)
     if parsed.scheme != "https" or not parsed.hostname:
