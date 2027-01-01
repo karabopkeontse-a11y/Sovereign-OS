@@ -10,7 +10,7 @@ import threading
 from pathlib import Path
 import tempfile
 from uuid import uuid4
-from fastapi import BackgroundTasks, Depends, FastAPI, File, Header, HTTPException, Request, UploadFile
+from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response, StreamingResponse, HTMLResponse, RedirectResponse, FileResponse
 from pydantic import BaseModel, Field, field_validator
@@ -26,6 +26,7 @@ from .local_tool_discovery import DISPLAY_NAME_ALIASES, discover_local_tools
 from .local_tool_requests import LocalToolIntegrationRequests
 from .mailbox_security import MailboxConnectionManager, MailboxSecurityError, register_builtin_mailbox_plugin
 from .game_packages import MAX_ARCHIVE_BYTES, MAX_RECEIPT_BYTES, GamePackageError, inspect_game_package
+from .games import GamesService
 
 # Load local provider credentials from the project root without overriding
 # environment variables explicitly supplied by the launching process.
@@ -1129,6 +1130,7 @@ def create_app(
 ):
     state = SovereignAPI(db_path or os.getenv("SOVEREIGN_DB_PATH",
                           "sovereign_workspace/sovereign_tasks.sqlite3"), router)
+    games = GamesService(Path(state.db_path).resolve().parent / "games")
     expected_token = token if token is not None else os.getenv("SOVEREIGN_API_TOKEN", "")
     mission_runtime = {
         "worker": None, "thread": None, "stop_event": None,
@@ -1203,8 +1205,10 @@ def create_app(
             )
             app.state.mission_worker = None
             app.state.plugin_mission_worker = None
+            games.shutdown()
 
     app = FastAPI(title="SovereignOS API", version="1.0.0", lifespan=lifespan)
+    app.state.games = games
     origins = [x.strip() for x in os.getenv("SOVEREIGN_API_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080,http://127.0.0.1:8080").split(",") if x.strip()]
     if origins:
         app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=False,
@@ -1470,6 +1474,75 @@ def create_app(
         finally:
             await package.close()
             await receipt.close()
+
+    @app.get("/api/v1/games", dependencies=[Depends(authorize)])
+    def list_installed_games():
+        return {"ok": True, "games": games.list_games()}
+
+    @app.post("/api/v1/games/install", dependencies=[Depends(authorize)], status_code=201)
+    async def install_game_package_upload(
+        package: UploadFile = File(...),
+        receipt: UploadFile = File(...),
+        allow_unsigned: bool = Form(False),
+    ):
+        """Install an inspected offline package only after explicit unsigned approval."""
+        async def write_bounded_upload(upload: UploadFile, destination: Path,
+                                       limit: int, label: str) -> int:
+            reported_size = getattr(upload, "size", None)
+            if reported_size is not None and reported_size > limit:
+                raise HTTPException(413, f"Game {label} exceeds the installation size limit.")
+            total = 0
+            with destination.open("xb") as stream:
+                while True:
+                    chunk = await upload.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    if total > limit:
+                        raise HTTPException(413, f"Game {label} exceeds the installation size limit.")
+                    stream.write(chunk)
+            if total == 0:
+                raise HTTPException(400, f"Game {label} upload is empty.")
+            return total
+
+        try:
+            with tempfile.TemporaryDirectory(prefix="so-game-install-") as temp_dir:
+                package_path = Path(temp_dir) / "package.zip"
+                receipt_path = Path(temp_dir) / "package.receipt.json"
+                await write_bounded_upload(package, package_path, MAX_ARCHIVE_BYTES, "archive")
+                await write_bounded_upload(receipt, receipt_path, MAX_RECEIPT_BYTES, "receipt")
+                try:
+                    game = await asyncio.to_thread(
+                        games.install_package,
+                        package_path,
+                        receipt_path,
+                        allow_unsigned=allow_unsigned,
+                    )
+                except GamePackageError as exc:
+                    raise HTTPException(getattr(exc, "status_code", 422), str(exc)) from exc
+                return {
+                    "ok": True,
+                    "game": game,
+                    "message": "Game installed for internal evaluation after explicit local approval.",
+                }
+        finally:
+            await package.close()
+            await receipt.close()
+
+    @app.post("/api/v1/games/{game_id}/launch", dependencies=[Depends(authorize)])
+    def launch_installed_game(game_id: str):
+        try:
+            launched = games.launch(game_id)
+            return {"ok": True, "game": games.get_game(game_id), "url": launched["url"]}
+        except GamePackageError as exc:
+            raise HTTPException(getattr(exc, "status_code", 422), str(exc)) from exc
+
+    @app.post("/api/v1/games/{game_id}/stop", dependencies=[Depends(authorize)])
+    def stop_installed_game(game_id: str):
+        try:
+            return {"ok": True, **games.stop(game_id)}
+        except GamePackageError as exc:
+            raise HTTPException(getattr(exc, "status_code", 422), str(exc)) from exc
 
     @app.get("/api/v1/health")
     def health():
