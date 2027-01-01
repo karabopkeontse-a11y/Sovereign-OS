@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://sovereignos.local/schemas/game-package.schema.json",
   "title": "SovereignOS Game Package Manifest",
-  "description": "Manifest for a signed, offline-first game package installed by the SovereignOS Games & Experiences Centre.",
+  "description": "Manifest for an offline-first game package installed by the SovereignOS Games & Experiences Centre. Archive hashes and publisher signatures are carried in a detached package receipt to avoid self-referential hashing.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -23,8 +23,7 @@
     "input",
     "permissions",
     "network",
-    "licence",
-    "package"
+    "licence"
   ],
   "properties": {
     "manifest_version": {
@@ -115,7 +114,8 @@
             "babylonjs",
             "threejs",
             "godot-web",
-            "custom-web"
+            "custom-web",
+            "emscripten-sdl2"
           ]
         },
         "version": {
@@ -345,36 +345,6 @@
         },
         "commercial_use": {
           "type": "boolean"
-        }
-      }
-    },
-    "package": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "archive_sha256",
-        "signature_status",
-        "package_size_bytes"
-      ],
-      "properties": {
-        "archive_sha256": {
-          "type": "string",
-          "pattern": "^[a-f0-9]{64}$"
-        },
-        "signature_status": {
-          "enum": [
-            "signed",
-            "unsigned-review-required"
-          ]
-        },
-        "signer": {
-          "type": "string",
-          "maxLength": 200
-        },
-        "package_size_bytes": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 2147483648
         }
       }
     }
