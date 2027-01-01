@@ -23,6 +23,10 @@ The desktop launcher builds the Vite production bundle before opening the interf
 
 The desktop header and core orb both load `clients/web/public/sovereign-os-mark.svg` directly. The web/PWA surfaces reference that same master asset; do not redraw or replace it with platform-specific variants. Package icons may be raster exports of the same SVG, never a different monogram.
 
+## Games Centre
+
+See [Games Centre runtime and trust model](docs/GAMES_CENTRE.md) for the detached-receipt inspection flow, explicit unsigned-build approval, isolated local play, and Windows/WebView2 integration.
+
 ## New REST API and web client
 
 See [API and platform milestone](docs/NEXT_TEN_OBJECTIVES.md) and [web/PWA/Android guide](clients/web/README.md).
