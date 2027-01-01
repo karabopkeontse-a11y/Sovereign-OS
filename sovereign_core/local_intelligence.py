@@ -8,7 +8,6 @@ from __future__ import annotations
 import os
 import platform
 import shutil
-import socket
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -85,20 +84,12 @@ def hardware_snapshot(project_root: str | Path | None = None) -> dict[str, Any]:
         "physical_memory_gib": round(memory / (1024 ** 3), 2) if memory else None,
         "project_disk": _disk_bytes(root),
         "network": {
-            "hostname_resolves": _hostname_resolves(),
+            "hostname_resolves": None,
             "internet_verified": False,
-            "note": "Internet reachability is not tested by this read-only local snapshot.",
+            "note": "Network reachability is not tested; no network lookup is performed."
         },
         "assessment": _memory_assessment(memory),
     }
-
-
-def _hostname_resolves() -> bool:
-    try:
-        socket.getaddrinfo(socket.gethostname(), None)
-        return True
-    except OSError:
-        return False
 
 
 def _memory_assessment(memory: int | None) -> str:
