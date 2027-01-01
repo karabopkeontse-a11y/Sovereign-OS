@@ -1107,6 +1107,24 @@ async function loadLocalIntelligence(){
  }
 }
 el("refresh-local-brain")?.addEventListener("click",()=>loadLocalIntelligence());
+async function testLocalIntelligence(){
+ const button=el("test-local-brain"),result=el("local-brain-test-result");
+ if(!button||!result)return;
+ button.disabled=true;button.textContent="Testing local model…";
+ result.textContent="Sending a tiny diagnostic prompt to configured local candidates only. No cloud fallback is permitted.";
+ try{
+  const data=await api("/api/v1/intelligence/local/self-test",{method:"POST",timeoutMs:50000});
+  result.textContent="PASS · "+data.provider+" · "+data.model+"\nRuntime: "+data.runtime+"\nAnswer: "+data.answer+"\nCloud candidates allowed: "+data.cloud_candidates_allowed;
+  el("local-brain-inference").textContent="LOCAL INFERENCE TESTED";
+  el("local-brain-status").textContent="LOCAL INFERENCE PASS";
+ }catch(error){
+  result.textContent="NOT PASSED · "+(error.message||"Local inference unavailable.")+"\nNo cloud model was used.";
+ }finally{
+  button.disabled=false;button.textContent="Run local inference test";
+ }
+}
+el("test-local-brain")?.addEventListener("click",()=>testLocalIntelligence());
+
 async function models(){
  try{
   const data=await api("/api/v1/models/health");routerData=data;
