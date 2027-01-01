@@ -1417,6 +1417,7 @@ def create_app(
     def local_intelligence_self_test():
         """Run a tiny fixed prompt against configured local candidates only."""
         router = state.get_router()
+        state.local_inference_test = None
         candidates = getattr(router, "candidates", None)
         if candidates is None:
             raise HTTPException(503, "Local model candidates cannot be verified.")
