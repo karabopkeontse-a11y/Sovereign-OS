@@ -1396,6 +1396,10 @@ def create_app(
                 snapshot["summary"]["local_inference_operational"] = True
                 snapshot["summary"]["operational_status"] = "inference_tested_offline_unverified"
                 snapshot["summary"]["offline_verified"] = False
+                snapshot["summary"]["reason"] = (
+                    "A local inference self-test passed. Offline operation with the internet "
+                    "physically disconnected has not yet been verified."
+                )
                 snapshot["last_self_test"] = last_test
             else:
                 snapshot["summary"]["offline_verified"] = False
