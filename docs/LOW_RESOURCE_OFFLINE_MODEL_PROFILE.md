@@ -25,6 +25,15 @@ Candidate for evaluation only: **Qwen3.5-0.8B in GGUF Q4_0** from ggml-org.
 - Model size shown by the GGUF repository: 0.8B parameters.
 - Q4_0 file size shown by the repository: approximately 563 MB.
 - Model licence: Apache 2.0.
+- Pinned artifact candidate (not yet activated or downloaded):
+  - Repository: `ggml-org/Qwen3.5-0.8B-GGUF`
+  - File: `Qwen3.5-0.8B-Q4_0.gguf`
+  - Immutable revision: `4c11520cef475dd40ed72ec4a1e68b26721bd769`
+  - Expected size: `563036064` bytes
+  - SHA-256: `57d1997790d1744fba5b40a7317df71ea5e2acee28c47e78f0cce39c0703f8cf`
+  - Pinned HTTPS URL: `https://huggingface.co/ggml-org/Qwen3.5-0.8B-GGUF/resolve/4c11520cef475dd40ed72ec4a1e68b26721bd769/Qwen3.5-0.8B-Q4_0.gguf`
+  - These values are taken from the upstream Hugging Face file page and must
+    still be re-verified at download time against the downloaded bytes.
 - The upstream model card describes this scale as suited to prototyping,
   task-specific fine-tuning and research/development. Do not market this tiny
   model as a full replacement for a large general-purpose assistant.
