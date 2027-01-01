@@ -80,7 +80,17 @@ for a future explicit model-management action:
 - Preflight checks free disk space, declared RAM minimums and required CPU
   instruction features without creating directories or files.
 - Existing artifacts can be checked for exact size and SHA-256 before loading.
-- The module does not download, install, load, launch or delete anything.
+- The `sovereign_core.local_model_download` module adds a separately callable,
+consent-gated artifact download path. It refuses to run without an explicit
+`user_approved=True` supplied by the caller, re-runs CPU/disk/RAM preflight,
+requires HTTPS without cross-host redirects, enforces the pinned byte count,
+streams into a temporary staging directory, verifies the final SHA-256, and
+atomically publishes without overwriting an existing destination. Cancellation
+and failed downloads clean up the staging directory. It never launches a
+runtime or loads a model. No UI currently invokes this path, and no download
+has been initiated by adding this code.
+
+The module does not download, install, load, launch or delete anything.
 
 No production model manifest is activated until its exact upstream revision,
 licence and checksum have been independently verified. The Qwen candidate
