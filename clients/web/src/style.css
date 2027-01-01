@@ -1373,3 +1373,7 @@ video.workspace-media-full{width:100%;height:100%}
 .workspace-manager-intro h2{font-size:clamp(21px,2vw,27px);line-height:1.2;letter-spacing:-.025em;margin:0}
 .workspace-manager-intro p{max-width:760px;font-size:12px;line-height:1.55}
 .workspace-form-panel .panelhead h3,.workspace-manager-list-panel .panelhead h3,.workspace-recovery-panel .panelhead h3{font-size:15px;letter-spacing:-.01em}
+
+.local-brain-panel{margin:14px 0;background:linear-gradient(145deg,#14253a,#111a2b);border-color:#36516b}.local-brain-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:16px 0}.local-brain-grid>div{min-width:0;padding:12px;border:1px solid #2b405b;border-radius:11px;background:#0e192a}.local-brain-grid small,.local-brain-grid strong{display:block}.local-brain-grid small{font-size:9px;letter-spacing:.12em;color:#8298b7}.local-brain-grid strong{margin-top:7px;color:#e1edff;font-size:13px;overflow-wrap:anywhere}.local-brain-panel>button{margin-top:4px}@media(max-width:600px){.local-brain-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.local-brain-test-result{white-space:pre-wrap;overflow-wrap:anywhere;min-height:52px;margin:12px 0 0;padding:12px;border:1px solid #2b405b;border-radius:11px;background:#0a1422;color:#b9cbe5;font:12px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace}.local-brain-panel #test-local-brain{margin-left:8px}@media(max-width:520px){.local-brain-panel #test-local-brain{margin:10px 0 0;width:100%}}

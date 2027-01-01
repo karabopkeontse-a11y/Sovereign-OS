@@ -513,6 +513,18 @@ class ModelRouterTests(unittest.TestCase):
         self.assertTrue(all(item.info.runtime == "local" for item in router.candidates))
         self.assertEqual(factory.call_count, 3)
 
+    def test_remote_ollama_endpoint_is_never_mislabeled_as_local(self):
+        router = ModelRouter(environ={
+            "OLLAMA_MODEL": "remote-model",
+            "OLLAMA_BASE_URL": "https://remote-ollama.example/v1",
+            "SOVEREIGN_MODEL_ORDER": "ollama",
+        })
+        with patch.object(router, "_openai_compatible", return_value=FakeClient("must not register")) as factory:
+            router.candidates = router._build_candidates()
+        self.assertEqual(router.candidates, [])
+        self.assertEqual(factory.call_count, 0)
+        self.assertTrue(any("not loopback" in warning for warning in router.configuration_warnings))
+
     def test_remote_endpoint_is_never_mislabeled_as_local(self):
         router = ModelRouter(environ={
             "LLAMACPP_MODEL": "remote-model",

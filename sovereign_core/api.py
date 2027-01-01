@@ -24,6 +24,7 @@ from .builtin_plugins import register_builtin_workspace_plugin, register_builtin
 from .local_tool_discovery import discover_local_tools
 from .local_tool_requests import LocalToolIntegrationRequests
 from .mailbox_security import MailboxConnectionManager, MailboxSecurityError, register_builtin_mailbox_plugin
+from .local_intelligence import local_intelligence_snapshot
 
 # Load local provider credentials from the project root without overriding
 # environment variables explicitly supplied by the launching process.
@@ -1086,6 +1087,7 @@ def create_app(
 ):
     state = SovereignAPI(db_path or os.getenv("SOVEREIGN_DB_PATH",
                           "sovereign_workspace/sovereign_tasks.sqlite3"), router)
+    state.local_inference_test = None
     expected_token = token if token is not None else os.getenv("SOVEREIGN_API_TOKEN", "")
     mission_runtime = {
         "worker": None, "thread": None, "stop_event": None,
@@ -1383,6 +1385,90 @@ def create_app(
             "fallback_used": language_used != language,
             "processing_ms": round((time.perf_counter() - started) * 1000),
         }
+
+    @app.get("/api/v1/intelligence/local", dependencies=[Depends(authorize)])
+    def local_intelligence_status():
+        """Return bounded, read-only local hardware and inference readiness evidence."""
+        try:
+            snapshot = local_intelligence_snapshot(PROJECT_ROOT)
+            last_test = state.local_inference_test
+            if last_test:
+                snapshot["summary"]["local_inference_operational"] = True
+                snapshot["summary"]["operational_status"] = "inference_tested_offline_unverified"
+                snapshot["summary"]["offline_verified"] = False
+                snapshot["summary"]["reason"] = (
+                    "A local inference self-test passed. Offline operation with the internet "
+                    "physically disconnected has not yet been verified."
+                )
+                snapshot["last_self_test"] = last_test
+            else:
+                snapshot["summary"]["offline_verified"] = False
+                snapshot["last_self_test"] = None
+            return snapshot
+        except Exception as exc:
+            logging.getLogger("sovereignos.local_intelligence").exception(
+                "Local intelligence discovery failed"
+            )
+            raise HTTPException(
+                500, "Local intelligence discovery failed: " + type(exc).__name__
+            ) from exc
+
+    @app.post("/api/v1/intelligence/local/self-test", dependencies=[Depends(authorize)])
+    def local_intelligence_self_test():
+        """Run a tiny fixed prompt against configured local candidates only."""
+        router = state.get_router()
+        state.local_inference_test = None
+        candidates = getattr(router, "candidates", None)
+        if candidates is None:
+            raise HTTPException(503, "Local model candidates cannot be verified.")
+        local_indices = [
+            index for index, candidate in enumerate(candidates)
+            if getattr(getattr(candidate, "info", None), "runtime", None) == "local"
+        ]
+        if not local_indices:
+            raise HTTPException(
+                409,
+                "No local model is configured. Install or configure a local runtime and model first; cloud models are never used for this test.",
+            )
+        try:
+            from langchain_core.messages import HumanMessage, SystemMessage
+            prompt = [
+                SystemMessage(content=(
+                    "You are performing a local inference diagnostic. "
+                    "Return exactly the text LOCAL_BRAIN_OK and nothing else."
+                )),
+                HumanMessage(content="Run the local inference diagnostic."),
+            ]
+            response, info, used_index = router.invoke(
+                prompt, max_tokens=16, candidate_indices=local_indices
+            )
+            answer = response.content if hasattr(response, "content") else str(response)
+            if getattr(info, "runtime", None) != "local" or used_index not in local_indices:
+                raise RuntimeError("Router returned a non-local inference candidate.")
+            if not str(answer).strip():
+                raise RuntimeError("Local model returned an empty response.")
+            result = {
+                "status": "inference_test_passed",
+                "runtime": info.runtime,
+                "provider": info.provider,
+                "model": info.model,
+                "answer": str(answer)[:1000],
+                "prompt_tokens_limit": 16,
+                "cloud_candidates_allowed": False,
+                "offline_verified": False,
+                "tested_at": datetime.now(timezone.utc).isoformat(),
+            }
+            state.local_inference_test = result
+            return result
+        except HTTPException:
+            raise
+        except Exception as exc:
+            logging.getLogger("sovereignos.local_intelligence").warning(
+                "Local inference self-test failed: %s", type(exc).__name__
+            )
+            raise HTTPException(
+                503, "Local inference self-test failed: " + type(exc).__name__
+            ) from exc
 
     @app.get("/api/v1/health")
     def health():
