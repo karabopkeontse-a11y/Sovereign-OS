@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 import asyncio, io, json
 import os, secrets, sqlite3, shutil, subprocess, zipfile, struct, math
+import sys
 import time
 import logging
 import threading
@@ -272,12 +273,12 @@ class SovereignAPI:
         self.workspaces.ensure_default_workspaces()
         self.plugins = PluginLifecycleStore(self.db_path)
         self.plugin_runtime = PluginRuntime(self.plugins, approval_store=self.workspaces.tasks)
-        # Inventory-only local discovery runs when the API starts; no application is launched.
-        self.local_tool_inventory = discover_local_tools()
         self.local_tool_requests = LocalToolIntegrationRequests(self.db_path)
         self.mailbox_manager = MailboxConnectionManager()
         register_builtin_workspace_plugin(self.plugins, self.plugin_runtime, self.db_path)
-        register_builtin_local_tool_plugin(self.plugins, self.plugin_runtime)
+        register_builtin_local_tool_plugin(
+            self.plugins, self.plugin_runtime, inventory_provider=self.get_local_tool_inventory
+        )
         register_builtin_browser_plugin(self.plugins, self.plugin_runtime)
         register_builtin_browser_reader_plugin(self.plugins, self.plugin_runtime)
         register_builtin_paint_plugin(self.plugins, self.plugin_runtime, self.db_path)
@@ -287,6 +288,14 @@ class SovereignAPI:
         register_builtin_email_plugin(self.plugins, self.plugin_runtime)
         register_builtin_mailbox_plugin(self.plugins, self.plugin_runtime, self.mailbox_manager)
         self.router = router
+        self._local_tool_inventory_lock = threading.Lock()
+        self.local_tool_inventory = {
+            "status": "discovering", "platform": sys.platform, "count": 0,
+            "tools": [], "policy": {
+                "launched_anything": False, "granted_permissions": False,
+                "loaded_plugin_code": False, "unknown_tools_enabled": False,
+            },
+        }
         with sqlite3.connect(self.db_path) as db:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS api_conversations (
@@ -301,6 +310,36 @@ class SovereignAPI:
                     FOREIGN KEY(conversation_id) REFERENCES api_conversations(id)
                 );
             """)
+        # Local application discovery can touch PATH and Windows uninstall
+        # registry entries. It is inventory-only, but must never delay API,
+        # desktop or mission startup. Run it independently after core init.
+        self.local_tool_discovery_thread = threading.Thread(
+            target=self.refresh_local_tool_inventory,
+            name="SovereignOS-Local-Tool-Discovery",
+            daemon=True,
+        )
+        self.local_tool_discovery_thread.start()
+
+    def get_local_tool_inventory(self):
+        with self._local_tool_inventory_lock:
+            return dict(self.local_tool_inventory)
+
+    def refresh_local_tool_inventory(self):
+        try:
+            inventory = discover_local_tools()
+        except Exception as exc:
+            inventory = {
+                "status": "unavailable", "platform": sys.platform,
+                "count": 0, "tools": [],
+                "error": type(exc).__name__,
+                "policy": {
+                    "launched_anything": False, "granted_permissions": False,
+                    "loaded_plugin_code": False, "unknown_tools_enabled": False,
+                },
+            }
+        with self._local_tool_inventory_lock:
+            self.local_tool_inventory = inventory
+        return inventory
 
     def connection(self):
         db = sqlite3.connect(self.db_path, timeout=15)
@@ -1083,6 +1122,7 @@ def _workspace_agent_tool_granted(plugin_store, workspace_id: str, tool_name: st
 def create_app(
     db_path=None, router=None, token=None, *,
     enable_mission_worker=False, mission_worker_poll_seconds=1.0,
+    desktop_bridge_token=None,
 ):
     state = SovereignAPI(db_path or os.getenv("SOVEREIGN_DB_PATH",
                           "sovereign_workspace/sovereign_tasks.sqlite3"), router)
@@ -3228,14 +3268,14 @@ def create_app(
 
     @app.get("/api/v1/local-tools", dependencies=[Depends(authorize)])
     def local_tool_inventory():
-        """Return the startup inventory; discovery never executes or trusts tools."""
-        return state.local_tool_inventory
+        """Return the latest inventory without waiting for background discovery."""
+        with state._local_tool_inventory_lock:
+            return dict(state.local_tool_inventory)
 
     @app.post("/api/v1/local-tools/scan", dependencies=[Depends(authorize)])
     def rescan_local_tools():
-        """Refresh the bounded inventory without launching or enabling applications."""
-        state.local_tool_inventory = discover_local_tools()
-        return state.local_tool_inventory
+        """Refresh the bounded inventory; a scan failure never stops the API."""
+        return state.refresh_local_tool_inventory()
 
     @app.get("/api/v1/workspaces/{workspace_id}/local-tool-adapters", dependencies=[Depends(authorize)])
     def list_trusted_local_tool_adapters(workspace_id: str):
@@ -3244,7 +3284,7 @@ def create_app(
             state.workspaces.get_workspace(workspace_id)
         except ValueError:
             raise HTTPException(404, "Workspace not found")
-        inventory = state.local_tool_inventory.get("tools", [])
+        inventory = state.get_local_tool_inventory().get("tools", [])
         definitions = (
             {
                 "plugin_id": "sovereign.paint",
@@ -3349,7 +3389,8 @@ def create_app(
             state.workspaces.get_workspace(workspace_id)
         except ValueError:
             raise HTTPException(404, "Workspace not found")
-        candidate = next((item for item in state.local_tool_inventory.get("tools", [])
+        inventory = state.get_local_tool_inventory()
+        candidate = next((item for item in inventory.get("tools", [])
                           if item.get("id") == payload.candidate_id), None)
         if candidate is None:
             raise HTTPException(404, "Application candidate is not in the current local inventory; rescan first.")
@@ -3897,6 +3938,9 @@ def create_app(
             )
         except (TypeError, ValueError) as exc:
             raise HTTPException(422, "Could not build workspace briefing: " + str(exc)) from exc
+
+    from .film_library_routes import attach_film_library_routes
+    attach_film_library_routes(app, state, authorize, desktop_bridge_token=desktop_bridge_token)
 
     return app
 

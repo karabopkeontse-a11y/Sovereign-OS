@@ -60,3 +60,34 @@ def test_discovery_plugin_executes_only_after_workspace_grant(tmp_path):
     )
     assert result["status"] == "inventory_only"
     assert result["policy"]["launched_anything"] is False
+
+
+
+def test_discovery_plugin_uses_cached_inventory_provider(tmp_path):
+    from sovereign_core.builtin_plugins import (
+        register_builtin_local_tool_plugin, LOCAL_TOOLS_PLUGIN_ID,
+    )
+    from sovereign_core.plugin_lifecycle import PluginLifecycleStore
+    from sovereign_core.plugin_runtime import PluginRuntime
+    from sovereign_core.workspaces import WorkspaceService
+
+    db_path = tmp_path / "cached-inventory.sqlite3"
+    workspaces = WorkspaceService(db_path).ensure_default_workspaces()
+    workspace = next(item for item in workspaces if item.name == "SovereignOS")
+    lifecycle = PluginLifecycleStore(db_path)
+    runtime = PluginRuntime(lifecycle)
+    cached = {
+        "status": "ready", "platform": "test", "count": 1,
+        "tools": [{"id": "local.paint.1", "name": "Paint"}],
+    }
+    calls = []
+    assert register_builtin_local_tool_plugin(
+        lifecycle, runtime, inventory_provider=lambda: calls.append("cached") or cached
+    )
+    lifecycle.install(workspace.id, LOCAL_TOOLS_PLUGIN_ID)
+    lifecycle.set_permission(workspace.id, LOCAL_TOOLS_PLUGIN_ID, "local_tools.inventory", True)
+    lifecycle.set_enabled(workspace.id, LOCAL_TOOLS_PLUGIN_ID, True)
+
+    result = runtime.invoke(workspace.id, LOCAL_TOOLS_PLUGIN_ID, "local_tools.inventory", {})
+    assert result == cached
+    assert calls == ["cached"]

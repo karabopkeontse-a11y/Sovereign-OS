@@ -137,10 +137,15 @@ class LocalToolDiscoveryAdapter(PluginAdapter):
 
     execution_targets = frozenset({"local"})
 
+    def __init__(self, inventory_provider=None):
+        self.inventory_provider = inventory_provider
+
     def execute(self, context: PluginExecutionContext, payload) -> dict:
         if dict(payload):
             raise ValueError("local_tools.inventory accepts an empty object only.")
         context.check_cancelled()
+        if self.inventory_provider is not None:
+            return self.inventory_provider()
         from .local_tool_discovery import discover_local_tools
         return discover_local_tools()
 
@@ -148,6 +153,7 @@ class LocalToolDiscoveryAdapter(PluginAdapter):
 def register_builtin_local_tool_plugin(
     lifecycle: PluginLifecycleStore,
     runtime: PluginRuntime,
+    inventory_provider=None,
 ) -> bool:
     """Register the discovery plugin and its fixed, first-party adapter."""
     existing = lifecycle.get_registry_plugin(LOCAL_TOOLS_PLUGIN_ID)
@@ -174,7 +180,7 @@ def register_builtin_local_tool_plugin(
     ):
         return False
     runtime.register_builtin(
-        LOCAL_TOOLS_PLUGIN_ID, capability_id, LocalToolDiscoveryAdapter()
+        LOCAL_TOOLS_PLUGIN_ID, capability_id, LocalToolDiscoveryAdapter(inventory_provider)
     )
     return True
 

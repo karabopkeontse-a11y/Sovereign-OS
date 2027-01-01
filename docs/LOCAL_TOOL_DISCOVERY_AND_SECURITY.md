@@ -101,3 +101,10 @@ provider-side authorization. Live provider-account acceptance remains pending.
 The image editors perform manual editing handoff; the workspace pencil-sketch tool
 creates a separate BMP output and preserves the source. These integrations do not
 claim to automate every feature of Paint, GIMP or Krita.
+
+
+## Startup and mission continuity
+
+Local application discovery is an inventory-only background task. It must not delay API readiness, desktop-window creation, or mission-worker startup. Until discovery completes, the API returns a truthful `discovering` state; a discovery error is reported as `unavailable` and does not disable the rest of SovereignOS. Rescans run independently from the mission queue.
+
+Registered agent steps and plugin invocations are stored in the workspace task database and executed by separate mission-worker supervisors. A desktop/API restart must not delete queued work or convert a restart into mission cancellation. On startup, workers reclaim eligible expired leases and continue according to the persisted retry policy. A tool or plugin that is missing, unavailable, denied, or fails must produce a bounded task result/retry state; it must not crash the API, desktop shell, or unrelated missions. Human approval and workspace permissions remain mandatory and are never bypassed for continuity.

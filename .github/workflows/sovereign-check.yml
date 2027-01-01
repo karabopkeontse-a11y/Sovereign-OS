@@ -17,6 +17,10 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Install API and heritage dependencies
+        run: python -m pip install -r requirements-api.txt
+      - name: Verify full API imports (fail instead of skipping API suite)
+        run: python -c "from sovereign_core.api import create_app; assert callable(create_app)"
       - name: Compile Python source
         run: python -m compileall -q sovereign_os_ultimate.py sovereign_core tests
       - name: Run offline engine tests

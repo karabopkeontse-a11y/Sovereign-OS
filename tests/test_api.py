@@ -4,11 +4,14 @@ import tempfile
 import json
 import sqlite3
 import unittest
+import threading
+from unittest.mock import patch
 from pathlib import Path
 try:
     import httpx  # noqa: F401
     from fastapi.testclient import TestClient
     from sovereign_core.api import create_app, open_workspace_document, open_latest_paint_image
+    from sovereign_core.agent_tools import workspace_root
 except ImportError:
     TestClient = None
     create_app = None
@@ -334,6 +337,25 @@ class FakeMixedChatRouter(FakeRouter):
 
 @unittest.skipIf(TestClient is None, "Install requirements-api.txt to run REST API tests")
 class SovereignAPITests(unittest.TestCase):
+    def test_local_tool_discovery_does_not_block_api_construction(self):
+        entered = threading.Event()
+        release = threading.Event()
+
+        def slow_discovery():
+            entered.set()
+            release.wait(timeout=3)
+            return {"status": "ready", "platform": "test", "count": 0, "tools": []}
+
+        with tempfile.TemporaryDirectory() as folder:
+            with patch("sovereign_core.api.discover_local_tools", side_effect=slow_discovery):
+                app = create_app(Path(folder) / "api.sqlite3", router=FakeRouter(), token="test-secret")
+                try:
+                    self.assertTrue(entered.wait(timeout=1), "Background discovery should start.")
+                    self.assertIsNotNone(app, "API construction must complete while discovery is still running.")
+                finally:
+                    release.set()
+                    state_thread = None
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self._extra_clients = []
@@ -341,6 +363,18 @@ class SovereignAPITests(unittest.TestCase):
                                              router=FakeRouter(), token="test-secret"))
         self.client.__enter__()
         self.headers = {"Authorization":"Bearer test-secret"}
+
+    def wait_for_local_tool_discovery(self):
+        state = self.client.app.state.sovereign
+        thread = getattr(state, "local_tool_discovery_thread", None)
+        if thread is not None:
+            thread.join(timeout=10)
+            self.assertFalse(
+                thread.is_alive(),
+                "Local-tool discovery should finish within the bounded test window.",
+            )
+        return state
+
     def tearDown(self):
         for client in self._extra_clients:
             client.close()
@@ -520,6 +554,7 @@ class SovereignAPITests(unittest.TestCase):
         self.assertFalse((Path(self.temp.name) / "agent_workspace" / workspace_id / "paint" / "bad.png").exists())
 
     def test_local_tool_inventory_is_authenticated_and_inventory_only(self):
+        self.wait_for_local_tool_discovery()
         denied = self.client.get("/api/v1/local-tools")
         self.assertEqual(denied.status_code, 401)
         response = self.client.get("/api/v1/local-tools", headers=self.headers)
@@ -572,12 +607,23 @@ class SovereignAPITests(unittest.TestCase):
         workspace_id = workspaces[0]["id"]
         denied = self.client.get(f"/api/v1/workspaces/{workspace_id}/local-tool-adapters")
         self.assertEqual(denied.status_code, 401)
-        self.client.app.state.sovereign.local_tool_inventory = {
-            "tools": [
-                {"id": "local.paint.1", "name": "Microsoft Paint"},
-                {"id": "local.unknown.2", "name": "Unknown Studio"},
-            ]
-        }
+        state = self.wait_for_local_tool_discovery()
+        with state._local_tool_inventory_lock:
+            state.local_tool_inventory = {
+                "status": "inventory_only",
+                "platform": "test",
+                "count": 2,
+                "tools": [
+                    {"id": "local.paint.1", "name": "Microsoft Paint"},
+                    {"id": "local.unknown.2", "name": "Unknown Studio"},
+                ],
+                "policy": {
+                    "launched_anything": False,
+                    "granted_permissions": False,
+                    "loaded_plugin_code": False,
+                    "unknown_tools_enabled": False,
+                },
+            }
         response = self.client.get(
             f"/api/v1/workspaces/{workspace_id}/local-tool-adapters",
             headers=self.headers,
@@ -2363,6 +2409,136 @@ class SovereignAPITests(unittest.TestCase):
             "/api/v1/workspaces/not-a-workspace/archive", headers=self.headers
         )
         self.assertEqual(missing.status_code, 404)
+
+
+    def test_film_library_api_authentication_registration_scan_and_isolation(self):
+        created = self.client.post(
+            "/api/v1/workspaces", headers=self.headers,
+            json={"name": "Film Library API Test", "purpose": "Exercise local film indexing"},
+        )
+        self.assertEqual(created.status_code, 201, created.text)
+        workspace_id = created.json()["workspace"]["id"]
+        root = workspace_root(Path(self.temp.name) / "api.sqlite3", workspace_id)
+        project = root / "FilmLibraryAcceptance"
+        project.mkdir(parents=True)
+        source = project / "scene01.py"
+        source.write_text("print('preserved')", encoding="utf-8")
+        endpoint = f"/api/v1/workspaces/{workspace_id}/film-library/projects"
+
+        self.assertEqual(self.client.get(endpoint).status_code, 401)
+        traversal = self.client.post(
+            endpoint, headers=self.headers, json={"relative_path": "../outside"}
+        )
+        self.assertEqual(traversal.status_code, 400, traversal.text)
+
+        registered = self.client.post(
+            endpoint, headers=self.headers,
+            json={"relative_path": "FilmLibraryAcceptance", "label": "Acceptance fixture"},
+        )
+        self.assertEqual(registered.status_code, 200, registered.text)
+        project_id = registered.json()["project"]["id"]
+        scanned = self.client.post(
+            f"{endpoint}/{project_id}/scan", headers=self.headers
+        )
+        self.assertEqual(scanned.status_code, 200, scanned.text)
+        self.assertFalse(scanned.json()["scan"]["hashing"], "The first metadata scan must not hash source files.")
+        assets = self.client.get(
+            f"{endpoint}/{project_id}/assets", headers=self.headers
+        )
+        self.assertEqual(assets.status_code, 200, assets.text)
+        self.assertEqual([item["filename"] for item in assets.json()["assets"]], ["scene01.py"])
+        self.assertEqual(source.read_text(encoding="utf-8"), "print('preserved')")
+
+        other = self.client.post(
+            "/api/v1/workspaces", headers=self.headers,
+            json={"name": "Other Workspace Film Test", "purpose": "Isolation check"},
+        )
+        self.assertEqual(other.status_code, 201, other.text)
+        other_id = other.json()["workspace"]["id"]
+        foreign = self.client.get(
+            f"/api/v1/workspaces/{other_id}/film-library/projects/{project_id}/assets",
+            headers=self.headers,
+        )
+        self.assertEqual(foreign.status_code, 404, foreign.text)
+
+        revoked = self.client.delete(
+            f"{endpoint}/{project_id}", headers=self.headers
+        )
+        self.assertEqual(revoked.status_code, 200, revoked.text)
+        self.assertTrue(revoked.json()["revoked"])
+        self.assertEqual(source.read_text(encoding="utf-8"), "print('preserved')")
+        after_revoke = self.client.post(
+            f"{endpoint}/{project_id}/scan", headers=self.headers
+        )
+        self.assertEqual(after_revoke.status_code, 404, after_revoke.text)
+
+
+    def test_external_film_registration_route_is_absent_without_desktop_bridge(self):
+        response = self.client.post(
+            "/api/v1/workspaces/not-a-real-workspace/film-library/projects/approved-external",
+            headers=self.headers,
+            json={"selected_path": str(Path(self.temp.name).resolve())},
+        )
+        self.assertIn(response.status_code, (404, 405), response.text)
+
+    def test_external_film_root_requires_private_native_picker_capability(self):
+        from sovereign_core.api import create_app
+        from fastapi.testclient import TestClient
+
+        external = Path(self.temp.name) / "existing-external-film"
+        external.mkdir()
+        source = external / "scene01.py"
+        source.write_text("original-source", encoding="utf-8")
+        original_stat = source.stat()
+
+        client = TestClient(create_app(
+            Path(self.temp.name) / "desktop-bridge.sqlite3",
+            router=FakeRouter(),
+            token="desktop-api-secret",
+            desktop_bridge_token="native-only-secret",
+        ))
+        with client:
+            created = client.post(
+                "/api/v1/workspaces",
+                headers={"Authorization": "Bearer desktop-api-secret"},
+                json={"name": "Approved Film Workspace", "purpose": "External folder approval test"},
+            )
+            self.assertEqual(created.status_code, 201, created.text)
+            workspace_id = created.json()["workspace"]["id"]
+            endpoint = (
+                f"/api/v1/workspaces/{workspace_id}/film-library/projects/approved-external"
+            )
+            payload = {"selected_path": str(external), "label": "Approved external fixture"}
+            headers = {"Authorization": "Bearer desktop-api-secret"}
+
+            no_bridge = client.post(endpoint, headers=headers, json=payload)
+            self.assertEqual(no_bridge.status_code, 403, no_bridge.text)
+            wrong_bridge = client.post(
+                endpoint,
+                headers={**headers, "X-Sovereign-Desktop-Bridge": "browser-supplied"},
+                json=payload,
+            )
+            self.assertEqual(wrong_bridge.status_code, 403, wrong_bridge.text)
+
+            approved = client.post(
+                endpoint,
+                headers={**headers, "X-Sovereign-Desktop-Bridge": "native-only-secret"},
+                json=payload,
+            )
+            self.assertEqual(approved.status_code, 200, approved.text)
+            project_id = approved.json()["project"]["id"]
+            self.assertEqual(approved.json()["approval"], "native_desktop_picker")
+
+            scan = client.post(
+                f"/api/v1/workspaces/{workspace_id}/film-library/projects/{project_id}/scan",
+                headers=headers,
+            )
+            self.assertEqual(scan.status_code, 200, scan.text)
+            self.assertEqual(source.read_text(encoding="utf-8"), "original-source")
+            after_stat = source.stat()
+            self.assertEqual(after_stat.st_size, original_stat.st_size)
+            self.assertEqual(after_stat.st_mtime_ns, original_stat.st_mtime_ns)
+
 
 
 if __name__ == "__main__":
