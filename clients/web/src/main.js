@@ -1102,7 +1102,7 @@ async function loadLocalIntelligence(){
   el("local-brain-inference").textContent=summary.local_inference_operational?"TESTED · OFFLINE NOT VERIFIED":"NOT TESTED";
   if(data.last_self_test){
    const last=data.last_self_test;
-   el("local-brain-test-result").textContent="LAST TEST PASS · "+last.provider+" · "+last.model+"\\nRuntime: "+last.runtime+"\\nAnswer: "+last.answer+"\\nOffline physically verified: No";
+   el("local-brain-test-result").textContent="LAST TEST PASS · "+last.provider+" · "+last.model+"\nRuntime: "+last.runtime+"\nAnswer: "+last.answer+"\nOffline physically verified: No";
   }
   status.textContent="READ-ONLY CHECK COMPLETE";
   detail.textContent=(summary.reason||"No inference test has run.")+" This inspection made no network requests, started no processes and changed no files. Internet reachability is deliberately not tested.";
