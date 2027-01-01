@@ -363,6 +363,18 @@ class SovereignAPITests(unittest.TestCase):
                                              router=FakeRouter(), token="test-secret"))
         self.client.__enter__()
         self.headers = {"Authorization":"Bearer test-secret"}
+
+    def wait_for_local_tool_discovery(self):
+        state = self.client.app.state.sovereign
+        thread = getattr(state, "local_tool_discovery_thread", None)
+        if thread is not None:
+            thread.join(timeout=10)
+            self.assertFalse(
+                thread.is_alive(),
+                "Local-tool discovery should finish within the bounded test window.",
+            )
+        return state
+
     def tearDown(self):
         for client in self._extra_clients:
             client.close()
@@ -542,6 +554,7 @@ class SovereignAPITests(unittest.TestCase):
         self.assertFalse((Path(self.temp.name) / "agent_workspace" / workspace_id / "paint" / "bad.png").exists())
 
     def test_local_tool_inventory_is_authenticated_and_inventory_only(self):
+        self.wait_for_local_tool_discovery()
         denied = self.client.get("/api/v1/local-tools")
         self.assertEqual(denied.status_code, 401)
         response = self.client.get("/api/v1/local-tools", headers=self.headers)
@@ -594,12 +607,23 @@ class SovereignAPITests(unittest.TestCase):
         workspace_id = workspaces[0]["id"]
         denied = self.client.get(f"/api/v1/workspaces/{workspace_id}/local-tool-adapters")
         self.assertEqual(denied.status_code, 401)
-        self.client.app.state.sovereign.local_tool_inventory = {
-            "tools": [
-                {"id": "local.paint.1", "name": "Microsoft Paint"},
-                {"id": "local.unknown.2", "name": "Unknown Studio"},
-            ]
-        }
+        state = self.wait_for_local_tool_discovery()
+        with state._local_tool_inventory_lock:
+            state.local_tool_inventory = {
+                "status": "inventory_only",
+                "platform": "test",
+                "count": 2,
+                "tools": [
+                    {"id": "local.paint.1", "name": "Microsoft Paint"},
+                    {"id": "local.unknown.2", "name": "Unknown Studio"},
+                ],
+                "policy": {
+                    "launched_anything": False,
+                    "granted_permissions": False,
+                    "loaded_plugin_code": False,
+                    "unknown_tools_enabled": False,
+                },
+            }
         response = self.client.get(
             f"/api/v1/workspaces/{workspace_id}/local-tool-adapters",
             headers=self.headers,
