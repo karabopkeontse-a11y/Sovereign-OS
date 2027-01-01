@@ -12,7 +12,6 @@ except ImportError:
     create_app = None
 
 
-@unittest.skipIf(TestClient is None or create_app is None, "FastAPI test dependencies unavailable")
 class FakeLocalInferenceRouter:
     def __init__(self, runtime="local"):
         self.candidates = [
@@ -33,6 +32,7 @@ class FakeLocalInferenceRouter:
         return Reply(), self.candidates[0].info, 0
 
 
+@unittest.skipIf(TestClient is None or create_app is None, "FastAPI test dependencies unavailable")
 class LocalIntelligenceApiTests(unittest.TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
