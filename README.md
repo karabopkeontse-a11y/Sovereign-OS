@@ -25,7 +25,7 @@ The desktop header and core orb both load `clients/web/public/sovereign-os-mark.
 
 ## New REST API and web client
 
-See [API and platform milestone](docs/NEXT_TEN_OBJECTIVES.md) and [web/PWA/Android guide](clients/web/README.md).
+See [API and platform milestone](docs/NEXT_TEN_OBJECTIVES.md), [web/PWA/Android guide](clients/web/README.md), and [Games Centre package/runtime guide](docs/GAMES_CENTRE.md).
 
 Install API dependencies:
 
