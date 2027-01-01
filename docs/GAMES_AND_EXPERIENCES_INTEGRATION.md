@@ -92,6 +92,8 @@ The first integration milestone is one polished, tested vertical slice: Games Ce
 
 This document and schema define the integration boundary. A read-only, fail-closed package inspector now verifies the detached receipt, archive and manifest SHA-256 values, every declared asset hash, safe ZIP paths, Windows case-insensitive path collisions, symlink/special-file rejection, size/compression limits and offline/online permission invariants. It never extracts or executes code. Unsigned packages remain review-required; signed receipts are rejected until a trusted signature verifier is configured.
 
+The authenticated `POST /api/v1/games/inspect` endpoint accepts the archive and detached receipt as bounded multipart uploads, inspects them in a temporary directory, and returns verified metadata only. It does not persist, extract, install or execute the uploaded package.
+
 The inspector does not implement package installation, the Games & Experiences Centre UI or the isolated game runtime. It does not certify Dola output or claim that 20 starter titles are available. Those remain separate implementation and acceptance milestones.
 
 ### Existing Sovereign-PC-Games candidates
