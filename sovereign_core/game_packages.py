@@ -23,7 +23,7 @@ MAX_FILES = 10_000
 MAX_COMPRESSION_RATIO = 250
 HASH_RE = re.compile(r"^[a-f0-9]{64}$")
 GAME_ID_RE = re.compile(r"^[a-z0-9][a-z0-9.-]{2,79}$")
-VERSION_RE = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9]*)(?:-[0-9A-Za-z.-]+)?$")
+VERSION_RE = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z.-]+)?$")
 PATH_RE = re.compile(r"^(?!/)(?!.*(?:^|/)\.\.(?:/|$))[A-Za-z0-9._/-]+$")
 
 CATEGORIES = {
@@ -54,6 +54,19 @@ class GamePackageError(ValueError):
 
 def _fail(message: str) -> None:
     raise GamePackageError(message)
+
+
+def _unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            _fail(f"JSON contains a duplicate field: {key}.")
+        result[key] = value
+    return result
+
+
+def _reject_constant(value):
+    _fail(f"JSON contains a non-standard numeric constant: {value}.")
 
 
 def _object(value, label: str, allowed: set[str], required: set[str]) -> dict:
@@ -204,7 +217,9 @@ def _validate_manifest(manifest: dict) -> dict:
     network = _object(m["network"], "network", {"mode", "hosts"}, {"mode", "hosts"})
     mode = _enum(network["mode"], "network.mode", {"offline_only", "optional_online"})
     hosts = network["hosts"]
-    if not isinstance(hosts, list) or len(hosts) > 20 or len(set(hosts)) != len(hosts):
+    if (not isinstance(hosts, list) or len(hosts) > 20
+            or any(not isinstance(host, str) for host in hosts)
+            or len(set(hosts)) != len(hosts)):
         _fail("network.hosts must be a unique list of at most 20 hostnames.")
     host_re = re.compile(r"^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$")
     if any(not isinstance(host, str) or not host_re.fullmatch(host) for host in hosts):
@@ -278,7 +293,10 @@ def inspect_game_package(archive_path: str | Path,
             metadata = candidate.lstat()
         except OSError as exc:
             raise GamePackageError(f"Game {label} file is not accessible.") from exc
-        if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISREG(metadata.st_mode):
+        reparse_flag = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+        if (stat.S_ISLNK(metadata.st_mode)
+                or bool(getattr(metadata, "st_file_attributes", 0) & reparse_flag)
+                or not stat.S_ISREG(metadata.st_mode)):
             _fail(f"Game {label} must be a regular file, not a link or special file.")
     archive_size = archive.stat().st_size
     if not 1 <= archive_size <= MAX_ARCHIVE_BYTES:
@@ -288,7 +306,7 @@ def inspect_game_package(archive_path: str | Path,
         _fail("Detached receipt size is outside the allowed limit.")
 
     try:
-        receipt = json.loads(receipt_file.read_text(encoding="utf-8"))
+        receipt = json.loads(receipt_file.read_text(encoding="utf-8"), object_pairs_hook=_unique_object, parse_constant=_reject_constant)
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise GamePackageError("Detached package receipt is not valid UTF-8 JSON.") from exc
     receipt = _object(
@@ -301,13 +319,17 @@ def inspect_game_package(archive_path: str | Path,
     )
     if receipt["receipt_version"] != 1:
         _fail("Unsupported game package receipt version.")
-    if not GAME_ID_RE.fullmatch(str(receipt["game_id"])):
+    receipt_game_id = _text(receipt["game_id"], "receipt.game_id", 3, 80)
+    receipt_version = _text(receipt["version"], "receipt.version", 5, 80)
+    if not GAME_ID_RE.fullmatch(receipt_game_id):
         _fail("Receipt game_id is invalid.")
-    if not VERSION_RE.fullmatch(str(receipt["version"])):
+    if not VERSION_RE.fullmatch(receipt_version):
         _fail("Receipt version is invalid.")
-    if not HASH_RE.fullmatch(str(receipt["manifest_sha256"])):
+    if (not isinstance(receipt["manifest_sha256"], str)
+            or not HASH_RE.fullmatch(receipt["manifest_sha256"])):
         _fail("Receipt manifest_sha256 is invalid.")
-    if not HASH_RE.fullmatch(str(receipt["archive_sha256"])):
+    if (not isinstance(receipt["archive_sha256"], str)
+            or not HASH_RE.fullmatch(receipt["archive_sha256"])):
         _fail("Receipt archive_sha256 is invalid.")
     _integer(receipt["package_size_bytes"], "receipt.package_size_bytes", 1, 2**31)
     signature_status = _enum(
@@ -359,7 +381,7 @@ def inspect_game_package(archive_path: str | Path,
             if manifest_digest != receipt["manifest_sha256"]:
                 _fail("Manifest SHA-256 does not match the detached receipt.")
             try:
-                manifest = json.loads(manifest_bytes.decode("utf-8"))
+                manifest = json.loads(manifest_bytes.decode("utf-8"), object_pairs_hook=_unique_object, parse_constant=_reject_constant)
             except (UnicodeDecodeError, json.JSONDecodeError) as exc:
                 raise GamePackageError("Game manifest is not valid UTF-8 JSON.") from exc
             manifest = _validate_manifest(manifest)
@@ -375,7 +397,10 @@ def inspect_game_package(archive_path: str | Path,
             if set(declared_folded) != set(actual_folded):
                 _fail("Archive files must exactly match the manifest's declared asset list.")
             for folded_path, declared_path in declared_folded.items():
-                info = names[actual_folded[folded_path]]
+                actual_path = actual_folded[folded_path]
+                if actual_path != declared_path:
+                    _fail(f"Asset path casing does not match the archive: {declared_path}")
+                info = names[actual_path]
                 digest = hashlib.sha256()
                 with bundle.open(info, "r") as stream:
                     for chunk in iter(lambda: stream.read(1024 * 1024), b""):
