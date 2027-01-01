@@ -14,6 +14,7 @@ from typing import Any
 from uuid import uuid4
 from io import BytesIO
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -259,7 +260,7 @@ class GamesService:
                     raise GamePackageError("The game package contains an invalid or duplicate asset hash.")
                 expected_asset_paths.add(asset_path)
                 data = archive.read(file_infos[asset_path])
-                if not hashlib.compare_digest(_sha256(data), digest):
+                if not hmac.compare_digest(_sha256(data), digest):
                     raise GamePackageError("A game package asset failed SHA-256 verification: " + asset_path)
             actual_asset_paths = set(file_infos) - {"game.manifest.json"}
             if expected_asset_paths != actual_asset_paths:
