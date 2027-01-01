@@ -111,7 +111,10 @@ def download_model_artifact(
             raise ValueError(verification.get("reason", "Artifact verification failed."))
         if destination.exists() or destination.is_symlink():
             raise ValueError("Destination appeared during download; refusing to overwrite.")
-        os.replace(temporary_path, destination)
+        # Atomic no-clobber publication: hard-link creation fails if the
+        # destination already exists, unlike os.replace on POSIX systems.
+        os.link(temporary_path, destination)
+        temporary_path.unlink()
         temporary_path = None
         return {"downloaded": True, "path": str(destination), **verification}
     except DownloadCancelled as exc:
