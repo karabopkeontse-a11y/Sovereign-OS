@@ -1,5 +1,6 @@
 """Offline tests for the consent-gated local model downloader."""
 import hashlib
+from dataclasses import replace
 import tempfile
 import unittest
 from pathlib import Path
@@ -127,6 +128,30 @@ class LocalModelDownloadTests(unittest.TestCase):
             self.assertFalse(result["downloaded"])
             self.assertEqual(destination.read_bytes(), b"keep this file")
             self.assertEqual(list(Path(root).iterdir()), [destination])
+
+    def test_rejects_checksum_mismatch_and_cleans_staging_directory(self):
+        with tempfile.TemporaryDirectory() as root:
+            wrong_manifest = replace(self.manifest, sha256="0" * 64)
+            response = FakeResponse(self.data, content_length=len(self.data))
+            result = download_model_artifact(
+                wrong_manifest, root, user_approved=True,
+                cpu_features={"sse4_2": True}, disk_reserve_bytes=0,
+                opener=self.fake_opener(response),
+            )
+            self.assertFalse(result["downloaded"])
+            self.assertEqual(list(Path(root).iterdir()), [])
+
+    def test_rejects_non_200_response_and_cleans_staging_directory(self):
+        with tempfile.TemporaryDirectory() as root:
+            response = FakeResponse(self.data, status=206)
+            result = download_model_artifact(
+                self.manifest, root, user_approved=True,
+                cpu_features={"sse4_2": True}, disk_reserve_bytes=0,
+                opener=self.fake_opener(response),
+            )
+            self.assertFalse(result["downloaded"])
+            self.assertIn("HTTP 200", result["reason"])
+            self.assertEqual(list(Path(root).iterdir()), [])
 
     def test_cpu_preflight_blocks_download_before_opener(self):
         with tempfile.TemporaryDirectory() as root:
