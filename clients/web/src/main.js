@@ -1095,6 +1095,9 @@ async function loadLocalIntelligence(){
   const data=await api("/api/v1/intelligence/local");
   const hw=data.hardware||{},summary=data.summary||{};
   el("local-brain-cpu").textContent=(hw.processor||hw.machine||"Unknown CPU")+" · "+(hw.logical_cpu_count||"?")+" logical cores";
+  const features=hw.cpu_instruction_features||{};
+  const supported=["sse4_2","avx","avx2"].filter(name=>features[name]).map(name=>name.toUpperCase());
+  el("local-brain-instructions").textContent=Object.keys(features).length?(supported.join(" · ")||"BASELINE ONLY"):"Unknown";
   el("local-brain-memory").textContent=hw.physical_memory_gib==null?"Unknown":hw.physical_memory_gib+" GiB";
   el("local-brain-profile").textContent=(hw.assessment||"unknown").replaceAll("_"," ").toUpperCase();
   el("local-brain-runtimes").textContent=(data.runtimes||[]).length?data.runtimes.map(x=>x.runtime).join(", "):"None detected";
