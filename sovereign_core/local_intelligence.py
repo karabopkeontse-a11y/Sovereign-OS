@@ -58,6 +58,42 @@ def _memory_bytes() -> int | None:
         return None
 
 
+def _cpu_instruction_features() -> dict[str, bool]:
+    """Read OS-confirmed SIMD support without launching a subprocess."""
+    if os.name == "nt":
+        try:
+            import ctypes
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            check = kernel32.IsProcessorFeaturePresent
+            check.argtypes = [ctypes.c_uint32]
+            check.restype = ctypes.c_int
+            return {
+                "sse4_2": bool(check(38)),
+                "avx": bool(check(39)),
+                "avx2": bool(check(40)),
+            }
+        except Exception:
+            return {}
+    cpuinfo = Path("/proc/cpuinfo")
+    try:
+        content = cpuinfo.read_text(encoding="utf-8", errors="ignore").casefold()
+    except OSError:
+        return {}
+    flags_line = next(
+        (line for line in content.splitlines()
+         if line.startswith("flags") or line.startswith("features")),
+        "",
+    )
+    flags = set(flags_line.partition(":")[2].split())
+    if not flags:
+        return {}
+    return {
+        "sse4_2": "sse4_2" in flags,
+        "avx": "avx" in flags,
+        "avx2": "avx2" in flags,
+    }
+
+
 def _disk_bytes(path: Path) -> dict[str, int] | None:
     try:
         usage = shutil.disk_usage(path)
@@ -81,6 +117,7 @@ def hardware_snapshot(project_root: str | Path | None = None) -> dict[str, Any]:
         "machine": platform.machine(),
         "processor": platform.processor() or None,
         "logical_cpu_count": os.cpu_count(),
+        "cpu_instruction_features": _cpu_instruction_features(),
         "physical_memory_bytes": memory,
         "physical_memory_gib": round(memory / (1024 ** 3), 2) if memory else None,
         "project_disk": _disk_bytes(root),
