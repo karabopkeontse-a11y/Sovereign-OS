@@ -506,7 +506,12 @@ begin
     Exit;
   end;
 
-  WizardForm.StatusLabel.Caption := 'Preparing SovereignOS and verifying required components...';
+  { Keep the branded wizard visibly active while the hidden dependency
+    bootstrap runs; first installs can take several minutes. }
+  WizardForm.StatusLabel.Caption := 'Preparing SovereignOS components. This may take a few minutes...';
+  WizardForm.ProgressGauge.Style := npbstMarquee;
+  WizardForm.ProgressGauge.Visible := True;
+  WizardForm.Update;
   PowerShellPath := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
   ScriptPath := ExpandConstant('{app}\scripts\Install-SovereignOS-OneClick.ps1');
   Parameters := '-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + ScriptPath +
@@ -528,6 +533,10 @@ begin
     Exit;
   end;
   RuntimePreparationSucceeded := True;
+  WizardForm.ProgressGauge.Style := npbstNormal;
+  WizardForm.ProgressGauge.Position := WizardForm.ProgressGauge.Max;
+  WizardForm.StatusLabel.Caption := 'SovereignOS components prepared successfully.';
+  WizardForm.Update;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
