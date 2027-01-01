@@ -13,6 +13,26 @@ except ImportError:
 
 
 @unittest.skipIf(TestClient is None or create_app is None, "FastAPI test dependencies unavailable")
+class FakeLocalInferenceRouter:
+    def __init__(self, runtime="local"):
+        self.candidates = [
+            type("Candidate", (), {
+                "info": type("Info", (), {
+                    "provider": "Test local runtime",
+                    "model": "tiny-test-model",
+                    "runtime": runtime,
+                })()
+            })()
+        ]
+        self.calls = []
+
+    def invoke(self, messages, **kwargs):
+        self.calls.append(kwargs)
+        class Reply:
+            content = "LOCAL_BRAIN_OK"
+        return Reply(), self.candidates[0].info, 0
+
+
 class LocalIntelligenceApiTests(unittest.TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
@@ -25,6 +45,56 @@ class LocalIntelligenceApiTests(unittest.TestCase):
     def tearDown(self):
         self.client.close()
         self.temp_dir.cleanup()
+
+    def test_self_test_requires_authentication(self):
+        router = FakeLocalInferenceRouter()
+        app = create_app(
+            db_path=Path(self.temp_dir.name) / "auth.sqlite3",
+            router=router,
+            token="local-test-token",
+        )
+        client = TestClient(app)
+        response = client.post("/api/v1/intelligence/local/self-test")
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(router.calls, [])
+        client.close()
+
+    def test_self_test_invokes_only_local_candidate_with_small_output_limit(self):
+        router = FakeLocalInferenceRouter()
+        app = create_app(
+            db_path=Path(self.temp_dir.name) / "local.sqlite3",
+            router=router,
+            token="local-test-token",
+        )
+        client = TestClient(app)
+        response = client.post(
+            "/api/v1/intelligence/local/self-test",
+            headers={"Authorization": "Bearer local-test-token"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], "inference_test_passed")
+        self.assertEqual(response.json()["answer"], "LOCAL_BRAIN_OK")
+        self.assertFalse(response.json()["cloud_candidates_allowed"])
+        self.assertEqual(router.calls[0]["candidate_indices"], [0])
+        self.assertEqual(router.calls[0]["max_tokens"], 16)
+        client.close()
+
+    def test_self_test_refuses_cloud_only_candidates(self):
+        router = FakeLocalInferenceRouter(runtime="cloud")
+        app = create_app(
+            db_path=Path(self.temp_dir.name) / "cloud.sqlite3",
+            router=router,
+            token="local-test-token",
+        )
+        client = TestClient(app)
+        response = client.post(
+            "/api/v1/intelligence/local/self-test",
+            headers={"Authorization": "Bearer local-test-token"},
+        )
+        self.assertEqual(response.status_code, 409)
+        self.assertIn("cloud models are never used", response.json()["detail"])
+        self.assertEqual(router.calls, [])
+        client.close()
 
     @patch("sovereign_core.api.local_intelligence_snapshot")
     def test_status_requires_bearer_authentication(self, snapshot):
