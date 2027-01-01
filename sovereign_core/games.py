@@ -83,7 +83,8 @@ class _LocalGameHandler(SimpleHTTPRequestHandler):
             "style-src 'self' 'unsafe-inline'; "
             "img-src 'self' data: blob:; media-src 'self' data: blob:; "
             "connect-src 'self'; worker-src 'self' blob:; font-src 'self' data:; "
-            "object-src 'none'; base-uri 'self'",
+            "object-src 'none'; form-action 'self'; "
+            "frame-ancestors http://127.0.0.1:* http://localhost:*; base-uri 'self'",
         )
         super().end_headers()
 
@@ -142,8 +143,8 @@ class GamesService:
         except (OSError, ValueError, KeyError, TypeError):
             manifest = {}
             available = False
-        running = game_id in self._servers
         server = self._servers.get(game_id)
+        running = bool(server and server["thread"].is_alive())
         return {
             "game_id": game_id,
             "name": str(manifest.get("name") or record.get("name") or game_id),
@@ -348,6 +349,9 @@ class GamesService:
                     "url": "http://127.0.0.1:" + str(existing["port"]) + "/" + "/".join(entrypoint.parts),
                     "status": "running",
                 }
+            if existing:
+                existing["server"].server_close()
+                self._servers.pop(game_id, None)
 
             preferred = int(record.get("port") or self._preferred_port(game_id))
             server = None
