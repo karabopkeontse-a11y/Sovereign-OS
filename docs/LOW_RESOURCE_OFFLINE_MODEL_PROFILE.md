@@ -69,6 +69,24 @@ acceleration on the current target until separately proven stable.
   comfortably, keep deterministic offline functions useful and test the model
   on a stronger machine rather than destabilising the laptop.
 
+## Artifact lifecycle foundation
+
+The `sovereign_core.local_model_lifecycle` module provides validation primitives
+for a future explicit model-management action:
+
+- A manifest must declare a pinned source revision, HTTPS source, licence,
+  expected file size and SHA-256 checksum.
+- Filenames are restricted to plain filenames; path traversal is rejected.
+- Preflight checks free disk space, declared RAM minimums and required CPU
+  instruction features without creating directories or files.
+- Existing artifacts can be checked for exact size and SHA-256 before loading.
+- The module does not download, install, load, launch or delete anything.
+
+No production model manifest is activated until its exact upstream revision,
+licence and checksum have been independently verified. The Qwen candidate
+remains evaluation-only, and model/runtime downloads still require explicit
+user approval.
+
 ## Offline acceptance test
 
 A future acceptance run must:
