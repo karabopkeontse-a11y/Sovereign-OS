@@ -90,7 +90,9 @@ The first integration milestone is one polished, tested vertical slice: Games Ce
 
 ## Current implementation status
 
-This document and schema define the integration boundary. They do not implement the Games & Experiences Centre, install games, certify Dola output, or claim that 20 starter titles are available. Those remain separate implementation and acceptance milestones.
+This document and schema define the integration boundary. A read-only, fail-closed package inspector now verifies the detached receipt, archive and manifest SHA-256 values, every declared asset hash, safe ZIP paths, Windows case-insensitive path collisions, symlink/special-file rejection, size/compression limits and offline/online permission invariants. It never extracts or executes code. Unsigned packages remain review-required; signed receipts are rejected until a trusted signature verifier is configured.
+
+The inspector does not implement package installation, the Games & Experiences Centre UI or the isolated game runtime. It does not certify Dola output or claim that 20 starter titles are available. Those remain separate implementation and acceptance milestones.
 
 ### Existing Sovereign-PC-Games candidates
 
