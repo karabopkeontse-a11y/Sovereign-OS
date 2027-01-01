@@ -2642,7 +2642,7 @@ class SovereignAPITests(unittest.TestCase):
             self._build_test_game_package(traversal=True)
         )
         self.assertEqual(traversal.status_code, 400, traversal.text)
-        self.assertFalse((Path(self.temp.name).parent / "escape.txt").exists())
+        self.assertFalse((Path(self.temp.name) / "games" / "escape.txt").exists())
 
         unlisted = self._install_test_game(
             self._build_test_game_package(extra_file=True)
