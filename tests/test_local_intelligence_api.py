@@ -14,14 +14,18 @@ except ImportError:
 
 class FakeLocalInferenceRouter:
     def __init__(self, runtime="local"):
+        runtimes = (
+            ["cloud", "local"] if runtime == "mixed" else [runtime]
+        )
         self.candidates = [
             type("Candidate", (), {
                 "info": type("Info", (), {
-                    "provider": "Test local runtime",
-                    "model": "tiny-test-model",
-                    "runtime": runtime,
+                    "provider": "Test " + item + " runtime",
+                    "model": "tiny-test-model-" + item,
+                    "runtime": item,
                 })()
             })()
+            for item in runtimes
         ]
         self.calls = []
 
@@ -29,7 +33,8 @@ class FakeLocalInferenceRouter:
         self.calls.append(kwargs)
         class Reply:
             content = "LOCAL_BRAIN_OK"
-        return Reply(), self.candidates[0].info, 0
+        index = kwargs["candidate_indices"][0]
+        return Reply(), self.candidates[index].info, index
 
 
 @unittest.skipIf(TestClient is None or create_app is None, "FastAPI test dependencies unavailable")
@@ -60,7 +65,7 @@ class LocalIntelligenceApiTests(unittest.TestCase):
         client.close()
 
     def test_self_test_invokes_only_local_candidate_with_small_output_limit(self):
-        router = FakeLocalInferenceRouter()
+        router = FakeLocalInferenceRouter(runtime="mixed")
         app = create_app(
             db_path=Path(self.temp_dir.name) / "local.sqlite3",
             router=router,
@@ -75,7 +80,7 @@ class LocalIntelligenceApiTests(unittest.TestCase):
         self.assertEqual(response.json()["status"], "inference_test_passed")
         self.assertEqual(response.json()["answer"], "LOCAL_BRAIN_OK")
         self.assertFalse(response.json()["cloud_candidates_allowed"])
-        self.assertEqual(router.calls[0]["candidate_indices"], [0])
+        self.assertEqual(router.calls[0]["candidate_indices"], [1])
         self.assertEqual(router.calls[0]["max_tokens"], 16)
         client.close()
 
