@@ -10,6 +10,7 @@ import platform
 import shutil
 import subprocess
 from pathlib import Path
+from urllib.parse import urlparse
 from typing import Any
 
 
@@ -117,6 +118,15 @@ def _configured_local_endpoints(env: dict[str, str]) -> list[dict[str, str]]:
         model = env.get(model_key, "").strip()
         if model:
             url = env.get(url_key, default).strip()
+            try:
+                parsed = urlparse(url)
+                host = parsed.hostname
+            except ValueError:
+                host = None
+            if parsed.scheme not in {"http", "https"} or host not in {
+                "localhost", "127.0.0.1", "::1"
+            }:
+                continue
             rows.append({"runtime": name, "model": model, "endpoint": url,
                          "configuration": "configured", "operational": "unverified"})
     return rows
