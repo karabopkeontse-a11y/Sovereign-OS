@@ -102,6 +102,30 @@ class LocalIntelligenceApiTests(unittest.TestCase):
         self.assertEqual(status.json()["last_self_test"]["status"], "inference_test_passed")
         client.close()
 
+    def test_failed_repeat_self_test_clears_previous_pass(self):
+        router = FakeLocalInferenceRouter()
+        app = create_app(
+            db_path=Path(self.temp_dir.name) / "repeat.sqlite3",
+            router=router,
+            token="local-test-token",
+        )
+        client = TestClient(app)
+        headers = {"Authorization": "Bearer local-test-token"}
+        first = client.post("/api/v1/intelligence/local/self-test", headers=headers)
+        self.assertEqual(first.status_code, 200)
+
+        def fail_inference(messages, **kwargs):
+            raise RuntimeError("local runtime stopped")
+        router.invoke = fail_inference
+        second = client.post("/api/v1/intelligence/local/self-test", headers=headers)
+        self.assertEqual(second.status_code, 503)
+        with patch("sovereign_core.api.local_intelligence_snapshot") as snapshot:
+            snapshot.return_value = {"summary": {"local_inference_operational": False}}
+            status = client.get("/api/v1/intelligence/local", headers=headers)
+        self.assertFalse(status.json()["summary"]["local_inference_operational"])
+        self.assertIsNone(status.json()["last_self_test"])
+        client.close()
+
     def test_self_test_refuses_cloud_only_candidates(self):
         router = FakeLocalInferenceRouter(runtime="cloud")
         app = create_app(
