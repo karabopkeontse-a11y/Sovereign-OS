@@ -45,7 +45,7 @@ def _sha256_file(path: Path) -> str:
 
 
 def _safe_archive_path(name: str) -> PurePosixPath:
-    if not isinstance(name, str) or not name or "\\\\" in name or "\\x00" in name:
+    if not isinstance(name, str) or not name or "\\" in name or "\x00" in name:
         raise GamesServiceError("The game package contains an unsafe file path.")
     raw_parts = name.split("/")
     reserved = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
@@ -283,10 +283,12 @@ class GamesService:
 
                     receipt_destination = staging / "package.receipt.json"
                     shutil.copyfile(receipt_path, receipt_destination)
-                    target.parent.mkdir(parents=True, exist_ok=True)
+                    if target.exists() or target.is_symlink():
+                        raise GamesServiceError("This game version already exists on disk.", 409)
                     staging.rename(target)
 
                     record = {
+                        "game_id": game_id,
                         "name": manifest["name"],
                         "version": version,
                         "path": (Path(game_id) / version).as_posix(),
@@ -339,10 +341,17 @@ class GamesService:
         except (OSError, UnicodeError, ValueError, TypeError) as exc:
             raise GamesServiceError("The installed game metadata is missing or invalid.", 409) from exc
 
+        if not isinstance(manifest, dict) or not isinstance(receipt, dict):
+            raise GamesServiceError("The installed game metadata has an invalid structure.", 409)
         if (
-            receipt.get("manifest_sha256") != record.get("manifest_sha256")
+            manifest.get("game_id") != record.get("game_id")
+            or manifest.get("version") != record.get("version")
+            or receipt.get("game_id") != record.get("game_id")
+            or receipt.get("version") != record.get("version")
+            or receipt.get("manifest_sha256") != record.get("manifest_sha256")
             or receipt.get("archive_sha256") != record.get("package_sha256")
             or receipt.get("signature_status") != record.get("signature_status")
+            or receipt.get("package_size_bytes") != record.get("package_size_bytes")
         ):
             raise GamesServiceError("The installed game receipt does not match its registry record.", 409)
 
