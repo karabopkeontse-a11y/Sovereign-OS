@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 import asyncio, io, json
 import os, secrets, sqlite3, shutil, subprocess, zipfile, struct, math
+import sys
 import time
 import logging
 import threading
