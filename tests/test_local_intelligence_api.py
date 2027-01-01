@@ -82,6 +82,24 @@ class LocalIntelligenceApiTests(unittest.TestCase):
         self.assertFalse(response.json()["cloud_candidates_allowed"])
         self.assertEqual(router.calls[0]["candidate_indices"], [1])
         self.assertEqual(router.calls[0]["max_tokens"], 16)
+        with patch("sovereign_core.api.local_intelligence_snapshot") as snapshot:
+            snapshot.return_value = {
+                "summary": {
+                    "local_inference_operational": False,
+                    "operational_status": "unverified",
+                }
+            }
+            status = client.get(
+                "/api/v1/intelligence/local",
+                headers={"Authorization": "Bearer local-test-token"},
+            )
+        self.assertTrue(status.json()["summary"]["local_inference_operational"])
+        self.assertFalse(status.json()["summary"]["offline_verified"])
+        self.assertEqual(
+            status.json()["summary"]["operational_status"],
+            "inference_tested_offline_unverified",
+        )
+        self.assertEqual(status.json()["last_self_test"]["status"], "inference_test_passed")
         client.close()
 
     def test_self_test_refuses_cloud_only_candidates(self):
