@@ -34,7 +34,7 @@ CATEGORIES = {
 ENGINES = {"phaser", "babylonjs", "threejs", "godot-web", "custom-web", "emscripten-sdl2"}
 RENDERING = {"2d-canvas", "webgl1-compat", "webgl2", "webgpu-with-webgl2-fallback", "native"}
 PLATFORMS = {"windows", "web", "android"}
-GRAPHICS = {"low", "balanced", "high", "ultra"}
+GRAPHICS = {"low", "medium", "balanced", "high", "ultra"}
 PERMISSIONS = {
     "network_optional", "camera", "microphone", "location", "notifications",
     "motion_sensors", "nearby_devices",
