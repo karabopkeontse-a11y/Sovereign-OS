@@ -1398,6 +1398,58 @@ def create_app(
                 500, "Local intelligence discovery failed: " + type(exc).__name__
             ) from exc
 
+    @app.post("/api/v1/intelligence/local/self-test", dependencies=[Depends(authorize)])
+    def local_intelligence_self_test():
+        """Run a tiny fixed prompt against configured local candidates only."""
+        router = state.get_router()
+        candidates = getattr(router, "candidates", None)
+        if candidates is None:
+            raise HTTPException(503, "Local model candidates cannot be verified.")
+        local_indices = [
+            index for index, candidate in enumerate(candidates)
+            if getattr(getattr(candidate, "info", None), "runtime", None) == "local"
+        ]
+        if not local_indices:
+            raise HTTPException(
+                409,
+                "No local model is configured. Install or configure a local runtime and model first; cloud models are never used for this test.",
+            )
+        try:
+            from langchain_core.messages import HumanMessage, SystemMessage
+            prompt = [
+                SystemMessage(content=(
+                    "You are performing a local inference diagnostic. "
+                    "Return exactly the text LOCAL_BRAIN_OK and nothing else."
+                )),
+                HumanMessage(content="Run the local inference diagnostic."),
+            ]
+            response, info, used_index = router.invoke(
+                prompt, max_tokens=16, candidate_indices=local_indices
+            )
+            answer = response.content if hasattr(response, "content") else str(response)
+            if getattr(info, "runtime", None) != "local" or used_index not in local_indices:
+                raise RuntimeError("Router returned a non-local inference candidate.")
+            if not str(answer).strip():
+                raise RuntimeError("Local model returned an empty response.")
+            return {
+                "status": "inference_test_passed",
+                "runtime": info.runtime,
+                "provider": info.provider,
+                "model": info.model,
+                "answer": str(answer)[:1000],
+                "prompt_tokens_limit": 16,
+                "cloud_candidates_allowed": False,
+            }
+        except HTTPException:
+            raise
+        except Exception as exc:
+            logging.getLogger("sovereignos.local_intelligence").warning(
+                "Local inference self-test failed: %s", type(exc).__name__
+            )
+            raise HTTPException(
+                503, "Local inference self-test failed: " + type(exc).__name__
+            ) from exc
+
     @app.get("/api/v1/health")
     def health():
         return {"status": "ok", "service": "SovereignOS API", "version": "1.0.0"}
