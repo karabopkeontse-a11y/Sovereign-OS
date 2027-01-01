@@ -105,6 +105,15 @@ class GamePackageInspectorTests(unittest.TestCase):
         self.assertFalse(result["installable"])
         self.assertEqual(result["signature_status"], "unsigned-review-required")
 
+    def test_webgl1_compatibility_profile_is_accepted(self):
+        self.build_package(mutate_manifest=lambda manifest: (
+            manifest["engine"].update(rendering="webgl1-compat"),
+            manifest["minimum_hardware"].update(graphics="webgl1-basic"),
+        ))
+        result = inspect_game_package(self.archive, self.receipt)
+        self.assertEqual(result["engine"], "custom-web")
+        self.assertFalse(result["installable"])
+
     def test_archive_hash_mismatch_is_rejected(self):
         self.build_package(mutate_receipt=lambda receipt: receipt.update(
             archive_sha256="0" * 64
