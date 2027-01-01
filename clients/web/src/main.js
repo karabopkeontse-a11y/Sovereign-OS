@@ -800,7 +800,7 @@ function renderGameCard(game) {
  const offline=document.createElement("span");offline.className="game-tag";offline.textContent="OFFLINE";
  const local=document.createElement("span");local.className="game-tag";local.textContent="LOCAL SAVE DATA";
  const licence=document.createElement("span");licence.className="game-tag game-tag-warning";
- const licenceStatus=String(game.licence?.status||"rights_review_required").replaceAll("_"," ");
+ const licenceStatus=game.licence?.commercial_use===false?"internal evaluation only":String(game.licence?.status||game.licence?.name||"rights review required").replaceAll("_"," ");
  licence.textContent=licenceStatus.toUpperCase();
  tags.append(offline,local,licence);
  const actions=document.createElement("div");actions.className="game-card-actions";
