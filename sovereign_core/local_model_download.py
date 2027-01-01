@@ -7,6 +7,7 @@ resource preflight. No runtime is launched and no model is loaded.
 from __future__ import annotations
 
 import os
+import shutil
 import tempfile
 from pathlib import Path
 from threading import Event
@@ -70,12 +71,13 @@ def download_model_artifact(
     source_host = (urlparse(manifest.source_url).hostname or "").casefold()
     request_opener = opener or urlopen
     temporary_path: Path | None = None
+    temporary_dir: Path | None = None
     try:
         directory.mkdir(parents=True, exist_ok=True)
-        fd, temp_name = tempfile.mkstemp(prefix=".so-model-", suffix=".part", dir=str(directory))
-        temporary_path = Path(temp_name)
+        temporary_dir = Path(tempfile.mkdtemp(prefix=".so-model-", dir=str(directory)))
+        temporary_path = temporary_dir / manifest.filename
         received = 0
-        with os.fdopen(fd, "wb") as output:
+        with temporary_path.open("xb") as output:
             with request_opener(manifest.source_url, timeout=timeout_seconds) as response:
                 final_url = response.geturl()
                 parsed_final = urlparse(final_url)
@@ -117,8 +119,8 @@ def download_model_artifact(
     except (OSError, ValueError, TypeError) as exc:
         return {"downloaded": False, "reason": str(exc)}
     finally:
-        if temporary_path is not None:
+        if temporary_dir is not None:
             try:
-                temporary_path.unlink(missing_ok=True)
+                shutil.rmtree(temporary_dir, ignore_errors=True)
             except OSError:
                 pass
