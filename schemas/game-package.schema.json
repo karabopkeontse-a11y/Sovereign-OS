@@ -128,7 +128,8 @@
             "2d-canvas",
             "webgl2",
             "webgpu-with-webgl2-fallback",
-            "native"
+            "native",
+            "webgl1-compat"
           ]
         }
       }
@@ -171,7 +172,8 @@
             "software-2d",
             "webgl2-basic",
             "webgl2-capable",
-            "modern-gpu"
+            "modern-gpu",
+            "webgl1-basic"
           ]
         },
         "storage_mb": {
