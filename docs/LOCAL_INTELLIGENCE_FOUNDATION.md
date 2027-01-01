@@ -55,3 +55,11 @@ The test must cap memory/context/output, support cancellation and process
 cleanup, and report measured latency and resource use. Only after that test
 passes should SO expose an offline question/answer acceptance test. A discovered
 binary or model file must never be labelled operational by itself.
+
+
+## Low-resource target profile
+
+The initial CPU-only acceptance hardware and a candidate tiny GGUF smoke-test
+model are documented in [Low-resource offline model profile](LOW_RESOURCE_OFFLINE_MODEL_PROFILE.md).
+This is an evaluation candidate only; no model or runtime is downloaded by the
+readiness or self-test features.
