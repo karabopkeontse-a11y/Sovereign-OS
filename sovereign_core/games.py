@@ -232,11 +232,24 @@ class GamesService:
             raise GamesServiceError("The selected game package ZIP could not be opened.") from exc
 
         with archive:
+            if not hmac.compare_digest(_sha256_file(archive_path), inspection["archive_sha256"]):
+                raise GamesServiceError("The game archive changed after package inspection.", 409)
             try:
                 manifest_bytes = archive.read("game.manifest.json")
                 manifest = json.loads(manifest_bytes.decode("utf-8"))
+                receipt_bytes = receipt_path.read_bytes()
+                receipt_data = json.loads(receipt_bytes.decode("utf-8"))
             except (KeyError, OSError, UnicodeError, ValueError, TypeError, zipfile.BadZipFile, RuntimeError) as exc:
-                raise GamesServiceError("The inspected game manifest could not be read.") from exc
+                raise GamesServiceError("The inspected game manifest or receipt could not be read.") from exc
+            if not hmac.compare_digest(_sha256(manifest_bytes), inspection["manifest_sha256"]):
+                raise GamesServiceError("The game manifest changed after package inspection.", 409)
+            if (
+                not isinstance(receipt_data, dict)
+                or receipt_data.get("archive_sha256") != inspection["archive_sha256"]
+                or receipt_data.get("manifest_sha256") != inspection["manifest_sha256"]
+                or receipt_data.get("signature_status") != inspection["signature_status"]
+            ):
+                raise GamesServiceError("The detached receipt changed after package inspection.", 409)
 
             network = manifest.get("network", {})
             if manifest.get("permissions") not in ([], None):
@@ -299,7 +312,7 @@ class GamesService:
                             ) from exc
 
                     receipt_destination = staging / "package.receipt.json"
-                    shutil.copyfile(receipt_path, receipt_destination)
+                    receipt_destination.write_bytes(receipt_bytes)
                     if target.exists() or target.is_symlink():
                         raise GamesServiceError("This game version already exists on disk.", 409)
                     staging.rename(target)
@@ -312,7 +325,7 @@ class GamesService:
                         "installed_at": datetime.now(timezone.utc).isoformat(),
                         "package_sha256": inspection["archive_sha256"],
                         "manifest_sha256": inspection["manifest_sha256"],
-                        "receipt_sha256": _sha256(receipt_path.read_bytes()),
+                        "receipt_sha256": _sha256(receipt_bytes),
                         "signature_status": inspection["signature_status"],
                         "review_required": True,
                         "user_approved_unsigned": True,
