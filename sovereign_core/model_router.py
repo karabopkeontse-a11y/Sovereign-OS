@@ -474,12 +474,12 @@ class ModelRouter:
             "MISTRAL_MODEL", "mistral-small-latest",
             "https://api.mistral.ai/v1", require_opt_in="SOVEREIGN_ENABLE_PAID_MISTRAL")
 
-        ollama_model = self.env.get("OLLAMA_MODEL", "").strip()
-        if ollama_model:
-            base_url = self.env.get("OLLAMA_BASE_URL", "http://localhost:11434/v1").strip()
-            client = self._openai_compatible("Ollama", "ollama", ollama_model, base_url, "local")
-            if client is not None:
-                groups["ollama"].append(ModelCandidate(ModelInfo("Ollama", ollama_model, "local"), client))
+        # Ollama is local only when its configured endpoint is loopback.
+        # Never allow a remote Ollama URL into the local-only chat/self-test path.
+        self._add_local_endpoint(
+            groups, "ollama", "Ollama", "OLLAMA_MODEL",
+            "OLLAMA_BASE_URL", "http://127.0.0.1:11434/v1",
+        )
 
         # Optional open-source local inference servers. No runtime is installed
         # or started automatically; only explicitly configured loopback endpoints
