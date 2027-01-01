@@ -96,13 +96,13 @@ function stopVoicePlayback(){
 
 function notificationSound(){if(!prefs.sound)return;try{const Ctx=window.AudioContext||window.webkitAudioContext;if(!Ctx)return;audioContext=audioContext||new Ctx();if(audioContext.state==="suspended")audioContext.resume();const now=audioContext.currentTime;[660,880].forEach((hz,i)=>{const osc=audioContext.createOscillator(),gain=audioContext.createGain();osc.type="sine";osc.frequency.value=hz;gain.gain.setValueAtTime(0.0001,now+i*.13);gain.gain.exponentialRampToValueAtTime(.075,now+i*.13+.025);gain.gain.exponentialRampToValueAtTime(.0001,now+i*.13+.18);osc.connect(gain);gain.connect(audioContext.destination);osc.start(now+i*.13);osc.stop(now+i*.13+.2);});}catch(e){/* audio is optional */}}
 const providers=["Ollama","llama.cpp","LocalAI","vLLM","Groq","OpenRouter Free","Cloudflare Workers AI","Z.AI","SambaNova","NVIDIA NIM","Mistral API (paid opt-in)"];
-const titles={workspaces:["Workspace manager","Create, organise and recover private workspaces."],briefing:["Morning Intelligence","Evidence-backed workspace activity, outcomes and next actions."],plugins:["Plugin ecosystem","Manage trusted capabilities and workspace-local permissions."],security:["Sovereign Security Centre","Identity, privileges, audit and workspace protection."],agent:["Agent Collaboration","Mission Control, Agent Council, durable tasks and verified progress."],files:["Workspace files","Find, preview and save documents created in this workspace."],"film-library":["Film Library","Approved production folders, indexed in place and isolated by workspace."],"image-studio":["Workspace Image Studio","Preview, prepare and edit workspace media."],tools:["Local tools","Discover and connect trusted local capabilities."],overview:["Command centre","Your intelligence. Your devices. Your control."],chat:["Workspace intelligence","A private intelligence workspace."],call:["Call your agent","Talk naturally. Hear Sovereign respond."],models:["Model health","Know which intelligence is ready and why."],iot:["IoT operations","Observe connected systems safely."],approvals:["Approval centre","Your permission is required for consequential actions."],settings:["Settings","Configure your local intelligence connection."]};
+const titles={games:["Games Centre","Play verified offline games in isolated local sessions."],workspaces:["Workspace manager","Create, organise and recover private workspaces."],briefing:["Morning Intelligence","Evidence-backed workspace activity, outcomes and next actions."],plugins:["Plugin ecosystem","Manage trusted capabilities and workspace-local permissions."],security:["Sovereign Security Centre","Identity, privileges, audit and workspace protection."],agent:["Agent Collaboration","Mission Control, Agent Council, durable tasks and verified progress."],files:["Workspace files","Find, preview and save documents created in this workspace."],"film-library":["Film Library","Approved production folders, indexed in place and isolated by workspace."],"image-studio":["Workspace Image Studio","Preview, prepare and edit workspace media."],tools:["Local tools","Discover and connect trusted local capabilities."],overview:["Command centre","Your intelligence. Your devices. Your control."],chat:["Workspace intelligence","A private intelligence workspace."],call:["Call your agent","Talk naturally. Hear Sovereign respond."],models:["Model health","Know which intelligence is ready and why."],iot:["IoT operations","Observe connected systems safely."],approvals:["Approval centre","Your permission is required for consequential actions."],settings:["Settings","Configure your local intelligence connection."]};
 function safeMissionError(value){
  return String(value||"").replace(/(authorization|bearer|token|api[_ -]?key|password|secret)\s*[:=]\s*[^\s,;]+/gi,"$1=[redacted]").replace(/sk-[A-Za-z0-9_-]{12,}/g,"[redacted]").slice(0,360);
 }
 function notice(msg,kind="info"){const stack=el("notification-stack");if(!stack)return;const card=document.createElement("article");card.className="toast toast-"+(kind==="error"?"error":kind==="warning"?"warning":"info");const icon=document.createElement("span");icon.className="toast-icon";icon.textContent=kind==="error"?"!":kind==="warning"?"△":"✦";const copy=document.createElement("div");copy.className="toast-copy";const title=document.createElement("b");title.textContent=kind==="error"?"Needs attention":kind==="warning"?"System notice":"SovereignOS";const body=document.createElement("p");body.textContent=msg;copy.append(title,body);const close=document.createElement("button");close.className="toast-close";close.type="button";close.setAttribute("aria-label","Dismiss notification");close.textContent="×";close.onclick=()=>card.remove();card.append(icon,copy,close);stack.append(card);notificationSound();const duration=Math.max(6,Number(prefs.noticeSeconds)||10)*1000;if(kind!=="error")window.setTimeout(()=>{card.classList.add("toast-leaving");window.setTimeout(()=>card.remove(),350);},duration);while(stack.children.length>5){const removable=[...stack.children].find(item=>!item.classList.contains("toast-error"));if(!removable)break;removable.remove();}}
 function setBusy(button,busy,label){if(!button)return;button.disabled=busy;if(busy){button.dataset.label=button.textContent;button.textContent=label||"Working…";}else if(button.dataset.label){button.textContent=button.dataset.label;delete button.dataset.label;}}
-async function api(path,options={}){if(!base||!token)throw Error("The local SovereignOS session has not been established. Restart the desktop launcher and reconnect.");const {timeoutMs=45000,...request}=options;const signal=request.signal||AbortSignal.timeout(timeoutMs);const r=await fetch(base.replace(/\/$/,"")+path,{...request,signal,headers:{"Content-Type":"application/json","Authorization":"Bearer "+token,...request.headers}});const d=await r.json().catch(()=>({detail:"Invalid response"}));if(!r.ok)throw Error(d.detail||("HTTP "+r.status));return d;}
+async function api(path,options={}){if(!base||!token)throw Error("The local SovereignOS session has not been established. Restart the desktop launcher and reconnect.");const {timeoutMs=45000,...request}=options;const signal=request.signal||AbortSignal.timeout(timeoutMs);const headers={"Authorization":"Bearer "+token,...request.headers};const hasContentType=Object.keys(request.headers||{}).some(key=>key.toLowerCase()==="content-type");if(!(request.body instanceof FormData)&&!hasContentType)headers["Content-Type"]="application/json";const r=await fetch(base.replace(/\/$/,"")+path,{...request,signal,headers});const d=await r.json().catch(()=>({detail:"Invalid response"}));if(!r.ok)throw Error(d.detail||("HTTP "+r.status));return d;}
 function setCoreState(state){document.body.dataset.coreState=state;document.querySelectorAll(".orb-wrap,.chat-welcome,.call-shell").forEach(node=>{node.dataset.coreState=state;});const indicator=el("chat-state");if(indicator){const labels={idle:"CORE READY",thinking:"PROCESSING",speaking:"RESPONDING",listening:"LISTENING",error:"ATTENTION REQUIRED",connecting:"CONNECTING"};indicator.textContent=labels[state]||"CORE READY";indicator.dataset.state=state;}}
 function briefingCard(target,title,body){
  const host=el(target);if(!host)return;
@@ -770,8 +770,197 @@ async function approveFilmFolder(){
  }catch(error){notice("Folder approval failed: "+error.message,"error");}
  finally{setBusy(button,false);}
 }
-function view(name){document.querySelectorAll(".view").forEach(x=>x.classList.add("hidden"));el("view-"+name).classList.remove("hidden");document.querySelectorAll(".nav").forEach(x=>x.classList.toggle("active",x.dataset.view===name));el("title").textContent=titles[name][0];el("header-sub").textContent=titles[name][1];if(name==="call")updateCallSupport();if(name==="workspaces")loadWorkspaceManager().catch(error=>notice("Workspace manager could not load: "+error.message,"error"));if(name==="files"){const focusPath=requestedWorkspaceFile,launch=launchRequestedWorkspaceFile;requestedWorkspaceFile=null;launchRequestedWorkspaceFile=false;loadWorkspaceFiles(focusPath,launch);}if(name==="film-library")loadFilmLibrary();if(name==="agent"){loadAgentTasks();loadCollaborationHistory();loadAgentCouncil();if(!el("specialist-list").querySelector("input"))loadSpecialists();}if(name==="briefing")loadWorkspaceBriefing();if(name==="plugins")loadPlugins().catch(error=>notice("Plugin catalogue unavailable: "+error.message,"error"));if(name==="security"){loadMailboxConnections();loadSecurityOverview();}if(name==="tools")loadLocalTools();if(name==="image-studio"){refreshSavedWorkspaceImages().catch(error=>notice(error.message,"error"));refreshWorkspaceImageEditors().catch(error=>notice(error.message,"error"));}if(name==="approvals")approvals().catch(error=>notice(error.message,"error"));if(name==="settings")bindPreferences();}
+let soGameActiveId = null;
+let pendingGamePackage = null;
+
+function gameMetaLine(label, value) {
+ const line=document.createElement("div");line.className="game-meta-line";
+ const key=document.createElement("span");key.textContent=label;
+ const detail=document.createElement("strong");detail.textContent=value;
+ line.append(key,detail);return line;
+}
+function renderGameCard(game) {
+ const card=document.createElement("article");card.className="panel game-card";
+ const art=document.createElement("div");art.className="game-card-art";
+ const id=String(game.game_id||"").toLowerCase();
+ if(id.includes("velocity")||String(game.category).toLowerCase()==="racing")art.classList.add("game-art-racing");
+ else art.classList.add("game-art-forest");
+ const emblem=document.createElement("strong");emblem.textContent=id.includes("velocity")?"SV":"FS";
+ const artCaption=document.createElement("small");artCaption.textContent=id.includes("velocity")?"SOVEREIGN MOTORSPORTS":"FOREST SURVIVAL";
+ art.append(emblem,artCaption);
+
+ const content=document.createElement("div");content.className="game-card-content";
+ const top=document.createElement("div");top.className="game-card-top";
+ const heading=document.createElement("h3");heading.textContent=game.name||game.game_id;
+ const state=document.createElement("span");state.className="status-tag "+(game.running?"status-safe":game.available?"status-idle":"status-warn");
+ state.textContent=game.running?"RUNNING":game.available?"INSTALLED":"NEEDS REPAIR";
+ top.append(heading,state);
+ const description=document.createElement("p");description.className="game-description";
+ description.textContent=game.description||"Offline-first game installed in your local SovereignOS library.";
+ const meta=document.createElement("div");meta.className="game-meta";
+ const engine=typeof game.engine==="string"?game.engine:(game.engine?.name||"Local web runtime");
+ meta.append(
+  gameMetaLine("VERSION",String(game.version||"—")),
+  gameMetaLine("ENGINE",String(engine)),
+  gameMetaLine("MINIMUM RAM",game.minimum_hardware?.ram_mb?String(game.minimum_hardware.ram_mb)+" MB":"Adaptive"),
+  gameMetaLine("GRAPHICS",Array.isArray(game.graphics_profiles)&&game.graphics_profiles.length?game.graphics_profiles.join(" · "):"Adaptive")
+ );
+ const tags=document.createElement("div");tags.className="game-tag-row";
+ const offline=document.createElement("span");offline.className="game-tag";offline.textContent="OFFLINE";
+ const local=document.createElement("span");local.className="game-tag";local.textContent="LOCAL SAVE DATA";
+ const trust=document.createElement("span");trust.className="game-tag game-tag-warning";
+ trust.textContent=game.user_approved_unsigned?"UNSIGNED · LOCAL APPROVAL":"PUBLISHER REVIEW REQUIRED";
+ const licence=document.createElement("span");licence.className="game-tag game-tag-warning";
+ licence.textContent=game.licence?.commercial_use===false?"INTERNAL EVALUATION ONLY":String(game.licence?.name||"LICENCE REVIEW REQUIRED").toUpperCase();
+ tags.append(offline,local,trust,licence);
+ const actions=document.createElement("div");actions.className="game-card-actions";
+ const play=document.createElement("button");play.type="button";play.className="primary";
+ play.textContent=game.running?"Open game":"Play";
+ play.disabled=!game.available;
+ play.addEventListener("click",()=>launchSovereignGame(game.game_id,play));
+ actions.append(play);
+ content.append(top,description,meta,tags,actions);
+ card.append(art,content);
+ return card;
+}
+async function loadGames() {
+ const grid=el("games-grid"),status=el("games-status");if(!grid||!status)return;
+ status.className="notice";status.textContent="Checking the local game library…";grid.replaceChildren();
+ try {
+  const data=await api("/api/v1/games");
+  const games=Array.isArray(data.games)?data.games:[];
+  status.textContent=games.length
+   ? games.length+" game"+(games.length===1?"":"s")+" installed. Launches are local, offline and isolated from SovereignOS workspace data."
+   : "No games installed yet. Import a .sogame.zip archive together with its detached .receipt.json.";
+  if(!games.length){
+   const empty=document.createElement("article");empty.className="panel games-empty";
+   const mark=document.createElement("div");mark.className="games-empty-mark";mark.textContent="◈";
+   const heading=document.createElement("h3");heading.textContent="Your play library is ready.";
+   const copy=document.createElement("p");copy.textContent="Import one of the internal evaluation builds. The shared package inspector checks the detached receipt and every declared asset before installation.";
+   empty.append(mark,heading,copy);grid.append(empty);
+  }else games.forEach(game=>grid.append(renderGameCard(game)));
+ }catch(error){
+  status.className="notice warning";status.textContent="Games library unavailable: "+error.message;
+  const empty=document.createElement("article");empty.className="panel games-empty";
+  const heading=document.createElement("h3");heading.textContent="Local game library is not connected.";
+  const copy=document.createElement("p");copy.textContent="Reconnect the SovereignOS API, then refresh the library.";
+  empty.append(heading,copy);grid.append(empty);
+ }
+}
+function showGameReview(inspection) {
+ const dialog=el("game-review-dialog");
+ el("game-review-title").textContent=inspection.name||inspection.game_id||"Game package";
+ el("game-review-summary").textContent="The package receipt and "+String(inspection.assets_verified||0)+" declared asset(s) passed integrity inspection. Publisher identity and distribution rights are not verified.";
+ const details=el("game-review-details");details.replaceChildren();
+ const rows=[
+  ["GAME ID",inspection.game_id||"—"],
+  ["VERSION",inspection.version||"—"],
+  ["ENGINE",inspection.engine?.name||"Web runtime"],
+  ["PLATFORMS",Array.isArray(inspection.platforms)?inspection.platforms.join(" · "):"—"],
+  ["SIGNATURE",inspection.signature_status||"unknown"],
+  ["ARCHIVE SHA-256",String(inspection.archive_sha256||"").slice(0,24)+"…"]
+ ];
+ for(const [label,value] of rows){
+  const row=document.createElement("div");row.className="game-review-detail";
+  const key=document.createElement("span");key.textContent=label;
+  const val=document.createElement("strong");val.textContent=String(value);
+  row.append(key,val);details.append(row);
+ }
+ el("game-review-accept").checked=false;
+ el("game-review-install").disabled=true;
+ if(!dialog.open)dialog.showModal();
+}
+async function inspectSovereignGamePackage(files) {
+ const status=el("games-status"),button=el("install-game-package");
+ const archive=files.find(file=>file.name.toLowerCase().endsWith(".sogame.zip"));
+ const receipt=files.find(file=>file.name.toLowerCase().endsWith(".receipt.json"));
+ if(!archive||!receipt){
+  notice("Select both the .sogame.zip archive and its matching .receipt.json file. Nothing was installed.","warning");
+  if(status){status.className="notice warning";status.textContent="Both the package archive and detached receipt are required.";}
+  el("game-package-input").value="";return;
+ }
+ button.disabled=true;button.textContent="Inspecting package…";
+ if(status){status.className="notice";status.textContent="Checking detached receipt, archive identity and SHA-256 asset inventory…";}
+ try{
+  const body=new FormData();body.append("package",archive,archive.name);body.append("receipt",receipt,receipt.name);
+  const result=await api("/api/v1/games/inspect",{method:"POST",body,timeoutMs:180000});
+  const inspection=result.inspection;
+  if(!inspection||inspection.signature_status!=="unsigned-review-required"||!inspection.review_required){
+   throw Error("This package is not eligible for the unsigned internal-evaluation approval path.");
+  }
+  pendingGamePackage={archive,receipt};
+  if(status){status.className="notice warning";status.textContent="Package integrity passed. Waiting for your explicit approval to install this unsigned internal evaluation build.";}
+  showGameReview(inspection);
+ }catch(error){
+  if(status){status.className="notice warning";status.textContent="Package inspection failed: "+error.message;}
+  notice("Game package was not installed: "+error.message,"error");
+  el("game-package-input").value="";
+ }finally{
+  button.disabled=false;button.textContent="＋ Import game package";
+ }
+}
+async function installPendingSovereignGamePackage() {
+ if(!pendingGamePackage||!el("game-review-accept").checked)return;
+ const button=el("game-review-install"),status=el("games-status");
+ button.disabled=true;button.textContent="Installing…";
+ try{
+  const body=new FormData();
+  body.append("package",pendingGamePackage.archive,pendingGamePackage.archive.name);
+  body.append("receipt",pendingGamePackage.receipt,pendingGamePackage.receipt.name);
+  body.append("allow_unsigned","true");
+  const result=await api("/api/v1/games/install",{method:"POST",body,timeoutMs:180000});
+  pendingGamePackage=null;el("game-review-dialog").close();el("game-package-input").value="";
+  notice(result.message||("Installed "+(result.game?.name||"game")+" for internal evaluation."),"info");
+  if(status){status.className="notice";status.textContent="Installed locally with explicit internal-evaluation approval. Publisher signature remains unverified.";}
+  await loadGames();
+ }catch(error){
+  if(status){status.className="notice warning";status.textContent="Installation failed: "+error.message;}
+  notice("Game package was not installed: "+error.message,"error");
+ }finally{
+  button.disabled=!el("game-review-accept").checked;button.textContent="Install for internal evaluation";
+ }
+}
+async function launchSovereignGame(gameId,button) {
+ if(!gameId)return;
+ if(button){button.disabled=true;button.textContent="Opening…";}
+ try{
+  if(soGameActiveId&&soGameActiveId!==gameId){
+   await api("/api/v1/games/"+encodeURIComponent(soGameActiveId)+"/stop",{method:"POST"});
+   el("game-frame").src="about:blank";
+  }
+  const result=await api("/api/v1/games/"+encodeURIComponent(gameId)+"/launch",{method:"POST"});
+  soGameActiveId=gameId;
+  el("game-player-title").textContent=result.game?.name||gameId;
+  el("game-player-status").textContent="RUNNING LOCALLY · OFFLINE GAME SESSION";
+  el("game-player-panel").classList.remove("hidden");
+  const frame=el("game-frame");frame.src=result.url;frame.focus();
+  await loadGames();
+ }catch(error){notice("Game could not start: "+error.message,"error");}
+ finally{if(button){button.disabled=false;button.textContent="Open game";}}
+}
+async function stopSovereignGame() {
+ const gameId=soGameActiveId;
+ if(!gameId){el("game-frame").src="about:blank";el("game-player-panel").classList.add("hidden");return;}
+ const button=el("stop-game");button.disabled=true;button.textContent="Closing…";
+ try{
+  await api("/api/v1/games/"+encodeURIComponent(gameId)+"/stop",{method:"POST"});
+  notice("Closed "+(el("game-player-title").textContent||"game")+"; installed files and local save data are preserved.","info");
+ }catch(error){notice("The game session could not be stopped cleanly: "+error.message,"error");}
+ finally{
+  el("game-frame").src="about:blank";el("game-player-panel").classList.add("hidden");
+  soGameActiveId=null;button.disabled=false;button.textContent="Close game";
+  loadGames().catch(()=>{});
+ }
+}
+function view(name){document.querySelectorAll(".view").forEach(x=>x.classList.add("hidden"));el("view-"+name).classList.remove("hidden");document.querySelectorAll(".nav").forEach(x=>x.classList.toggle("active",x.dataset.view===name));el("title").textContent=titles[name][0];el("header-sub").textContent=titles[name][1];if(name==="call")updateCallSupport();if(name==="workspaces")loadWorkspaceManager().catch(error=>notice("Workspace manager could not load: "+error.message,"error"));if(name==="files"){const focusPath=requestedWorkspaceFile,launch=launchRequestedWorkspaceFile;requestedWorkspaceFile=null;launchRequestedWorkspaceFile=false;loadWorkspaceFiles(focusPath,launch);}if(name==="film-library")loadFilmLibrary();if(name==="games")loadGames();if(name==="agent"){loadAgentTasks();loadCollaborationHistory();loadAgentCouncil();if(!el("specialist-list").querySelector("input"))loadSpecialists();}if(name==="briefing")loadWorkspaceBriefing();if(name==="plugins")loadPlugins().catch(error=>notice("Plugin catalogue unavailable: "+error.message,"error"));if(name==="security"){loadMailboxConnections();loadSecurityOverview();}if(name==="tools")loadLocalTools();if(name==="image-studio"){refreshSavedWorkspaceImages().catch(error=>notice(error.message,"error"));refreshWorkspaceImageEditors().catch(error=>notice(error.message,"error"));}if(name==="approvals")approvals().catch(error=>notice(error.message,"error"));if(name==="settings")bindPreferences();}
 document.querySelectorAll(".nav").forEach(b=>b.onclick=()=>view(b.dataset.view));
+el("install-game-package")?.addEventListener("click",()=>el("game-package-input").click());
+el("game-package-input")?.addEventListener("change",event=>inspectSovereignGamePackage(Array.from(event.target.files||[])));
+el("refresh-games")?.addEventListener("click",()=>loadGames());
+el("stop-game")?.addEventListener("click",()=>stopSovereignGame());
+el("game-review-accept")?.addEventListener("change",event=>{el("game-review-install").disabled=!event.target.checked;});
+el("game-review-cancel")?.addEventListener("click",()=>{pendingGamePackage=null;el("game-package-input").value="";el("game-review-dialog").close();});
+el("game-review-install")?.addEventListener("click",()=>installPendingSovereignGamePackage());
 document.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>view(b.dataset.go));
 const workspaceProfiles={
  "Opportunity Finder":{subtitle:"Opportunity intelligence · evidence, qualification and decisions",summary:"Find and assess business opportunities with traceable evidence.",items:[
