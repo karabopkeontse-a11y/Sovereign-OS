@@ -23,6 +23,14 @@ def test_local_endpoints_require_explicit_model_configuration():
     }]
 
 
+def test_remote_endpoint_is_not_reported_as_local():
+    rows = _configured_local_endpoints({
+        "OLLAMA_MODEL": "remote-model",
+        "OLLAMA_BASE_URL": "https://remote.example/v1",
+    })
+    assert rows == []
+
+
 def test_snapshot_is_read_only_and_never_claims_inference_success(tmp_path):
     result = local_intelligence_snapshot(
         project_root=tmp_path, env={}, home=tmp_path
