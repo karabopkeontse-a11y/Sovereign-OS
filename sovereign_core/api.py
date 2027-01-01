@@ -1435,6 +1435,9 @@ def create_app(
         """Inspect a detached game package without installing or executing it."""
         async def write_bounded_upload(upload: UploadFile, destination: Path,
                                        limit: int, label: str) -> int:
+            reported_size = getattr(upload, "size", None)
+            if reported_size is not None and reported_size > limit:
+                raise HTTPException(413, f"Game {label} exceeds the inspection size limit.")
             total = 0
             with destination.open("xb") as stream:
                 while True:
