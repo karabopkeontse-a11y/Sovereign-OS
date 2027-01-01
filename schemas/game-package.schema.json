@@ -192,7 +192,8 @@
           "low",
           "balanced",
           "high",
-          "ultra"
+          "ultra",
+          "medium"
         ]
       }
     },
