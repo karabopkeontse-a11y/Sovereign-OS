@@ -22,8 +22,21 @@ installed or configured.
 - No recursive scan of the whole computer.
 - No claim that a model file is loadable or that inference works.
 
+## API and interface
+
+The read-only snapshot is exposed through the authenticated
+`GET /api/v1/intelligence/local` endpoint and rendered in the existing Model
+Health screen as the **Local brain · offline readiness** panel. It reports CPU,
+physical memory, a conservative compute profile, detected runtimes, discovered
+model files and the fact that inference remains unverified.
+
+The endpoint does not require a selected workspace, because hardware and local
+runtime readiness belong to the device rather than an individual workspace.
+
 ## Next vertical slice
 
-Add an authenticated, workspace-independent local-readiness API endpoint and
-surface its evidence in the existing Intelligence / Model Health UI. Then add
-a user-approved, bounded inference self-test for a detected local runtime.
+Add a user-approved, bounded inference self-test for a detected local runtime.
+The test must cap memory/context/output, support cancellation and process
+cleanup, and report measured latency and resource use. Only after that test
+passes should SO expose an offline question/answer acceptance test. A discovered
+binary or model file must never be labelled operational by itself.
