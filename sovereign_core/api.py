@@ -24,6 +24,7 @@ from .builtin_plugins import register_builtin_workspace_plugin, register_builtin
 from .local_tool_discovery import discover_local_tools
 from .local_tool_requests import LocalToolIntegrationRequests
 from .mailbox_security import MailboxConnectionManager, MailboxSecurityError, register_builtin_mailbox_plugin
+from .local_intelligence import local_intelligence_snapshot
 
 # Load local provider credentials from the project root without overriding
 # environment variables explicitly supplied by the launching process.
@@ -1383,6 +1384,19 @@ def create_app(
             "fallback_used": language_used != language,
             "processing_ms": round((time.perf_counter() - started) * 1000),
         }
+
+    @app.get("/api/v1/intelligence/local", dependencies=[Depends(authorize)])
+    def local_intelligence_status():
+        """Return bounded, read-only local hardware and inference readiness evidence."""
+        try:
+            return local_intelligence_snapshot(PROJECT_ROOT)
+        except Exception as exc:
+            logging.getLogger("sovereignos.local_intelligence").exception(
+                "Local intelligence discovery failed"
+            )
+            raise HTTPException(
+                500, "Local intelligence discovery failed: " + type(exc).__name__
+            ) from exc
 
     @app.get("/api/v1/health")
     def health():
