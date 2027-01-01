@@ -1119,7 +1119,7 @@ async function testLocalIntelligence(){
  try{
   const data=await api("/api/v1/intelligence/local/self-test",{method:"POST",timeoutMs:50000});
   result.textContent="PASS · "+data.provider+" · "+data.model+"\nRuntime: "+data.runtime+"\nAnswer: "+data.answer+"\nCloud candidates allowed: "+data.cloud_candidates_allowed;
-  el("local-brain-inference").textContent="LOCAL INFERENCE TESTED";
+  el("local-brain-inference").textContent="TESTED · OFFLINE NOT VERIFIED";
   el("local-brain-status").textContent="LOCAL INFERENCE PASS";
  }catch(error){
   result.textContent="NOT PASSED · "+(error.message||"Local inference unavailable.")+"\nNo cloud model was used.";
