@@ -721,7 +721,7 @@ async function loadLocalTools(){
  await loadTrustedLocalAdapters();
 }
 el("refresh-local-tools")?.addEventListener("click",()=>loadLocalTools());
-function view(name){document.querySelectorAll(".view").forEach(x=>x.classList.add("hidden"));el("view-"+name).classList.remove("hidden");document.querySelectorAll(".nav").forEach(x=>x.classList.toggle("active",x.dataset.view===name));el("title").textContent=titles[name][0];el("header-sub").textContent=titles[name][1];if(name==="call")updateCallSupport();if(name==="workspaces")loadWorkspaceManager().catch(error=>notice("Workspace manager could not load: "+error.message,"error"));if(name==="files"){const focusPath=requestedWorkspaceFile,launch=launchRequestedWorkspaceFile;requestedWorkspaceFile=null;launchRequestedWorkspaceFile=false;loadWorkspaceFiles(focusPath,launch);}if(name==="agent"){loadAgentTasks();loadCollaborationHistory();loadAgentCouncil();if(!el("specialist-list").querySelector("input"))loadSpecialists();}if(name==="briefing")loadWorkspaceBriefing();if(name==="plugins")loadPlugins().catch(error=>notice("Plugin catalogue unavailable: "+error.message,"error"));if(name==="security"){loadMailboxConnections();loadSecurityOverview();}if(name==="tools")loadLocalTools();if(name==="image-studio"){refreshSavedWorkspaceImages().catch(error=>notice(error.message,"error"));refreshWorkspaceImageEditors().catch(error=>notice(error.message,"error"));}if(name==="approvals")approvals().catch(error=>notice(error.message,"error"));if(name==="settings")bindPreferences();}
+function view(name){document.querySelectorAll(".view").forEach(x=>x.classList.add("hidden"));el("view-"+name).classList.remove("hidden");document.querySelectorAll(".nav").forEach(x=>x.classList.toggle("active",x.dataset.view===name));el("title").textContent=titles[name][0];el("header-sub").textContent=titles[name][1];if(name==="call")updateCallSupport();if(name==="models"){models();loadLocalIntelligence();}if(name==="workspaces")loadWorkspaceManager().catch(error=>notice("Workspace manager could not load: "+error.message,"error"));if(name==="files"){const focusPath=requestedWorkspaceFile,launch=launchRequestedWorkspaceFile;requestedWorkspaceFile=null;launchRequestedWorkspaceFile=false;loadWorkspaceFiles(focusPath,launch);}if(name==="agent"){loadAgentTasks();loadCollaborationHistory();loadAgentCouncil();if(!el("specialist-list").querySelector("input"))loadSpecialists();}if(name==="briefing")loadWorkspaceBriefing();if(name==="plugins")loadPlugins().catch(error=>notice("Plugin catalogue unavailable: "+error.message,"error"));if(name==="security"){loadMailboxConnections();loadSecurityOverview();}if(name==="tools")loadLocalTools();if(name==="image-studio"){refreshSavedWorkspaceImages().catch(error=>notice(error.message,"error"));refreshWorkspaceImageEditors().catch(error=>notice(error.message,"error"));}if(name==="approvals")approvals().catch(error=>notice(error.message,"error"));if(name==="settings")bindPreferences();}
 document.querySelectorAll(".nav").forEach(b=>b.onclick=()=>view(b.dataset.view));
 document.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>view(b.dataset.go));
 const workspaceProfiles={
@@ -1087,6 +1087,26 @@ async function conversations(){
   });
   box.append(rail);await showHistory(chosen);
 }
+async function loadLocalIntelligence(){
+ const status=el("local-brain-status"),detail=el("local-brain-detail");
+ if(!status||!detail)return;
+ status.textContent="INSPECTING";detail.textContent="Reading hardware and bounded local model locations. No model will be started or downloaded.";
+ try{
+  const data=await api("/api/v1/intelligence/local");
+  const hw=data.hardware||{},summary=data.summary||{};
+  el("local-brain-cpu").textContent=(hw.processor||hw.machine||"Unknown CPU")+" · "+(hw.logical_cpu_count||"?")+" logical cores";
+  el("local-brain-memory").textContent=hw.physical_memory_gib==null?"Unknown":hw.physical_memory_gib+" GiB";
+  el("local-brain-profile").textContent=(hw.assessment||"unknown").replaceAll("_"," ").toUpperCase();
+  el("local-brain-runtimes").textContent=(data.runtimes||[]).length?data.runtimes.map(x=>x.runtime).join(", "):"None detected";
+  el("local-brain-files").textContent=String((data.model_files||[]).length);
+  el("local-brain-inference").textContent=summary.local_inference_operational?"VERIFIED":"NOT OPERATIONAL";
+  status.textContent="READ-ONLY CHECK COMPLETE";
+  detail.textContent=(summary.reason||"No inference test has run.")+" This inspection made no network requests, started no processes and changed no files. Internet reachability is deliberately not tested.";
+ }catch(error){
+  status.textContent="CHECK FAILED";detail.textContent=error.message||"Local intelligence status could not be read.";
+ }
+}
+el("refresh-local-brain")?.addEventListener("click",()=>loadLocalIntelligence());
 async function models(){
  try{
   const data=await api("/api/v1/models/health");routerData=data;
