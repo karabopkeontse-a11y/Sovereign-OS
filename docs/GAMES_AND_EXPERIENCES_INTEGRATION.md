@@ -90,4 +90,17 @@ The first integration milestone is one polished, tested vertical slice: Games Ce
 
 ## Current implementation status
 
-This document and schema define the integration boundary. They do not implement the Games & Experiences Centre, ship playable games, certify Dola output, or claim that 20 starter titles are available. Those remain separate implementation and acceptance milestones.
+This document and schema define the integration boundary. They do not implement the Games & Experiences Centre, install games, certify Dola output, or claim that 20 starter titles are available. Those remain separate implementation and acceptance milestones.
+
+### Existing Sovereign-PC-Games candidates
+
+Two existing game projects are now being prepared as the first Games Centre candidates. Source remains in the separate `Sovereign-PC-Games` repository; these entries are not installed into SovereignOS and are not yet accepted packages.
+
+| Candidate | SO runtime target | Windows target | Evidence boundary |
+|---|---|---|---|
+| Sovereign Velocity | Offline browser/WebGL runtime using its bundled Babylon.js engine | Browser-hosted game; native Windows host/launcher integration still to be packaged | Linux Chromium gameplay smoke and Windows Chromium gameplay smoke are being exercised; physical-device acceptance remains outstanding |
+| Forest Snake 3D | Emscripten + SDL2 WebAssembly in the isolated game host | Separate SDL2/OpenGL Windows executable | Linux software-OpenGL title/gameplay rendering and Windows native compilation are in CI; Windows Chromium WebAssembly gameplay and save restoration are being verified |
+
+The original Snake and 2D Forest Snake variants remain preserved in the source repository and are build-checked. They are not being silently folded into either candidate.
+
+Before either candidate can be labelled installed or verified, it still needs a reproducible package archive, a manifest and detached receipt, asset hashes, licence/provenance review, and an importer/runtime acceptance test. A successful source build is not proof that Games Centre installation, save isolation, lifecycle handling or physical Windows play is complete.
