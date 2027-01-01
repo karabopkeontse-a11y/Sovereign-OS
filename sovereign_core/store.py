@@ -2193,7 +2193,7 @@ class TaskStore:
 
     def heartbeat_mission_job(
         self, workspace_id: str, mission_id: str, worker_id: str,
-        lease_seconds: int = 60,
+        lease_seconds: int = 60, expected_attempts: int | None = None,
     ) -> dict:
         from datetime import timedelta
         if not 10 <= int(lease_seconds) <= 3600:
@@ -2208,7 +2208,11 @@ class TaskStore:
                 WHERE id=? AND workspace_id=? AND status='running'
                   AND worker_id=? AND lease_expires_at IS NOT NULL
                   AND lease_expires_at > ?
-            """, (now, expires, now, mission_id, workspace_id, worker_id, now))
+                  AND (? IS NOT NULL AND attempts=?)
+            """, (
+                now, expires, now, mission_id, workspace_id, worker_id, now,
+                expected_attempts, expected_attempts,
+            ))
             if cursor.rowcount != 1:
                 raise ValueError("Mission lease is not owned by this worker")
             row = db.execute("""
@@ -2220,6 +2224,7 @@ class TaskStore:
         self, workspace_id: str, mission_id: str, status: str,
         worker_id: str | None = None, detail: str = "",
         result: dict | None = None, retry_at: str | None = None,
+        expected_attempts: int | None = None,
     ) -> dict:
         """Apply a guarded mission transition and append an immutable event."""
         import json
@@ -2261,9 +2266,16 @@ class TaskStore:
             ):
                 raise ValueError("Only the lease owner can change a running mission")
             if row["status"] == "running" and (
+                expected_attempts is not None
+                and int(row["attempts"]) != int(expected_attempts)
+            ):
+                raise ValueError("Mission lease attempt was superseded; stale worker cannot change mission state")
+            if row["status"] == "running" and (
                 not row["lease_expires_at"] or row["lease_expires_at"] <= now
             ):
                 raise ValueError("Mission lease has expired; an expired worker cannot change mission state")
+            if row["status"] == "running" and expected_attempts is None:
+                raise ValueError("Claim attempt is required to change a running mission")
             if status == "queued" and row["status"] not in {"paused", "retryable"}:
                 raise ValueError("Only paused or retryable missions can be resumed")
             if status == "queued":
@@ -2909,8 +2921,11 @@ class TaskStore:
 
     def complete_problem(self, problem_id: str) -> Problem:
         steps = self.list_steps(problem_id)
-        if not steps or any(step.status != StepStatus.VERIFIED.value for step in steps):
-            raise ValueError("Cannot complete: every plan step must have a passing verification")
+        if not steps or any(
+            step.status not in {StepStatus.VERIFIED.value, StepStatus.CANCELLED.value}
+            for step in steps
+        ) or not any(step.status == StepStatus.VERIFIED.value for step in steps):
+            raise ValueError("Cannot complete: every non-cancelled plan step must have a passing verification")
         current = self.get_problem(problem_id)
         if not current:
             raise ValueError("Problem does not exist")

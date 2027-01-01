@@ -135,6 +135,7 @@ class MissionWorkerSupervisor:
                 self.store.heartbeat_mission_job(
                     context.workspace_id, context.mission_id,
                     context.worker_id, lease_seconds=self.lease_seconds,
+                    expected_attempts=int(job["attempts"]),
                 )
                 context.heartbeat_event.set()
             except Exception:
@@ -182,6 +183,7 @@ class MissionWorkerSupervisor:
                 job["workspace_id"], job["id"], "completed",
                 worker_id=self.worker_id, result=result,
                 detail="Mission executor completed",
+                expected_attempts=int(job["attempts"]),
             )
             self._increment("completed")
         except Exception as exc:
@@ -199,12 +201,14 @@ class MissionWorkerSupervisor:
                 self.store.set_mission_job_status(
                     job["workspace_id"], job["id"], "retryable",
                     worker_id=self.worker_id, detail=detail, retry_at=retry_at,
+                    expected_attempts=int(job["attempts"]),
                 )
                 self._increment("retryable")
             else:
                 self.store.set_mission_job_status(
                     job["workspace_id"], job["id"], "failed",
                     worker_id=self.worker_id, detail=detail,
+                    expected_attempts=int(job["attempts"]),
                 )
                 self._increment("failed")
         finally:

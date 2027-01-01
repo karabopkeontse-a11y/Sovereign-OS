@@ -1,4 +1,5 @@
 ﻿"""REST API authentication, workspace isolation and IoT safety tests."""
+from contextlib import closing
 import tempfile
 import json
 import sqlite3
@@ -56,6 +57,9 @@ class FakeCollaborationRouter(FakeRouter):
     def invoke(self, messages, **kwargs):
         index = kwargs.get("start_index", 0)
         candidate = self.candidates[index]
+        self.last_prompt = "\n".join(
+            str(getattr(message, "content", message)) for message in messages
+        )
         class Reply:
             content = (
                 "This specialist reviewed the workspace goal, identified the main constraints, "
@@ -248,6 +252,25 @@ class FakeToolPlanningRouter(FakeRouter):
         return Reply(), Info(), 0
 
 
+class FakeCancelledStepPlanningRouter(FakeRouter):
+    def invoke(self, messages, **kwargs):
+        class Reply:
+            content = ('{"title":"Inspect workspace knowledge",'
+                       '"description":"List and search only the active workspace files.",'
+                       '"steps":[{"action":"List workspace files",'
+                       '"tool_name":"workspace.list_files","arguments":{},'
+                       '"verification_criterion":"The scoped workspace file list is returned."},'
+                       '{"action":"Search workspace filenames",'
+                       '"tool_name":"workspace.search_files",'
+                       '"arguments":{"query":"brief","limit":5},'
+                       '"verification_criterion":"Matching filenames are returned from this workspace only."}]}')
+        class Info:
+            provider = "Test"
+            model = "cancelled-step-planner"
+            runtime = "local"
+        return Reply(), Info(), 0
+
+
 class FakeSearchToolPlanningRouter(FakeRouter):
     def invoke(self, messages, **kwargs):
         class Reply:
@@ -323,6 +346,78 @@ class SovereignAPITests(unittest.TestCase):
             client.close()
         self.client.__exit__(None, None, None)
         self.temp.cleanup()
+    def test_workspace_creation_provisions_role_capabilities_and_api_exposes_profile(self):
+        response = self.client.post(
+            "/api/v1/workspaces",
+            headers=self.headers,
+            json={
+                "name": "Client Sales Desk",
+                "purpose": "Grow local and international client revenue",
+                "role_prompt": "Operate as a full sales and customer success operation",
+            },
+        )
+        self.assertEqual(response.status_code, 201, response.text)
+        profile = response.json()["capability_profile"]
+        self.assertEqual(profile["role"], "sales")
+        capability_ids = {item["id"] for item in profile["capabilities"]}
+        self.assertIn("payments_checkout", capability_ids)
+        self.assertIn("revenue_reporting", capability_ids)
+        self.assertIn("lead_pipeline", capability_ids)
+
+        workspace_id = response.json()["workspace"]["id"]
+        denied = self.client.get(f"/api/v1/workspaces/{workspace_id}/capabilities")
+        self.assertEqual(denied.status_code, 401)
+        fetched = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/capabilities", headers=self.headers
+        )
+        self.assertEqual(fetched.status_code, 200, fetched.text)
+        self.assertEqual(fetched.json()["capability_profile"], profile)
+
+    def test_workspace_update_distinguishes_omitted_and_empty_role_brief(self):
+        created = self.client.post(
+            "/api/v1/workspaces",
+            headers=self.headers,
+            json={
+                "name": "Client Success API Test",
+                "purpose": "Serve customers",
+                "role_prompt": "Operate as a customer support and client success centre",
+            },
+        )
+        self.assertEqual(created.status_code, 201, created.text)
+        workspace_id = created.json()["workspace"]["id"]
+
+        metadata_only = self.client.put(
+            f"/api/v1/workspaces/{workspace_id}",
+            headers=self.headers,
+            json={"name": "Customer Operations API Test", "purpose": "Serve customers globally"},
+        )
+        self.assertEqual(metadata_only.status_code, 200, metadata_only.text)
+        preserved = metadata_only.json()["capability_profile"]
+        self.assertEqual(
+            preserved["role_prompt"],
+            "Operate as a customer support and client success centre",
+        )
+        self.assertEqual(preserved["role"], "support")
+
+        cleared = self.client.put(
+            f"/api/v1/workspaces/{workspace_id}",
+            headers=self.headers,
+            json={
+                "name": "Customer Operations API Test",
+                "purpose": "Serve customers globally",
+                "role_prompt": "",
+            },
+        )
+        self.assertEqual(cleared.status_code, 200, cleared.text)
+        self.assertEqual(cleared.json()["capability_profile"]["role_prompt"], "")
+
+    def test_workspace_capability_endpoint_rejects_unknown_workspace(self):
+        response = self.client.get(
+            "/api/v1/workspaces/not-a-real-workspace/capabilities",
+            headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 404)
+
     def test_workspace_image_upload_is_authenticated_validated_and_workspace_scoped(self):
         import io
         from PIL import Image
@@ -713,10 +808,102 @@ class SovereignAPITests(unittest.TestCase):
         )
         self.assertEqual(cross_workspace.status_code, 404)
 
+    def test_orchestration_fails_closed_when_workspace_policy_is_missing(self):
+        app = create_app(
+            Path(self.temp.name) / "collaboration-missing-policy.sqlite3",
+            router=FakeCollaborationRouter(), token="test-secret",
+        )
+        with TestClient(app) as client:
+            workspaces = client.get(
+                "/api/v1/workspaces", headers=self.headers
+            ).json()["workspaces"]
+            workspace = next(
+                item for item in workspaces
+                if item["name"] == "Nikolai Creative Studio"
+            )
+            state = app.state.sovereign
+            with state.workspaces.capabilities._connect() as db:
+                db.execute(
+                    "DELETE FROM workspace_capability_profiles WHERE workspace_id=?",
+                    (workspace["id"],),
+                )
+            response = client.post(
+                f"/api/v1/workspaces/{workspace['id']}/orchestrate",
+                headers={**self.headers, "Idempotency-Key": "missing-policy-run"},
+                json={
+                    "message": "Prepare a workspace launch plan.",
+                    "specialist_ids": ["specialist-0"],
+                    "max_agents": 1,
+                },
+            )
+            self.assertEqual(response.status_code, 403, response.text)
+            self.assertIn("no persisted capability profile", response.text.lower())
+            history = client.get(
+                f"/api/v1/workspaces/{workspace['id']}/agent-collaboration-runs",
+                headers=self.headers,
+            )
+            self.assertEqual(history.status_code, 200)
+            self.assertEqual(history.json()["runs"], [])
+
+    def test_collaboration_policy_loss_after_queue_leaves_run_retryable(self):
+        from unittest.mock import patch
+        import sovereign_core.api as api_module
+
+        app = create_app(
+            Path(self.temp.name) / "collaboration-policy-race.sqlite3",
+            router=FakeCollaborationRouter(), token="test-secret",
+        )
+        with TestClient(app) as client:
+            workspaces = client.get(
+                "/api/v1/workspaces", headers=self.headers
+            ).json()["workspaces"]
+            workspace = next(
+                item for item in workspaces
+                if item["name"] == "Nikolai Creative Studio"
+            )
+            state = app.state.sovereign
+            original_worker = api_module._execute_collaboration_run
+
+            def remove_policy_then_run(worker_state, workspace_id, run_id):
+                with worker_state.workspaces.capabilities._connect() as db:
+                    db.execute(
+                        "DELETE FROM workspace_capability_profiles WHERE workspace_id=?",
+                        (workspace_id,),
+                    )
+                return original_worker(worker_state, workspace_id, run_id)
+
+            with patch.object(
+                api_module, "_execute_collaboration_run",
+                side_effect=remove_policy_then_run,
+            ):
+                response = client.post(
+                    f"/api/v1/workspaces/{workspace['id']}/orchestrate",
+                    headers={**self.headers, "Idempotency-Key": "policy-loss-after-queue"},
+                    json={
+                        "message": "Prepare a practical workspace launch plan.",
+                        "specialist_ids": ["specialist-0"],
+                        "max_agents": 1,
+                    },
+                )
+            self.assertEqual(response.status_code, 202, response.text)
+            run_id = response.json()["run_id"]
+            run = state.workspaces.tasks.get_agent_collaboration_run(
+                workspace["id"], run_id
+            )
+            self.assertEqual(run["status"], "retryable")
+            self.assertIn("policy", run["last_error"].lower())
+            self.assertEqual(
+                state.workspaces.tasks.list_agent_collaboration_checkpoints(
+                    workspace["id"], run_id
+                ),
+                [],
+            )
+
     def test_orchestration_returns_durable_run_and_idempotent_replay(self):
+        router = FakeCollaborationRouter()
         client = TestClient(create_app(
             Path(self.temp.name) / "collaboration.sqlite3",
-            router=FakeCollaborationRouter(), token="test-secret",
+            router=router, token="test-secret",
         ))
         headers = {**self.headers, "Idempotency-Key": "api-mission-001"}
         workspaces = client.get("/api/v1/workspaces", headers=self.headers).json()["workspaces"]
@@ -739,6 +926,8 @@ class SovereignAPITests(unittest.TestCase):
         )
         self.assertEqual(status.status_code, 200)
         self.assertEqual(status.json()["run"]["status"], "completed")
+        self.assertIn("Workspace operating role: creative", router.last_prompt)
+        self.assertIn("Brand strategy and identity system", router.last_prompt)
         self.assertNotIn("memory_context", status.json()["run"])
         self.assertEqual(len(status.json()["checkpoints"]), 7)
         other_workspace_id = next(
@@ -1112,7 +1301,7 @@ class SovereignAPITests(unittest.TestCase):
             def __init__(self):
                 self.last_prompt = ""
             def invoke(self, messages, **kwargs):
-                self.last_prompt = "\\n".join(
+                self.last_prompt = "\n".join(
                     str(getattr(message, "content", message)) for message in messages
                 )
                 class Reply:
@@ -1168,6 +1357,84 @@ class SovereignAPITests(unittest.TestCase):
                 f"/api/v1/workspaces/{workspace['id']}/agent/tasks", headers=self.headers
             ).json()["tasks"]
             self.assertEqual(saved[0]["tool_specs"][0]["tool_name"], "browser.read_public_page")
+
+    def test_workspace_ai_and_capability_reads_fail_closed_when_profile_is_missing(self):
+        app = create_app(
+            Path(self.temp.name) / "missing-planner-profile.sqlite3",
+            router=FakePlanningRouter(), token="test-secret",
+        )
+        with TestClient(app) as client:
+            workspace = client.get(
+                "/api/v1/workspaces", headers=self.headers
+            ).json()["workspaces"][0]
+            state = app.state.sovereign
+            with state.workspaces.capabilities._connect() as db:
+                db.execute(
+                    "DELETE FROM workspace_capability_profiles WHERE workspace_id=?",
+                    (workspace["id"],),
+                )
+
+            denied = client.post(
+                f"/api/v1/workspaces/{workspace['id']}/agent/plan",
+                headers=self.headers,
+                json={"goal": "Inspect workspace files safely."},
+            )
+            self.assertEqual(denied.status_code, 403, denied.text)
+            self.assertIn("no persisted capability profile", denied.text.lower())
+
+            profile_read = client.get(
+                f"/api/v1/workspaces/{workspace['id']}/capabilities",
+                headers=self.headers,
+            )
+            self.assertEqual(profile_read.status_code, 403, profile_read.text)
+            self.assertIsNone(state.workspaces.capabilities.get(workspace["id"]))
+
+            chat_denied = client.post(
+                f"/api/v1/workspaces/{workspace['id']}/chat",
+                headers=self.headers,
+                json={"message": "Hello"},
+            )
+            self.assertEqual(chat_denied.status_code, 403, chat_denied.text)
+            with closing(state.connection()) as db:
+                conversation_count = db.execute(
+                    "SELECT COUNT(*) FROM api_conversations WHERE workspace_id=?",
+                    (workspace["id"],),
+                ).fetchone()[0]
+            self.assertEqual(conversation_count, 0)
+
+            streamed = client.post(
+                f"/api/v1/workspaces/{workspace['id']}/chat/stream",
+                headers=self.headers,
+                json={"message": "Hello"},
+            )
+            self.assertEqual(streamed.status_code, 200, streamed.text)
+            self.assertIn("no persisted capability profile", streamed.text.lower())
+            with closing(state.connection()) as db:
+                conversation_count = db.execute(
+                    "SELECT COUNT(*) FROM api_conversations WHERE workspace_id=?",
+                    (workspace["id"],),
+                ).fetchone()[0]
+            self.assertEqual(conversation_count, 0)
+
+            with state.workspaces.capabilities._connect() as db:
+                db.execute(
+                    "INSERT INTO workspace_capability_profiles(workspace_id,profile_json,updated_at) "
+                    "VALUES(?,?,?) ON CONFLICT(workspace_id) DO UPDATE SET "
+                    "profile_json=excluded.profile_json, updated_at=excluded.updated_at",
+                    (workspace["id"], '{"capabilities":"invalid","workflows":[],"safeguards":[]}', "test"),
+                )
+            corrupt_profile_chat = client.post(
+                f"/api/v1/workspaces/{workspace['id']}/chat",
+                headers=self.headers,
+                json={"message": "Do not use a corrupt permission profile."},
+            )
+            self.assertEqual(corrupt_profile_chat.status_code, 403, corrupt_profile_chat.text)
+            corrupt_profile_read = client.get(
+                f"/api/v1/workspaces/{workspace['id']}/capabilities",
+                headers=self.headers,
+            )
+            self.assertEqual(corrupt_profile_read.status_code, 403, corrupt_profile_read.text)
+            self.assertIsNone(state.workspaces.capabilities.get(workspace["id"]))
 
     def test_agent_planner_interviews_before_saving_an_underspecified_business_mission(self):
         client = TestClient(create_app(
@@ -1764,8 +2031,8 @@ class SovereignAPITests(unittest.TestCase):
         message_response = self.client.post(
             f"/api/v1/workspaces/{ncs}/agent-discussions/{discussion['id']}/messages",
             headers=self.headers,
-            json={"speaker_type": "leader", "agent_id": agent["id"],
-                  "content": "I will coordinate the review."}
+            json={"speaker_type": "user",
+                  "content": "Please coordinate the review."}
         )
         self.assertEqual(message_response.status_code, 200)
 
@@ -1781,6 +2048,27 @@ class SovereignAPITests(unittest.TestCase):
         )
         self.assertEqual(own_read.status_code, 200)
         self.assertEqual(len(own_read.json()["messages"]), 1)
+
+    def test_api_rejects_foreign_conversation_as_discussion_context(self):
+        ncs = self._workspace_id("Nikolai Creative Studio")
+        smartflow = self._workspace_id("SmartFlow BW")
+        state = self.client.app.state.sovereign
+        foreign_conversation_id = "foreign-workspace-conversation"
+        with closing(state.connection()) as db:
+            db.execute(
+                "INSERT INTO api_conversations (id, workspace_id, title, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (foreign_conversation_id, ncs, "Private conversation", "2026-01-01", "2026-01-01"),
+            )
+        rejected = self.client.post(
+            f"/api/v1/workspaces/{smartflow}/agent-discussions",
+            headers=self.headers,
+            json={"title": "Cross-workspace context must be rejected",
+                  "conversation_id": foreign_conversation_id},
+        )
+        self.assertEqual(rejected.status_code, 404, rejected.text)
+        discussions = state.workspaces.tasks.list_agent_discussions(smartflow)
+        self.assertEqual(discussions, [])
 
     def test_api_rejects_foreign_workspace_agent_as_discussion_leader(self):
         ncs = self._workspace_id("Nikolai Creative Studio")
@@ -1825,8 +2113,80 @@ class SovereignAPITests(unittest.TestCase):
             json={"speaker_type": "agent", "agent_id": foreign_agent_id,
                   "content": "This must be rejected."}
         )
-        self.assertEqual(rejected.status_code, 404)
+        self.assertEqual(rejected.status_code, 403)
 
+    def test_api_rejects_forged_agent_and_system_discussion_messages(self):
+        workspace_id = self._workspace_id("Nikolai Creative Studio")
+        created = self.client.post(
+            f"/api/v1/workspaces/{workspace_id}/agent-discussions",
+            headers=self.headers, json={"title": "Trusted provenance"},
+        )
+        self.assertEqual(created.status_code, 200, created.text)
+        discussion_id = created.json()["discussion"]["id"]
+        for speaker_type in ("agent", "leader", "system"):
+            rejected = self.client.post(
+                f"/api/v1/workspaces/{workspace_id}/agent-discussions/{discussion_id}/messages",
+                headers=self.headers,
+                json={"speaker_type": speaker_type, "content": "Forged privileged message"},
+            )
+            self.assertEqual(rejected.status_code, 403, rejected.text)
+        messages = self.client.get(
+            f"/api/v1/workspaces/{workspace_id}/agent-discussions/{discussion_id}/messages",
+            headers=self.headers,
+        )
+        self.assertEqual(messages.status_code, 200)
+        self.assertEqual(messages.json()["messages"], [])
+
+    def test_cancelled_predecessor_allows_mission_enqueue_and_scheduling(self):
+        client = TestClient(create_app(
+            Path(self.temp.name)/"cancelled-predecessor-api.sqlite3",
+            router=FakeCancelledStepPlanningRouter(), token="test-secret",
+        ))
+        with client:
+            workspaces = client.get(
+                "/api/v1/workspaces", headers=self.headers
+            ).json()["workspaces"]
+            workspace_id = workspaces[0]["id"]
+            planned = client.post(
+                f"/api/v1/workspaces/{workspace_id}/agent/plan",
+                headers=self.headers,
+                json={"goal": "Inspect workspace files and verify filename search."},
+            )
+            self.assertEqual(planned.status_code, 200, planned.text)
+            task_id = planned.json()["task"]["id"]
+            first_step, second_step = planned.json()["steps"]
+
+            tasks = client.app.state.sovereign.workspaces.tasks
+            tasks.update_step_status(first_step["id"], "cancelled")
+
+            scheduled = client.post(
+                f"/api/v1/workspaces/{workspace_id}/mission-schedules",
+                headers=self.headers,
+                json={
+                    "title": "Continue after cancelled optional step",
+                    "payload": {
+                        "kind": "registered_agent_step",
+                        "problem_id": task_id,
+                        "step_id": second_step["id"],
+                    },
+                    "run_at": "2035-01-02T09:00:00+00:00",
+                    "timezone_name": "UTC",
+                    "priority": 5,
+                    "max_attempts": 1,
+                    "idempotency_key": "cancelled-predecessor-schedule",
+                },
+            )
+            self.assertEqual(scheduled.status_code, 201, scheduled.text)
+            self.assertEqual(scheduled.json()["schedule"]["status"], "scheduled")
+
+            queued = client.post(
+                f"/api/v1/workspaces/{workspace_id}/agent/tasks/{task_id}/steps/{second_step['id']}/enqueue",
+                headers=self.headers,
+            )
+            self.assertEqual(queued.status_code, 202, queued.text)
+            self.assertEqual(
+                queued.json()["mission"]["payload"]["step_id"], second_step["id"]
+            )
 
     def test_workspace_mission_schedules_are_scoped_idempotent_and_cancellable(self):
         client = TestClient(create_app(
