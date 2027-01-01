@@ -5,7 +5,7 @@ installed or configured.
 
 ## What it does
 
-- Reports basic platform, CPU count, physical RAM and project-disk capacity.
+- Reports basic platform, CPU count, physical RAM, project-disk capacity and OS-confirmed SSE4.2/AVX/AVX2 availability where supported.
 - Detects local inference executables already on PATH (Ollama, llama.cpp,
   LocalAI and vLLM).
 - Recognises explicitly configured local endpoints from environment variables.
@@ -24,7 +24,7 @@ installed or configured.
 
 ## API and interface
 
-The read-only snapshot is exposed through the authenticated
+The read-only snapshot includes CPU instruction-set evidence so a future runtime installer can reject incompatible binaries before launch. The snapshot is exposed through the authenticated
 `GET /api/v1/intelligence/local` endpoint and rendered in the existing Model
 Health screen as the **Local brain · offline readiness** panel. It reports CPU,
 physical memory, a conservative compute profile, detected runtimes, discovered
