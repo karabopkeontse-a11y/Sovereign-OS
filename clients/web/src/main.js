@@ -942,14 +942,18 @@ async function stopSovereignGame() {
  const gameId=soGameActiveId;
  if(!gameId){el("game-frame").src="about:blank";el("game-player-panel").classList.add("hidden");return;}
  const button=el("stop-game");button.disabled=true;button.textContent="Closing…";
+ let stopped=false;
  try{
   await api("/api/v1/games/"+encodeURIComponent(gameId)+"/stop",{method:"POST"});
+  stopped=true;
   notice("Closed "+(el("game-player-title").textContent||"game")+"; installed files and local save data are preserved.","info");
  }catch(error){notice("The game session could not be stopped cleanly: "+error.message,"error");}
  finally{
-  el("game-frame").src="about:blank";el("game-player-panel").classList.add("hidden");
-  soGameActiveId=null;button.disabled=false;button.textContent="Close game";
-  loadGames().catch(()=>{});
+  button.disabled=false;button.textContent="Close game";
+  if(stopped){
+   el("game-frame").src="about:blank";el("game-player-panel").classList.add("hidden");
+   soGameActiveId=null;loadGames().catch(()=>{});
+  }
  }
 }
 function view(name){document.querySelectorAll(".view").forEach(x=>x.classList.add("hidden"));el("view-"+name).classList.remove("hidden");document.querySelectorAll(".nav").forEach(x=>x.classList.toggle("active",x.dataset.view===name));el("title").textContent=titles[name][0];el("header-sub").textContent=titles[name][1];if(name==="call")updateCallSupport();if(name==="workspaces")loadWorkspaceManager().catch(error=>notice("Workspace manager could not load: "+error.message,"error"));if(name==="files"){const focusPath=requestedWorkspaceFile,launch=launchRequestedWorkspaceFile;requestedWorkspaceFile=null;launchRequestedWorkspaceFile=false;loadWorkspaceFiles(focusPath,launch);}if(name==="film-library")loadFilmLibrary();if(name==="games")loadGames();if(name==="agent"){loadAgentTasks();loadCollaborationHistory();loadAgentCouncil();if(!el("specialist-list").querySelector("input"))loadSpecialists();}if(name==="briefing")loadWorkspaceBriefing();if(name==="plugins")loadPlugins().catch(error=>notice("Plugin catalogue unavailable: "+error.message,"error"));if(name==="security"){loadMailboxConnections();loadSecurityOverview();}if(name==="tools")loadLocalTools();if(name==="image-studio"){refreshSavedWorkspaceImages().catch(error=>notice(error.message,"error"));refreshWorkspaceImageEditors().catch(error=>notice(error.message,"error"));}if(name==="approvals")approvals().catch(error=>notice(error.message,"error"));if(name==="settings")bindPreferences();}
@@ -960,6 +964,7 @@ el("refresh-games")?.addEventListener("click",()=>loadGames());
 el("stop-game")?.addEventListener("click",()=>stopSovereignGame());
 el("game-review-accept")?.addEventListener("change",event=>{el("game-review-install").disabled=!event.target.checked;});
 el("game-review-cancel")?.addEventListener("click",()=>{pendingGamePackage=null;el("game-package-input").value="";el("game-review-dialog").close();});
+el("game-review-dialog")?.addEventListener("close",()=>{if(pendingGamePackage){pendingGamePackage=null;el("game-package-input").value="";}el("game-review-accept").checked=false;el("game-review-install").disabled=true;});
 el("game-review-install")?.addEventListener("click",()=>installPendingSovereignGamePackage());
 document.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>view(b.dataset.go));
 const workspaceProfiles={
