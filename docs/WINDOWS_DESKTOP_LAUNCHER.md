@@ -1,0 +1,34 @@
+# SovereignOS Windows desktop launcher
+
+The supported Windows desktop entry point is START-SOVEREIGNOS-DESKTOP.bat. It uses the project-local .venv Python 3.11 interpreter and explicitly requests the native PyWebView/WebView2 shell. It never chooses a Python interpreter through PATH at launch time.
+
+## Customer installation
+
+Customers install SovereignOS by opening the Windows setup executable. It presents the modern graphical setup wizard for welcome, destination, installation progress and completion. Runtime checks and preparation run invisibly inside the wizard; PowerShell and batch windows are not part of the customer experience. The Finish page appears only after setup completes.
+
+The installer performs an in-place upgrade/repair when SovereignOS is already installed. It preserves the workspace, local environment configuration, project virtual environment and installed web dependencies while repairing packaged application files. Customers do not need to uninstall a previous version or run a separate setup script.
+
+Legacy batch entry points remain available for developer diagnostics only; they are not customer installation instructions.
+
+
+## Normal launch
+
+The launcher performs read-only preflight checks, selects .venv\Scripts\python.exe, sets SOVEREIGN_NATIVE_WINDOW=1, and runs sovereign_os_ultimate.py from the repository root. The application remains responsible for its existing Vite production build, loopback preview, embedded API startup and WebView2 window.
+
+No GPU-disabling flags or CSS changes are applied. The 3D orb, orbital animation, lighting and brand styling remain unchanged.
+
+## Diagnostics
+
+Logs are written to sovereign_workspace/logs/:
+
+- desktop-launcher.log — launcher preflight and exit status.
+- desktop-runtime.stdout.log — application standard output.
+- desktop-runtime.stderr.log — application errors.
+- desktop-install.log — first-time dependency setup transcript.
+- web-build.log and vite-preview.log — existing frontend build and preview logs.
+
+If startup fails, the launcher shows a Windows error dialog pointing to these logs. Do not repeatedly reinstall dependencies when logs identify a different runtime or graphics failure.
+
+## Graphics safety
+
+The launcher does not change Intel graphics drivers, WebView2 runtime settings, Windows policies, or the SovereignOS visual design. Because this device previously experienced whole-display flickering while SovereignOS was open, do not use the launcher to retest until a deliberate, supervised graphics-compatibility test has been prepared. A launcher standardizes the runtime; it does not itself prove that the GPU issue is resolved.
