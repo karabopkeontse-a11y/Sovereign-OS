@@ -43,3 +43,4 @@ def test_snapshot_is_read_only_and_never_claims_inference_success(tmp_path):
         "files_modified": 0, "downloads_started": 0,
     }
     assert result["hardware"]["project_disk"] is not None
+    assert isinstance(result["hardware"]["cpu_instruction_features"], dict)
