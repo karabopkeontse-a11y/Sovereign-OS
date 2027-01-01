@@ -16,6 +16,7 @@
 <button class="nav" data-view="files">▧ Workspace files</button>
 <button class="nav" data-view="film-library">▤ Film Library</button>
 <button class="nav" data-view="image-studio">▣ Image Studio</button>
+<button class="nav" data-view="games">◈ Games Centre</button>
 <button class="nav" data-view="tools">⌘ Local tools</button>
 <button class="nav" data-view="plugins">⧉ Plugins</button>
 <button class="nav" data-view="security">⬡ Security Centre</button>
@@ -115,6 +116,22 @@
 <div class="section-intro"><div><h2>Workspace Image Studio</h2><p>Bring an image into this workspace, preview it safely, then open an editable copy in a trusted local editor.</p></div><span class="status-tag status-safe">WORKSPACE SCOPED</span></div>
 <article class="panel workspace-image-editor"><div class="panelhead"><h3>Image workspace</h3><span class="status-tag status-safe">APPROVAL GATED</span></div><p>Common image formats are decoded and normalized to PNG for reliable editing. Your uploaded source is never modified. Editor launches require a trusted adapter, a workspace permission and individual approval.</p><div class="plugin-toolbar"><input id="workspace-image-input" type="file" accept="image/*" aria-label="Choose an image"><button id="workspace-image-upload" class="primary" type="button">Save image to workspace</button></div><div class="plugin-toolbar"><label for="workspace-image-existing">Or choose an image already saved here</label><select id="workspace-image-existing" aria-label="Saved workspace images"><option value="">Refresh to load saved images</option></select><button id="refresh-saved-workspace-images" type="button">↻ Refresh saved images</button></div><p id="workspace-image-status" class="muted" aria-live="polite">No image selected for editing.</p><div id="workspace-image-editors" class="plugin-columns"><p class="muted">Upload an image to see trusted editor options for this workspace.</p></div></article>
 </section>
+<section id="view-games" class="view hidden">
+ <div class="section-intro games-intro">
+  <div><span class="eyebrow">LOCAL PLAY / ZERO CLOUD DEPENDENCY</span><h2>Games Centre</h2><p>Install verified offline game packages, launch them in an isolated local game window, and keep each game's save data on this device.</p></div>
+  <div class="games-actions"><input id="game-package-input" type="file" accept=".sogame.zip,application/zip" hidden><button id="install-game-package" class="primary" type="button">＋ Install game package</button><button id="refresh-games" class="secondary" type="button">↻ Refresh library</button></div>
+ </div>
+ <div class="games-trust-strip"><span>◉ OFFLINE FIRST</span><span>⌁ LOCAL SAVE DATA</span><span>✓ SHA-256 VERIFIED PACKAGES</span><span>▣ NO NATIVE CODE EXECUTION</span></div>
+ <p class="games-trust-note">SHA-256 verifies package integrity, not publisher identity. Install only packages from trusted SovereignOS sources; current game builds are for internal evaluation.</p>
+ <div id="games-status" class="notice">Your installed games will appear here. Import a <code>.sogame.zip</code> package to begin.</div>
+ <div id="games-grid" class="games-grid" aria-live="polite"><article class="panel games-empty"><div class="games-empty-mark">◈</div><h3>Your play library is ready.</h3><p>Install a SovereignOS game package. Packages are checked locally before any files are installed.</p></article></div>
+ <section id="game-player-panel" class="game-player-panel hidden">
+  <div class="game-player-toolbar"><div><span class="eyebrow">LOCAL GAME SESSION</span><h3 id="game-player-title">Game</h3><small id="game-player-status">Starting local game server…</small></div><button id="stop-game" class="secondary" type="button">Close game</button></div>
+  <div class="game-stage"><iframe id="game-frame" title="SovereignOS local game" sandbox="allow-scripts allow-same-origin allow-pointer-lock" allow="fullscreen; autoplay; gamepad" allowfullscreen></iframe></div>
+  <p class="game-session-note">This game is served from a separate loopback origin. It cannot read SovereignOS session tokens or workspace data.</p>
+ </section>
+</section>
+
 <section id="view-tools" class="view hidden">
 <div class="section-intro"><div><h2>Local tools</h2><p>Discover installed applications, inspect trusted adapters and connect supported workflows to this workspace.</p></div><span class="status-tag status-safe">EXPLICIT TRUST</span></div>
 <div class="notice warning">Discovery is inventory-only. Unknown applications remain disabled. A tool becomes usable only through a supported trusted adapter, workspace-scoped permissions and approval where required.</div>

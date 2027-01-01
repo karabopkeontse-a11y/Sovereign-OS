@@ -3,6 +3,10 @@ from contextlib import closing
 import tempfile
 import json
 import sqlite3
+import hashlib
+import io
+import zipfile
+from urllib.request import urlopen
 import unittest
 import threading
 from unittest.mock import patch
@@ -2539,6 +2543,128 @@ class SovereignAPITests(unittest.TestCase):
             self.assertEqual(after_stat.st_size, original_stat.st_size)
             self.assertEqual(after_stat.st_mtime_ns, original_stat.st_mtime_ns)
 
+
+
+    def _build_test_game_package(
+        self, *, network_mode="offline_only", tamper_hash=False,
+        extra_file=False, traversal=False, version="1.0.0",
+    ):
+        files = {
+            "index.html": b"<!doctype html><title>Test Snake</title><h1>Test Snake is running</h1>",
+            "assets/game.js": b"window.testGameLoaded = true;",
+        }
+        assets = []
+        for path, data in files.items():
+            digest = hashlib.sha256(data).hexdigest()
+            if tamper_hash and path == "assets/game.js":
+                digest = "0" * 64
+            assets.append({"path": path, "sha256": digest})
+        manifest = {
+            "manifest_version": 1,
+            "game_id": "test.snake",
+            "name": "Test Snake",
+            "version": version,
+            "description": "Offline game package fixture.",
+            "category": "arcade",
+            "platforms": ["web"],
+            "entrypoint": "index.html",
+            "engine": {"name": "test", "version": "1"},
+            "minimum_hardware": {"ram_mb": 512},
+            "graphics_profiles": ["low"],
+            "input": {"keyboard": True},
+            "permissions": [],
+            "network": {"mode": network_mode, "hosts": []},
+            "licence": {"status": "internal_evaluation_only", "commercial_use": False},
+            "assets": assets,
+        }
+        package = io.BytesIO()
+        with zipfile.ZipFile(package, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("game.manifest.json", json.dumps(manifest))
+            for path, data in files.items():
+                archive.writestr(path, data)
+            if extra_file:
+                archive.writestr("unlisted.js", b"window.unlisted = true;")
+            if traversal:
+                archive.writestr("../escape.txt", b"must never be extracted")
+        return package.getvalue()
+
+    def _install_test_game(self, package):
+        return self.client.post(
+            "/api/v1/games/install",
+            headers={
+                **self.headers,
+                "Content-Type": "application/zip",
+                "X-File-Name": "test-snake.sogame.zip",
+            },
+            content=package,
+        )
+
+    def test_games_library_requires_authentication(self):
+        denied = self.client.get("/api/v1/games")
+        self.assertEqual(denied.status_code, 401, denied.text)
+        allowed = self.client.get("/api/v1/games", headers=self.headers)
+        self.assertEqual(allowed.status_code, 200, allowed.text)
+        self.assertEqual(allowed.json()["games"], [])
+
+    def test_games_install_launch_and_stop_offline_package(self):
+        installed = self._install_test_game(self._build_test_game_package())
+        self.assertEqual(installed.status_code, 201, installed.text)
+        game = installed.json()["game"]
+        self.assertEqual(game["game_id"], "test.snake")
+        self.assertTrue(game["available"])
+        self.assertFalse(game["running"])
+
+        launch = self.client.post(
+            "/api/v1/games/test.snake/launch", headers=self.headers
+        )
+        self.assertEqual(launch.status_code, 200, launch.text)
+        self.assertEqual(launch.json()["status"], "running")
+        with urlopen(launch.json()["url"], timeout=5) as response:
+            self.assertEqual(response.status, 200)
+            self.assertIn("Test Snake is running", response.read().decode("utf-8"))
+            self.assertIn("connect-src 'self'", response.headers.get("Content-Security-Policy", ""))
+
+        asset_url = launch.json()["url"].rsplit("/", 1)[0] + "/assets/game.js"
+        with urlopen(asset_url, timeout=5) as response:
+            self.assertEqual(response.status, 200)
+            self.assertIn("testGameLoaded", response.read().decode("utf-8"))
+
+        running = self.client.get("/api/v1/games", headers=self.headers)
+        self.assertTrue(running.json()["games"][0]["running"])
+        stopped = self.client.post(
+            "/api/v1/games/test.snake/stop", headers=self.headers
+        )
+        self.assertEqual(stopped.status_code, 200, stopped.text)
+        self.assertEqual(stopped.json()["status"], "stopped")
+
+    def test_games_install_rejects_path_traversal_and_unlisted_files(self):
+        traversal = self._install_test_game(
+            self._build_test_game_package(traversal=True)
+        )
+        self.assertEqual(traversal.status_code, 400, traversal.text)
+        self.assertFalse((Path(self.temp.name) / "games" / "escape.txt").exists())
+
+        unlisted = self._install_test_game(
+            self._build_test_game_package(extra_file=True)
+        )
+        self.assertEqual(unlisted.status_code, 400, unlisted.text)
+
+    def test_games_install_rejects_tampered_assets_and_network_permissions(self):
+        tampered = self._install_test_game(
+            self._build_test_game_package(tamper_hash=True)
+        )
+        self.assertEqual(tampered.status_code, 400, tampered.text)
+        online = self._install_test_game(
+            self._build_test_game_package(network_mode="online")
+        )
+        self.assertEqual(online.status_code, 400, online.text)
+
+    def test_games_install_rejects_duplicate_version(self):
+        package = self._build_test_game_package()
+        first = self._install_test_game(package)
+        second = self._install_test_game(package)
+        self.assertEqual(first.status_code, 201, first.text)
+        self.assertEqual(second.status_code, 409, second.text)
 
 
 if __name__ == "__main__":

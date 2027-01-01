@@ -1373,3 +1373,50 @@ video.workspace-media-full{width:100%;height:100%}
 .workspace-manager-intro h2{font-size:clamp(21px,2vw,27px);line-height:1.2;letter-spacing:-.025em;margin:0}
 .workspace-manager-intro p{max-width:760px;font-size:12px;line-height:1.55}
 .workspace-form-panel .panelhead h3,.workspace-manager-list-panel .panelhead h3,.workspace-recovery-panel .panelhead h3{font-size:15px;letter-spacing:-.01em}
+
+
+/* SovereignOS Games Centre — local, isolated game sessions. */
+.games-intro{align-items:center}
+.games-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.games-trust-strip{display:flex;gap:9px;flex-wrap:wrap;padding:12px 14px;border:1px solid #1b4565;border-radius:13px;background:linear-gradient(100deg,#071a30,#0b2038);color:#8fcbe2;font-size:9px;letter-spacing:.13em}
+.games-trust-strip span{padding:5px 8px;border-right:1px solid #24435c}
+.games-trust-strip span:last-child{border-right:0}
+.games-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,285px),1fr));gap:16px;align-items:stretch}
+.game-card{display:flex;flex-direction:column;gap:15px;padding:20px;border:1px solid #21476a;background:radial-gradient(ellipse at 85% 0,#0c5d7b30,transparent 45%),linear-gradient(145deg,#0d223b,#08172a);box-shadow:0 16px 40px #02081744;min-width:0}
+.game-card-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.game-card-identity{display:flex;align-items:center;gap:12px;min-width:0}
+.game-card-identity h3{margin:0;font-size:17px;letter-spacing:-.02em;overflow-wrap:anywhere}
+.game-card-emblem{display:grid;place-items:center;flex:0 0 42px;width:42px;height:42px;border:1px solid #2a8eaa;border-radius:13px;background:radial-gradient(circle at 35% 25%,#5de5d8,#1474a0 58%,#0a2544);color:#e5ffff;font-size:23px;box-shadow:0 0 24px #16a7cf33}
+.game-description{margin:0;color:#a7bdd4;line-height:1.6;min-height:48px}
+.game-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.game-meta-line{display:flex;flex-direction:column;gap:4px;padding:9px 10px;border:1px solid #1b3b58;border-radius:10px;background:#06142688;min-width:0}
+.game-meta-line span{font-size:9px;letter-spacing:.12em;color:#7898b5}
+.game-meta-line strong{font-size:11px;color:#dceeff;overflow-wrap:anywhere}
+.game-tag-row{display:flex;flex-wrap:wrap;gap:7px}
+.game-tag{padding:5px 8px;border:1px solid #23624f;border-radius:30px;background:#0c302a;color:#8ce8cb;font-size:9px;letter-spacing:.08em}
+.game-tag-warning{border-color:#826337;background:#342813;color:#f3ce86}
+.game-card-actions{display:flex;justify-content:flex-end;margin-top:auto}
+.game-card-actions button{min-width:118px}
+.games-empty{grid-column:1/-1;display:grid;justify-items:center;text-align:center;gap:8px;padding:38px 22px;border:1px dashed #2a5676;background:radial-gradient(ellipse at 50% 0,#0c4a6a44,transparent 60%),#09192c}
+.games-empty h3,.games-empty p{margin:0}
+.games-empty p{max-width:560px;color:#91a9c4;line-height:1.6}
+.games-empty-mark{display:grid;place-items:center;width:60px;height:60px;border:1px solid #2383a6;border-radius:18px;background:linear-gradient(145deg,#0c4c6c,#092342);color:#9beeff;font-size:32px;box-shadow:0 0 35px #17b8e833}
+.game-player-panel{display:grid;gap:12px;padding:16px;border:1px solid #1d5b7d;border-radius:18px;background:linear-gradient(145deg,#081c33,#061326);box-shadow:0 18px 52px #02081766}
+.game-player-toolbar{display:flex;align-items:center;justify-content:space-between;gap:14px}
+.game-player-toolbar h3{margin:4px 0 2px;font-size:18px}
+.game-player-toolbar small{color:#7ea4c2;font-size:10px;letter-spacing:.1em}
+.game-stage{width:100%;aspect-ratio:16/9;min-height:320px;max-height:78vh;overflow:hidden;border:1px solid #285b7a;border-radius:13px;background:#020914;box-shadow:inset 0 0 40px #000}
+.game-frame{display:block;width:100%;height:100%;border:0;background:#020914}
+#game-frame{display:block;width:100%;height:100%;border:0;background:#020914}
+.game-session-note{margin:0;color:#7595b0;font-size:10px;line-height:1.5}
+@media(max-width:760px){
+ .games-intro{align-items:flex-start}
+ .games-actions{width:100%}
+ .games-actions button{flex:1}
+ .games-trust-strip{font-size:8px}
+ .game-player-toolbar{align-items:flex-start;flex-wrap:wrap}
+ .game-stage{aspect-ratio:4/3;min-height:260px}
+}
+
+
+.games-trust-note{margin:0;color:#839db7;font-size:10px;line-height:1.55;max-width:90ch}
