@@ -83,6 +83,9 @@ class _LocalGameHandler(SimpleHTTPRequestHandler):
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=(), display-capture=()")
+        self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
+        self.send_header("Pragma", "no-cache")
+        self.send_header("Expires", "0")
         self.send_header(
             "Content-Security-Policy",
             "default-src 'self' data: blob:; "
@@ -288,6 +291,9 @@ class GamesService:
                         if game_root.is_symlink() or not game_root.is_dir() or not game_root.resolve().is_relative_to(self.root):
                             raise GamesServiceError("The game install directory is unsafe.", 409)
                 target = game_root / version
+                running = self._servers.get(game_id)
+                if running and running["thread"].is_alive():
+                    raise GamesServiceError("Close the running game before installing an update.", 409)
                 previous = self._registry.get(game_id)
                 if isinstance(previous, dict) and previous.get("version") == version:
                     raise GamesServiceError("This game version is already installed.", 409)
@@ -457,7 +463,7 @@ class GamesService:
             entrypoint = _safe_archive_path(manifest["entrypoint"])
 
             existing = self._servers.get(game_id)
-            if existing and existing["thread"].is_alive():
+            if existing and existing["thread"].is_alive() and existing.get("version") == record.get("version"):
                 return {
                     "game_id": game_id,
                     "name": manifest["name"],
@@ -465,7 +471,9 @@ class GamesService:
                     "status": "running",
                 }
             if existing:
+                existing["server"].shutdown()
                 existing["server"].server_close()
+                existing["thread"].join(timeout=3)
                 self._servers.pop(game_id, None)
 
             try:
@@ -494,7 +502,7 @@ class GamesService:
                 name="SovereignOS-Game-" + game_id,
                 daemon=True,
             )
-            self._servers[game_id] = {"server": server, "thread": thread, "port": port}
+            self._servers[game_id] = {"server": server, "thread": thread, "port": port, "version": record.get("version")}
             record["port"] = port
             try:
                 self._save_registry()
