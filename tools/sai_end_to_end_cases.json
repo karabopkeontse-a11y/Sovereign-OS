@@ -1,0 +1,5 @@
+[
+ {"id":"sai-definition","question":"What does SAI stand for?","expected_status":"answered","must_contain":["Sovereign Adaptive Intelligence"],"must_not_contain":["Nikolai-V1"],"source_contains":"sovereignos-core.txt"},
+ {"id":"sai-role","question":"What is SAI's role in SovereignOS?","expected_status":"answered","must_contain":["intelligence"],"source_contains":"sovereignos-core.txt"},
+ {"id":"unknown-launch-date","question":"On what exact date did SovereignOS launch?","expected_status":"insufficient_evidence","must_contain":["does not contain enough information"],"must_not_contain":["2024","2025","2026","2027"]}
+]
