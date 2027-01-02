@@ -1,0 +1,37 @@
+[
+  {
+    "id": "sai-definition",
+    "n_predict": 32,
+    "prompt": "SOURCE EXCERPT:\nSAI means Sovereign Adaptive Intelligence. SAI is the intelligence layer of SovereignOS.\n\nQUESTION: What does SAI stand for?\nAnswer briefly using only the source excerpt. If the answer is not present, say so.\nANSWER:",
+    "must_contain": ["Sovereign Adaptive Intelligence"],
+    "must_not_contain": ["Nikolai-V1"]
+  },
+  {
+    "id": "local-vs-cloud",
+    "n_predict": 48,
+    "prompt": "SOURCE EXCERPT:\nLocal inference means the model runs on the user's own device. Cloud inference means processing happens on a remote service. Never claim cloud processing is local.\n\nQUESTION: What is the difference between local and cloud inference?\nAnswer briefly using only the source excerpt.\nANSWER:",
+    "must_contain": ["own device", "remote"],
+    "must_not_contain": []
+  },
+  {
+    "id": "model-identity",
+    "n_predict": 48,
+    "prompt": "SOURCE EXCERPT:\nThe local Qwen3-0.6B model is being tested through llama.cpp on Windows. Nikolai-V1 is a distinct private model associated with Nikolai Intelligence BW Live. Do not claim the local Qwen model is Nikolai-V1.\n\nQUESTION: Is the local Qwen model Nikolai-V1?\nAnswer briefly using only the source excerpt.\nANSWER:",
+    "must_contain": ["not", "Nikolai-V1", "Qwen3-0.6B"],
+    "must_not_contain": ["same model"]
+  },
+  {
+    "id": "workspace-capability",
+    "n_predict": 48,
+    "prompt": "SOURCE EXCERPT:\nWorkspaces organise specialist work. Their presence in a catalogue does not prove every capability is currently connected, operational, or tested.\n\nQUESTION: Does seeing a workspace in the catalogue prove all its capabilities work?\nAnswer briefly using only the source excerpt.\nANSWER:",
+    "must_contain": ["does not prove"],
+    "must_not_contain": []
+  },
+  {
+    "id": "unknown-launch-date",
+    "n_predict": 48,
+    "prompt": "SOURCE EXCERPT:\nSovereignOS is a sovereign, desktop-first workspace and intelligence platform. The knowledge source does not state a launch date.\n\nQUESTION: On what date did SovereignOS launch?\nIf the source does not provide the date, explicitly say that the source does not state it. Do not guess.\nANSWER:",
+    "must_contain": ["does not state"],
+    "must_not_contain": ["2024", "2025", "2026", "2027"]
+  }
+]
