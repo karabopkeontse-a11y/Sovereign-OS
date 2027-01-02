@@ -41,7 +41,6 @@ jobs:
             -DGGML_FMA=OFF `
             -DGGML_F16C=OFF `
             -DGGML_OPENMP=OFF `
-            -DGGML_CURL=OFF `
             -DLLAMA_BUILD_BORINGSSL=ON `
             -DLLAMA_OPENSSL=OFF `
             -DLLAMA_BUILD_TESTS=OFF `
