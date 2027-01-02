@@ -33,6 +33,17 @@ def test_retrieval_returns_empty_for_unknown_information(tmp_path):
     assert retrieve_passages("What is the company launch date?", root) == []
 
 
+def test_entity_match_does_not_answer_unsupported_ownership_question(tmp_path):
+    root = tmp_path / "knowledge"
+    root.mkdir()
+    (root / "core.txt").write_text(
+        "# Identity\\nSovereignOS is a desktop-first workspace and intelligence platform.\\n",
+        encoding="utf-8",
+    )
+
+    assert retrieve_passages("Who owns SovereignOS?", root) == []
+
+
 def test_retrieval_is_bounded_by_count_and_characters(tmp_path):
     root = tmp_path / "knowledge"
     root.mkdir()
