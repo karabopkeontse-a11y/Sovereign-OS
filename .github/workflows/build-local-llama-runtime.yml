@@ -42,6 +42,7 @@ jobs:
             -DGGML_F16C=OFF `
             -DGGML_OPENMP=OFF `
             -DLLAMA_BUILD_BORINGSSL=ON `
+            -DBORINGSSL_VERSION=0.20261208.0 `
             -DLLAMA_OPENSSL=OFF `
             -DLLAMA_BUILD_TESTS=OFF `
             -DLLAMA_BUILD_EXAMPLES=ON `
@@ -112,6 +113,7 @@ jobs:
             "GGML_F16C=OFF",
             "GPU backends: disabled",
             "TLS backend: BoringSSL statically linked",
+            "BoringSSL version: 0.20261208.0",
             "Dynamic OpenSSL DLL dependencies: prohibited; checked with dumpbin",
             "Executable smoke tests: llama-cli and llama-server --version and --help",
             "",
