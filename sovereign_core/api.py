@@ -1537,7 +1537,14 @@ def create_app(
                 messages, max_tokens=payload.max_tokens,
                 candidate_indices=local_indices,
             )
-            answer = router._response_text(response).strip()
+            answer_value = getattr(response, "content", response)
+            if isinstance(answer_value, list):
+                answer_value = "".join(
+                    part if isinstance(part, str) else str(part.get("text", ""))
+                    for part in answer_value
+                    if isinstance(part, (str, dict))
+                )
+            answer = str(answer_value or "").strip()
             if (
                 getattr(info, "runtime", None) != "local"
                 or used_index not in local_indices
