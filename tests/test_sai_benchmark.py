@@ -54,6 +54,16 @@ class SaiBenchmarkTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     sai_benchmark._validate_endpoint(endpoint)
 
+    def test_loopback_requests_ignore_environment_proxies(self):
+        with patch("tools.sai_benchmark.build_opener") as mocked:
+            mocked.return_value.open.return_value = FakeResponse({"status": "ok"})
+            sai_benchmark._request_json("http://127.0.0.1:8080/health", None, 5)
+            handlers = mocked.call_args.args
+            self.assertTrue(any(
+                isinstance(handler, sai_benchmark.ProxyHandler) and handler.proxies == {}
+                for handler in handlers
+            ))
+
     def test_loopback_server_redirects_are_never_followed(self):
         handler = sai_benchmark._NoRedirectHandler()
         request = sai_benchmark.Request("http://127.0.0.1:8080/health")
