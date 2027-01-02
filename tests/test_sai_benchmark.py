@@ -40,13 +40,26 @@ class SaiBenchmarkTests(unittest.TestCase):
         self.assertEqual(forbidden, ["cloud"])
 
     def test_benchmark_rejects_non_loopback_before_network_access(self):
-        with patch("tools.sai_benchmark.urlopen") as mocked:
+        with patch("tools.sai_benchmark.build_opener") as mocked:
             with self.assertRaises(ValueError):
                 sai_benchmark.run_benchmark(
                     "http://127.0.0.1.attacker.example:8080",
                     Path("unused.json"), model_label="test",
                 )
             mocked.assert_not_called()
+
+    def test_benchmark_rejects_dns_names_and_credentials(self):
+        for endpoint in ("http://localhost:8080", "http://user:pass@127.0.0.1:8080"):
+            with self.subTest(endpoint=endpoint):
+                with self.assertRaises(ValueError):
+                    sai_benchmark._validate_endpoint(endpoint)
+
+    def test_loopback_server_redirects_are_never_followed(self):
+        handler = sai_benchmark._NoRedirectHandler()
+        request = sai_benchmark.Request("http://127.0.0.1:8080/health")
+        self.assertIsNone(handler.redirect_request(
+            request, None, 302, "Found", {}, "https://example.com/collect"
+        ))
 
     def test_benchmark_checks_health_then_runs_selected_case_serially(self):
         dataset = [{
@@ -78,7 +91,11 @@ class SaiBenchmarkTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "cases.json"
             path.write_text(json.dumps(dataset), encoding="utf-8")
-            with patch("tools.sai_benchmark.urlopen", side_effect=fake_urlopen):
+            class FakeOpener:
+                def open(self, request, timeout):
+                    return fake_urlopen(request, timeout)
+
+            with patch("tools.sai_benchmark.build_opener", return_value=FakeOpener()):
                 results = sai_benchmark.run_benchmark(
                     "http://127.0.0.1:8080", path,
                     model_label="test-model", case_ids={"one"},
