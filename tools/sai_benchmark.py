@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 import ipaddress
 from urllib.error import HTTPError, URLError
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 from urllib.parse import urlsplit
 
 
@@ -56,7 +56,7 @@ def _request_json(url: str, payload: dict | None, timeout: int) -> dict:
         headers={"Content-Type": "application/json"} if data is not None else {},
         method="POST" if data is not None else "GET",
     )
-    opener = build_opener(_NoRedirectHandler)
+    opener = build_opener(ProxyHandler({}), _NoRedirectHandler)
     with opener.open(request, timeout=timeout) as response:
         return json.loads(response.read().decode("utf-8"))
 
