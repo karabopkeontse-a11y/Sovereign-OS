@@ -143,25 +143,25 @@ def _intent_supported(query: str, text: str) -> bool:
     question = query.casefold()
     evidence = text.casefold()
     intent_markers = (
-        (r"\\b(?:who\\s+owns|owner(?:ship)?|owned\\s+by)\\b",
+        (r"\b(?:who\s+owns|owner(?:ship)?|owned\s+by)\b",
          ("owner is", "owned by", "ownership belongs to")),
-        (r"\\b(?:who\\s+founded|founder|founded\\s+by|created\\s+by)\\b",
+        (r"\b(?:who\s+founded|founder|founded\s+by|created\s+by)\b",
          ("founder is", "founded by", "created by")),
-        (r"\\b(?:when|launch\\s+date|release\\s+date|what\\s+year)\\b",
+        (r"\b(?:when|launch\s+date|release\s+date|what\s+year)\b",
          ("launch date is", "launched in", "launched on", "released in", "released on")),
-        (r"\\b(?:where|what\\s+country|what\\s+city|location)\\b",
+        (r"\b(?:where|what\s+country|what\s+city|location)\b",
          ("located in", "based in", "headquartered in", "address:", "city:", "country:")),
     )
     for pattern, markers in intent_markers:
         if re.search(pattern, question) and not any(marker in evidence for marker in markers):
             return False
-    if re.search(r"\\b(?:when|launch\\s+date|release\\s+date|what\\s+year)\\b", question):
-        if not re.search(r"\\b(?:19|20|21)\\d{2}\\b", evidence):
+    if re.search(r"\b(?:when|launch\s+date|release\s+date|what\s+year)\b", question):
+        if not re.search(r"\b(?:19|20|21)\d{2}\b", evidence):
             return False
-    if re.search(r"\\bhow\\s+many\\b", question):
-        if not re.search(r"\\b\\d+\\b|\\b(one|two|three|four|five|six|seven|eight|nine|ten)\\b", evidence):
+    if re.search(r"\bhow\s+many\b", question):
+        if not re.search(r"\b\d+\b|\b(one|two|three|four|five|six|seven|eight|nine|ten)\b", evidence):
             return False
-    if re.search(r"\\b(?:stand\\s+for|stands\\s+for|define|definition)\\b", question):
+    if re.search(r"\b(?:stand\s+for|stands\s+for|define|definition)\b", question):
         if not any(marker in evidence for marker in (" means ", " stands for ", " is defined as ")):
             return False
     return True
