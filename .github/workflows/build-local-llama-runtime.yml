@@ -42,7 +42,7 @@ jobs:
             -DGGML_F16C=OFF `
             -DGGML_OPENMP=OFF `
             -DLLAMA_BUILD_BORINGSSL=ON `
-            -DBORINGSSL_VERSION=0.20261208.0 `
+            "-DBORINGSSL_VERSION=0.20261208.0" `
             -DLLAMA_OPENSSL=OFF `
             -DLLAMA_BUILD_TESTS=OFF `
             -DLLAMA_BUILD_EXAMPLES=ON `
