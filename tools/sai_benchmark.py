@@ -14,6 +14,7 @@ import time
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
+from urllib.parse import urlsplit
 
 
 DEFAULT_DATASET = Path(__file__).with_name("sai_benchmark_cases.json")
@@ -55,6 +56,11 @@ def run_benchmark(
     max_tokens: int = 48,
     timeout: int = DEFAULT_TIMEOUT,
 ) -> list[dict]:
+    parsed_url = urlsplit(base_url)
+    if parsed_url.scheme != "http" or parsed_url.hostname not in {"127.0.0.1", "localhost", "::1"}:
+        raise ValueError("Benchmark endpoint must be HTTP on loopback only.")
+    if parsed_url.username or parsed_url.password:
+        raise ValueError("Credentials are not accepted in the benchmark endpoint URL.")
     base_url = base_url.rstrip("/")
     health = _request_json(base_url + "/health", None, min(timeout, 15))
     if str(health.get("status", "")).casefold() != "ok":
@@ -151,8 +157,11 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--max-tokens must be between 16 and 96.")
     if not 30 <= args.timeout <= 600:
         parser.error("--timeout must be between 30 and 600 seconds.")
-    if not args.url.startswith(("http://127.0.0.1", "http://localhost", "http://[::1]")):
+    parsed_url = urlsplit(args.url)
+    if parsed_url.scheme != "http" or parsed_url.hostname not in {"127.0.0.1", "localhost", "::1"}:
         parser.error("Only an explicit loopback HTTP URL is permitted.")
+    if parsed_url.username or parsed_url.password:
+        parser.error("Credentials are not accepted in the benchmark endpoint URL.")
 
     try:
         results = run_benchmark(
