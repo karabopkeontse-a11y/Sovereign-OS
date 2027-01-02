@@ -12,13 +12,40 @@ import json
 import sys
 import time
 from pathlib import Path
+import ipaddress
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 from urllib.parse import urlsplit
 
 
 DEFAULT_DATASET = Path(__file__).with_name("sai_benchmark_cases.json")
 DEFAULT_TIMEOUT = 240
+
+
+class _NoRedirectHandler(HTTPRedirectHandler):
+    """Never let a loopback benchmark endpoint redirect requests elsewhere."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _validate_endpoint(base_url: str):
+    parsed = urlsplit(base_url)
+    try:
+        address = ipaddress.ip_address(parsed.hostname or "")
+        parsed.port  # Validate malformed ports before any network operation.
+    except ValueError as exc:
+        raise ValueError("Benchmark endpoint must use a numeric loopback IP and valid port.") from exc
+    if (
+        parsed.scheme != "http"
+        or not address.is_loopback
+        or parsed.username
+        or parsed.password
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise ValueError("Benchmark endpoint must be credential-free HTTP on a numeric loopback IP.")
+    return parsed
 
 
 def _request_json(url: str, payload: dict | None, timeout: int) -> dict:
@@ -29,7 +56,8 @@ def _request_json(url: str, payload: dict | None, timeout: int) -> dict:
         headers={"Content-Type": "application/json"} if data is not None else {},
         method="POST" if data is not None else "GET",
     )
-    with urlopen(request, timeout=timeout) as response:
+    opener = build_opener(_NoRedirectHandler)
+    with opener.open(request, timeout=timeout) as response:
         return json.loads(response.read().decode("utf-8"))
 
 
@@ -56,11 +84,7 @@ def run_benchmark(
     max_tokens: int = 48,
     timeout: int = DEFAULT_TIMEOUT,
 ) -> list[dict]:
-    parsed_url = urlsplit(base_url)
-    if parsed_url.scheme != "http" or parsed_url.hostname not in {"127.0.0.1", "localhost", "::1"}:
-        raise ValueError("Benchmark endpoint must be HTTP on loopback only.")
-    if parsed_url.username or parsed_url.password:
-        raise ValueError("Credentials are not accepted in the benchmark endpoint URL.")
+    _validate_endpoint(base_url)
     base_url = base_url.rstrip("/")
     health = _request_json(base_url + "/health", None, min(timeout, 15))
     if str(health.get("status", "")).casefold() != "ok":
@@ -157,11 +181,10 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--max-tokens must be between 16 and 96.")
     if not 30 <= args.timeout <= 600:
         parser.error("--timeout must be between 30 and 600 seconds.")
-    parsed_url = urlsplit(args.url)
-    if parsed_url.scheme != "http" or parsed_url.hostname not in {"127.0.0.1", "localhost", "::1"}:
-        parser.error("Only an explicit loopback HTTP URL is permitted.")
-    if parsed_url.username or parsed_url.password:
-        parser.error("Credentials are not accepted in the benchmark endpoint URL.")
+    try:
+        _validate_endpoint(args.url)
+    except ValueError as exc:
+        parser.error(str(exc))
 
     try:
         results = run_benchmark(
