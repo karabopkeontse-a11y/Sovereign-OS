@@ -39,6 +39,15 @@ class SaiBenchmarkTests(unittest.TestCase):
         self.assertEqual(missing, ["local"])
         self.assertEqual(forbidden, ["cloud"])
 
+    def test_benchmark_rejects_non_loopback_before_network_access(self):
+        with patch("tools.sai_benchmark.urlopen") as mocked:
+            with self.assertRaises(ValueError):
+                sai_benchmark.run_benchmark(
+                    "http://127.0.0.1.attacker.example:8080",
+                    Path("unused.json"), model_label="test",
+                )
+            mocked.assert_not_called()
+
     def test_benchmark_checks_health_then_runs_selected_case_serially(self):
         dataset = [{
             "id": "one",
