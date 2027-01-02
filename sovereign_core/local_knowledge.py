@@ -20,6 +20,12 @@ _MAX_TOTAL_BYTES = 4 * 1024 * 1024
 _MAX_DEPTH = 3
 _DEFAULT_TOP_K = 3
 _DEFAULT_MAX_CHARS = 1800
+_STOP_WORDS = {
+    "a", "an", "and", "are", "as", "at", "be", "by", "does", "do", "for",
+    "from", "how", "i", "in", "is", "it", "of", "on", "or", "the", "this",
+    "to", "was", "were", "what", "when", "where", "which", "who", "why",
+    "with", "you", "your",
+}
 
 
 @dataclass(frozen=True)
@@ -115,7 +121,7 @@ def _split_passages(text: str) -> list[tuple[str, str]]:
 
 
 def _score(query_terms: list[str], query: str, heading: str, text: str) -> float:
-    terms = set(query_terms)
+    terms = set(term for term in query_terms if term not in _STOP_WORDS)
     if not terms:
         return 0.0
     body_terms = _words(text)
@@ -130,6 +136,32 @@ def _score(query_terms: list[str], query: str, heading: str, text: str) -> float
     heading_bonus = 0.35 * len(terms & heading_terms)
     phrase_bonus = 1.25 if len(query.strip()) >= 5 and query.casefold() in text.casefold() else 0.0
     return round(coverage * 3.0 + frequency * 0.12 + heading_bonus + phrase_bonus, 4)
+
+
+def _intent_supported(query: str, text: str) -> bool:
+    """Reject passages that match an entity but lack the requested answer type."""
+    question = query.casefold()
+    evidence = text.casefold()
+    intent_markers = (
+        (r"\\b(?:who\\s+owns|owner(?:ship)?|owned\\s+by)\\b",
+         ("owner", "owns", "owned by", "ownership")),
+        (r"\\b(?:who\\s+founded|founder|founded\\s+by|created\\s+by)\\b",
+         ("founder", "founded by", "created by")),
+        (r"\\b(?:when|launch\\s+date|release\\s+date|what\\s+year)\\b",
+         ("date", "year", "launched", "launch", "founded", "since", "202", "203")),
+        (r"\\b(?:where|what\\s+country|what\\s+city|location)\\b",
+         ("located", "location", "based in", "address", "country", "city")),
+    )
+    for pattern, markers in intent_markers:
+        if re.search(pattern, question) and not any(marker in evidence for marker in markers):
+            return False
+    if re.search(r"\\bhow\\s+many\\b", question):
+        if not re.search(r"\\b\\d+\\b|\\b(one|two|three|four|five|six|seven|eight|nine|ten)\\b", evidence):
+            return False
+    if re.search(r"\\b(?:stand\\s+for|stands\\s+for|define|definition)\\b", question):
+        if not any(marker in evidence for marker in (" means ", " stands for ", " is defined as ")):
+            return False
+    return True
 
 
 def retrieve_passages(
@@ -160,6 +192,8 @@ def retrieve_passages(
         except OSError:
             continue
         for heading, passage_text in _split_passages(content):
+            if not _intent_supported(clean_query, passage_text):
+                continue
             score = _score(query_terms, clean_query, heading, passage_text)
             if score > 0:
                 ranked.append(Passage(
