@@ -37,7 +37,7 @@ def test_entity_match_does_not_answer_unsupported_ownership_question(tmp_path):
     root = tmp_path / "knowledge"
     root.mkdir()
     (root / "core.txt").write_text(
-        "# Identity\\nSovereignOS is a desktop-first workspace and intelligence platform.\\n",
+        "# Identity\nSovereignOS is a desktop-first workspace and intelligence platform.\\n",
         encoding="utf-8",
     )
 
